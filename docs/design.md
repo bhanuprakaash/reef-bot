@@ -1,0 +1,145 @@
+# Design
+
+What Reef Bot is and what's decided, with the reason for each decision. Plans and progress live in
+GitHub issues, not here. The mock-up ([reef-bot-mock](https://github.com/bhanuprakaash/reef-bot-mock),
+its `docs/design.md`) is the reference for behaviour a section here doesn't cover yet: each slice
+brings over what it builds.
+
+Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
+
+Each decision: **the rule**, then why, then what it replaces or when to revisit. A changed decision
+is rewritten in place, saying what it replaced; git keeps the old one.
+
+## What it is
+
+Your own team of bots on your Mac. You make a bot for a job and chat with it; underneath, every
+message, schedule and finished job is an event that starts a short run. A run reads and writes
+durable stores (memory, cards, jobs), so the chat never ends while each model session is short.
+Anything that reaches other people waits for the owner's click.
+
+**Not now:** a browser, shopping, a skill marketplace, chat surfaces other than the app, a vault for
+secrets (until then the bot doesn't save them), notifications, a cross-bot "Now" view, Intel Macs,
+users other than the owner.
+
+## Stack
+
+- **Tauri (shell) + React (UI) + Go (backend) + a TypeScript engine.**
+  - Go owns all logic and state: worker, sessions, timers, cards, jobs, SQLite, memory files, the
+    HTTP + SSE API for React.
+  - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
+    message to Go and asks Go for every `canUseTool` and hook decision.
+  - Our tools live in Go as an MCP server over local HTTP (`mcpServers: { reef: { type: "http" } }`).
+  - Go spawns the engine and talks over stdin/stdout, one JSON message per line.
+  - Why: Go for the product (atoll's code and tests carry over); the SDK for Claude (the mock-up's
+    behaviour was tested on it, and it has no Go version). Tested 2026-12-02: works end to end.
+- **The engine is a Bun binary** (`bun build --compile`, 87 MB). Codex, if added, gets its own engine.
+- **The engine is told where `claude` is** (`pathToClaudeCodeExecutable`): a compiled binary can't
+  find the SDK's own.
+
+## Storage
+
+- **Everything local, under `~/.reef/`.** Why not Application Support: the owner opens and edits these
+  files, as with `~/.claude`. Revisit for the Mac App Store.
+- **One SQLite database:** bots (settings and persona), events, outbox, timers, jobs, cards.
+  - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
+    `persona.md`, which made routines exist twice.
+  - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
+    card changes in the same transaction as events and outbox.
+- **Files:** memory, `progress/`, skills, job logs and worktrees. The bot reads and writes memory
+  through its tools; a skill is a folder.
+
+## Backend and UI
+
+- **Go structs are the contract; TypeScript types are generated from them** (`tygo`). A check fails
+  when the generated file is stale.
+- **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
+  #eng"), after three soft dots in the bot's colour. Live only.
+- **Memory saves show as a notice** in the chat; the reply doesn't mention them.
+
+## Connections
+
+- **Two kinds, one shape:** kind (borrowed or provided), how the bot reaches it (MCP server or our
+  tools), sign-in state. Tokens in the macOS keychain. Each bot picks which it can use.
+- **Slack borrowed** (Claude's Slack connector). **Gmail provided** (our Google app; read is a
+  restricted scope, so in test mode sign-ins last 7 days).
+
+## Coding
+
+- **The bot never codes; it delegates.** Jobs run Claude Code in a sandbox with their own worktree;
+  a verifier on a different model checks the work; a push card pushes only on the owner's click.
+- **No repo list.** The bot names the repo from what the owner said; code checks it's a git repo. A
+  `start` after reading Slack or email is a card. Replaces the mock-up's `coding.json` repos.
+- **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
+  the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
+  holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
+  Code itself.
+
+## Processes
+
+- **Tauri → one Go backend → one engine per run → `claude`.** Stopping a run kills its process group.
+- **Start-up:** Tauri starts Go with a per-launch token; Go locks `~/.reef`, backs up and migrates the
+  database, recovers (running events back to pending, jobs to `interrupted`, answered cards to "may
+  have been sent"), binds port 0, prints `{"ready":true,"port":N}`. Tauri opens
+  `http://127.0.0.1:N/?token=…`; Go swaps the token for an HttpOnly cookie (SSE can't send headers).
+- **Engines run in their own process group, and abort `query()` when stdin closes.** Why, tested:
+  killing only the engine left `claude` running and spending tokens.
+- **Closing the window doesn't quit:** the app stays in the menu bar so routines run. A quit's cut-off
+  runs retry on the next start; the Stop button's don't.
+- **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
+  when Tauri's pipe closes.
+- **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
+- **Logs:** `~/.reef/logs/reefd.log`, with each engine's stderr.
+- **Open:** a retried run repeats tool side effects (the mock-up's retry gap).
+
+## Layout
+
+Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat app's shape.
+
+- **Sidebar:** pinned bots as large creature tiles, other bots as rows with a preview; search and New
+  bot on top; the owner and Settings at the bottom.
+- **Chat:** bubbles on both sides; routine posts labelled; outcomes of cards as quiet lines; the status
+  line; Send or Stop. A header island shows only the bot's creature and name.
+- **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
+  resolves a card.
+- **Bot drawer**, docked on the right, at most 420 px, saves as you change it: a large creature with
+  arrows and small colour dots on top; tabs Profile (name, persona, model, effort, time zone, which
+  connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
+  (files, skills). Fields are grouped rows, not bare inputs.
+- **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
+  Connections, Coding agent, Shared memory, Usage.
+- **First run:** check `claude` is installed and signed in, create `~/.reef`, offer the import,
+  connect Slack, make a first bot from a catch-up template.
+
+## Verification
+
+- **End-to-end first:** the real Go binary, engine and `claude` against a temp `~/.reef` and a fake
+  Anthropic API, driven over HTTP and SSE; a few Playwright flows per feature. Unit and property tests
+  only for fiddly rules. Why: end-to-end tests are hard to fool.
+- **The model is faked at the API, scripted per test; no recordings.** Why: atoll's recordings broke
+  whenever a prompt changed. Fake Slack copies Claude's real connector.
+- **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
+  or tool change. The judge is advisory.
+- **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
+  owner before code. One session writes the tests and the code; a script fails `check` when an id has
+  no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.
+- **`check`, under 60 s**, run by a `Stop` hook kept in the owner's `~/.claude`. Flaky tests are fixed
+  or deleted with a reason, never skipped or retried. After 3 failed fix rounds, stop and ask.
+- **Verify skills next to their package** (`backend/.claude/skills/verify/`). Claude finds one once it
+  touches a file in that folder.
+- **One reviewer before the PR** (`.claude/agents/reviewer.md`), reading `REVIEW.md` from `main` so a
+  change can't edit what judges it.
+- **A miss seen in two or more PRs becomes a check or a `REVIEW.md` rule**, with the owner's approval.
+- **No CI yet.** Get `check` stable locally, then run it in one CI job. Why: atoll's CI went 39 of 60
+  runs red and stopped meaning anything.
+
+## Distribution
+
+- **Owner only, Apple Silicon only.** Name Reef Bot, bundle id `dev.reefbot.app`, repo public.
+- **Ad-hoc signed, not notarized**; first open needs Open Anyway. Revisit with a Developer ID when
+  friends use it.
+- **`make release`** builds and publishes a GitHub release; Tauri's updater reads it. The owner clicks
+  Install.
+- **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
+  Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
+- **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
+- **Database backup before each migration**, last 3 kept.
