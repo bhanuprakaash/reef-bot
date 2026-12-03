@@ -146,8 +146,6 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		case <-killT:
 			killT = nil
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
-			// Ends the read even if something outside the group still holds the pipe's write end.
-			_ = stdout.Close()
 		}
 	}
 	// Always, even after a clean exit: claude may linger in the group. Before Wait, while the

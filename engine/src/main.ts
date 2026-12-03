@@ -26,8 +26,6 @@ import {
   Version,
 } from "./protocol.gen";
 
-// Aborted when stdin closes: query() kills claude.
-const abort = new AbortController();
 // reefd's answers to our requests, by id. Ids start at 1.
 const waiting = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
 let nextId = 1;
@@ -43,7 +41,6 @@ async function main(): Promise<void> {
   // stdin closed: reefd is gone or has given up on this run. Kill our process group (reefd made us
   // its leader), claude with it, at once: aborting gracefully took 2 s, long enough for a restarted
   // reefd to start the same run again beside it.
-  abort.abort();
   try {
     process.kill(-process.pid, "SIGKILL");
   } catch {
@@ -73,12 +70,11 @@ async function run(id: number, p: RunParams): Promise<void> {
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
 }
 
-// options are reefd's options as given, plus what only the engine can make: the abort signal and
-// callbacks that ask reefd.
+// options are reefd's options as given, plus what only the engine can make: callbacks that ask
+// reefd.
 function options(p: RunParams): Options {
   return {
     ...(p.options as Options),
-    abortController: abort,
     canUseTool: (toolName, input, { toolUseID }) =>
       ask(MethodCanUseTool, {
         toolName,

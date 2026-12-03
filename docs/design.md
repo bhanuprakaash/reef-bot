@@ -134,6 +134,8 @@ users other than the owner.
 - **Stop ends the run in the store first, then tells the engine.** Replaces writing it once the
   engine had stopped. Why: a crash in between (up to 7 s with the ladder) left the run open, and
   recovery ran the stopped message again. A run that finishes as Stop lands keeps the stop.
+  Watchers see the stop when the engine has stopped, so the chat never shows a run ended that
+  still has processes.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
   for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
@@ -142,8 +144,8 @@ users other than the owner.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
   bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
   quit's cut-off runs retry on the next start; the Stop button's don't.
-- **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 14 s
-  (HTTP shutdown, then a run's Stop ladder); the limit covers a reefd that hangs anyway. Its engines
+- **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
+  (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
   then read EOF and kill their groups.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
   when Tauri's pipe closes.

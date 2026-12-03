@@ -119,12 +119,14 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	if runID == 0 || b.runID != runID {
 		return nil
 	}
-	switch err := wk.store.Fail(ctx, runID, errStopped.Error()); {
+	// Recorded even if reefd starts quitting meanwhile: a Stop that was answered must stick.
+	switch err := wk.store.Fail(context.WithoutCancel(ctx), runID, errStopped.Error()); {
 	case errors.Is(err, store.ErrRunEnded):
 		return nil // it ended on its own first
 	case err != nil:
 		return err
 	}
+	// No version bump: watchers see the stop with the run's end, once no engine or claude is left.
 	b.stop(errStopped)
 	return nil
 }
