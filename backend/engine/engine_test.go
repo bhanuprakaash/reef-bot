@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/engine"
 	"reefbot/internal/fakeapi"
@@ -70,6 +71,49 @@ func TestRun(t *testing.T) {
 			t.Fatalf("err %v, want the API's message", err)
 		}
 	})
+}
+
+// The Stop ladder's later steps, with stand-in engines that ignore interrupt. Each starts a child
+// in its group, its output not shared, as the SDK starts claude; the ladder must take it too.
+func TestRun_ladder(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		wait     string // the stand-in's last line: what it does after starting its child
+		min, max time.Duration
+	}{
+		{"an engine that ignores interrupt ends when stdin closes", "cat >/dev/null", 5 * time.Second, 6500 * time.Millisecond},
+		{"an engine that ignores stdin closing is killed with its group", "wait", 7 * time.Second, 9 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			child := filepath.Join(dir, "child")
+			if err := os.Symlink("/bin/sleep", child); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "engine")
+			script := "#!/bin/sh\ntrap '' INT TERM HUP\n" + child + " 3600 >/dev/null &\n" + c.wait + "\n"
+			if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stopped := errors.New("stopped")
+			ctx, stop := context.WithCancelCause(context.Background())
+			stop(stopped)
+
+			began := time.Now()
+			_, err := engine.Run(ctx, engine.Config{Path: path, Stderr: testWriter{t}}, engine.Spec{}, func(engine.Update) {})
+			took := time.Since(began)
+			if !errors.Is(err, stopped) {
+				t.Fatalf("err %v, want stopped", err)
+			}
+			if took < c.min || took > c.max {
+				t.Fatalf("took %s, want %s to %s", took, c.min, c.max)
+			}
+			if left := processes(t, child); len(left) != 0 {
+				t.Fatalf("left: %q", left)
+			}
+		})
+	}
 }
 
 // config fails the test, never skips it, when the engine binary or claude is missing. claude is

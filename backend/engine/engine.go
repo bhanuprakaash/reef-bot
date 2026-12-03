@@ -146,6 +146,8 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		case <-killT:
 			killT = nil
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			// Ends the read even if something outside the group still holds the pipe's write end.
+			_ = stdout.Close()
 		}
 	}
 	// Always, even after a clean exit: claude may linger in the group. Before Wait, while the
@@ -158,8 +160,11 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	case ctx.Err() != nil:
 		return Result{}, context.Cause(ctx)
 	case answer == nil:
-		return Result{}, fmt.Errorf("engine exited without answering: %w: %s",
-			errors.Join(waitErr, readErr), tail)
+		err := fmt.Errorf("engine exited without answering: %w", errors.Join(waitErr, readErr))
+		if s := tail.String(); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
+		}
+		return Result{}, err
 	case answer.Error != nil:
 		return Result{}, errors.New(answer.Error.Message)
 	}
