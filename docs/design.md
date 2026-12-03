@@ -224,7 +224,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
     save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
     what was typed until the list stream catches up to it, so an update of the list never overwrites
-    typing. The switch and choices follow the stream, not the click, so they lag by a round trip.
+    typing. The switch and choices follow the stream, not the click, so they lag by a round trip. A
+    text field sends one save at a time, each after the last settles: a blur right after the timer
+    would otherwise put two `PATCH`es in flight that can land in the wrong order.
   - **Delete** asks inside its own row (Cancel, Delete), then goes to `/`.
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.

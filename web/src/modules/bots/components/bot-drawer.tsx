@@ -22,8 +22,8 @@ export function BotDrawer({ bot }: { bot: Bot }) {
     mutationFn: () => deleteBot(bot.id),
     onSuccess: () => navigate("/"),
   });
-  const name = useDraft(bot.name, (text) => update.mutate({ name: text }));
-  const persona = useDraft(bot.persona, (text) => update.mutate({ persona: text }));
+  const name = useDraft(bot.name, (text) => update.mutateAsync({ name: text }));
+  const persona = useDraft(bot.persona, (text) => update.mutateAsync({ persona: text }));
   const error = update.error ?? remove.error;
 
   return (
