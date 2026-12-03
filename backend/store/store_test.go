@@ -338,3 +338,14 @@ func TestChat_orderMidRun(t *testing.T) {
 		t.Errorf("Chat = %v, want %v", lines, want)
 	}
 }
+
+func TestOpen_relativeHome(t *testing.T) {
+	t.Chdir(t.TempDir())
+	s, err := Open(t.Context(), filepath.Join(".dev", "home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

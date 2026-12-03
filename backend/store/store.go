@@ -100,6 +100,11 @@ type Chat struct {
 // Open locks home, backs up and migrates its database, and recovers runs left open by a reefd that
 // died or quit: holding the lock proves their process is gone.
 func Open(ctx context.Context, home string) (*Store, error) {
+	// The database is opened by URI, where a relative path would read as a host.
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return nil, fmt.Errorf("home: %w", err)
+	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, fmt.Errorf("create home: %w", err)
 	}

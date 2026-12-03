@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestUI(t *testing.T) {
 			r := start(t, t.TempDir(), fake)
 			fake.Queue(f.reply(t, r))
 
-			cmd := exec.Command("bun", "x", "playwright", "test", "--grep", "^"+f.id+" ")
+			cmd := exec.Command("bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ")
 			cmd.Dir = "../../e2e"
 			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
