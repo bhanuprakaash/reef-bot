@@ -20,8 +20,8 @@ import (
 // TestUI runs each Playwright flow in e2e/ against its own reefd and fake API, scripted here, since
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
 // the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
-// REEF_RELEASE, once it has seen what it needs. Every flow first sets the owner's name, so the app
-// opens on the bots.
+// REEF_RELEASE, once it has seen what it needs. Every flow but bots.1 first sets the owner's name,
+// so the app opens on the bots.
 func TestUI(t *testing.T) {
 	flows := []struct {
 		id      string
@@ -34,6 +34,7 @@ func TestUI(t *testing.T) {
 		{"chat.15", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "This goes on and on", Pause: make(chan struct{})}}
 		}},
+		{"bots.1", nil},
 		{"bots.8", nil},
 		{"bots.9", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Ada here."}, {Text: "Reef here."}}
@@ -57,8 +58,10 @@ func TestUI(t *testing.T) {
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}
-			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-				t.Fatalf("PUT /api/owner: %d", res.StatusCode)
+			if f.id != "bots.1" {
+				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
+				}
 			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
