@@ -1,0 +1,100 @@
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev e2e-ui app
+
+BIN = node_modules/.bin
+GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
+
+# make check runs scripts/check, the same gate the Stop hook runs.
+check:
+	@scripts/check
+
+# Fail-fast, cheapest first.
+gate: gen-check fmt lint typecheck behaviours guard test
+
+GEN = engine/src/protocol.gen.ts web/src/api.gen.ts
+
+gen:
+	cd backend && go tool tygo generate
+
+# Generates into a temp dir and compares, so a stale .gen.ts fails until `make gen` runs.
+gen-check:
+	@d=$$(mktemp -d) && trap 'rm -r "$$d"' EXIT && \
+	sed -e "s#\.\./engine/src/#$$d/#" -e "s#\.\./web/src/#$$d/#" backend/tygo.yaml > $$d/tygo.yaml && \
+	(cd backend && go tool tygo --config $$d/tygo.yaml generate) && \
+	for f in $(GEN); do cmp -s $$d/$$(basename $$f) $$f || { echo "$$f is stale: run make gen"; exit 1; }; done
+
+node_modules: package.json bun.lock $(wildcard */package.json)
+	bun install --frozen-lockfile
+	@touch $@
+
+fmt: node_modules
+	@files=$$($(GOFMT) -l backend); [ -z "$$files" ] || { echo "not gofmt-ed: $$files"; exit 1; }
+	$(BIN)/biome format .
+
+format: node_modules
+	$(GOFMT) -w backend
+	$(BIN)/biome check --write .
+
+lint: node_modules
+	cd backend && go vet ./... && go tool golangci-lint run ./...
+	$(BIN)/biome lint .
+
+typecheck: node_modules
+	cd engine && ../$(BIN)/tsc -p .
+	cd web && ../$(BIN)/tsc -p .
+	cd e2e && ../$(BIN)/tsc -p .
+
+behaviours:
+	@scripts/behaviours
+
+# The guard runs from main, so a branch can't weaken it.
+guard:
+	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
+	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
+
+ENGINE = engine/dist/reef-engine
+
+# Rebuilt only when engine/ changes. The tests run the compiled binary, as the app does.
+$(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
+	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
+
+test: $(ENGINE)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...
+
+UI = backend/cmd/reefd/ui/index.html
+
+ui: $(UI)
+
+# Rebuilt only when web/ changes. reefd embeds backend/cmd/reefd/ui.
+$(UI): node_modules $(shell find web -path web/node_modules -prune -o -path web/dist -prune -o -type f -print)
+	cd web && bun x vite build
+	rsync -a --delete --exclude .gitkeep web/dist/ backend/cmd/reefd/ui/
+
+# Real model, the owner's claude. reefd runs while its stdin is open; Ctrl-C stops it, then the
+# trap stops Vite.
+dev: $(ENGINE)
+	@mkdir -p .dev/home
+	cd backend && go build -o ../.dev/reefd ./cmd/reefd
+	@token=$$(openssl rand -hex 16); \
+	(cd web && exec bun x --bun vite) & vite=$$!; \
+	trap 'kill $$vite' EXIT; \
+	echo "Open http://localhost:5173/?token=$$token"; \
+	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
+
+CHROMIUM = e2e/node_modules/.chromium
+
+$(CHROMIUM): node_modules e2e/package.json
+	cd e2e && bun x playwright install chromium
+	@touch $@
+
+e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags ui -count=1 -run TestUI ./e2e
+
+# The sidecars are named for the host triple; Tauri strips it in the bundle.
+TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')
+BINARIES = desktop/src-tauri/binaries
+
+app: $(UI) $(ENGINE)
+	mkdir -p $(BINARIES)
+	cd backend && go build -o ../$(BINARIES)/reefd-$(TRIPLE) ./cmd/reefd
+	cp $(ENGINE) $(BINARIES)/reef-engine-$(TRIPLE)
+	cd desktop && bunx tauri build --bundles app

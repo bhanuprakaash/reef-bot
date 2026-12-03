@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fails when an active behaviour id has no test, a test names an unknown or retired id, or an id
+# appears twice in behaviours.md (a retired number reused). A test claims an id by starting its name
+# with it: t.Run("chat.3 …"), test("chat.3 …").
+set -euo pipefail
+cd "${1:-$(dirname "$0")/..}"
+
+files() { git ls-files -co --exclude-standard "$@"; }
+
+ids=$(files '*behaviours.md' | xargs -I{} sed -nE 's/^- `([a-z]+\.[0-9]+)`(.*)$/\1 \2/p' {})
+active=$(awk '$2 !~ /^~~/ {print $1}' <<<"$ids" | sort)
+retired=$(awk '$2 ~ /^~~/ {print $1}' <<<"$ids" | sort)
+claimed=$(files '*_test.go' '*.spec.ts' | xargs grep -ohE "[\"'\`][a-z]+\.[0-9]+ " 2>/dev/null |
+	cut -c2- | tr -d ' ' | sort -u || true)
+
+bad=0
+fail() { echo "behaviours: $*"; bad=1; }
+
+for id in $(awk 'NF {print $1}' <<<"$ids" | sort | uniq -d); do fail "$id is listed twice (ids are never reused)"; done
+for id in $(comm -23 <(echo "$active") <(echo "$claimed")); do fail "$id has no test"; done
+for id in $(comm -13 <(echo "$active") <(echo "$claimed")); do
+	if grep -qx "$id" <<<"$retired"; then fail "a test claims retired $id"; else fail "a test claims unknown $id"; fi
+done
+exit $bad

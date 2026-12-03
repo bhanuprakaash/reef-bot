@@ -1,0 +1,839 @@
+// Package e2e runs the real reefd, engine and claude against a fake Anthropic API, over HTTP and SSE.
+// Test names claim behaviour ids from run/behaviours.md and store/behaviours.md.
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+)
+
+// _reefd is the binary TestMain builds once.
+var _reefd string
+
+// TestMain builds reefd and fails, never skips, when claude or the engine binary is missing.
+func TestMain(m *testing.M) {
+	if _, err := exec.LookPath("claude"); err != nil {
+		fmt.Println("e2e: claude is not on PATH")
+		os.Exit(1)
+	}
+	if _, err := os.Stat(os.Getenv("REEF_ENGINE")); err != nil {
+		fmt.Println("e2e: REEF_ENGINE:", err, "(run make test)")
+		os.Exit(1)
+	}
+	dir, err := os.MkdirTemp("", "reefd-e2e")
+	if err != nil {
+		fmt.Println("e2e:", err)
+		os.Exit(1)
+	}
+	_reefd = filepath.Join(dir, "reefd")
+	out, err := exec.Command("go", "build", "-o", _reefd, "reefbot/cmd/reefd").CombinedOutput()
+	if err != nil {
+		fmt.Printf("e2e: build reefd: %v\n%s", err, out)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func TestStartUp(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.1 the ready line is the first output once reefd serves", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		if !regexp.MustCompile(`^\{"ready":true,"port":[0-9]+\}$`).MatchString(r.ready) {
+			t.Fatalf("first line %q", r.ready)
+		}
+		if res := r.get(t, "/api/bots"); res.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/bots after ready: %d", res.StatusCode)
+		}
+	})
+
+	t.Run("chat.2 the right token becomes an HttpOnly cookie that works alone", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		res := request(t, noRedirect(nil), http.MethodGet, r.url+"/?token="+r.token, "")
+		if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/" {
+			t.Fatalf("status %d, location %q", res.StatusCode, res.Header.Get("Location"))
+		}
+		cookies := res.Cookies()
+		if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].Value != r.token {
+			t.Fatalf("cookies %+v", cookies)
+		}
+		req, _ := http.NewRequest(http.MethodGet, r.url+"/api/bots", nil)
+		req.AddCookie(cookies[0])
+		if res := do(t, http.DefaultClient, req); res.StatusCode != http.StatusOK {
+			t.Fatalf("/api with the cookie alone: %d", res.StatusCode)
+		}
+	})
+
+	t.Run("chat.3 a wrong token or no cookie gets 401 and no cookie", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		for _, path := range []string{"/?token=wrong", "/?token=", "/api/bots"} {
+			res := request(t, noRedirect(nil), http.MethodGet, r.url+path, "")
+			if res.StatusCode != http.StatusUnauthorized || len(res.Cookies()) != 0 {
+				t.Errorf("%s: status %d, cookies %v", path, res.StatusCode, res.Cookies())
+			}
+		}
+		req, _ := http.NewRequest(http.MethodGet, r.url+"/api/bots", nil)
+		req.AddCookie(&http.Cookie{Name: "reef_session", Value: "wrong"})
+		if res := do(t, http.DefaultClient, req); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("wrong cookie: %d", res.StatusCode)
+		}
+	})
+
+	t.Run("chat.4 reefd exits when its stdin closes", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		_ = r.stdin.Close()
+		if err := r.wait(10 * time.Second); err != nil {
+			t.Fatalf("exit: %v", err)
+		}
+	})
+
+	t.Run("home.1 a second reefd on the same home exits with a clear error", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		var stderr bytes.Buffer
+		cmd := exec.Command(_reefd, "--home", home)
+		cmd.Env = append(os.Environ(), "REEF_TOKEN=x")
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() == 0 {
+			t.Fatalf("second reefd: %v", err)
+		}
+		if !strings.Contains(stderr.String(), "another reefd is using this home") {
+			t.Fatalf("stderr %q", stderr.String())
+		}
+		if res := r.get(t, "/api/bots"); res.StatusCode != http.StatusOK {
+			t.Fatalf("first reefd after the second: %d", res.StatusCode)
+		}
+	})
+
+	t.Run("home.5 a fresh home lists one seeded bot", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		var bots []api.Bot
+		decode(t, r.get(t, "/api/bots"), &bots)
+		if len(bots) != 1 || bots[0].Name != "Reef" {
+			t.Fatalf("bots %+v", bots)
+		}
+	})
+}
+
+func TestMessage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.5 a sent message is stored and shows before its run starts", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "Noted.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+
+		r.send(t, "m1", "remember the milk")
+		got := feed.until(t, "the message shows", func(s api.Snapshot) bool { return len(s.Messages) == 1 })
+		if m := got.Messages[0]; m.ID != "m1" || m.Text != "remember the milk" ||
+			(m.Status != api.StatusPending && m.Status != api.StatusRunning) {
+			t.Fatalf("message %+v", m)
+		}
+		close(release)
+		feed.until(t, "the run commits", committed(2))
+	})
+
+	t.Run("chat.6 the same message id twice is one message and one run", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Once."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+
+		r.send(t, "m1", "hello")
+		r.send(t, "m1", "hello")
+		got := feed.until(t, "the run commits", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Once."},
+		})
+		r.send(t, "m1", "hello") // after the run too
+		if p := fake.Prompts(); len(p) != 1 {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+
+	t.Run("chat.7 no text or a body that isn't JSON is a 400 and stores nothing", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		url := fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot)
+		for _, body := range []string{`{"id":"m1","text":""}`, `{"id":"m1","text":"   "}`, `{"id":"","text":"hi"}`, `not json`} {
+			if res := request(t, r.client, http.MethodPost, url, body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s: %d", body, res.StatusCode)
+			}
+		}
+		if got := r.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 0 {
+			t.Fatalf("messages %+v", got.Messages)
+		}
+	})
+
+	t.Run("chat.8 the reply streams in, then shows as the bot's message", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t) // before sending, so no frame is missed
+
+		r.send(t, "m1", "anything urgent?")
+		// Paused after its first delta, so this state holds until released.
+		part := feed.until(t, "part of the reply streams", streaming)
+		if !strings.HasPrefix("Morning. Nothing urgent today.", part.Running.Text) {
+			t.Fatalf("streamed %q", part.Running.Text)
+		}
+		close(release)
+		got := feed.until(t, "the reply is committed", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "anything urgent?", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Morning. Nothing urgent today."},
+		})
+		if p := fake.Prompts(); len(p) != 1 || p[0] != "anything urgent?" {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+
+	t.Run("chat.9 the chat shows the run while it works and not after", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "Done.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+
+		r.send(t, "m1", "go")
+		during := feed.until(t, "the run shows", func(s api.Snapshot) bool { return s.Running != nil })
+		if len(during.Messages) != 1 || during.Messages[0].Status != api.StatusRunning {
+			t.Fatalf("during %+v", during)
+		}
+		close(release)
+		after := feed.until(t, "the run ends", committed(2))
+		if after.Running != nil {
+			t.Fatalf("after %+v", after.Running)
+		}
+	})
+
+	t.Run("chat.10 messages sent during a run go together in the next run", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "First.", Pause: release}, fakeapi.Reply{Text: "Both."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+
+		r.send(t, "m1", "one")
+		feed.until(t, "the first run streams", streaming)
+		r.send(t, "m2", "two")
+		r.send(t, "m3", "three")
+		waiting := feed.until(t, "both wait", func(s api.Snapshot) bool { return len(s.Messages) == 3 })
+		if waiting.Messages[1].Status != api.StatusPending || waiting.Messages[2].Status != api.StatusPending {
+			t.Fatalf("while the first run works: %+v", waiting.Messages)
+		}
+		close(release)
+		got := feed.until(t, "both runs commit", committed(5))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "one", Status: api.StatusDone},
+			{From: api.FromBot, Text: "First."},
+			{ID: "m2", From: api.FromOwner, Text: "two", Status: api.StatusDone},
+			{ID: "m3", From: api.FromOwner, Text: "three", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Both."},
+		})
+		if p := fake.Prompts(); len(p) != 2 || p[0] != "one" || p[1] != "two\n\nthree" {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.11 the reply and the message's done state are written together", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Together."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+
+		r.send(t, "m1", "hi")
+		feed.until(t, "every frame agrees, until the commit", func(s api.Snapshot) bool {
+			done := len(s.Messages) > 0 && s.Messages[0].Status == api.StatusDone
+			if done != (len(s.Messages) == 2) {
+				t.Fatalf("done %v with messages %+v", done, s.Messages)
+			}
+			return done
+		})
+	})
+
+	t.Run("chat.12 a new connection starts with the messages and replies so far", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Kept."})
+		r := start(t, t.TempDir(), fake)
+		r.send(t, "m1", "hi")
+		r.watch(t).until(t, "the run commits", committed(2))
+
+		got := r.watch(t).until(t, "the first snapshot", first)
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hi", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Kept."},
+		})
+	})
+
+	t.Run("chat.13 history survives a restart", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Still here."})
+		home := t.TempDir()
+		r := start(t, home, fake)
+		r.send(t, "m1", "hi")
+		r.watch(t).until(t, "the run commits", committed(2))
+		r.quit(t)
+
+		got := start(t, home, fake).watch(t).until(t, "the first snapshot", first)
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hi", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Still here."},
+		})
+	})
+
+	t.Run("chat.14 a stopped run's half-streamed text is gone after a reconnect", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Half a thought that never ends", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "think")
+		part := feed.until(t, "part of the reply streams", streaming)
+		r.stop(t, part.Running.RunID)
+		feed.until(t, "the run fails", func(s api.Snapshot) bool { return s.Running == nil })
+
+		got := r.watch(t).until(t, "the first snapshot", first)
+		if got.Running != nil || len(got.Messages) != 1 || got.Messages[0].Status != api.StatusFailed {
+			t.Fatalf("after reconnect %+v", got)
+		}
+	})
+}
+
+func TestFailedRun(t *testing.T) {
+	t.Run("chat.14 a failed run's half-streamed text is gone after a reconnect", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		// claude retries after an error mid-stream; the retry gets the 403.
+		fake.Queue(fakeapi.Reply{Text: "Half a thought, then an error", Pause: release, Fail: true},
+			fakeapi.Reply{Status: http.StatusForbidden})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "think")
+		feed.until(t, "part of the reply streams", streaming)
+		close(release)
+		got := feed.until(t, "the run fails", func(s api.Snapshot) bool {
+			return len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		if !strings.Contains(got.Messages[0].Error, "fakeapi: scripted status 403") {
+			t.Fatalf("error %q", got.Messages[0].Error)
+		}
+
+		again := r.watch(t).until(t, "the first snapshot", first)
+		if again.Running != nil || len(again.Messages) != 1 || again.Messages[0].Status != api.StatusFailed {
+			t.Fatalf("after reconnect %+v", again)
+		}
+	})
+}
+
+func TestStop(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.15 Stop ends the run: no reply, the message shows stopped", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		part := feed.until(t, "the reply streams", streaming)
+
+		r.stop(t, part.Running.RunID)
+		got := feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusFailed, Error: "stopped"},
+		})
+	})
+
+	t.Run("chat.16 a stopped message never runs again, not even after a restart", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Cut", Pause: make(chan struct{})})
+		home := t.TempDir()
+		r := start(t, home, fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "first")
+		r.stop(t, feed.until(t, "the reply streams", streaming).Running.RunID)
+		feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
+		r.quit(t)
+
+		fake.Queue(fakeapi.Reply{Text: "Second."})
+		r = start(t, home, fake)
+		r.send(t, "m2", "second")
+		got := r.watch(t).until(t, "the next run commits", committed(3))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "first", Status: api.StatusFailed, Error: "stopped"},
+			{ID: "m2", From: api.FromOwner, Text: "second", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Second."},
+		})
+		if p := fake.Prompts(); len(p) != 2 || p[1] != "second" {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+
+	t.Run("chat.17 after Stop no claude or engine from the run is left", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		part := feed.until(t, "the reply streams", streaming)
+		if n := len(processes(t, r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the run streams, want the engine and claude", n, r.bin)
+		}
+
+		r.stop(t, part.Running.RunID)
+		feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
+		if left := processes(t, r.bin); len(left) != 0 {
+			t.Fatalf("left after Stop: %q", left)
+		}
+	})
+
+	t.Run("chat.18 Stop with an old run's id does nothing to the current run", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "One."}, fakeapi.Reply{Text: "Two.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "one")
+		first := feed.until(t, "the first run streams", streaming).Running.RunID
+		feed.until(t, "the first run commits", committed(2))
+		r.send(t, "m2", "two")
+		feed.until(t, "the second run streams", streaming)
+
+		r.stop(t, first)
+		close(release)
+		got := feed.until(t, "the second run commits", committed(4))
+		if got.Messages[2].Status != api.StatusDone || got.Messages[3].Text != "Two." {
+			t.Fatalf("messages %+v", got.Messages)
+		}
+	})
+
+	t.Run("chat.19 an API error fails the run with the error shown, not retried", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+		home := t.TempDir()
+		r := start(t, home, fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "hi")
+		got := feed.until(t, "the run fails", func(s api.Snapshot) bool {
+			return len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		if !strings.Contains(got.Messages[0].Error, "fakeapi: scripted status 403") {
+			t.Fatalf("error %q", got.Messages[0].Error)
+		}
+		r.quit(t)
+
+		// fakeapi fails the test on any model call with nothing queued.
+		again := start(t, home, fake).watch(t).until(t, "the first snapshot", first)
+		if again.Running != nil || again.Messages[0].Status != api.StatusFailed {
+			t.Fatalf("after restart %+v", again)
+		}
+	})
+}
+
+func TestRecovery(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.20 a run cut off by a crash runs again once", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Half, then more", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Whole."})
+		home := t.TempDir()
+		r := start(t, home, fake)
+		r.send(t, "m1", "hello")
+		r.watch(t).until(t, "the run streams", streaming)
+
+		r.kill(t)
+		got := start(t, home, fake).watch(t).until(t, "the retry commits", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Whole."},
+		})
+		if p := fake.Prompts(); len(p) != 2 || p[1] != "hello" {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+
+	t.Run("chat.21 a message cut off by a crash for the third time fails without a model call", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		home := t.TempDir()
+		for i := range 3 {
+			fake.Queue(fakeapi.Reply{Text: "Cut off", Pause: make(chan struct{})})
+			r := start(t, home, fake)
+			if i == 0 {
+				r.send(t, "m1", "hello")
+			}
+			r.watch(t).until(t, "the run streams", streaming)
+			r.kill(t)
+		}
+
+		got := start(t, home, fake).watch(t).until(t, "the first snapshot", first)
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusFailed, Error: "interrupted"},
+		})
+		if p := fake.Prompts(); len(p) != 3 {
+			t.Fatalf("prompts %q", p)
+		}
+	})
+}
+
+// reefd is one running reefd. Its stdin stays open until the test ends, as Tauri's pipe does.
+type reefd struct {
+	url    string
+	token  string
+	ready  string       // the first line it printed
+	bin    string       // a dir only this reefd's engine and claude run from, to find its processes
+	client *http.Client // carries the session cookie
+	bot    int64        // the seeded bot
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	exited chan struct{} // closed once reefd has exited; err is then set
+	err    error
+	killed bool // the test killed it on purpose
+}
+
+// start runs reefd on home with the fake's env and a token; reads the ready line; swaps the token
+// for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
+// of this reefd's own, so their command lines name it. Cleanup closes stdin and waits.
+func start(t *testing.T, home string, fake *fakeapi.Server) *reefd {
+	t.Helper()
+	bin := t.TempDir()
+	claude, _ := exec.LookPath("claude")
+	for name, target := range map[string]string{"claude": claude, "reef-engine": os.Getenv("REEF_ENGINE")} {
+		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token := fmt.Sprintf("%x", time.Now().UnixNano())
+	cmd := exec.Command(_reefd, "--home", home)
+	cmd.Env = append([]string{
+		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"HOME=" + os.Getenv("HOME"),
+		"REEF_TOKEN=" + token,
+		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
+	}, fake.Env()...)
+	cmd.Stderr = testWriter{t}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := &reefd{token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
+	lines := bufio.NewScanner(stdout)
+	ok := lines.Scan()
+	go func() {
+		for lines.Scan() {
+			t.Logf("reefd stdout: %s", lines.Text())
+		}
+		r.err = cmd.Wait()
+		close(r.exited)
+	}()
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		if err := r.wait(15 * time.Second); err != nil && !r.killed {
+			t.Errorf("reefd on quit: %v", err)
+		}
+	})
+	if !ok {
+		t.Fatal("reefd printed nothing")
+	}
+	r.ready = lines.Text()
+	var ready struct {
+		Port int `json:"port"`
+	}
+	if err := json.Unmarshal([]byte(r.ready), &ready); err != nil {
+		t.Fatalf("ready line %q: %v", r.ready, err)
+	}
+	r.url = fmt.Sprintf("http://127.0.0.1:%d", ready.Port)
+
+	jar, _ := cookiejar.New(nil)
+	r.client = &http.Client{Jar: jar}
+	request(t, noRedirect(jar), http.MethodGet, r.url+"/?token="+token, "")
+	var bots []api.Bot
+	decode(t, r.get(t, "/api/bots"), &bots)
+	r.bot = bots[0].ID
+	return r
+}
+
+func (r *reefd) get(t *testing.T, path string) *http.Response {
+	t.Helper()
+	return request(t, r.client, http.MethodGet, r.url+path, "")
+}
+
+// send posts a chat message and wants 202.
+func (r *reefd) send(t *testing.T, id, text string) {
+	t.Helper()
+	body, _ := json.Marshal(api.SendRequest{ID: id, Text: text})
+	res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), string(body))
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("send %s: %d", id, res.StatusCode)
+	}
+}
+
+// stop posts Stop for runID and wants 204.
+func (r *reefd) stop(t *testing.T, runID int64) {
+	t.Helper()
+	body, _ := json.Marshal(api.StopRequest{RunID: runID})
+	res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/stop", r.url, r.bot), string(body))
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("stop %d: %d", runID, res.StatusCode)
+	}
+}
+
+// quit closes stdin, as Tauri's quit does, and waits for reefd to exit cleanly.
+func (r *reefd) quit(t *testing.T) {
+	t.Helper()
+	_ = r.stdin.Close()
+	if err := r.wait(15 * time.Second); err != nil {
+		t.Fatalf("quit: %v", err)
+	}
+}
+
+// kill SIGKILLs reefd and waits for it, leaving its home as a crash would. Its engine and claude
+// outlive it until the engine reads stdin EOF (about 2 s); it waits for them too, or the test's
+// cleanup races claude's writes into its temp dirs.
+func (r *reefd) kill(t *testing.T) {
+	t.Helper()
+	r.killed = true
+	_ = r.cmd.Process.Signal(syscall.SIGKILL)
+	_ = r.wait(5 * time.Second)
+	for end := time.Now().Add(10 * time.Second); len(processes(t, r.bin)) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("left 10 s after reefd was killed: %q", processes(t, r.bin))
+		}
+	}
+}
+
+// wait waits for reefd to exit; a second call returns at once.
+func (r *reefd) wait(d time.Duration) error {
+	select {
+	case <-r.exited:
+		return r.err
+	case <-time.After(d):
+		_ = r.cmd.Process.Kill()
+		return fmt.Errorf("still running after %s", d)
+	}
+}
+
+// watch opens the bot's stream; the connection closes with the test.
+func (r *reefd) watch(t *testing.T) *feed {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/bots/%d/stream", r.url, r.bot), nil)
+	res, err := r.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("stream: %d", res.StatusCode)
+	}
+	views := make(chan api.Snapshot)
+	go func() {
+		defer func() { _ = res.Body.Close() }()
+		var view api.Snapshot
+		var event string
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				event = strings.TrimPrefix(line, "event: ")
+				continue
+			case !strings.HasPrefix(line, "data: "):
+				continue
+			}
+			data := []byte(strings.TrimPrefix(line, "data: "))
+			switch event {
+			case api.EventSnapshot:
+				view = api.Snapshot{}
+				if err := json.Unmarshal(data, &view); err != nil {
+					t.Errorf("snapshot %s: %v", data, err)
+					return
+				}
+			case api.EventText:
+				var txt api.Text
+				if err := json.Unmarshal(data, &txt); err != nil {
+					t.Errorf("text %s: %v", data, err)
+					return
+				}
+				if view.Running != nil && view.Running.RunID == txt.RunID {
+					running := *view.Running
+					running.Text += txt.Text
+					view.Running = &running
+				}
+			}
+			select {
+			case views <- view:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return &feed{views: views}
+}
+
+// feed is a client's view of a stream: the last snapshot, with text frames appended to Running.Text.
+type feed struct {
+	views <-chan api.Snapshot
+	last  *api.Snapshot
+}
+
+// until reads frames until ok holds for the current view, failing after 30 s with what and the last
+// view.
+func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.Snapshot {
+	t.Helper()
+	if f.last != nil && ok(*f.last) {
+		return *f.last
+	}
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case v := <-f.views:
+			f.last = &v
+			if ok(v) {
+				return v
+			}
+		case <-timeout:
+			t.Fatalf("waited 30 s for %s; last view %+v", what, f.last)
+		}
+	}
+}
+
+func first(api.Snapshot) bool { return true }
+
+func streaming(s api.Snapshot) bool { return s.Running != nil && s.Running.Text != "" }
+
+// committed holds once no run is open and the chat has n messages.
+func committed(n int) func(api.Snapshot) bool {
+	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
+}
+
+// assertMessages compares messages ignoring At, and bot IDs (made by the server).
+func assertMessages(t *testing.T, got, want []api.Message) {
+	t.Helper()
+	norm := func(ms []api.Message) string {
+		var b strings.Builder
+		for _, m := range ms {
+			if m.From == api.FromBot {
+				m.ID = ""
+			}
+			m.At = 0
+			fmt.Fprintf(&b, "%+v\n", m)
+		}
+		return b.String()
+	}
+	if norm(got) != norm(want) {
+		t.Fatalf("messages:\n%s\nwant:\n%s", norm(got), norm(want))
+	}
+}
+
+// processes lists the running processes whose command line contains s.
+func processes(t *testing.T, s string) []string {
+	t.Helper()
+	out, _ := exec.Command("pgrep", "-fl", s).Output() // exits 1 when none match
+	var ps []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			ps = append(ps, l)
+		}
+	}
+	return ps
+}
+
+func noRedirect(jar http.CookieJar) *http.Client {
+	return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func request(t *testing.T, c *http.Client, method, url, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return do(t, c, req)
+}
+
+func do(t *testing.T, c *http.Client, req *http.Request) *http.Response {
+	t.Helper()
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = res.Body.Close() })
+	return res
+}
+
+func decode(t *testing.T, res *http.Response, v any) {
+	t.Helper()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("%s: %d", res.Request.URL, res.StatusCode)
+	}
+	if err := json.NewDecoder(res.Body).Decode(v); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimSpace(string(p)))
+	return len(p), nil
+}

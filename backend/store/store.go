@@ -1,0 +1,442 @@
+// Package store keeps a home's data in one SQLite file. It holds the home's lock while open.
+//
+// One method per thing the chat does, each one transaction. An event's status is derived from its
+// run (see migrations/001_chat.sql), so ending a run is one UPDATE and can't disagree with its events.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"modernc.org/sqlite"
+)
+
+//go:embed migrations/*.sql
+var _migrations embed.FS
+
+// _dsnParams as in atoll: WAL, foreign keys, wait on a busy lock, immediate transactions.
+const _dsnParams = "_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)" +
+	"&_pragma=busy_timeout(5000)&_txlock=immediate"
+
+// Files under the home.
+const (
+	_lockFile   = "reef.lock"
+	_dbFile     = "reef.db"
+	_backupDir  = "backups"
+	_keepBackup = 3
+	// _maxAttempts: an event whose run was cut off this many times fails instead of running again.
+	_maxAttempts = 3
+)
+
+var (
+	// ErrLocked is returned by Open when another reefd holds the home.
+	ErrLocked = errors.New("another reefd is using this home")
+	// ErrRunEnded is returned when committing or failing a run that already ended.
+	ErrRunEnded = errors.New("run already ended")
+)
+
+// Store is an open home.
+type Store struct {
+	db   *sql.DB
+	lock *os.File
+}
+
+// Bot is a bot's settings.
+type Bot struct {
+	ID      int64
+	Name    string
+	Persona string
+	Model   string
+	Effort  string
+}
+
+// Event is an event a run took. Chat is the only source yet, so it is the message text.
+type Event struct {
+	ID   int64
+	Text string
+}
+
+// Claim is a run that just started over every pending event of its bot.
+type Claim struct {
+	RunID  int64
+	Events []Event // oldest first, never empty
+}
+
+// Meta is what a committed run cost.
+type Meta struct {
+	CostUSD  float64
+	Duration time.Duration
+	Turns    int
+}
+
+// Message is one line of the chat: an owner's event or a bot's outbox row.
+type Message struct {
+	ID      string // owner: the source id; bot: "r<run id>"
+	FromBot bool
+	Text    string
+	Status  string // owner only: pending, running, done or failed
+	Error   string
+	At      time.Time
+}
+
+// Chat is a bot's recent messages, oldest first, and its open run (0 when none).
+type Chat struct {
+	Messages []Message
+	OpenRun  int64
+}
+
+// Open locks home, backs up and migrates its database, and recovers runs left open by a reefd that
+// died or quit: holding the lock proves their process is gone.
+func Open(ctx context.Context, home string) (*Store, error) {
+	// The database is opened by URI, where a relative path would read as a host.
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return nil, fmt.Errorf("home: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, fmt.Errorf("create home: %w", err)
+	}
+	lock, err := os.OpenFile(filepath.Join(home, _lockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("create lock file: %w", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("%w: %s", ErrLocked, home)
+		}
+		return nil, fmt.Errorf("lock home: %w", err)
+	}
+	// SQLite creates a missing file as 0644 and gives its -wal and -shm files the same mode.
+	path := filepath.Join(home, _dbFile)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		_ = lock.Close()
+		return nil, fmt.Errorf("create db file: %w", err)
+	}
+	_ = f.Close()
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: _dsnParams}
+	conn, err := sqlite.NewConnector(uri.String())
+	if err != nil {
+		_ = lock.Close()
+		return nil, fmt.Errorf("open db: %w", err)
+	}
+	s := &Store{db: sql.OpenDB(conn), lock: lock}
+	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	if err == nil {
+		err = recoverRuns(ctx, s.db)
+	}
+	if err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("open %s: %w", home, err)
+	}
+	return s, nil
+}
+
+// Close closes the database and releases the lock.
+func (s *Store) Close() error {
+	return errors.Join(s.db.Close(), s.lock.Close())
+}
+
+// migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
+// transaction that also sets user_version. before runs ahead of each one.
+func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
+	entries, err := fs.ReadDir(files, "migrations")
+	if err != nil {
+		return fmt.Errorf("list migrations: %w", err)
+	}
+	var current int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return fmt.Errorf("read user_version: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	for i, name := range names {
+		n, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		if err != nil {
+			return fmt.Errorf("migration %s: bad number: %w", name, err)
+		}
+		if n != i+1 {
+			return fmt.Errorf("migration %s: want number %d", name, i+1)
+		}
+		if n <= current {
+			continue
+		}
+		body, err := fs.ReadFile(files, "migrations/"+name)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+		if err := before(current); err != nil {
+			return fmt.Errorf("before %s: %w", name, err)
+		}
+		if err := apply(ctx, db, n, string(body)); err != nil {
+			return fmt.Errorf("apply %s: %w", name, err)
+		}
+		current = n
+	}
+	return nil
+}
+
+// backup copies the database at version v into home/backups before a migration and keeps the
+// newest _keepBackup. Version 0 (a fresh home) has nothing to copy.
+func backup(ctx context.Context, db *sql.DB, home string, v int) error {
+	if v == 0 {
+		return nil
+	}
+	dir := filepath.Join(home, _backupDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create backup dir: %w", err)
+	}
+	// VACUUM INTO is a consistent copy under WAL; copying the file can miss pages still in the WAL.
+	name := fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v)
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir, name)); err != nil {
+		return fmt.Errorf("copy database: %w", err)
+	}
+	// The 13-digit time leads each name, so name order is time order.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list backups: %w", err)
+	}
+	for _, e := range entries[:max(0, len(entries)-_keepBackup)] {
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			return fmt.Errorf("remove old backup: %w", err)
+		}
+	}
+	return nil
+}
+
+// recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
+// to pending (run_id NULL); the rest stay on it and so read as failed. Running it twice changes
+// nothing the second time.
+func recoverRuns(ctx context.Context, db *sql.DB) error {
+	return inTx(ctx, db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL WHERE attempts < ?
+			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
+		if err != nil {
+			return fmt.Errorf("requeue events: %w", err)
+		}
+		_, err = tx.ExecContext(ctx,
+			"UPDATE runs SET ended_at = ?, error = 'interrupted' WHERE ended_at IS NULL", nowMs())
+		if err != nil {
+			return fmt.Errorf("end open runs: %w", err)
+		}
+		return nil
+	})
+}
+
+// Bots returns every bot, oldest first.
+func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, name, persona, model, effort FROM bots ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("list bots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var bots []Bot
+	for rows.Next() {
+		var b Bot
+		if err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort); err != nil {
+			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		bots = append(bots, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list bots: %w", err)
+	}
+	return bots, nil
+}
+
+// AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
+func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events
+		(bot_id, source, source_id, payload, created_at)
+		VALUES (?, 'chat', ?, json_object('text', ?), ?)`, botID, id, text, nowMs())
+	if err != nil {
+		return fmt.Errorf("add message: %w", err)
+	}
+	return nil
+}
+
+// Claim starts a run over every pending event of the bot. It returns a zero Claim when none is
+// pending.
+func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
+	var c Claim
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text' FROM events
+			WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
+		if err != nil {
+			return fmt.Errorf("list pending: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		var events []Event
+		for rows.Next() {
+			var e Event
+			if err := rows.Scan(&e.ID, &e.Text); err != nil {
+				return fmt.Errorf("scan event: %w", err)
+			}
+			events = append(events, e)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list pending: %w", err)
+		}
+		_ = rows.Close()
+		if len(events) == 0 {
+			return nil
+		}
+		res, err := tx.ExecContext(ctx,
+			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, nowMs())
+		if err != nil {
+			return fmt.Errorf("start run: %w", err)
+		}
+		runID, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("start run: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = ?, attempts = attempts + 1
+			WHERE bot_id = ? AND run_id IS NULL`, runID, botID)
+		if err != nil {
+			return fmt.Errorf("take events: %w", err)
+		}
+		c = Claim{RunID: runID, Events: events}
+		return nil
+	})
+	return c, err
+}
+
+// Commit ends the run with its reply: the outbox row and the run's end in one transaction.
+func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m Meta) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		if err := endRun(ctx, tx, runID, nil); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO outbox
+			(bot_id, run_id, prompt, reply, meta, created_at)
+			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?
+			FROM runs WHERE id = ?`,
+			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)
+		if err != nil {
+			return fmt.Errorf("store reply: %w", err)
+		}
+		return nil
+	})
+}
+
+// Fail ends the run with reason; its events read as failed and are never retried.
+func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		return endRun(ctx, tx, runID, &reason)
+	})
+}
+
+// Chat returns the bot's last limit messages and its open run.
+func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
+	var c Chat
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		// Messages sort by event id. A reply takes the id of the last event of its run, so it sorts
+		// right after what it answered and before any message sent while the run worked.
+		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at FROM (
+			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
+			       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
+			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
+			       r.error AS error, e.created_at AS at, e.id AS seq
+			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
+			UNION ALL
+			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at,
+			       (SELECT max(id) FROM events WHERE run_id = o.run_id)
+			FROM outbox o WHERE o.bot_id = ?
+			ORDER BY seq DESC, from_bot DESC LIMIT ?
+		) ORDER BY seq, from_bot`, botID, botID, limit)
+		if err != nil {
+			return fmt.Errorf("list messages: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var m Message
+			var runErr sql.NullString
+			var at int64
+			if err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at); err != nil {
+				return fmt.Errorf("scan message: %w", err)
+			}
+			m.Error = runErr.String
+			m.At = time.UnixMilli(at)
+			c.Messages = append(c.Messages, m)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list messages: %w", err)
+		}
+		_ = rows.Close()
+		err = tx.QueryRowContext(ctx,
+			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL", botID).Scan(&c.OpenRun)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("find open run: %w", err)
+		}
+		return nil
+	})
+	return c, err
+}
+
+// apply runs one migration unless user_version already covers it. The version is read inside the
+// transaction, so two processes opening a fresh file apply it once.
+func apply(ctx context.Context, db *sql.DB, version int, body string) error {
+	return inTx(ctx, db, func(tx *sql.Tx) error {
+		var current int
+		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+			return fmt.Errorf("read user_version: %w", err)
+		}
+		if current >= version {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, body); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "PRAGMA user_version = "+strconv.Itoa(version))
+		return err
+	})
+}
+
+// endRun ends an open run, failed with reason when it is not nil.
+func endRun(ctx context.Context, tx *sql.Tx, runID int64, reason *string) error {
+	res, err := tx.ExecContext(ctx,
+		"UPDATE runs SET ended_at = ?, error = ? WHERE id = ? AND ended_at IS NULL",
+		nowMs(), reason, runID)
+	if err != nil {
+		return fmt.Errorf("end run: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("end run: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("run %d: %w", runID, ErrRunEnded)
+	}
+	return nil
+}
+
+func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func nowMs() int64 { return time.Now().UnixMilli() }

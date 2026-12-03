@@ -1,0 +1,269 @@
+// Package fakeapi is a scripted Anthropic API for tests. The real engine and claude talk to it, so
+// a test drives everything but the model.
+//
+//	api := fakeapi.New(t)
+//	api.Queue(fakeapi.Reply{Text: "Hi."})   // the next model call streams "Hi."
+//	cmd.Env = append(cmd.Env, api.Env()...) // point reefd (and so claude) at it
+//	…
+//	api.Prompts()                           // []string{"hello"}: what each model call was asked
+//
+// Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the next queued
+// reply. Every request is recorded. Any other request (Env also proxies claude's off-host calls
+// here), or a model call with nothing queued, fails the test and gets a 403 with an Anthropic error
+// body. The 403 is deliberate: claude retries 400, 422, 5xx and 401, which would drain the queue,
+// but not 403, and its message reaches the error text. A reply still queued when the test ends
+// fails it too.
+package fakeapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+const _firstDelta = 2 // index of the first content_block_delta among a reply's events
+
+// Reply is what one model call gets.
+type Reply struct {
+	// Text is streamed back as several text deltas, then the message ends.
+	Text string
+	// Pause, when set, holds the stream after the first delta until it is closed or the client goes
+	// away. Close it to let the reply finish; leave it open for a reply the test stops or cuts off.
+	Pause <-chan struct{}
+	// Fail, when set, ends the stream with an API error event after the first delta (and after
+	// Pause), so a run fails with part of its reply streamed. claude retries such a request once
+	// more: queue the reply that retry gets.
+	Fail bool
+	// Status, when set, answers with this HTTP status and an Anthropic error body instead. Mind
+	// claude's retries: 400, 422, 5xx and 401 are retried and would find the queue empty; 403 is not.
+	Status int
+}
+
+// Server is a running fake API.
+type Server struct {
+	t    testing.TB
+	srv  *httptest.Server
+	dir  string // CLAUDE_CONFIG_DIR
+	done chan struct{}
+
+	mu    sync.Mutex
+	queue []Reply
+	log   []request
+}
+
+type request struct {
+	method string
+	path   string
+	body   []byte
+}
+
+type message struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+// New starts a fake API that lives until the test ends.
+func New(t testing.TB) *Server {
+	s := &Server{t: t, dir: t.TempDir(), done: make(chan struct{})}
+	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(func() {
+		close(s.done)
+		s.srv.Close()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(s.queue) > 0 {
+			t.Errorf("fakeapi: %d replies never requested", len(s.queue))
+		}
+	})
+	return s
+}
+
+// Env is what to add to reefd's environment so its engines' claude uses this fake.
+func (s *Server) Env() []string {
+	return []string{
+		"ANTHROPIC_BASE_URL=" + s.srv.URL,
+		"CLAUDE_CONFIG_DIR=" + s.dir,
+		"ANTHROPIC_API_KEY=sk-ant-fake",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+		"HTTPS_PROXY=" + s.srv.URL,
+		"HTTP_PROXY=" + s.srv.URL,
+		"NO_PROXY=127.0.0.1",
+	}
+}
+
+// Queue adds replies for the next model calls, in order.
+func (s *Server) Queue(r ...Reply) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queue = append(s.queue, r...)
+}
+
+// Prompts returns the prompt of each model call so far, in order: the text of its last user message.
+func (s *Server) Prompts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var prompts []string
+	for _, r := range s.log {
+		if !isModelCall(r.method, r.path) {
+			continue
+		}
+		var req struct {
+			Messages []message `json:"messages"`
+		}
+		if err := json.Unmarshal(r.body, &req); err != nil {
+			s.t.Errorf("fakeapi: decode request body: %v", err)
+			continue
+		}
+		prompts = append(prompts, lastUserText(req.Messages))
+	}
+	return prompts
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		s.unexpected(w, "%s %s: read body: %v", r.Method, r.RequestURI, err)
+		return
+	}
+	s.mu.Lock()
+	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body})
+	var reply Reply
+	queued := len(s.queue) > 0
+	if queued && isModelCall(r.Method, r.URL.Path) {
+		reply, s.queue = s.queue[0], s.queue[1:]
+	}
+	s.mu.Unlock()
+
+	switch {
+	case !isModelCall(r.Method, r.URL.Path):
+		s.unexpected(w, "%s %s", r.Method, r.RequestURI)
+	case !queued:
+		s.unexpected(w, "%s %s: nothing queued", r.Method, r.RequestURI)
+	case reply.Status != 0:
+		writeError(w, reply.Status, fmt.Sprintf("scripted status %d", reply.Status))
+	default:
+		var req struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(body, &req) // an unreadable body only loses the echoed model
+		s.stream(w, r, reply, req.Model)
+	}
+}
+
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model string) {
+	events := []map[string]any{
+		{"type": "message_start", "message": map[string]any{
+			"id": "msg_fake", "type": "message", "role": "assistant", "model": model,
+			"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
+			"usage": map[string]any{"input_tokens": 1, "output_tokens": 1},
+		}},
+		{"type": "content_block_start", "index": 0,
+			"content_block": map[string]any{"type": "text", "text": ""}},
+	}
+	for _, c := range chunks(reply.Text) {
+		events = append(events, map[string]any{"type": "content_block_delta", "index": 0,
+			"delta": map[string]any{"type": "text_delta", "text": c}})
+	}
+	events = append(events,
+		map[string]any{"type": "content_block_stop", "index": 0},
+		map[string]any{"type": "message_delta",
+			"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+			"usage": map[string]any{"output_tokens": 1}},
+		map[string]any{"type": "message_stop"},
+	)
+
+	if reply.Fail {
+		events = append(events[:_firstDelta+1], map[string]any{"type": "error",
+			"error": map[string]any{"type": "permission_error", "message": "fakeapi: failed mid-stream"}})
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for i, e := range events {
+		if err := send(w, e); err != nil {
+			return
+		}
+		if i != _firstDelta || reply.Pause == nil {
+			continue
+		}
+		select {
+		case <-reply.Pause:
+		case <-r.Context().Done():
+			return
+		case <-s.done:
+			return
+		}
+	}
+}
+
+// unexpected fails the test (Errorf: the handler is not on the test's goroutine) and answers 403.
+func (s *Server) unexpected(w http.ResponseWriter, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	s.t.Errorf("fakeapi: unexpected %s", msg)
+	writeError(w, http.StatusForbidden, "unexpected "+msg)
+}
+
+func isModelCall(method, path string) bool {
+	return method == http.MethodPost && path == "/v1/messages"
+}
+
+// lastUserText is the text of the last user message; its content is a string or text blocks.
+func lastUserText(msgs []message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "user" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(msgs[i].Content, &text) == nil {
+			return text
+		}
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(msgs[i].Content, &blocks)
+		var texts []string
+		for _, b := range blocks {
+			if b.Type == "text" {
+				texts = append(texts, b.Text)
+			}
+		}
+		return strings.Join(texts, "\n")
+	}
+	return ""
+}
+
+// chunks splits text into at most three pieces, so a reply arrives as several deltas.
+func chunks(text string) []string {
+	rs := []rune(text)
+	size := max(1, (len(rs)+2)/3)
+	out := make([]string, 0, 3)
+	for len(rs) > size {
+		out = append(out, string(rs[:size]))
+		rs = rs[size:]
+	}
+	return append(out, string(rs))
+}
+
+func send(w http.ResponseWriter, event map[string]any) error {
+	data, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "event: %v\ndata: %s\n\n", event["type"], data); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type":  "error",
+		"error": map[string]any{"type": "permission_error", "message": "fakeapi: " + msg},
+	})
+}

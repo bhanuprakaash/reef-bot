@@ -1,0 +1,17 @@
+#!/bin/sh
+# Fails when this branch, since its merge-base with origin/main, touches a file that judges changes.
+# `make check` runs the copy on origin/main, so a branch can't weaken it. The owner changes and
+# merges these files by hand.
+set -eu
+guarded='.claude/settings.json scripts/check scripts/guard REVIEW.md'
+base=$(git merge-base HEAD origin/main)
+# shellcheck disable=SC2086
+touched=$( {
+	git diff --name-only "$base" -- $guarded
+	git ls-files --others --exclude-standard -- $guarded
+} | sort -u)
+if [ -n "$touched" ]; then
+	echo "guard: this branch changes files only the owner changes:"
+	echo "$touched"
+	exit 1
+fi

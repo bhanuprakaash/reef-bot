@@ -1,0 +1,11 @@
+node_modules/
+.dev/
+backend/cmd/reefd/ui/*
+!backend/cmd/reefd/ui/.gitkeep
+engine/dist/
+web/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+desktop/src-tauri/gen/
+e2e/test-results/
+e2e/playwright-report/

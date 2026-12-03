@@ -1,0 +1,234 @@
+// Command reefd is Reef Bot's backend: it opens a home, runs every bot's events and serves the app.
+//
+//	REEF_TOKEN=<hex> reefd [--home ~/.reef] [--port 0]
+//
+// It prints {"ready":true,"port":N} once serving, and exits when stdin closes (Tauri quit).
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"embed"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"reefbot/engine"
+	"reefbot/run"
+	"reefbot/store"
+)
+
+// _ui is the built web app; the Makefile copies web/dist here before building reefd. A committed
+// ui/.gitkeep lets a clean checkout compile.
+//
+//go:embed all:ui
+var _ui embed.FS
+
+const _cookie = "reef_session"
+
+// _env is what reefd passes on to engines and claude. The optional ones point claude somewhere
+// else than the real API; tests set them, the app doesn't.
+var (
+	_env         = []string{"PATH", "HOME", "USER"}
+	_envOptional = []string{
+		"ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+	}
+)
+
+func main() {
+	if err := serve(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, "reefd:", err)
+		os.Exit(1)
+	}
+}
+
+func serve(ctx context.Context) (err error) {
+	userHome, _ := os.UserHomeDir()
+	home := flag.String("home", filepath.Join(userHome, ".reef"), "the home folder")
+	port := flag.Int("port", 0, "the port to serve on (development only; 0 picks a free one)")
+	flag.Parse()
+	token := os.Getenv("REEF_TOKEN")
+	if token == "" {
+		return errors.New("REEF_TOKEN is required")
+	}
+
+	logs := filepath.Join(*home, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return fmt.Errorf("create logs: %w", err)
+	}
+	logFile, err := os.OpenFile(filepath.Join(logs, "reefd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open log: %w", err)
+	}
+	defer func() { _ = logFile.Close() }()
+	log := slog.New(slog.NewTextHandler(logFile, nil))
+	// The app's error page points the owner at this log, so why reefd stopped goes there too.
+	defer func() {
+		if err != nil {
+			log.Error("exit", "err", err)
+		}
+	}()
+
+	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	// The one goroutine not joined: a read on os.Stdin can't be cancelled; it ends with the process.
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		cancel()
+	}()
+
+	st, err := store.Open(ctx, *home) // lock, backup, migrate, recover
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	eng, err := engineConfig(*home, logFile)
+	if err != nil {
+		return err
+	}
+	w, err := run.New(ctx, st, eng, log)
+	if err != nil {
+		return err
+	}
+	ui, err := fs.Sub(_ui, "ui")
+	if err != nil {
+		return err
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	bound := ln.Addr().(*net.TCPAddr).Port
+	srv := &http.Server{
+		Handler:           guard(token, bound, w.Handler(), http.FileServerFS(ui)),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	fmt.Printf(`{"ready":true,"port":%d}`+"\n", bound)
+	log.Info("ready", "home", *home, "port", bound)
+
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			errs <- err
+			cancel()
+		}
+	})
+	wg.Go(func() {
+		// Returns once runs in progress have stopped. A failed store write ends reefd, so the next
+		// start recovers the run instead of the bot waiting behind it forever.
+		if err := w.Run(ctx); err != nil {
+			errs <- err
+			cancel()
+		}
+	})
+	<-ctx.Done()
+	shutdown, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	_ = srv.Shutdown(shutdown)
+	wg.Wait()
+	select {
+	case err := <-errs:
+		return err
+	default:
+		log.Info("stopped")
+		return nil
+	}
+}
+
+// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.
+func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
+	path := os.Getenv("REEF_ENGINE")
+	if path == "" {
+		self, err := os.Executable()
+		if err != nil {
+			return engine.Config{}, err
+		}
+		path = filepath.Join(filepath.Dir(self), "reef-engine")
+	}
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		return engine.Config{}, errors.New("claude not found on PATH")
+	}
+	dir := filepath.Join(home, "work")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return engine.Config{}, fmt.Errorf("create work dir: %w", err)
+	}
+	var env []string
+	for _, k := range append(_env, _envOptional...) {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return engine.Config{Path: path, Claude: claude, Dir: dir, Env: env, Stderr: stderr}, nil
+}
+
+// guard is the whole of auth, in order:
+//
+//	Host not 127.0.0.1:port or localhost:port -> 403 (DNS rebinding)
+//	a POST whose Origin host differs from Host -> 403
+//	GET /?token=T: constant-time compare; match -> cookie _cookie=T (HttpOnly, SameSite=Strict,
+//	  Path=/), 302 /; mismatch -> 401, no cookie
+//	/api/*: cookie must equal token, else 401
+//	anything else: ui
+func guard(token string, port int, api, ui http.Handler) http.Handler {
+	hosts := map[string]bool{
+		"127.0.0.1:" + strconv.Itoa(port): true,
+		"localhost:" + strconv.Itoa(port): true,
+	}
+	matches := func(s string) bool { return subtle.ConstantTimeCompare([]byte(s), []byte(token)) == 1 }
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hosts[r.Host] {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					http.Error(w, "forbidden origin", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		if r.URL.Path == "/" && r.URL.Query().Has("token") {
+			if !matches(r.URL.Query().Get("token")) {
+				http.Error(w, "wrong token", http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{
+				Name: _cookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+			})
+			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			c, err := r.Cookie(_cookie)
+			if err != nil || !matches(c.Value) {
+				http.Error(w, "sign in through the app", http.StatusUnauthorized)
+				return
+			}
+			api.ServeHTTP(w, r)
+			return
+		}
+		ui.ServeHTTP(w, r)
+	})
+}

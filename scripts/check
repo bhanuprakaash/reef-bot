@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The gate every change passes: `make check`, and the Stop hook (`scripts/check --hook`, hook JSON
+# on stdin). The stages live in the Makefile's `gate` target; this file only decides when to run
+# them and how to report.
+#
+# Hook mode: skips when the tree is unchanged since the last pass; on failure exits 2 with the
+# output's tail, which blocks the turn; after 3 failed rounds in a session lets the turn end and says
+# to stop and ask.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+if [ "${1:-}" != --hook ]; then
+	exec make -s gate
+fi
+
+session=$(jq -r '.session_id // "none"')
+git_dir=$(git rev-parse --git-dir)
+stamp="$git_dir/reef-check-pass"
+fails="$git_dir/reef-check-fails-$session"
+
+tree=$({
+	git rev-parse HEAD
+	git diff HEAD
+	git ls-files --others --exclude-standard -z | xargs -0 shasum 2>/dev/null
+} | shasum | cut -d' ' -f1)
+
+if [ "$(cat "$stamp" 2>/dev/null)" = "$tree" ]; then
+	exit 0
+fi
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+if make -s gate >"$out" 2>&1; then
+	echo "$tree" >"$stamp"
+	rm -f "$fails"
+	exit 0
+fi
+
+n=$(($(cat "$fails" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$fails"
+if [ "$n" -ge 3 ]; then
+	rm -f "$fails"
+	echo '{"systemMessage":"make check failed 3 times in a row. Stop and ask the owner."}'
+	exit 0
+fi
+{
+	echo "make check failed (round $n of 3). Fix it before ending the turn:"
+	tail -n 40 "$out"
+} >&2
+exit 2
