@@ -62,6 +62,26 @@
           }
         }
       }
+    },
+    {
+      "includes": ["web/src/modules/onboarding/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@/modules/**", "!@/modules/onboarding/**"],
+                    "message": "Modules never import from other modules; compose them in app/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
