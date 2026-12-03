@@ -29,12 +29,29 @@ users other than the owner.
   - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
     message to Go and asks Go for every `canUseTool` and hook decision.
   - Our tools live in Go as an MCP server over local HTTP (`mcpServers: { reef: { type: "http" } }`).
-  - Go spawns the engine and talks over stdin/stdout, one JSON message per line.
+  - Go spawns the engine and talks over stdin/stdout, one message per line.
   - Why: Go for the product (atoll's code and tests carry over); the SDK for Claude (the mock-up's
     behaviour was tested on it, and it has no Go version). Tested 2026-12-02: works end to end.
 - **The engine is a Bun binary** (`bun build --compile`, 87 MB). Codex, if added, gets its own engine.
 - **The engine is told where `claude` is** (`pathToClaudeCodeExecutable`): a compiled binary can't
   find the SDK's own.
+- **Go ↔ engine is JSON-RPC 2.0**, one message per line. One run per engine process.
+  - `run` (Go's request): the prompt, `RunOptions` (a typed subset of the SDK options we use; MCP
+    server configs stay raw JSON) and the hook matchers to wire. Answered when the run ends, with the
+    session id, result subtype, usage and cost.
+  - `sdk` (engine notification): each SDK message, raw. Go decodes only the types it uses.
+  - `canUseTool`, `hook` (engine requests): Go answers with the same id.
+  - `interrupt` (Go notification): the engine calls `q.interrupt()`.
+  - `connectors` (Go's request): `query()` up to init, then `mcpServerStatus()`; no tokens spent.
+    Configs carry sign-in headers: kept in memory, never logged.
+  - Why: replies replace separate `answer` and `run_end` messages; the options and connector probe
+    are what the mock-up passes to `query()`.
+- **Repo layout:** `backend/` (Go module `reefbot`, `cmd/reefd`), `engine/` (Bun), `web/` (Vite +
+  React), `desktop/` (Tauri), `e2e/` (Playwright). One root Makefile. Go 1.27.
+  - Why `go.mod` in `backend/`: atoll's root module picked up Go files in `web/node_modules`.
+- **Bun for every JS package**, Biome for their lint and format. One install, one lockfile format,
+  one fast tool for the 60 s `check`. Playwright still runs on Node under `bunx`. Replaces atoll's
+  pnpm, Prettier and ESLint.
 
 ## Storage
 
@@ -45,6 +62,9 @@ users other than the owner.
     `persona.md`, which made routines exist twice.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
     card changes in the same transaction as events and outbox.
+  - Driver `modernc.org/sqlite`: pure Go, so no cgo in the Tauri sidecar build.
+  - Migrations hand-rolled as in atoll: embedded `NNN_name.sql`, `PRAGMA user_version`, one
+    transaction each. A table arrives with the slice that needs it.
 - **Files:** memory, `progress/`, skills, job logs and worktrees. The bot reads and writes memory
   through its tools; a skill is a folder.
 
@@ -52,6 +72,9 @@ users other than the owner.
 
 - **Go structs are the contract; TypeScript types are generated from them** (`tygo`). A check fails
   when the generated file is stale.
+  - `backend/protocol` (engine messages) → `engine/src/protocol.gen.ts`; `backend/api` (HTTP and
+    SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
+  - tygo is a `go.mod` tool; `check` regenerates and fails on `git diff`.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
   #eng"), after three soft dots in the bot's colour. Live only.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them.
@@ -83,11 +106,19 @@ users other than the owner.
   `http://127.0.0.1:N/?token=…`; Go swaps the token for an HttpOnly cookie (SSE can't send headers).
 - **Engines run in their own process group, and abort `query()` when stdin closes.** Why, tested:
   killing only the engine left `claude` running and spending tokens.
+- **Stop is `interrupt`,** then stdin closed after 5 s, then the group killed after 2 s more. Why:
+  the mock-up's Stop and send card both interrupt; a kill is the fallback.
+- **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
+  for development and tests. `reefd` passes `ANTHROPIC_BASE_URL` and `CLAUDE_CONFIG_DIR` through to
+  the engine, so tests reach the fake API without product code knowing about fakes.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. A quit's cut-off
   runs retry on the next start; the Stop button's don't.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
   when Tauri's pipe closes.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
+- **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
+  proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
+  `make app`.
 - **Logs:** `~/.reef/logs/reefd.log`, with each engine's stderr.
 - **Open:** a retried run repeats tool side effects (the mock-up's retry gap).
 
@@ -116,18 +147,46 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   Anthropic API, driven over HTTP and SSE; a few Playwright flows per feature. Unit and property tests
   only for fiddly rules. Why: end-to-end tests are hard to fool.
 - **The model is faked at the API, scripted per test; no recordings.** Why: atoll's recordings broke
-  whenever a prompt changed. Fake Slack copies Claude's real connector.
+  whenever a prompt changed. Fake Slack copies Claude's real connector (captured in slice 4: names
+  and shapes only, no message text).
+  - `backend/internal/fakeapi`: an httptest server for `/v1/messages` (streaming), `/api/hello` and
+    the no-tools request. A test queues replies in order; every request is recorded; an unexpected
+    request fails the test.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
   no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.
-- **`check`, under 60 s**, run by a `Stop` hook kept in the owner's `~/.claude`. Flaky tests are fixed
-  or deleted with a reason, never skipped or retried. After 3 failed fix rounds, stop and ask.
+  - Line: ``- `chat.3` Reload keeps the history.`` Id `<feature>.<n>`, never reused. A retired line
+    stays, struck, with its reason: ``- `chat.2` ~~old text~~ Retired: replaced by `chat.5`.``
+  - A test claims an id by its name (`t.Run("chat.3 …")`, a Playwright title); several may claim one.
+  - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
+    or a retired number is reused. Model judgement stays out; it lives with the evals.
+- **`check`, under 60 s,** fail-fast, cheapest first: generated types stale, format, lint and vet,
+  typecheck, `scripts/behaviours`, the guard, then `go test -shuffle=on` (unit and Go end-to-end).
+  The engine binary is a Make prerequisite, rebuilt only when `engine/` changes. End-to-end tests use
+  the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
+  before the PR. Flaky tests are fixed or deleted with a reason, never skipped or retried.
+- **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
+  `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
+  pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds
+  in a session lets the turn end and says to stop and ask. Timeout 120 s. Replaces a hook kept in the
+  owner's `~/.claude`. Why: it travels with the code to every clone and worktree; the guard and
+  reviewer cover the risk of a branch weakening its own judge.
+  - `permissions.deny` blocks edits to `.claude/settings.json` and `scripts/check`.
+  - `scripts/guard`, run from `main` (`git show origin/main:scripts/guard | sh`), fails when the
+    branch, since its merge-base with `origin/main`, touches `.claude/settings.json`, `scripts/check`,
+    `scripts/guard` or `REVIEW.md`. The owner makes and merges such changes by hand.
 - **Verify skills next to their package** (`backend/.claude/skills/verify/`). Claude finds one once it
-  touches a file in that folder.
+  touches a file in that folder. The backend's uses the real model (Haiku) on a temp home: a message
+  streams back, history survives a restart, Stop works.
 - **One reviewer before the PR** (`.claude/agents/reviewer.md`), reading `REVIEW.md` from `main` so a
-  change can't edit what judges it.
+  change can't edit what judges it. First rules: each new or changed behaviour id has a test that
+  fails without the change; no skipped, retried or weakened tests; changed decisions updated here;
+  glossary words; nothing speculative; no hand edits to `.gen` files; nothing from `~/.reef`; a PR
+  changing hooks, `check`, the guard or `REVIEW.md` says why, and the reviewer flags it to the owner.
+- **No testing doc yet:** an example test and the fake API's doc comment teach it, and `CLAUDE.md`
+  points at them. Write `docs/testing.md` only if agents keep getting it wrong.
 - **A miss seen in two or more PRs becomes a check or a `REVIEW.md` rule**, with the owner's approval.
 - **No CI yet.** Get `check` stable locally, then run it in one CI job. Why: atoll's CI went 39 of 60
   runs red and stopped meaning anything.
