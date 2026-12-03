@@ -13,3 +13,38 @@ add a term there when it settles.
 - Nothing in `docs/` is fixed: change it when a better idea beats it.
 - PRs target `main`.
 - `~/.reef` holds the owner's email, Slack and memory: never commit it, never send it off this Mac.
+
+## Rules
+
+- Go follows `docs/go-style.md`; the web follows `docs/react-style.md`.
+- Branches `<type>/<slug>` (`feat`, `fix`, `chore`, `docs`, `test`, `build`). Conventional commits:
+  one-line subject, no ticket ids in it, no AI attribution anywhere.
+- Each PR has a Proof section: per acceptance line, the command and what it showed.
+- Comments only for a constraint the code can't show.
+- Behaviours: each feature's `behaviours.md` lists what its tests must show (format in
+  `docs/design.md`, Verification). A test claims an id by its name; `scripts/behaviours` checks.
+  Never skip, retry or weaken a test to get green.
+- `make check` is the gate (also the Stop hook); `make gen` after changing `backend/protocol` or
+  `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
+
+## Definition of done
+
+- `make check` passes; for a UI change `make e2e-ui` passes too.
+- Every acceptance line of the issue is proved by running the real thing and ticked in the issue
+  (`gh issue edit <n> --body`). A line you couldn't prove stays unticked with a short note; a line
+  only the owner can check goes under "Only you can check" with exact steps.
+- Design changes are in `docs/design.md` in the same PR.
+- Anything made for testing (servers, temp homes, scratch files, branches) is removed.
+
+## Slice verification
+
+A slice (an issue labelled `slice`) closes after one pass on Opus, recorded in one comment on it:
+
+1. Re-run every acceptance line of every sub-issue against `main` with the real thing and the fake
+   API; run the real-model verify skill once.
+2. `interrogate` the slice's diff: standards, spec against `docs/design.md`, correctness, design.
+3. `blast-radius` on what the slice changed that earlier slices use; prove the fact it's safe
+   because of by running code.
+4. Gremlins (`go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.5.1 unleash <pkg>`) on the
+   changed packages; each surviving mutant is a finding.
+5. Each finding becomes a ticket or a written reason to skip it.

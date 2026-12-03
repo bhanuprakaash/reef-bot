@@ -1,0 +1,5 @@
+{
+  "name": "desktop",
+  "private": true,
+  "type": "module"
+}
