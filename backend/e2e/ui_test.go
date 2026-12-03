@@ -35,15 +35,20 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "This goes on and on", Pause: make(chan struct{})}}
 		}},
 		{"bots.1", nil},
+		{"bots.3", nil},
+		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
+		{"bots.6", nil},
 		{"bots.8", nil},
 		{"bots.9", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Ada here."}, {Text: "Reef here."}}
 		}},
 		{"bots.10", nil},
+		{"bots.11", nil},
 		{"bots.13", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
 		}},
 		{"bots.15", nil},
+		{"bots.16", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
