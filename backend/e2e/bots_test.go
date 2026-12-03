@@ -17,6 +17,23 @@ import (
 func TestBots(t *testing.T) {
 	t.Parallel()
 
+	t.Run("bots.1 the owner's name survives a restart", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		fake := fakeapi.New(t)
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r.quit(t)
+
+		var owner api.Owner
+		decode(t, start(t, home, fake).get(t, "/api/owner"), &owner)
+		if owner.Name != "Sam" {
+			t.Fatalf("owner after the restart %+v", owner)
+		}
+	})
+
 	t.Run("bots.4 create with a name makes a bot that answers, with no name it makes nothing", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
