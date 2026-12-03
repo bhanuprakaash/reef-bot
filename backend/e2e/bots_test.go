@@ -1,11 +1,14 @@
 package e2e
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -220,6 +223,43 @@ func TestBots(t *testing.T) {
 			t.Fatalf("replies %s", got)
 		}
 	})
+
+	t.Run("bots.13 a reply to a bot that is not open updates the list stream", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "All done.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		list := r.watchBots(t)
+		if got := names(list.until(t, "the first list", func([]api.Bot) bool { return true })); got != "Reef" {
+			t.Fatalf("first list %s", got)
+		}
+
+		a := r.as(r.create(t, "A"))
+		a.send(t, "m1", "hello")
+		scout := func(bots []api.Bot) api.Bot {
+			for _, b := range bots {
+				if b.Name == "A" {
+					return b
+				}
+			}
+			return api.Bot{}
+		}
+		got := scout(list.until(t, "A running with its message", func(bots []api.Bot) bool {
+			return scout(bots).Running && scout(bots).Preview == "hello"
+		}))
+		if got.Preview != "hello" || !got.Running {
+			t.Fatalf("A while it works: %+v", got)
+		}
+
+		close(release)
+		got = scout(list.until(t, "A done with the reply", func(bots []api.Bot) bool {
+			return !scout(bots).Running && scout(bots).Preview == "All done."
+		}))
+		if got.Preview != "All done." || got.Running {
+			t.Fatalf("A after the reply: %+v", got)
+		}
+	})
 }
 
 // as is r talking about another bot: send, stop, watch and get use its id.
@@ -263,4 +303,68 @@ func names(bots []api.Bot) string {
 		ns = append(ns, b.Name)
 	}
 	return strings.Join(ns, ",")
+}
+
+// watchBots opens the list stream; the connection closes with the test.
+func (r *reefd) watchBots(t *testing.T) *listFeed {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.url+"/api/bots/stream", nil)
+	res, err := r.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("list stream: %d", res.StatusCode)
+	}
+	lists := make(chan []api.Bot)
+	go func() {
+		defer func() { _ = res.Body.Close() }()
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var bots []api.Bot
+			if err := json.Unmarshal([]byte(data), &bots); err != nil {
+				t.Errorf("bots %s: %v", data, err)
+				return
+			}
+			select {
+			case lists <- bots:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return &listFeed{lists: lists}
+}
+
+// listFeed is a client's view of the list stream: the last list.
+type listFeed struct {
+	lists <-chan []api.Bot
+	last  []api.Bot
+}
+
+// until reads lists until ok holds for the current one, failing after 30 s with what and the last
+// list.
+func (f *listFeed) until(t *testing.T, what string, ok func([]api.Bot) bool) []api.Bot {
+	t.Helper()
+	if f.last != nil && ok(f.last) {
+		return f.last
+	}
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case bots := <-f.lists:
+			f.last = bots
+			if ok(bots) {
+				return bots
+			}
+		case <-timeout:
+			t.Fatalf("waited 30 s for %s; last list %+v", what, f.last)
+		}
+	}
 }
