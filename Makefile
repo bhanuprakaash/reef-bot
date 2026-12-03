@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test app
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev e2e-ui app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -40,6 +40,8 @@ lint: node_modules
 
 typecheck: node_modules
 	cd engine && ../$(BIN)/tsc -p .
+	cd web && ../$(BIN)/tsc -p .
+	cd e2e && ../$(BIN)/tsc -p .
 
 behaviours:
 	@scripts/behaviours
@@ -58,11 +60,40 @@ $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 test: $(ENGINE)
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...
 
+UI = backend/cmd/reefd/ui/index.html
+
+ui: $(UI)
+
+# Rebuilt only when web/ changes. reefd embeds backend/cmd/reefd/ui.
+$(UI): node_modules $(shell find web -path web/node_modules -prune -o -path web/dist -prune -o -type f -print)
+	cd web && bun x vite build
+	rsync -a --delete --exclude .gitkeep web/dist/ backend/cmd/reefd/ui/
+
+# Real model, the owner's claude. reefd runs while its stdin is open; Ctrl-C stops it, then the
+# trap stops Vite.
+dev: $(ENGINE)
+	@mkdir -p .dev/home
+	cd backend && go build -o ../.dev/reefd ./cmd/reefd
+	@token=$$(openssl rand -hex 16); \
+	(cd web && exec bun x --bun vite) & vite=$$!; \
+	trap 'kill $$vite' EXIT; \
+	echo "Open http://localhost:5173/?token=$$token"; \
+	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
+
+CHROMIUM = e2e/node_modules/.chromium
+
+$(CHROMIUM): node_modules e2e/package.json
+	cd e2e && bun x playwright install chromium
+	@touch $@
+
+e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags ui -count=1 -run TestUI ./e2e
+
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')
 BINARIES = desktop/src-tauri/binaries
 
-app: $(ENGINE)
+app: $(UI) $(ENGINE)
 	mkdir -p $(BINARIES)
 	cd backend && go build -o ../$(BINARIES)/reefd-$(TRIPLE) ./cmd/reefd
 	cp $(ENGINE) $(BINARIES)/reef-engine-$(TRIPLE)

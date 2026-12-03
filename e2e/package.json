@@ -1,5 +1,9 @@
 {
   "name": "e2e",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11"
+  }
 }
