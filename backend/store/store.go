@@ -527,7 +527,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		       COALESCE(l.at, b.created_at)
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
-		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id`, id, id)
+		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("list bots: %w", err)
 	}
