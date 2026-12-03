@@ -94,10 +94,10 @@ users other than the owner.
   Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
   needed a slow-client policy and a client state machine that matched the server's.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
-  #eng"), after three soft dots in the bot's colour. Live only. Slice 1 has no tools, so only the
+  #eng"), after three soft dots in the bot's colour. Live only. Until a bot has tools, only the
   dots show.
-- **Slice 1's system prompt is the bot's persona only.** The core prompt arrives with slice 2's
-  prompt work: its tool and memory sections would point at tools a slice 1 run lacks.
+- **Until a bot has tools, its system prompt is its persona only.** The core prompt arrives with
+  the first tools: its tool and memory sections would point at tools a run doesn't have yet.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them.
 
 ## Connections
