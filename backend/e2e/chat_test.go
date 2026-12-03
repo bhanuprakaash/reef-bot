@@ -148,18 +148,19 @@ func TestMessage(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		release := make(chan struct{})
-		fake.Queue(fakeapi.Reply{Text: "Noted.", Pause: release})
+		fake.Queue(fakeapi.Reply{Text: "Busy.", Pause: release}, fakeapi.Reply{Text: "Noted."})
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
+		r.send(t, "m1", "first")
+		feed.until(t, "the first run streams", streaming) // holds m2's run back
 
-		r.send(t, "m1", "remember the milk")
-		got := feed.until(t, "the message shows", func(s api.Snapshot) bool { return len(s.Messages) == 1 })
-		if m := got.Messages[0]; m.ID != "m1" || m.Text != "remember the milk" ||
-			(m.Status != api.StatusPending && m.Status != api.StatusRunning) {
-			t.Fatalf("message %+v", m)
+		r.send(t, "m2", "remember the milk")
+		got := feed.until(t, "the message shows", func(s api.Snapshot) bool { return len(s.Messages) == 2 })
+		if m := got.Messages[1]; m.ID != "m2" || m.Text != "remember the milk" || m.Status != api.StatusPending {
+			t.Fatalf("message %+v, want m2 pending", m)
 		}
 		close(release)
-		feed.until(t, "the run commits", committed(2))
+		feed.until(t, "both runs commit", committed(4))
 	})
 
 	t.Run("chat.6 the same message id twice is one message and one run", func(t *testing.T) {
@@ -394,11 +395,9 @@ func TestStop(t *testing.T) {
 		fake.Queue(fakeapi.Reply{Text: "Cut", Pause: make(chan struct{})})
 		home := t.TempDir()
 		r := start(t, home, fake)
-		feed := r.watch(t)
 		r.send(t, "m1", "first")
-		r.stop(t, feed.until(t, "the reply streams", streaming).Running.RunID)
-		feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
-		r.quit(t)
+		r.stop(t, r.watch(t).until(t, "the reply streams", streaming).Running.RunID)
+		r.kill(t) // a crash right after Stop, while the engine may still be stopping
 
 		fake.Queue(fakeapi.Reply{Text: "Second."})
 		r = start(t, home, fake)

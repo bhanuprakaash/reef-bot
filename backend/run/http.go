@@ -60,11 +60,14 @@ func (wk *Worker) stop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
 		return
 	}
-	if err := wk.Stop(botID(r), req.RunID); err != nil {
+	switch err := wk.Stop(r.Context(), botID(r), req.RunID); {
+	case errors.Is(err, ErrNoBot):
 		writeError(w, http.StatusNotFound, err)
-		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // stream writes Watch's frames as SSE: `event: <name>\ndata: <json>\n\n`, ": ping\n\n" for the zero
