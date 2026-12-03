@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -57,3 +57,13 @@ $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 
 test: $(ENGINE)
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...
+
+# The sidecars are named for the host triple; Tauri strips it in the bundle.
+TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')
+BINARIES = desktop/src-tauri/binaries
+
+app: $(ENGINE)
+	mkdir -p $(BINARIES)
+	cd backend && go build -o ../$(BINARIES)/reefd-$(TRIPLE) ./cmd/reefd
+	cp $(ENGINE) $(BINARIES)/reef-engine-$(TRIPLE)
+	cd desktop && bunx tauri build --bundles app

@@ -1,5 +1,8 @@
 {
   "name": "desktop",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
 }

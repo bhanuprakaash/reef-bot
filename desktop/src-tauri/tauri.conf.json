@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Reef Bot",
+  "version": "0.1.0",
+  "identifier": "dev.reefbot.app",
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "externalBin": ["binaries/reefd", "binaries/reef-engine"],
+    "macOS": { "signingIdentity": "-" }
+  }
+}
