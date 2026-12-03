@@ -27,6 +27,17 @@ add a term there when it settles.
 - `make check` is the gate (also the Stop hook); `make gen` after changing `backend/protocol` or
   `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
 
+## Testing
+
+- End to end first: the real reefd, engine and `claude` against a temp home and the fake API
+  (`backend/internal/fakeapi`; its doc comment is the guide). Example: `backend/engine/engine_test.go`.
+- A test scripts the model with `fakeapi.Reply` (text, a pause, or an error status), never the
+  owner's `claude` login: the fake's `Env()` gives `claude` a dummy key and blocks off-host calls.
+- Tests fail, never skip, when `claude` or the engine binary is missing. `make test` builds the
+  engine and sets `REEF_ENGINE`.
+- To prove a process is gone, scope the check to this test (a unique path in its command line)
+  and first show the check finds it while it runs.
+
 ## Definition of done
 
 - `make check` passes; for a UI change `make e2e-ui` passes too.
