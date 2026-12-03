@@ -22,8 +22,13 @@ func TestUI(t *testing.T) {
 		{"chat.8", func(r *reefd) fakeapi.Reply {
 			// Held long enough for the browser to see part of the reply, then let go.
 			release := make(chan struct{})
+			feed := r.watch(t)
 			go func() {
-				r.watch(t).until(t, "the reply streams", streaming)
+				for v := range feed.views {
+					if streaming(v) {
+						break
+					}
+				}
 				time.Sleep(2 * time.Second)
 				close(release)
 			}()
