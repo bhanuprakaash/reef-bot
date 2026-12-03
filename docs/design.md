@@ -214,10 +214,16 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   touches a file in that folder. The backend's uses the real model (Haiku) on a temp home: a message
   streams back, history survives a restart, Stop works.
 - **One reviewer before the PR** (`.claude/agents/reviewer.md`), reading `REVIEW.md` from `main` so a
-  change can't edit what judges it. First rules: each new or changed behaviour id has a test that
-  fails without the change; no skipped, retried or weakened tests; changed decisions updated here;
-  glossary words; nothing speculative; no hand edits to `.gen` files; nothing from `~/.reef`; a PR
-  changing hooks, `check`, the guard or `REVIEW.md` says why, and the reviewer flags it to the owner.
+  change can't edit what judges it. `REVIEW.md` follows Claude Code Review's format
+  (code.claude.com/docs/en/code-review-customize): "What Important means here", a cap of five
+  Nits, "Do not report" for what `check` already fails on, and "Always check". Each finding is
+  tagged 🔴 Important, 🟡 Nit or 🟣 Pre-existing. Replaces a flat list of 8 rules with untagged
+  findings. Why: one file then serves our reviewer and the managed GitHub review if it is turned on,
+  and the owner sees at a glance what blocks a merge. Important covers: a behaviour id without a test
+  that fails without the change; skipped, retried or weakened tests; a changed decision not updated
+  here; bugs (races, leaked processes, dropped errors, unrecoverable store state); anything from
+  `~/.reef`; anything speculative; a change to hooks, `check`, the guard or `REVIEW.md`, which the
+  reviewer flags to the owner. Glossary words and style are Nit at most.
 - **No testing doc yet:** an example test and the fake API's doc comment teach it, and `CLAUDE.md`
   points at them. Write `docs/testing.md` only if agents keep getting it wrong.
 - **A miss seen in two or more PRs becomes a check or a `REVIEW.md` rule**, with the owner's approval.
