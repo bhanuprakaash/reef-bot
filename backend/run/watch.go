@@ -26,9 +26,9 @@ type Frame struct {
 // Each watcher pulls the latest state when woken, so a slow one gets fewer, larger frames instead of
 // a queue, and one that reconnects gets the reply so far in its first snapshot.
 func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error) error {
-	b, ok := wk.bots[botID]
-	if !ok {
-		return ErrNoBot
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
 	}
 	ch := make(chan struct{}, 1)
 	ch <- struct{}{} // the first pass sends the snapshot
@@ -50,6 +50,8 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-b.gone:
+			return nil
 		case <-ping.C:
 			if err := emit(Frame{}); err != nil {
 				return err
@@ -63,7 +65,7 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		b.mu.Unlock()
 		if version != seen {
 			// version is read before the store, so a change after this read bumps it again: no gap.
-			c, err := wk.store.Chat(ctx, b.ID, _history)
+			c, err := wk.store.Chat(ctx, b.id, _history)
 			if err != nil {
 				return err
 			}

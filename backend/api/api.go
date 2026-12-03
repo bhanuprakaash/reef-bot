@@ -2,7 +2,14 @@
 // generated from it.
 //
 //	GET  /?token=…                 swaps the launch token for the session cookie, 302 to /
-//	GET  /api/bots                 []Bot
+//	GET  /api/bots                 []Bot: pinned bots first in pin order, then the rest by latest
+//	                               activity, newest first
+//	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
+//	                               effort not in the lists
+//	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above; 404 for no such bot
+//	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
+//	GET  /api/owner                Owner, with an empty name until it is set
+//	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
 //	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 //	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
 //	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change and
@@ -34,7 +41,43 @@ const (
 
 // Bot is a bot as the sidebar lists it.
 type Bot struct {
-	ID   int64  `json:"id"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Persona      string `json:"persona"`
+	Model        string `json:"model"`  // sonnet, opus or haiku
+	Effort       string `json:"effort"` // low, medium or high
+	Look         string `json:"look"`
+	Colour       string `json:"colour"`
+	PinnedAt     *int64 `json:"pinnedAt"` // unix ms, null when not pinned
+	Preview      string `json:"preview"`  // the text of the latest chat line, "" when none
+	Running      bool   `json:"running"`
+	LastActivity int64  `json:"lastActivity"` // unix ms of the latest chat line, else of creation
+}
+
+// CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
+type CreateBot struct {
+	Name    string `json:"name"`
+	Persona string `json:"persona"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
+	Look    string `json:"look"`
+	Colour  string `json:"colour"`
+}
+
+// UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
+// unpins it.
+type UpdateBot struct {
+	Name    *string `json:"name,omitempty"`
+	Persona *string `json:"persona,omitempty"`
+	Model   *string `json:"model,omitempty"`
+	Effort  *string `json:"effort,omitempty"`
+	Look    *string `json:"look,omitempty"`
+	Colour  *string `json:"colour,omitempty"`
+	Pinned  *bool   `json:"pinned,omitempty"`
+}
+
+// Owner is the owner's name.
+type Owner struct {
 	Name string `json:"name"`
 }
 

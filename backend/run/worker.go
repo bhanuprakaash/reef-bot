@@ -9,21 +9,28 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
+	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/store"
 )
 
 var (
-	// ErrInvalid is returned by Send for an empty id or text.
-	ErrInvalid = errors.New("id and text are required")
+	// ErrInvalid is returned for a request that can't be done as asked; the error says why.
+	ErrInvalid = errors.New("invalid request")
 	// ErrNoBot is returned for a bot id that doesn't exist.
-	ErrNoBot = errors.New("no such bot")
+	ErrNoBot = store.ErrNoBot
 
 	// errStopped is the cause of a run the owner stopped; its text is the events' error.
 	errStopped = errors.New("stopped")
+	// errDeleted is the cause of a bot's goroutine and run cancelled by its deletion.
+	errDeleted = errors.New("deleted")
+
+	_models  = []string{"sonnet", "opus", "haiku"}
+	_efforts = []string{"low", "medium", "high"}
 )
 
 // Worker runs every bot's events.
@@ -31,13 +38,23 @@ type Worker struct {
 	store  *store.Store
 	engine engine.Config
 	log    *slog.Logger
-	bots   map[int64]*bot // fixed by New; read without a lock
+
+	mu    sync.Mutex // guards bots and ctx
+	bots  map[int64]*bot
+	ctx   context.Context // Run's, nil until it starts and again once it is done
+	abort context.CancelCauseFunc
+	wg    sync.WaitGroup // every bot's goroutine
 }
 
 // bot is one bot's live state. mu guards every field below it.
 type bot struct {
-	store.Bot
+	id   int64
 	wake chan struct{} // cap 1: a pending event may be waiting
+	gone chan struct{} // closed when the bot is deleted, which ends its watchers
+
+	// Set when its goroutine starts, under Worker.mu.
+	cancel context.CancelCauseFunc
+	done   chan struct{} // closed when the goroutine has returned
 
 	mu      sync.Mutex
 	runID   int64                   // the run in progress, 0 when none
@@ -56,44 +73,100 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, log *slog.Logg
 	}
 	wk := &Worker{store: st, engine: eng, log: log, bots: make(map[int64]*bot, len(bots))}
 	for _, b := range bots {
-		// Woken once at start, so events left pending by a previous reefd run.
-		wake := make(chan struct{}, 1)
-		wake <- struct{}{}
-		wk.bots[b.ID] = &bot{Bot: b, wake: wake, subs: map[chan struct{}]struct{}{}}
+		wk.bots[b.ID] = newBot(b.ID)
 	}
 	return wk, nil
 }
 
-// Run works every bot's events until ctx is done, then waits for runs in progress to stop.
-// A run cut off this way stays open in the store, so the next start runs it again.
-// A store write that fails ends Run with that error: reefd exits and the next Open recovers the run,
-// instead of the bot sitting behind a run that never ends.
+// Run works every bot's events, those made while it runs too, until ctx is done, then waits for
+// runs in progress to stop. A run cut off this way stays open in the store, so the next start runs
+// it again. A store write that fails ends Run with that error: reefd exits and the next Open
+// recovers the run, instead of the bot sitting behind a run that never ends.
 func (wk *Worker) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	var wg sync.WaitGroup
+	wk.mu.Lock()
+	wk.ctx, wk.abort = ctx, cancel
 	for _, b := range wk.bots {
-		wg.Go(func() {
-			if err := wk.work(ctx, b); err != nil {
-				cancel(fmt.Errorf("bot %d: %w", b.ID, err))
-			}
-		})
+		wk.start(b)
 	}
-	wg.Wait()
+	wk.mu.Unlock()
+
+	<-ctx.Done()
+	// From here no bot's goroutine is added, so Wait doesn't race an Add.
+	wk.mu.Lock()
+	wk.ctx = nil
+	wk.mu.Unlock()
+	wk.wg.Wait()
 	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
 }
 
+// CreateBot validates and stores a new bot and starts working it. ErrInvalid when the name is
+// blank or the model or effort is not in the lists.
+func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, error) {
+	if req.Model == "" {
+		req.Model = "sonnet"
+	}
+	if req.Effort == "" {
+		req.Effort = "medium"
+	}
+	if err := validate(&req.Name, &req.Model, &req.Effort); err != nil {
+		return store.Bot{}, err
+	}
+	b, err := wk.store.CreateBot(ctx, store.NewBot(req))
+	if err != nil {
+		return store.Bot{}, err
+	}
+	nb := newBot(b.ID)
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	wk.bots[b.ID] = nb
+	if wk.ctx != nil {
+		wk.start(nb)
+	}
+	return b, nil
+}
+
+// UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, ErrNoBot for no such bot.
+// A run in progress keeps the settings it started with; the next one uses the new ones.
+func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (store.Bot, error) {
+	if err := validate(req.Name, req.Model, req.Effort); err != nil {
+		return store.Bot{}, err
+	}
+	return wk.store.UpdateBot(ctx, id, store.BotPatch(req))
+}
+
+// DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
+// then removes it and its messages. The cancelled run writes nothing to the store.
+func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
+	wk.mu.Lock()
+	b, ok := wk.bots[id]
+	if !ok {
+		wk.mu.Unlock()
+		return ErrNoBot
+	}
+	delete(wk.bots, id)
+	close(b.gone)
+	cancel, done := b.cancel, b.done
+	wk.mu.Unlock()
+	if cancel != nil {
+		cancel(errDeleted)
+		<-done
+	}
+	return wk.store.DeleteBot(ctx, id)
+}
+
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.
 func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(text) == "" {
-		return ErrInvalid
+		return fmt.Errorf("%w: id and text are required", ErrInvalid)
 	}
-	b, ok := wk.bots[botID]
-	if !ok {
-		return ErrNoBot
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
 	}
 	if err := wk.store.AddMessage(ctx, botID, id, text); err != nil {
 		return err
@@ -110,9 +183,9 @@ func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error 
 // run is ended in the store before the engine is told, so a crash while the engine stops can't
 // bring the stopped message back.
 func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
-	b, ok := wk.bots[botID]
-	if !ok {
-		return ErrNoBot
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -135,7 +208,7 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 // sent during a run are claimed together by the next one.
 func (wk *Worker) work(ctx context.Context, b *bot) error {
 	for {
-		c, err := wk.store.Claim(ctx, b.ID)
+		c, err := wk.store.Claim(ctx, b.id)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -157,8 +230,8 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 }
 
 // run does one claimed run and ends it in the store: committed with the reply, or failed with why
-// ('stopped' for Stop). When ctx (reefd) is done and the owner didn't stop the run, it writes
-// nothing and leaves the run open. The error is a failed store write.
+// ('stopped' for Stop). When ctx (reefd, or the bot's deletion) is done and the owner didn't stop
+// the run, it writes nothing and leaves the run open. The error is a failed store write.
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -171,7 +244,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	prompt := strings.Join(texts, "\n\n")
 	res, err := engine.Run(runCtx, wk.engine, engine.Spec{
-		Prompt: prompt, SystemPrompt: b.Persona, Model: b.Model, Effort: b.Effort,
+		Prompt: prompt, SystemPrompt: c.Persona, Model: c.Model, Effort: c.Effort,
 	}, func(u engine.Update) { b.update(c.RunID, u) })
 
 	write := context.WithoutCancel(ctx)
@@ -181,7 +254,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	case ctx.Err() != nil:
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
-		wk.log.Warn("run failed", "bot", b.ID, "run", c.RunID, "err", err)
+		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.store.Fail(write, c.RunID, err.Error())
 	default:
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
@@ -191,6 +264,51 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// bot returns the bot with this id, or ErrNoBot.
+func (wk *Worker) bot(id int64) (*bot, error) {
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	b, ok := wk.bots[id]
+	if !ok {
+		return nil, ErrNoBot
+	}
+	return b, nil
+}
+
+// start runs the bot's goroutine, joined by wk.wg, until Run's ctx is done or the bot is deleted.
+// wk.mu is held and wk.ctx is set.
+func (wk *Worker) start(b *bot) {
+	ctx, cancel := context.WithCancelCause(wk.ctx)
+	b.cancel, b.done = cancel, make(chan struct{})
+	wk.wg.Go(func() {
+		defer close(b.done)
+		defer cancel(nil)
+		if err := wk.work(ctx, b); err != nil {
+			wk.abort(fmt.Errorf("bot %d: %w", b.id, err))
+		}
+	})
+}
+
+func newBot(id int64) *bot {
+	return &bot{
+		id: id, wake: make(chan struct{}, 1), gone: make(chan struct{}),
+		subs: map[chan struct{}]struct{}{},
+	}
+}
+
+// validate checks the fields that are set (not nil).
+func validate(name, model, effort *string) error {
+	switch {
+	case name != nil && strings.TrimSpace(*name) == "":
+		return fmt.Errorf("%w: name is blank", ErrInvalid)
+	case model != nil && !slices.Contains(_models, *model):
+		return fmt.Errorf("%w: model %q is not one of %v", ErrInvalid, *model, _models)
+	case effort != nil && !slices.Contains(_efforts, *effort):
+		return fmt.Errorf("%w: effort %q is not one of %v", ErrInvalid, *effort, _efforts)
+	}
+	return nil
 }
 
 // started records the run in progress and tells watchers.
