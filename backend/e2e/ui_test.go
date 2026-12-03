@@ -3,9 +3,14 @@
 package e2e
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -14,41 +19,41 @@ import (
 
 // TestUI runs each Playwright flow in e2e/ against its own reefd and fake API, scripted here, since
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
-// the tests whose title starts with the flow's id.
+// the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
+// REEF_RELEASE, once it has seen what it needs.
 func TestUI(t *testing.T) {
 	flows := []struct {
 		id    string
-		reply func(t *testing.T, r *reefd) fakeapi.Reply
+		reply func(release chan struct{}) fakeapi.Reply
 	}{
-		{"chat.8", func(t *testing.T, r *reefd) fakeapi.Reply {
-			// Held long enough for the browser to see part of the reply, then let go.
-			release := make(chan struct{})
-			feed := r.watch(t)
-			go func() {
-				for v := range feed.views {
-					if streaming(v) {
-						break
-					}
-				}
-				time.Sleep(2 * time.Second)
-				close(release)
-			}()
+		{"chat.8", func(release chan struct{}) fakeapi.Reply {
 			return fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release}
 		}},
-		{"chat.12", func(*testing.T, *reefd) fakeapi.Reply { return fakeapi.Reply{Text: "Kept."} }},
-		{"chat.15", func(*testing.T, *reefd) fakeapi.Reply {
+		{"chat.12", func(chan struct{}) fakeapi.Reply { return fakeapi.Reply{Text: "Kept."} }},
+		{"chat.15", func(chan struct{}) fakeapi.Reply {
 			return fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})}
 		}},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
+			release := make(chan struct{})
+			var once sync.Once
+			rel := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				once.Do(func() { close(release) })
+			}))
+			t.Cleanup(rel.Close)
 			fake := fakeapi.New(t)
 			r := start(t, t.TempDir(), fake)
-			fake.Queue(f.reply(t, r))
+			fake.Queue(f.reply(release))
 
-			cmd := exec.Command("bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ")
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ")
+			// A hung run is killed with its browsers.
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 			cmd.Dir = "../../e2e"
-			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token)
+			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)
