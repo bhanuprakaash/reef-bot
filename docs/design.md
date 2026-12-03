@@ -228,6 +228,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Owner only, Apple Silicon only.** Name Reef Bot, bundle id `dev.reefbot.app`, repo public.
 - **Ad-hoc signed, not notarized**; first open needs Open Anyway. Revisit with a Developer ID when
   friends use it.
+- **The bundle is signed with the JIT entitlements** (`allow-jit`,
+  `allow-unsigned-executable-memory`). Why, tested: under the hardened runtime the Bun engine dies at
+  start (`SharedArrayBuffer is not defined`) without them.
 - **`make release`** builds and publishes a GitHub release; Tauri's updater reads it. The owner clicks
   Install.
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.

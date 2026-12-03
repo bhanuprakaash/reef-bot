@@ -8,6 +8,6 @@
     "active": true,
     "targets": ["app"],
     "externalBin": ["binaries/reefd", "binaries/reef-engine"],
-    "macOS": { "signingIdentity": "-" }
+    "macOS": { "signingIdentity": "-", "entitlements": "entitlements.plist" }
   }
 }
