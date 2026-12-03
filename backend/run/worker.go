@@ -126,6 +126,12 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if req.Effort == "" {
 		req.Effort = "medium"
 	}
+	if req.Look == "" {
+		req.Look = "jellyfish"
+	}
+	if req.Colour == "" {
+		req.Colour = "orange"
+	}
 	if err := validate(&req.Name, &req.Model, &req.Effort); err != nil {
 		return store.Bot{}, err
 	}

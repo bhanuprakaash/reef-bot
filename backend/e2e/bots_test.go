@@ -37,6 +37,12 @@ func TestBots(t *testing.T) {
 		if got := names(r.bots(t)); got != "Scout,Reef" {
 			t.Fatalf("bots %s", got)
 		}
+		if scout.Look != "jellyfish" || scout.Colour != "orange" {
+			t.Fatalf("created look %q colour %q", scout.Look, scout.Colour)
+		}
+		if listed := r.bots(t)[0]; listed.Look != "jellyfish" || listed.Colour != "orange" {
+			t.Fatalf("listed look %q colour %q", listed.Look, listed.Colour)
+		}
 
 		b := r.as(scout.ID)
 		feed := b.watch(t)

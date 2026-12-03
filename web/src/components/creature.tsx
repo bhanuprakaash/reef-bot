@@ -46,8 +46,10 @@ export const colourVars: Record<BotColour, string> = {
   purple: "var(--color-bot-purple)",
   pink: "var(--color-bot-pink)",
 };
-export const colourOf = (look: CreatureLook, colour?: string): BotColour =>
-  colours.includes(colour as BotColour) ? (colour as BotColour) : kinds[look].colour;
+export const colourOf = (look: string, colour?: string): BotColour =>
+  colours.includes(colour as BotColour)
+    ? (colour as BotColour)
+    : kinds[looks.find((l) => l === look) ?? "jellyfish"].colour;
 
 // Below this size a creature turns toward the threads and keeps still; from it up it is the live
 // jelly that follows the pointer.
