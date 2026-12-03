@@ -12,7 +12,7 @@ export function BotPage({ bot }: { bot: Bot }) {
         <BotHeader bot={bot} open={drawer} onToggle={() => setDrawer(!drawer)} />
         <Chat key={bot.id} botId={bot.id} />
       </section>
-      {drawer && <BotDrawer bot={bot} />}
+      {drawer && <BotDrawer key={bot.id} bot={bot} />}
     </>
   );
 }

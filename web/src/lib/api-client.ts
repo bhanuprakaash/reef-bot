@@ -33,6 +33,14 @@ export async function createBot(req: CreateBot): Promise<Bot> {
   return (await request("POST", "/api/bots", req)).json();
 }
 
+export async function updateBot(botId: number, req: UpdateBot): Promise<Bot> {
+  return (await request("PATCH", `/api/bots/${botId}`, req)).json();
+}
+
+export async function deleteBot(botId: number): Promise<void> {
+  await request("DELETE", `/api/bots/${botId}`);
+}
+
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
   await request("POST", `/api/bots/${botId}/messages`, req);
 }
