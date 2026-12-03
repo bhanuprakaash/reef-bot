@@ -213,13 +213,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Verify skills next to their package** (`backend/.claude/skills/verify/`). Claude finds one once it
   touches a file in that folder. The backend's uses the real model (Haiku) on a temp home: a message
   streams back, history survives a restart, Stop works.
-- **One reviewer before the PR** (`.claude/agents/reviewer.md`), reading `REVIEW.md` from `main` so a
-  change can't edit what judges it. `REVIEW.md` follows Claude Code Review's format
-  (code.claude.com/docs/en/code-review-customize): "What Important means here", a cap of five
-  Nits, "Do not report" for what `check` already fails on, and "Always check". Each finding is
-  tagged 🔴 Important, 🟡 Nit or 🟣 Pre-existing. Replaces a flat list of 8 rules with untagged
-  findings. Why: one file then serves our reviewer and the managed GitHub review if it is turned on,
-  and the owner sees at a glance what blocks a merge. Important covers: a behaviour id without a test
+- **One reviewer before the PR** (`.claude/agents/reviewer.md`), run in the session as the review
+  gate, reading `REVIEW.md` from `main` so a change can't edit what judges it. Not the managed GitHub
+  Code Review; `REVIEW.md` only borrows its format (code.claude.com/docs/en/code-review-customize):
+  "What Important means here", a cap of five Nits, "Do not report" for what `check` already fails
+  on, and "Always check". Each finding is tagged 🔴 Important, 🟡 Nit or 🟣 Pre-existing. Replaces a
+  flat list of 8 rules with untagged findings. Why: the owner sees at a glance what blocks a merge,
+  and nits stop crowding out bugs. Important covers: a behaviour id without a test
   that fails without the change; skipped, retried or weakened tests; a changed decision not updated
   here; bugs (races, leaked processes, dropped errors, unrecoverable store state); anything from
   `~/.reef`; anything speculative; a change to hooks, `check`, the guard or `REVIEW.md`, which the

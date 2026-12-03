@@ -1,8 +1,7 @@
 # Review rules
 
-Read from `main`, never from the branch under review, so a branch can't change what judges it. Our
-reviewer (`.claude/agents/reviewer.md`) reads it, and so does Claude Code Review on GitHub if it is
-turned on. Tag each
+The review gate before each PR: the reviewer (`.claude/agents/reviewer.md`) reads this file from
+`main`, never from the branch under review, so a branch can't change what judges it. Tag each
 finding 🔴 Important, 🟡 Nit or 🟣 Pre-existing, and give its file and line and what to do.
 
 ## What Important means here
