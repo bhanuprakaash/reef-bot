@@ -38,7 +38,8 @@ lint: node_modules
 	cd backend && go vet ./... && go tool golangci-lint run ./...
 	$(BIN)/biome lint .
 
-typecheck:
+typecheck: node_modules
+	cd engine && ../$(BIN)/tsc -p .
 
 behaviours:
 	@scripts/behaviours
@@ -48,5 +49,11 @@ guard:
 	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
-test:
-	cd backend && go test -shuffle=on -timeout=60s ./...
+ENGINE = engine/dist/reef-engine
+
+# Rebuilt only when engine/ changes. The tests run the compiled binary, as the app does.
+$(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
+	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
+
+test: $(ENGINE)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...

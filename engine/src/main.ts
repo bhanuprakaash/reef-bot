@@ -1,0 +1,159 @@
+// The engine: one query() per process, relayed over JSON-RPC lines on stdin/stdout. It keeps no
+// state beyond the run in flight. stdout is the wire; logs go to stderr.
+import {
+  type HookCallbackMatcher,
+  type HookEvent,
+  type Options,
+  type PermissionResult,
+  type Query,
+  query,
+  type SDKResultMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  type CanUseToolParams,
+  type HookMatcher,
+  type HookParams,
+  type HookResult,
+  type Message,
+  MethodCanUseTool,
+  MethodHook,
+  MethodInterrupt,
+  MethodRun,
+  MethodSDK,
+  type RunParams,
+  type RunResult,
+  type SDKParams,
+  Version,
+} from "./protocol.gen";
+
+// Aborted when stdin closes: query() kills claude.
+const abort = new AbortController();
+// reefd's answers to our requests, by id. Ids start at 1.
+const waiting = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
+let nextId = 1;
+let q: Query | undefined;
+let running: Promise<void> | undefined;
+
+async function main(): Promise<void> {
+  for await (const line of lines(Bun.stdin.stream())) {
+    const m = JSON.parse(line) as Message;
+    if (m.method === MethodRun && m.id) running = run(m.id, m.params as RunParams);
+    else if (m.method === MethodInterrupt) void q?.interrupt();
+    else if (m.id && !m.method) settle(m);
+  }
+  abort.abort();
+  for (const w of waiting.values()) w.reject(new Error("stdin closed"));
+  waiting.clear();
+  await running;
+  process.exit(0);
+}
+
+// run answers `run` after the last `sdk` notification: with the result whenever one came, even if
+// the SDK throws afterwards (it does after an API error and after interrupt), else with an error.
+async function run(id: number, p: RunParams): Promise<void> {
+  let result: SDKResultMessage | undefined;
+  let failure: unknown;
+  try {
+    q = query({ prompt: p.prompt, options: options(p) });
+    for await (const msg of q) {
+      send({ jsonrpc: Version, method: MethodSDK, params: { message: msg } satisfies SDKParams });
+      if (msg.type === "result") result = msg;
+    }
+  } catch (e) {
+    failure = e;
+  }
+  const answer: Message = result
+    ? { jsonrpc: Version, id, result: toRunResult(result) }
+    : { jsonrpc: Version, id, error: { code: -32000, message: String(failure ?? "no result") } };
+  // Exit only once the answer is written: one run per process.
+  process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
+}
+
+// options are reefd's options as given, plus what only the engine can make: the abort signal and
+// callbacks that ask reefd.
+function options(p: RunParams): Options {
+  return {
+    ...(p.options as Options),
+    abortController: abort,
+    canUseTool: (toolName, input, { toolUseID }) =>
+      ask(MethodCanUseTool, {
+        toolName,
+        input,
+        toolUseID,
+      } satisfies CanUseToolParams) as Promise<PermissionResult>,
+    hooks: hooks(p.hooks ?? []),
+  };
+}
+
+// hooks wires each matcher to one callback that asks reefd.
+function hooks(ms: HookMatcher[]): Options["hooks"] {
+  const out: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {};
+  for (const m of ms) {
+    const event = m.event as HookEvent;
+    out[event] ??= [];
+    out[event].push({
+      matcher: m.matcher,
+      hooks: [
+        async (input, toolUseID) =>
+          (await ask(MethodHook, {
+            event: m.event,
+            matcher: m.matcher,
+            input,
+            toolUseID,
+          } satisfies HookParams)) as HookResult,
+      ],
+    });
+  }
+  return out;
+}
+
+// ask sends a request to reefd and waits for its answer's result.
+function ask(method: string, params: unknown): Promise<unknown> {
+  const id = nextId++;
+  const answer = new Promise<Message>((resolve, reject) => waiting.set(id, { resolve, reject }));
+  send({ jsonrpc: Version, id, method, params });
+  return answer.then((m) => {
+    if (m.error) throw new Error(m.error.message);
+    return m.result;
+  });
+}
+
+function settle(m: Message): void {
+  const w = waiting.get(m.id ?? 0);
+  waiting.delete(m.id ?? 0);
+  w?.resolve(m);
+}
+
+function toRunResult(r: SDKResultMessage): RunResult {
+  return {
+    sessionId: r.session_id,
+    subtype: r.subtype,
+    isError: r.is_error,
+    result: r.subtype === "success" ? r.result : "",
+    numTurns: r.num_turns,
+    durationMs: r.duration_ms,
+    totalCostUsd: r.total_cost_usd,
+    usage: r.usage,
+  };
+}
+
+function send(m: Message): void {
+  process.stdout.write(`${JSON.stringify(m)}\n`);
+}
+
+async function* lines(s: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buf = "";
+  for await (const chunk of s) {
+    buf += decoder.decode(chunk, { stream: true });
+    let i = buf.indexOf("\n");
+    while (i >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) yield line;
+      i = buf.indexOf("\n");
+    }
+  }
+}
+
+await main();
