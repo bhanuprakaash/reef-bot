@@ -185,7 +185,7 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 // guard is the whole of auth, in order:
 //
 //	Host not 127.0.0.1:port or localhost:port -> 403 (DNS rebinding)
-//	a POST whose Origin host differs from Host -> 403
+//	a request other than GET or HEAD whose Origin host differs from Host -> 403
 //	GET /?token=T: constant-time compare; match -> cookie _cookie=T (HttpOnly, SameSite=Strict,
 //	  Path=/), 302 /; mismatch -> 401, no cookie
 //	/api/*: cookie must equal token, else 401
@@ -201,7 +201,7 @@ func guard(token string, port int, api, ui http.Handler) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if o := r.Header.Get("Origin"); o != "" {
 				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
 					http.Error(w, "forbidden origin", http.StatusForbidden)
