@@ -69,7 +69,12 @@ users other than the owner.
   - Recovery at start-up ends each open run as `interrupted` and puts its events back to pending,
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
-    `persona.md`, which made routines exist twice.
+    `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
+    `look` and `colour` (atoll's creature names; the web owns their lists) and `pinned_at` (pin
+    order is pin time). The owner's name is the one `settings` row, `owner_name`.
+  - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
+    gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
+    delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
     card changes in the same transaction as events and outbox.
   - Driver `modernc.org/sqlite`: pure Go, so no cgo in the Tauri sidecar build.
@@ -93,11 +98,30 @@ users other than the owner.
   its first snapshot and keeps streaming; a stopped or failed run's partial reply is never stored.
   Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
   needed a slow-client policy and a client state machine that matched the server's.
+- **The sidebar is live through one stream, `GET /api/bots/stream`:** event `bots`, the whole bot
+  list (preview, running, last activity), sent first and after any change in any bot: a message
+  stored, a run starting or ending, a bot created, changed or deleted; not on reply text, which the
+  list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
+  Why: the owner talks to several bots at once; a stream is instant and sends nothing when idle.
+  Replaces atoll's 2 s poll, and the feed being per bot only.
+- **The server decides the sidebar's order** (the store's `Bots` query): pinned bots in pin order,
+  then the rest by last activity, newest first. The browser only filters by name.
+- **Bots are live in the worker:** a map under a mutex. Creating a bot starts its goroutine at once;
+  deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
+  effort, and the owner's name, in the transaction that claims it, so a change applies from the
+  next run and a run never mixes old and new settings. Replaces a bot list fixed at start-up.
+- **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
+  `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
   #eng"), after three soft dots in the bot's colour. Live only. Until a bot has tools, only the
   dots show.
-- **Until a bot has tools, its system prompt is its persona only.** The core prompt arrives with
-  the first tools: its tool and memory sections would point at tools a run doesn't have yet.
+- **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
+  role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
+  (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
+  the persona's too. `<memory>`, `<known>`, `[Now: …]` and recent chat join with sessions and
+  memory; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
+  hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
+  others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them.
 
 ## Connections
@@ -125,6 +149,8 @@ users other than the owner.
   database, recovers (running events back to pending, jobs to `interrupted`, answered cards to "may
   have been sent"), binds port 0, prints `{"ready":true,"port":N}`. Tauri opens
   `http://127.0.0.1:N/?token=…`; Go swaps the token for an HttpOnly cookie (SSE can't send headers).
+  Any request but GET and HEAD whose `Origin` isn't reefd's own gets 403. Replaces checking POST
+  only, now that PATCH, PUT and DELETE exist.
 - **Engines run in their own process group, and kill that group when stdin closes.** Why, tested:
   killing only the engine left `claude` running and spending tokens. Replaces aborting `query()` on
   stdin EOF, which took about 2 s: after a reefd crash, long enough for the restarted reefd to start
@@ -205,6 +231,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
     browser has seen what it checks, not after a fixed sleep.
+- **The prompt diff proves the prompt is the mock-up's:** `backend/run/testdata/mockup-request.json`
+  is the mock-up's model request for one owner, persona and message, captured once against a local
+  recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
+  fails on any difference not on its expected list; each expected gap names the slice that closes
+  it, and a gap that closes must leave the list. Only what `claude` writes from the machine, its
+  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored.
+  `go test -v -run TestPrompt ./e2e` prints the gaps.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
@@ -266,4 +299,4 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
-- **Database backup before each migration**, last 3 kept.
+- **Database backup before each migration**, last 3 kept. A fresh home has nothing to back up.
