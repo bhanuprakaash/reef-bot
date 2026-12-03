@@ -17,11 +17,14 @@ generated from it.
 	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
+	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
+	                               a message stored, a run starting or ending, a bot created,
+	                               updated or deleted; ": ping" every 15 s
 	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change and
 	                               `text` while a reply streams; ": ping" every 15 s
 
-A snapshot is the whole chat state, so a client replaces its state on each one; reconnecting is
-just a new snapshot.
+A snapshot is the whole chat state and a `bots` event is the whole list, so a client replaces its
+state on each one; reconnecting is just a new first event.
 */
 
 /**
@@ -32,6 +35,10 @@ export const EventSnapshot = "snapshot";
  * SSE event names.
  */
 export const EventText = "text";
+/**
+ * SSE event names.
+ */
+export const EventBots = "bots";
 /**
  * Message statuses. Only the owner's messages have one.
  */
