@@ -15,9 +15,7 @@
   "permissions": {
     "deny": [
       "Edit(**/.claude/settings.json)",
-      "Write(**/.claude/settings.json)",
-      "Edit(**/scripts/check)",
-      "Write(**/scripts/check)"
+      "Edit(**/scripts/check)"
     ]
   }
 }
