@@ -7,8 +7,9 @@ ticket needs it.
 ## Stack
 
 - Vite, React, TypeScript with `strict: true`. Bun for packages (one workspace at the repo root).
-- Slice 2 decides: Tailwind v4 (tokens in an `@theme` block, token classes, no hex values or
-  `dark:` variants), React Router and TanStack Query. Until then, plain CSS and React state.
+- Tailwind v4 (`@tailwindcss/vite`; tokens in an `@theme` block, token classes, no hex values or
+  `dark:` variants), React Router (the open bot is the URL) and TanStack Query (requests and
+  mutations). A stream is a plain `EventSource` in a hook, not a query.
 - No Zod, form library or global store library.
 
 ## Structure
@@ -26,8 +27,8 @@ utils/        shared utility functions
 
 - A module has only the subfolders it needs (`api`, `components`, `hooks`, `utils`).
 - Modules never import from other modules. Compose them in `app/`; shared code goes in
-  `components/`, `lib/`, `types/` or `utils/`. Once `modules/` exists, Biome's
-  `noRestrictedImports` enforces it.
+  `components/`, `lib/`, `types/` or `utils/`. Biome's `noRestrictedImports` enforces it, with
+  one override per module in `biome.json`: a new module adds its own.
 - kebab-case file and folder names. `@/` imports for paths under `web/src`. No barrel files.
 
 ## State

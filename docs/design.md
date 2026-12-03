@@ -188,6 +188,11 @@ users other than the owner.
 
 Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat app's shape.
 
+- **Atoll's UI files are copied as they are** (`creature`, `creature-shape`, `settings-ui`,
+  `text-field`, `button`, `segmented`, `field`, `switch`, tokens and Geist in `index.css`), changed
+  only where Reef differs (numeric bot ids, `still`, no naming hints). Why: they are designed and
+  tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
+
 - **Sidebar:** pinned bots as large creature tiles (two a row), other bots as rows with a preview;
   search and New bot on top; the owner and Settings at the bottom. It lists the bots as the stream
   sends them: the server decides the order, the browser only filters by name. A running bot shows
@@ -214,6 +219,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   arrows and small colour dots on top; tabs Profile (name, persona, model, effort, time zone, which
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Fields are grouped rows, not bare inputs.
+  - **So far** Profile has name, persona, model, effort, creature and colour, pin and delete; Work
+    and Memory say "Coming soon". The persona is typed here: the New bot modal leaves it empty.
   - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
     save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
     what was typed until the list stream catches up to it, so an update of the list never overwrites
@@ -225,6 +232,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   offer the import, connect Slack, make a first bot from a catch-up template. Only the name step
   exists so far; the layout shows it, with no sidebar, while `GET /api/owner` gives an empty name,
   and the step dots count the steps that exist. The name is typed, never read from macOS.
+  It can't be edited until Settings; the sidebar's bottom only shows it.
 
 ## Verification
 
