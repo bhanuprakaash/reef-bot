@@ -208,8 +208,10 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   (files, skills). Fields are grouped rows, not bare inputs.
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
-- **First run:** check `claude` is installed and signed in, create `~/.reef`, offer the import,
-  connect Slack, make a first bot from a catch-up template.
+- **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
+  offer the import, connect Slack, make a first bot from a catch-up template. Only the name step
+  exists so far; the layout shows it, with no sidebar, while `GET /api/owner` gives an empty name,
+  and the step dots count the steps that exist. The name is typed, never read from macOS.
 
 ## Verification
 
