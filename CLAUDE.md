@@ -11,4 +11,5 @@ add a term there when it settles.
   what it replaces. Rewrite a changed decision in place; git keeps the old one. Plans and progress
   go in GitHub issues (the plan: #1), not in `docs/`.
 - Nothing in `docs/` is fixed: change it when a better idea beats it.
+- PRs target `main`.
 - `~/.reef` holds the owner's email, Slack and memory: never commit it, never send it off this Mac.
