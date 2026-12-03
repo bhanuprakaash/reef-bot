@@ -1,0 +1,40 @@
+# Chat behaviours
+
+One line per behaviour a test can check. Ids are never reused; a retired line stays, struck, with
+its reason. Model judgement lives with the evals, not here.
+
+## Start-up
+
+- `chat.1` `reefd --home <dir>` prints `{"ready":true,"port":N}` once it serves, and nothing before.
+- `chat.2` `GET /?token=<right token>` sets an HttpOnly cookie and redirects to `/`; `/api` then works with the cookie alone.
+- `chat.3` A wrong or missing token, or no cookie, gets 401 from `/api` and sets no cookie.
+- `chat.4` `reefd` exits when its stdin closes.
+
+## A message
+
+- `chat.5` A sent message is stored before any run starts and shows in the chat at once.
+- `chat.6` The same message id sent twice is one message and one run.
+- `chat.7` A message with no text, or a body that isn't JSON, is a 400 and stores nothing.
+- `chat.8` The reply streams in as text while the run works, then shows as the bot's message once the run ends.
+- `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
+- `chat.10` Messages sent during a run wait, then go together in the next run.
+
+## History
+
+- `chat.11` A reply is kept only when its run ends cleanly: the reply and the message's done state are written together.
+- `chat.12` Reload keeps the history: a new connection starts with the messages and replies so far.
+- `chat.13` History survives a `reefd` restart.
+- `chat.14` A failed or stopped run's half-streamed text is gone after a reconnect.
+
+## Stop
+
+- `chat.15` Stop ends the current run: no reply is kept, and the message shows as stopped.
+- `chat.16` A stopped message never runs again, not even after a restart.
+- `chat.17` After Stop, no `claude` or engine process from that run is left.
+- `chat.18` Stop with an old run's id does nothing to the current run.
+- `chat.19` A run that ends in an API error fails like Stop, with the error shown, and isn't retried.
+
+## Recovery
+
+- `chat.20` A run cut off by a `reefd` crash runs again on the next start, giving one reply, not two.
+- `chat.21` A message cut off by a crash for the third time fails without a model call.
