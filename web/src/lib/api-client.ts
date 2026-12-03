@@ -17,6 +17,10 @@ export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();
 }
 
+export async function setOwner(req: Owner): Promise<void> {
+  await request("PUT", "/api/owner", req);
+}
+
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
   await request("POST", `/api/bots/${botId}/messages`, req);
 }
