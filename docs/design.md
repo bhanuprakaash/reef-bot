@@ -38,7 +38,11 @@ users other than the owner.
 - **Go ↔ engine is JSON-RPC 2.0**, one message per line. One run per engine process.
   - `run` (Go's request): the prompt, `RunOptions` (a typed subset of the SDK options we use; MCP
     server configs stay raw JSON) and the hook matchers to wire. Answered when the run ends, with the
-    session id, result subtype, usage and cost.
+    session id, result subtype, usage, cost and the reply text (`result`), so the answer is the one
+    source of a run's outcome and Go never decodes the SDK's result message. The engine answers with
+    the result whenever one came, even when the SDK throws afterwards (it does after an API error and
+    after `interrupt`); a JSON-RPC error only when no result came. An API error is a result with
+    `is_error`, so Go fails the run on `is_error` as well as on a non-`success` subtype.
   - `sdk` (engine notification): each SDK message, raw. Go decodes only the types it uses.
   - `canUseTool`, `hook` (engine requests): Go answers with the same id.
   - `interrupt` (Go notification): the engine calls `q.interrupt()`.
@@ -57,7 +61,13 @@ users other than the owner.
 
 - **Everything local, under `~/.reef/`.** Why not Application Support: the owner opens and edits these
   files, as with `~/.claude`. Revisit for the Mac App Store.
-- **One SQLite database:** bots (settings and persona), events, outbox, timers, jobs, cards.
+- **One SQLite database:** bots (settings and persona), events, runs, outbox, timers, jobs, cards.
+  - **An event's status is derived from its run, never stored:** no run = pending, an open run
+    (`ended_at` NULL) = running, a committed run = done, a failed run = failed with the run's error.
+    Ending a run is one UPDATE, so a run and its events can't disagree; at most one open run per
+    bot is a unique index. Replaces the mock-up's `events.status`, which every run end wrote twice.
+  - Recovery at start-up ends each open run as `interrupted` and puts its events back to pending,
+    except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
@@ -74,9 +84,20 @@ users other than the owner.
   when the generated file is stale.
   - `backend/protocol` (engine messages) → `engine/src/protocol.gen.ts`; `backend/api` (HTTP and
     SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
-  - tygo is a `go.mod` tool; `check` regenerates and fails on `git diff`.
+  - tygo is a `go.mod` tool; `check` generates into a temp dir and fails when a `.gen.ts` differs.
+- **The chat's live feed is two SSE events, `snapshot` and `text`, pulled from state.** A snapshot is
+  the whole chat (the last 40 messages and the run in progress with its reply so far), sent first and
+  after every change; `text` carries the next part of the streaming reply. A watcher re-reads the
+  state when woken, so a slow client gets fewer, larger frames, nothing queues, and the client
+  replaces its state on each snapshot with no reducer. A reconnect mid-run gets the reply so far in
+  its first snapshot and keeps streaming; a stopped or failed run's partial reply is never stored.
+  Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
+  needed a slow-client policy and a client state machine that matched the server's.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
-  #eng"), after three soft dots in the bot's colour. Live only.
+  #eng"), after three soft dots in the bot's colour. Live only. Slice 1 has no tools, so only the
+  dots show.
+- **Slice 1's system prompt is the bot's persona only.** The core prompt arrives with slice 2's
+  prompt work: its tool and memory sections would point at tools a slice 1 run lacks.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them.
 
 ## Connections
@@ -109,8 +130,10 @@ users other than the owner.
 - **Stop is `interrupt`,** then stdin closed after 5 s, then the group killed after 2 s more. Why:
   the mock-up's Stop and send card both interrupt; a kill is the fallback.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
-  for development and tests. `reefd` passes `ANTHROPIC_BASE_URL` and `CLAUDE_CONFIG_DIR` through to
-  the engine, so tests reach the fake API without product code knowing about fakes.
+  for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
+  when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests
+  reach the fake API without product code knowing about fakes.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. A quit's cut-off
   runs retry on the next start; the Stop button's don't.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
@@ -149,9 +172,16 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **The model is faked at the API, scripted per test; no recordings.** Why: atoll's recordings broke
   whenever a prompt changed. Fake Slack copies Claude's real connector (captured in slice 4: names
   and shapes only, no message text).
-  - `backend/internal/fakeapi`: an httptest server for `/v1/messages` (streaming), `/api/hello` and
-    the no-tools request. A test queues replies in order; every request is recorded; an unexpected
-    request fails the test.
+  - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
+    request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+    (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
+    request is recorded; anything else, or a model call with nothing queued, fails the test and gets
+    a 403. Why 403: `claude` retries 400, 422, 401 and 5xx, which drains the queue. Its env gives
+    `claude` a dummy `ANTHROPIC_API_KEY` and points `HTTPS_PROXY`/`HTTP_PROXY` at the fake, so an
+    off-host call fails the test instead of reaching the internet. Replaces the `/api/hello` and
+    no-tools cases, which `claude` doesn't send.
+  - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
+    starts reefd and the fake for each flow and runs Playwright for that flow alone.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
@@ -164,7 +194,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     or a retired number is reused. Model judgement stays out; it lives with the evals.
 - **`check`, under 60 s,** fail-fast, cheapest first: generated types stale, format, lint and vet,
   typecheck, `scripts/behaviours`, the guard, then `go test -shuffle=on` (unit and Go end-to-end).
-  The engine binary is a Make prerequisite, rebuilt only when `engine/` changes. End-to-end tests use
+  The engine binary is a Make prerequisite, rebuilt only when `engine/` changes; the tests run that
+  compiled binary, as the app does. Each Go end-to-end test runs its own reefd, home and fake, in
+  parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
   the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
   before the PR. Flaky tests are fixed or deleted with a reason, never skipped or retried.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in

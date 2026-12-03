@@ -27,3 +27,5 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
 - **Explore job:** a read-only job that answers questions about a repo.
 - **Engine:** the process that runs Claude for one run.
+- **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
+  (`~/.reef`; a temp folder in tests).
