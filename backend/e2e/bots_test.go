@@ -1,0 +1,266 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+)
+
+func TestBots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bots.4 create with a name makes a bot that answers, with no name it makes nothing", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Scout here."})
+		r := start(t, t.TempDir(), fake)
+
+		res := request(t, r.client, http.MethodPost, r.url+"/api/bots", `{"name":"Scout"}`)
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create: %d", res.StatusCode)
+		}
+		var scout api.Bot
+		if err := json.NewDecoder(res.Body).Decode(&scout); err != nil {
+			t.Fatal(err)
+		}
+		if scout.Name != "Scout" || scout.Model != "sonnet" || scout.Effort != "medium" || scout.PinnedAt != nil {
+			t.Fatalf("created %+v", scout)
+		}
+		if got := names(r.bots(t)); got != "Scout,Reef" {
+			t.Fatalf("bots %s", got)
+		}
+
+		b := r.as(scout.ID)
+		feed := b.watch(t)
+		b.send(t, "m1", "hello")
+		got := feed.until(t, "the new bot answers", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Scout here."},
+		})
+
+		for _, body := range []string{`{"name":""}`, `{"name":"   "}`, `{}`} {
+			if res := request(t, r.client, http.MethodPost, r.url+"/api/bots", body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("create %s: %d", body, res.StatusCode)
+			}
+		}
+		if got := names(r.bots(t)); got != "Scout,Reef" {
+			t.Fatalf("bots after blank names %s", got)
+		}
+	})
+
+	t.Run("bots.5 a model or effort not in the list is a 400 and changes nothing", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		for _, body := range []string{`{"name":"X","model":"gpt-4"}`, `{"name":"X","effort":"max"}`} {
+			if res := request(t, r.client, http.MethodPost, r.url+"/api/bots", body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("create %s: %d", body, res.StatusCode)
+			}
+		}
+		for _, body := range []string{`{"name":"X","model":"gpt-4"}`, `{"effort":"max"}`} {
+			if res := r.patch(t, r.bot, body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("patch %s: %d", body, res.StatusCode)
+			}
+		}
+		bots := r.bots(t)
+		if len(bots) != 1 || bots[0].Name != "Reef" || bots[0].Model != "sonnet" || bots[0].Effort != "medium" {
+			t.Fatalf("bots %+v", bots)
+		}
+	})
+
+	t.Run("bots.6 a change shows in the list and survives a restart", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		fake := fakeapi.New(t)
+		r := start(t, home, fake)
+		body := `{"name":"Renamed","persona":"Be brief.","model":"haiku","effort":"low","look":"octopus","colour":"teal","pinned":true}`
+		if res := r.patch(t, r.bot, body); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+
+		want := api.Bot{
+			ID: r.bot, Name: "Renamed", Persona: "Be brief.", Model: "haiku", Effort: "low",
+			Look: "octopus", Colour: "teal",
+		}
+		check := func(when string, bots []api.Bot) {
+			t.Helper()
+			if len(bots) != 1 || bots[0].PinnedAt == nil {
+				t.Fatalf("%s: bots %+v", when, bots)
+			}
+			got := bots[0]
+			got.PinnedAt, got.LastActivity = nil, 0
+			if got != want {
+				t.Fatalf("%s: bot %+v, want %+v", when, got, want)
+			}
+		}
+		check("before the restart", r.bots(t))
+		r.quit(t)
+		check("after the restart", start(t, home, fake).bots(t))
+	})
+
+	t.Run("bots.7 the next run uses the bot's current persona, model and effort", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Arr."})
+		r := start(t, t.TempDir(), fake)
+		body := `{"persona":"You are a pirate.","model":"opus","effort":"high"}`
+		if res := r.patch(t, r.bot, body); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		feed := r.watch(t)
+		r.send(t, "m1", "hello")
+		feed.until(t, "the run commits", committed(2))
+
+		reqs := fake.Requests()
+		if len(reqs) != 1 {
+			t.Fatalf("%d requests", len(reqs))
+		}
+		var req struct {
+			Model  string          `json:"model"`
+			System json.RawMessage `json:"system"`
+			Output struct {
+				Effort string `json:"effort"`
+			} `json:"output_config"`
+		}
+		if err := json.Unmarshal(reqs[0], &req); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(req.Model, "opus") || req.Output.Effort != "high" ||
+			!strings.Contains(string(req.System), "You are a pirate.") {
+			t.Fatalf("model %q, effort %q, system %s", req.Model, req.Output.Effort, req.System)
+		}
+	})
+
+	t.Run("bots.11 a deleted bot and its messages are gone, also after a restart", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Bye."})
+		r := start(t, home, fake)
+		gone := r.create(t, "Short-lived")
+		b := r.as(gone)
+		b.send(t, "m1", "hello")
+		b.watch(t).until(t, "the bot answers", committed(2))
+
+		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		check := func(when string, r *reefd) {
+			t.Helper()
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Fatalf("%s: bots %s", when, got)
+			}
+			if res := r.as(gone).get(t, fmt.Sprintf("/api/bots/%d/stream", gone)); res.StatusCode != http.StatusNotFound {
+				t.Errorf("%s: stream %d", when, res.StatusCode)
+			}
+			body, _ := json.Marshal(api.SendRequest{ID: "m2", Text: "still there?"})
+			res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, gone), string(body))
+			if res.StatusCode != http.StatusNotFound {
+				t.Errorf("%s: send %d", when, res.StatusCode)
+			}
+		}
+		check("before the restart", r)
+		r.quit(t)
+		r = start(t, home, fake)
+		check("after the restart", r)
+
+		// SQLite hands the freed id to the next bot, so a message left behind would show in its chat.
+		again := r.as(r.create(t, "Next"))
+		if got := again.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 0 {
+			t.Fatalf("a new bot starts with %+v", got.Messages)
+		}
+	})
+
+	t.Run("bots.12 deleting a bot with a working run leaves no engine or claude", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		feed.until(t, "the reply streams", streaming)
+		if n := len(processes(t, r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the run streams, want the engine and claude", n, r.bin)
+		}
+
+		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		if left := processes(t, r.bin); len(left) != 0 {
+			t.Fatalf("left after delete: %q", left)
+		}
+	})
+
+	t.Run("bots.14 two bots run at the same time", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "One.", Pause: release}, fakeapi.Reply{Text: "Two.", Pause: release})
+		r := start(t, t.TempDir(), fake)
+		first, second := r, r.as(r.create(t, "Second"))
+		feeds := []*feed{first.watch(t), second.watch(t)}
+		first.send(t, "m1", "go")
+		second.send(t, "m1", "go")
+
+		for _, f := range feeds {
+			f.until(t, "both replies stream at once", streaming)
+		}
+		close(release)
+		var replies []string
+		for _, f := range feeds {
+			got := f.until(t, "both commit", committed(2))
+			replies = append(replies, got.Messages[1].Text)
+		}
+		if got := strings.Join(replies, ","); got != "One.,Two." && got != "Two.,One." {
+			t.Fatalf("replies %s", got)
+		}
+	})
+}
+
+// as is r talking about another bot: send, stop, watch and get use its id.
+func (r *reefd) as(id int64) *reefd {
+	other := *r
+	other.bot = id
+	return &other
+}
+
+// create makes a bot with just a name and returns its id.
+func (r *reefd) create(t *testing.T, name string) int64 {
+	t.Helper()
+	body, _ := json.Marshal(api.CreateBot{Name: name})
+	res := request(t, r.client, http.MethodPost, r.url+"/api/bots", string(body))
+	var b api.Bot
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("create %s: %d", name, res.StatusCode)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.ID
+}
+
+func (r *reefd) patch(t *testing.T, id int64, body string) *http.Response {
+	t.Helper()
+	return request(t, r.client, http.MethodPatch, fmt.Sprintf("%s/api/bots/%d", r.url, id), body)
+}
+
+func (r *reefd) bots(t *testing.T) []api.Bot {
+	t.Helper()
+	var bots []api.Bot
+	decode(t, r.get(t, "/api/bots"), &bots)
+	return bots
+}
+
+// names is the bots' names in list order, comma-separated.
+func names(bots []api.Bot) string {
+	var ns []string
+	for _, b := range bots {
+		ns = append(ns, b.Name)
+	}
+	return strings.Join(ns, ",")
+}
