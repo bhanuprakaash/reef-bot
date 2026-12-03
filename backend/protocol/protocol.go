@@ -1,0 +1,124 @@
+// Package protocol is the JSON-RPC 2.0 contract between reefd and the engine, one message per
+// line. engine/src/protocol.gen.ts is generated from it.
+//
+// reefd sends one `run` request (id 1) and, to stop, an `interrupt` notification. The engine sends
+// an `sdk` notification per SDK message, asks `canUseTool` and `hook`, and answers `run` once, after
+// its last `sdk` notification. Ids start at 1 on each side; a message without an id is a
+// notification.
+package protocol
+
+import "encoding/json"
+
+// Version is the jsonrpc field of every message.
+const Version = "2.0"
+
+// Methods.
+const (
+	MethodRun        = "run"
+	MethodSDK        = "sdk"
+	MethodCanUseTool = "canUseTool"
+	MethodHook       = "hook"
+	MethodInterrupt  = "interrupt"
+)
+
+// Message is every line on the wire. A request has Method and ID, a notification Method only, a
+// response ID and one of Result or Error. Params and Result hold the method's struct below.
+type Message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      int64           `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
+}
+
+// Error is a JSON-RPC error. The engine answers `run` with one only when query() ended without a
+// result message.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// RunParams are the params of `run`.
+type RunParams struct {
+	Prompt  string        `json:"prompt"`
+	Options RunOptions    `json:"options"`
+	Hooks   []HookMatcher `json:"hooks,omitempty"`
+}
+
+// RunOptions is the typed subset of the SDK's query() options that Reef passes. Field names are the
+// SDK's, so the engine spreads them into query() unchanged.
+type RunOptions struct {
+	Model        string   `json:"model"`
+	Effort       string   `json:"effort,omitempty"`
+	Thinking     Thinking `json:"thinking"`
+	SystemPrompt string   `json:"systemPrompt"`
+	// Title set stops the SDK's own title-generation call.
+	Title string `json:"title"`
+	// Tools and SettingSources are sent as [] (never null): no built-in tools, no settings files.
+	Tools           []string                   `json:"tools"`
+	SettingSources  []string                   `json:"settingSources"`
+	StrictMCPConfig bool                       `json:"strictMcpConfig"`
+	MCPServers      map[string]json.RawMessage `json:"mcpServers,omitempty"`
+	DisallowedTools []string                   `json:"disallowedTools,omitempty"`
+	Cwd             string                     `json:"cwd"`
+	Env             map[string]string          `json:"env"`
+	Resume          string                     `json:"resume,omitempty"`
+	// IncludePartialMessages makes the SDK send stream_event text deltas.
+	IncludePartialMessages     bool   `json:"includePartialMessages"`
+	PathToClaudeCodeExecutable string `json:"pathToClaudeCodeExecutable"`
+}
+
+// Thinking is the SDK's thinking option; Reef sends {"type":"adaptive"}.
+type Thinking struct {
+	Type string `json:"type"`
+}
+
+// HookMatcher asks the engine to wire one hook that asks reefd through `hook`.
+type HookMatcher struct {
+	Event   string `json:"event"`
+	Matcher string `json:"matcher"`
+}
+
+// SDKParams are the params of `sdk`: one SDK message, as the SDK yielded it.
+type SDKParams struct {
+	Message json.RawMessage `json:"message"`
+}
+
+// CanUseToolParams are the params of `canUseTool`.
+type CanUseToolParams struct {
+	ToolName  string          `json:"toolName"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"toolUseID"`
+}
+
+// CanUseToolResult is the SDK's PermissionResult. Behavior is "allow" or "deny".
+type CanUseToolResult struct {
+	Behavior     string          `json:"behavior"`
+	Message      string          `json:"message,omitempty"`
+	UpdatedInput json.RawMessage `json:"updatedInput,omitempty"`
+}
+
+// HookParams are the params of `hook`.
+type HookParams struct {
+	Event     string          `json:"event"`
+	Matcher   string          `json:"matcher"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"toolUseID,omitempty"`
+}
+
+// HookResult is the SDK's hook output. Empty means carry on.
+type HookResult struct{}
+
+// RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
+// reply to commit (the SDK's last assistant text), so reefd never decodes the result message itself.
+type RunResult struct {
+	SessionID    string          `json:"sessionId"`
+	Subtype      string          `json:"subtype"`
+	IsError      bool            `json:"isError"`
+	Result       string          `json:"result"`
+	NumTurns     int             `json:"numTurns"`
+	DurationMS   int64           `json:"durationMs"`
+	TotalCostUSD float64         `json:"totalCostUsd"`
+	Usage        json.RawMessage `json:"usage"`
+}

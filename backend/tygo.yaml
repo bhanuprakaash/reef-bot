@@ -1,0 +1,7 @@
+packages:
+  - path: reefbot/protocol
+    output_path: ../engine/src/protocol.gen.ts
+    type_mappings:
+      json.RawMessage: unknown
+  - path: reefbot/api
+    output_path: ../web/src/api.gen.ts
