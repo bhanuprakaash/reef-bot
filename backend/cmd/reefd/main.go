@@ -58,7 +58,7 @@ func main() {
 	}
 }
 
-func serve(ctx context.Context) error {
+func serve(ctx context.Context) (err error) {
 	userHome, _ := os.UserHomeDir()
 	home := flag.String("home", filepath.Join(userHome, ".reef"), "the home folder")
 	port := flag.Int("port", 0, "the port to serve on (development only; 0 picks a free one)")
@@ -67,6 +67,23 @@ func serve(ctx context.Context) error {
 	if token == "" {
 		return errors.New("REEF_TOKEN is required")
 	}
+
+	logs := filepath.Join(*home, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return fmt.Errorf("create logs: %w", err)
+	}
+	logFile, err := os.OpenFile(filepath.Join(logs, "reefd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open log: %w", err)
+	}
+	defer func() { _ = logFile.Close() }()
+	log := slog.New(slog.NewTextHandler(logFile, nil))
+	// The app's error page points the owner at this log, so why reefd stopped goes there too.
+	defer func() {
+		if err != nil {
+			log.Error("exit", "err", err)
+		}
+	}()
 
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -81,17 +98,6 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-
-	logs := filepath.Join(*home, "logs")
-	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return fmt.Errorf("create logs: %w", err)
-	}
-	logFile, err := os.OpenFile(filepath.Join(logs, "reefd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return fmt.Errorf("open log: %w", err)
-	}
-	defer func() { _ = logFile.Close() }()
-	log := slog.New(slog.NewTextHandler(logFile, nil))
 
 	eng, err := engineConfig(*home, logFile)
 	if err != nil {

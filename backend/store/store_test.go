@@ -349,3 +349,33 @@ func TestOpen_relativeHome(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCommit_together(t *testing.T) {
+	t.Run("chat.11 a reply that can't be stored leaves its run open and its message running", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		if err := s.AddMessage(t.Context(), bot, "m1", "hi"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Claim(t.Context(), bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The outbox row fails after the run's end was written in the same transaction.
+		if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER no_outbox BEFORE INSERT ON outbox
+			BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Commit(t.Context(), c.RunID, "hi", "Hello.", Meta{}); err == nil {
+			t.Fatal("Commit stored a reply the outbox refused")
+		}
+		chat, err := s.Chat(t.Context(), bot, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if chat.OpenRun != c.RunID || len(chat.Messages) != 1 || chat.Messages[0].Status != "running" {
+			t.Fatalf("open run %d, messages %+v", chat.OpenRun, chat.Messages)
+		}
+	})
+}

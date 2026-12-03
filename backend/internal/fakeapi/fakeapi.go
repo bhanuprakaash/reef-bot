@@ -35,6 +35,10 @@ type Reply struct {
 	// Pause, when set, holds the stream after the first delta until it is closed or the client goes
 	// away. Close it to let the reply finish; leave it open for a reply the test stops or cuts off.
 	Pause <-chan struct{}
+	// Fail, when set, ends the stream with an API error event after the first delta (and after
+	// Pause), so a run fails with part of its reply streamed. claude retries such a request once
+	// more: queue the reply that retry gets.
+	Fail bool
 	// Status, when set, answers with this HTTP status and an Anthropic error body instead. Mind
 	// claude's retries: 400, 422, 5xx and 401 are retried and would find the queue empty; 403 is not.
 	Status int
@@ -173,6 +177,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, mod
 		map[string]any{"type": "message_stop"},
 	)
 
+	if reply.Fail {
+		events = append(events[:_firstDelta+1], map[string]any{"type": "error",
+			"error": map[string]any{"type": "permission_error", "message": "fakeapi: failed mid-stream"}})
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	for i, e := range events {
 		if err := send(w, e); err != nil {

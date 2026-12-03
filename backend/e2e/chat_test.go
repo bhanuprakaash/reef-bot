@@ -342,6 +342,33 @@ func TestHistory(t *testing.T) {
 	})
 }
 
+func TestFailedRun(t *testing.T) {
+	t.Run("chat.14 a failed run's half-streamed text is gone after a reconnect", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		release := make(chan struct{})
+		// claude retries after an error mid-stream; the retry gets the 403.
+		fake.Queue(fakeapi.Reply{Text: "Half a thought, then an error", Pause: release, Fail: true},
+			fakeapi.Reply{Status: http.StatusForbidden})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "think")
+		feed.until(t, "part of the reply streams", streaming)
+		close(release)
+		got := feed.until(t, "the run fails", func(s api.Snapshot) bool {
+			return len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		if !strings.Contains(got.Messages[0].Error, "fakeapi: scripted status 403") {
+			t.Fatalf("error %q", got.Messages[0].Error)
+		}
+
+		again := r.watch(t).until(t, "the first snapshot", first)
+		if again.Running != nil || len(again.Messages) != 1 || again.Messages[0].Status != api.StatusFailed {
+			t.Fatalf("after reconnect %+v", again)
+		}
+	})
+}
+
 func TestStop(t *testing.T) {
 	t.Parallel()
 
