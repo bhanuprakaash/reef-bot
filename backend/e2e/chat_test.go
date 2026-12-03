@@ -643,12 +643,19 @@ func (r *reefd) quit(t *testing.T) {
 	}
 }
 
-// kill SIGKILLs reefd and waits for it, leaving its home as a crash would.
+// kill SIGKILLs reefd and waits for it, leaving its home as a crash would. Its engine and claude
+// outlive it until the engine reads stdin EOF (about 2 s); it waits for them too, or the test's
+// cleanup races claude's writes into its temp dirs.
 func (r *reefd) kill(t *testing.T) {
 	t.Helper()
 	r.killed = true
 	_ = r.cmd.Process.Signal(syscall.SIGKILL)
 	_ = r.wait(5 * time.Second)
+	for end := time.Now().Add(10 * time.Second); len(processes(t, r.bin)) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("left 10 s after reefd was killed: %q", processes(t, r.bin))
+		}
+	}
 }
 
 // wait waits for reefd to exit; a second call returns at once.
