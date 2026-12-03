@@ -7,21 +7,27 @@ use std::{
     io::{BufRead, BufReader, Read},
     process::{ChildStdin, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 const MAX_RESTARTS: usize = 3;
+// reefd's own stop is bounded (HTTP shutdown and a run's Stop ladder, at once: about 9 s); past
+// this, kill it.
+const QUIT_LIMIT: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct Reefd {
     quitting: AtomicBool,
     // reefd exits when this pipe closes.
     stdin: Mutex<Option<ChildStdin>>,
+    pid: AtomicU32, // the running reefd's, 0 when none
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -49,24 +55,48 @@ fn main() {
                 Some(thread::spawn(move || supervise(handle, window)));
             Ok(())
         })
+        // Closing the window hides it; the app keeps running until Cmd+Q. The Dock icon shows it again.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .build(tauri::generate_context!())
         .expect("build Reef Bot")
-        .run(|app, event| {
-            if matches!(event, RunEvent::Exit) {
-                stop(app);
+        .run(|app, event| match event {
+            RunEvent::Exit => stop(app),
+            RunEvent::Reopen { .. } => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             }
+            _ => {}
         });
 }
 
-// Closing reefd's stdin makes it stop its runs and exit; wait for that.
+// Closing reefd's stdin makes it stop its runs and exit; wait for that, at most QUIT_LIMIT, then
+// kill it. Its engines then read EOF and kill their own groups.
 fn stop(app: &AppHandle) {
     let reefd = app.state::<Reefd>();
     reefd.quitting.store(true, Ordering::SeqCst);
     drop(reefd.stdin.lock().unwrap().take());
-    let thread = reefd.thread.lock().unwrap().take();
-    if let Some(thread) = thread {
-        let _ = thread.join();
+    let Some(thread) = reefd.thread.lock().unwrap().take() else {
+        return;
+    };
+    let deadline = Instant::now() + QUIT_LIMIT;
+    while !thread.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
     }
+    if !thread.is_finished() {
+        let pid = reefd.pid.load(Ordering::SeqCst);
+        if pid != 0 {
+            eprintln!("reefd still running after {QUIT_LIMIT:?}; killing it");
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+    let _ = thread.join();
 }
 
 // Runs reefd, and starts it again when it dies, at most MAX_RESTARTS times in any 60 s.
@@ -99,9 +129,12 @@ fn supervise(app: AppHandle, window: WebviewWindow) {
                 continue;
             }
         };
+        reefd.pid.store(child.id(), Ordering::SeqCst);
         {
             let mut stdin = reefd.stdin.lock().unwrap();
-            if !reefd.quitting.load(Ordering::SeqCst) {
+            if reefd.quitting.load(Ordering::SeqCst) {
+                drop(child.stdin.take()); // quit came first: reefd exits at once
+            } else {
                 *stdin = child.stdin.take();
             }
         }
@@ -123,6 +156,7 @@ fn supervise(app: AppHandle, window: WebviewWindow) {
             Ok(status) => eprintln!("reefd exited: {status}"),
             Err(err) => eprintln!("wait for reefd: {err}"),
         }
+        reefd.pid.store(0, Ordering::SeqCst);
     }
 }
 

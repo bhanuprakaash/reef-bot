@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL.
+// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
+// lets a held reply go on.
 const reefUrl = process.env.REEF_URL ?? "";
+const release = () => fetch(process.env.REEF_RELEASE ?? "");
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -26,6 +28,7 @@ test("chat.8 a reply streams in and stays", async ({ page }) => {
   await expect(bot(page, "Morning")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(bot(page, "Nothing urgent today.")).toBeHidden();
+  await release();
 
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();

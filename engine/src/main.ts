@@ -26,26 +26,27 @@ import {
   Version,
 } from "./protocol.gen";
 
-// Aborted when stdin closes: query() kills claude.
-const abort = new AbortController();
 // reefd's answers to our requests, by id. Ids start at 1.
 const waiting = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
 let nextId = 1;
 let q: Query | undefined;
-let running: Promise<void> | undefined;
 
 async function main(): Promise<void> {
   for await (const line of lines(Bun.stdin.stream())) {
     const m = JSON.parse(line) as Message;
-    if (m.method === MethodRun && m.id) running = run(m.id, m.params as RunParams);
+    if (m.method === MethodRun && m.id) void run(m.id, m.params as RunParams);
     else if (m.method === MethodInterrupt) void q?.interrupt();
     else if (m.id && !m.method) settle(m);
   }
-  abort.abort();
-  for (const w of waiting.values()) w.reject(new Error("stdin closed"));
-  waiting.clear();
-  await running;
-  process.exit(0);
+  // stdin closed: reefd is gone or has given up on this run. Kill our process group (reefd made us
+  // its leader), claude with it, at once: aborting gracefully took 2 s, long enough for a restarted
+  // reefd to start the same run again beside it.
+  try {
+    process.kill(-process.pid, "SIGKILL");
+  } catch {
+    // not a group leader: started by hand, not by reefd
+  }
+  process.exit(1);
 }
 
 // run answers `run` after the last `sdk` notification: with the result whenever one came, even if
@@ -69,12 +70,11 @@ async function run(id: number, p: RunParams): Promise<void> {
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
 }
 
-// options are reefd's options as given, plus what only the engine can make: the abort signal and
-// callbacks that ask reefd.
+// options are reefd's options as given, plus what only the engine can make: callbacks that ask
+// reefd.
 function options(p: RunParams): Options {
   return {
     ...(p.options as Options),
-    abortController: abort,
     canUseTool: (toolName, input, { toolUseID }) =>
       ask(MethodCanUseTool, {
         toolName,

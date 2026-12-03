@@ -106,17 +106,28 @@ func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error 
 	return nil
 }
 
-// Stop stops the bot's run if runID is still the one in progress; otherwise it does nothing.
-func (wk *Worker) Stop(botID, runID int64) error {
+// Stop stops the bot's run if runID is still the one in progress; otherwise it does nothing. The
+// run is ended in the store before the engine is told, so a crash while the engine stops can't
+// bring the stopped message back.
+func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	b, ok := wk.bots[botID]
 	if !ok {
 		return ErrNoBot
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if runID != 0 && b.runID == runID {
-		b.stop(errStopped)
+	if runID == 0 || b.runID != runID {
+		return nil
 	}
+	// Recorded even if reefd starts quitting meanwhile: a Stop that was answered must stick.
+	switch err := wk.store.Fail(context.WithoutCancel(ctx), runID, errStopped.Error()); {
+	case errors.Is(err, store.ErrRunEnded):
+		return nil // it ended on its own first
+	case err != nil:
+		return err
+	}
+	// No version bump: watchers see the stop with the run's end, once no engine or claude is left.
+	b.stop(errStopped)
 	return nil
 }
 
@@ -163,18 +174,23 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		Prompt: prompt, SystemPrompt: b.Persona, Model: b.Model, Effort: b.Effort,
 	}, func(u engine.Update) { b.update(c.RunID, u) })
 
-	write := context.WithoutCancel(ctx) // a Stop is recorded even while reefd quits
+	write := context.WithoutCancel(ctx)
 	switch {
 	case errors.Is(context.Cause(runCtx), errStopped):
-		return wk.store.Fail(write, c.RunID, errStopped.Error())
+		return nil // Stop already ended it in the store
 	case ctx.Err() != nil:
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
 		wk.log.Warn("run failed", "bot", b.ID, "run", c.RunID, "err", err)
-		return wk.store.Fail(write, c.RunID, err.Error())
+		err = wk.store.Fail(write, c.RunID, err.Error())
+	default:
+		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
+			store.Meta{CostUSD: res.CostUSD, Duration: res.Duration, Turns: res.Turns})
 	}
-	return wk.store.Commit(write, c.RunID, prompt, res.Reply,
-		store.Meta{CostUSD: res.CostUSD, Duration: res.Duration, Turns: res.Turns})
+	if errors.Is(err, store.ErrRunEnded) {
+		return nil // a Stop landed after the engine finished: the stop stands
+	}
+	return err
 }
 
 // started records the run in progress and tells watchers.

@@ -125,17 +125,28 @@ users other than the owner.
   database, recovers (running events back to pending, jobs to `interrupted`, answered cards to "may
   have been sent"), binds port 0, prints `{"ready":true,"port":N}`. Tauri opens
   `http://127.0.0.1:N/?token=…`; Go swaps the token for an HttpOnly cookie (SSE can't send headers).
-- **Engines run in their own process group, and abort `query()` when stdin closes.** Why, tested:
-  killing only the engine left `claude` running and spending tokens.
+- **Engines run in their own process group, and kill that group when stdin closes.** Why, tested:
+  killing only the engine left `claude` running and spending tokens. Replaces aborting `query()` on
+  stdin EOF, which took about 2 s: after a reefd crash, long enough for the restarted reefd to start
+  the same run beside the old `claude`.
 - **Stop is `interrupt`,** then stdin closed after 5 s, then the group killed after 2 s more. Why:
   the mock-up's Stop and send card both interrupt; a kill is the fallback.
+- **Stop ends the run in the store first, then tells the engine.** Replaces writing it once the
+  engine had stopped. Why: a crash in between (up to 7 s with the ladder) left the run open, and
+  recovery ran the stopped message again. A run that finishes as Stop lands keeps the stop.
+  Watchers see the stop when the engine has stopped, so the chat never shows a run ended that
+  still has processes.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
   for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests
   reach the fake API without product code knowing about fakes.
-- **Closing the window doesn't quit:** the app stays in the menu bar so routines run. A quit's cut-off
-  runs retry on the next start; the Stop button's don't.
+- **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
+  bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
+  quit's cut-off runs retry on the next start; the Stop button's don't.
+- **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
+  (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
+  then read EOF and kill their groups.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
   when Tauri's pipe closes.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
@@ -181,7 +192,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     off-host call fails the test instead of reaching the internet. Replaces the `/api/hello` and
     no-tools cases, which `claude` doesn't send.
   - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
-    starts reefd and the fake for each flow and runs Playwright for that flow alone.
+    starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
+    browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
+    browser has seen what it checks, not after a fixed sleep.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
