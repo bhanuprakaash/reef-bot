@@ -20,19 +20,29 @@ import (
 // TestUI runs each Playwright flow in e2e/ against its own reefd and fake API, scripted here, since
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
 // the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
-// REEF_RELEASE, once it has seen what it needs.
+// REEF_RELEASE, once it has seen what it needs. Every flow first sets the owner's name, so the app
+// opens on the bots.
 func TestUI(t *testing.T) {
 	flows := []struct {
-		id    string
-		reply func(release chan struct{}) fakeapi.Reply
+		id      string
+		replies func(release chan struct{}) []fakeapi.Reply
 	}{
-		{"chat.8", func(release chan struct{}) fakeapi.Reply {
-			return fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release}
+		{"chat.8", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Morning. Nothing urgent today.", Pause: release}}
 		}},
-		{"chat.12", func(chan struct{}) fakeapi.Reply { return fakeapi.Reply{Text: "Kept."} }},
-		{"chat.15", func(chan struct{}) fakeapi.Reply {
-			return fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})}
+		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
+		{"chat.15", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "This goes on and on", Pause: make(chan struct{})}}
 		}},
+		{"bots.8", nil},
+		{"bots.9", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Ada here."}, {Text: "Reef here."}}
+		}},
+		{"bots.10", nil},
+		{"bots.13", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
+		}},
+		{"bots.15", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
@@ -44,7 +54,12 @@ func TestUI(t *testing.T) {
 			t.Cleanup(rel.Close)
 			fake := fakeapi.New(t)
 			r := start(t, t.TempDir(), fake)
-			fake.Queue(f.reply(release))
+			if f.replies != nil {
+				fake.Queue(f.replies(release)...)
+			}
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("PUT /api/owner: %d", res.StatusCode)
+			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
