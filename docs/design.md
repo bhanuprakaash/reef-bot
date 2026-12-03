@@ -75,6 +75,8 @@ users other than the owner.
   - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
     delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
+    Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
+    nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
     card changes in the same transaction as events and outbox.
   - Driver `modernc.org/sqlite`: pure Go, so no cgo in the Tauri sidecar build.
@@ -105,7 +107,8 @@ users other than the owner.
   Why: the owner talks to several bots at once; a stream is instant and sends nothing when idle.
   Replaces atoll's 2 s poll, and the feed being per bot only.
 - **The server decides the sidebar's order** (the store's `Bots` query): pinned bots in pin order,
-  then the rest by last activity, newest first. The browser only filters by name.
+  then the rest by last activity, newest first. The browser only filters by name. Why: one place for
+  the rule, so every stream client agrees. Replaces slice 1's fixed id order.
 - **Bots are live in the worker:** a map under a mutex. Creating a bot starts its goroutine at once;
   deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
   effort, and the owner's name, in the transaction that claims it, so a change applies from the
@@ -177,6 +180,7 @@ users other than the owner.
   when Tauri's pipe closes.
 - **reefd serves `index.html` for any path that is no file** (the app routes with the browser
   history, so a reload on `/bots/3` must open the app). `/api` and the token swap are unchanged.
+  Replaces plain file serving, which answered a reload of `/bots/3` with 404.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
 - **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
@@ -199,7 +203,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   as a working creature and three dots.
 - **Only the open bot's creature animates:** `Creature` takes `still`, which draws it with no bob,
   sway, blink or work motion (atoll's small creature moves through CSS); tiles and rows pass it, the
-  header island and the drawer don't.
+  header island and the drawer don't. Why: a list of moving creatures is busy and costs frames; the
+  open bot is where the owner looks.
 - **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
   props; the owner's name comes through TanStack Query. The open bot is the URL (`/bots/:id`; `/`
   redirects to the first bot, and a `/bots/:id` the list doesn't have goes to `/`). With no bots the
