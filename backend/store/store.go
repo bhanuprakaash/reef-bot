@@ -151,7 +151,8 @@ func (s *Store) Close() error {
 }
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
-// transaction that also sets user_version. before runs ahead of each one.
+// transaction that also sets user_version. before runs ahead of each one, except on a fresh
+// database, which has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -161,6 +162,7 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
 	}
+	fresh := current == 0
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -181,8 +183,10 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		if err := before(current); err != nil {
-			return fmt.Errorf("before %s: %w", name, err)
+		if !fresh {
+			if err := before(current); err != nil {
+				return fmt.Errorf("before %s: %w", name, err)
+			}
 		}
 		if err := apply(ctx, db, n, string(body)); err != nil {
 			return fmt.Errorf("apply %s: %w", name, err)
@@ -193,11 +197,8 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 }
 
 // backup copies the database at version v into home/backups before a migration and keeps the
-// newest _keepBackup. Version 0 (a fresh home) has nothing to copy.
+// newest _keepBackup.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
-	if v == 0 {
-		return nil
-	}
 	dir := filepath.Join(home, _backupDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
