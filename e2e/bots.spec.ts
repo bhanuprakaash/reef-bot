@@ -142,18 +142,18 @@ test("bots.15 the header island opens and closes the drawer", async ({ page }) =
 test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and Medium", async ({
   page,
 }) => {
+  // 0.95 picks index 8 of the nine looks and of the nine colours: Seal and Pink.
+  await page.addInitScript(() => {
+    Math.random = () => 0.95;
+  });
   await open(page);
   await openDrawer(page, "Reef");
   await page.getByRole("button", { name: "New bot" }).click();
 
   const picked = (group: string) =>
     modal(page).getByRole("radiogroup", { name: group }).getByRole("radio", { checked: true });
-  await expect(picked("Creature")).toHaveAccessibleName(
-    /^(Jellyfish|Octopus|Whale|Starfish|Sponge|Coral|Turtle|Clam|Seal)$/,
-  );
-  await expect(picked("Colour")).toHaveAccessibleName(
-    /^(Brown|Orange|Amber|Green|Teal|Sky|Blue|Purple|Pink)$/,
-  );
+  await expect(picked("Creature")).toHaveAccessibleName("Seal");
+  await expect(picked("Colour")).toHaveAccessibleName("Pink");
   await expect(modal(page).getByRole("radio", { name: "Sonnet" })).toBeChecked();
   await expect(modal(page).getByRole("radio", { name: "Medium" })).toBeChecked();
   await page.screenshot({ path: "test-results/bots.png" });
