@@ -1,4 +1,4 @@
-import type { Error as ApiError, Bot, SendRequest, StopRequest } from "@/api.gen";
+import type { Error as ApiError, Owner, SendRequest, StopRequest } from "@/api.gen";
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const res = await fetch(path, {
@@ -13,8 +13,8 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   return res;
 }
 
-export async function listBots(): Promise<Bot[]> {
-  return (await request("GET", "/api/bots")).json();
+export async function getOwner(): Promise<Owner> {
+  return (await request("GET", "/api/owner")).json();
 }
 
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
@@ -26,3 +26,5 @@ export async function stopRun(botId: number, req: StopRequest): Promise<void> {
 }
 
 export const streamUrl = (botId: number): string => `/api/bots/${botId}/stream`;
+
+export const botsStreamUrl = "/api/bots/stream";

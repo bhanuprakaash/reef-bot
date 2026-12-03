@@ -7,11 +7,11 @@ const release = () => fetch(process.env.REEF_RELEASE ?? "");
 
 async function open(page: Page) {
   await page.goto(reefUrl);
-  await expect(page.getByRole("textbox")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
 async function send(page: Page, text: string) {
-  await page.getByRole("textbox").fill(text);
+  await page.getByRole("textbox", { name: "Message" }).fill(text);
   await page.getByRole("button", { name: "Send" }).click();
 }
 
