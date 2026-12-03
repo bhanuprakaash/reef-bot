@@ -48,7 +48,15 @@ function Row({ bot }: { bot: Bot }) {
   );
 }
 
-export function Sidebar({ bots, ownerName }: { bots: Bot[]; ownerName: string }) {
+export function Sidebar({
+  bots,
+  ownerName,
+  onNew,
+}: {
+  bots: Bot[];
+  ownerName: string;
+  onNew: () => void;
+}) {
   const [query, setQuery] = useState("");
   const shown = bots.filter((b) => b.name.toLowerCase().includes(query.toLowerCase()));
   const pinned = shown.filter((b) => b.pinnedAt != null);
@@ -69,6 +77,7 @@ export function Sidebar({ bots, ownerName }: { bots: Bot[]; ownerName: string })
         <button
           type="button"
           aria-label="New bot"
+          onClick={onNew}
           className="flex size-8 flex-none items-center justify-center rounded-control text-muted hover:text-ink"
         >
           <svg

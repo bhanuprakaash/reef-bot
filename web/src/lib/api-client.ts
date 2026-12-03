@@ -1,4 +1,12 @@
-import type { Error as ApiError, Owner, SendRequest, StopRequest } from "@/api.gen";
+import type {
+  Error as ApiError,
+  Bot,
+  CreateBot,
+  Owner,
+  SendRequest,
+  StopRequest,
+  UpdateBot,
+} from "@/api.gen";
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const res = await fetch(path, {
@@ -19,6 +27,10 @@ export async function getOwner(): Promise<Owner> {
 
 export async function setOwner(req: Owner): Promise<void> {
   await request("PUT", "/api/owner", req);
+}
+
+export async function createBot(req: CreateBot): Promise<Bot> {
+  return (await request("POST", "/api/bots", req)).json();
 }
 
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
