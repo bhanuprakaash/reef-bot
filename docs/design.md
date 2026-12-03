@@ -205,7 +205,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   in a session lets the turn end and says to stop and ask. Timeout 120 s. Replaces a hook kept in the
   owner's `~/.claude`. Why: it travels with the code to every clone and worktree; the guard and
   reviewer cover the risk of a branch weakening its own judge.
-  - `permissions.deny` blocks edits to `.claude/settings.json` and `scripts/check`.
+  - `permissions.deny` blocks edits to `.claude/settings.json` and `scripts/check`. It stops the Edit and
+    Write tools only, not a shell command; the guard and the reviewer catch the rest.
   - `scripts/guard`, run from `main` (`git show origin/main:scripts/guard | sh`), fails when the
     branch, since its merge-base with `origin/main`, touches `.claude/settings.json`, `scripts/check`,
     `scripts/guard` or `REVIEW.md`. The owner makes and merges such changes by hand.
