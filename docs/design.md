@@ -149,6 +149,8 @@ users other than the owner.
   then read EOF and kill their groups.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
   when Tauri's pipe closes.
+- **reefd serves `index.html` for any path that is no file** (the app routes with the browser
+  history, so a reload on `/bots/3` must open the app). `/api` and the token swap are unchanged.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
 - **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
@@ -160,8 +162,16 @@ users other than the owner.
 
 Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat app's shape.
 
-- **Sidebar:** pinned bots as large creature tiles, other bots as rows with a preview; search and New
-  bot on top; the owner and Settings at the bottom.
+- **Sidebar:** pinned bots as large creature tiles (two a row), other bots as rows with a preview;
+  search and New bot on top; the owner and Settings at the bottom. It lists the bots as the stream
+  sends them: the server decides the order, the browser only filters by name. A running bot shows
+  as a working creature and three dots.
+- **Only the open bot's creature animates:** `Creature` takes `still`, which draws it with no bob,
+  sway, blink or work motion (atoll's small creature moves through CSS); tiles and rows pass it, the
+  header island and the drawer don't.
+- **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
+  props; the owner's name comes through TanStack Query. The open bot is the URL (`/bots/:id`; `/`
+  redirects to the first bot). The drawer's open state is not in the URL.
 - **Chat:** bubbles on both sides; routine posts labelled; outcomes of cards as quiet lines; the status
   line; Send or Stop. A header island shows only the bot's creature and name.
 - **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
