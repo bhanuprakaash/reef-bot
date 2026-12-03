@@ -197,7 +197,15 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   header island and the drawer don't.
 - **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
   props; the owner's name comes through TanStack Query. The open bot is the URL (`/bots/:id`; `/`
-  redirects to the first bot). The drawer's open state is not in the URL.
+  redirects to the first bot, and a `/bots/:id` the list doesn't have goes to `/`). With no bots the
+  page is a calm empty state with a New bot button. The drawer's open state is not in the URL.
+- **New bot** opens a modal (a native `<dialog>`: Escape, focus and the backdrop come with it) in
+  atoll's form shape: name, the creature carousel (arrows, look dots, colour dots; a random look and
+  colour to start), model and effort as grouped rows. Create opens the bot's chat once the list
+  stream has the new bot: opening it on the POST's answer would find the bot missing from a list
+  that is a moment behind, and the unknown-id rule would send the owner away. A blank name is
+  refused by the form and, failing that, by the server; a server error shows in the modal. The
+  carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
 - **Chat:** bubbles on both sides; routine posts labelled; outcomes of cards as quiet lines; the status
   line; Send or Stop. A header island shows only the bot's creature and name.
 - **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
@@ -206,6 +214,11 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   arrows and small colour dots on top; tabs Profile (name, persona, model, effort, time zone, which
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Fields are grouped rows, not bare inputs.
+  - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
+    save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
+    what was typed until the list stream catches up to it, so an update of the list never overwrites
+    typing. The switch and choices follow the stream, not the click, so they lag by a round trip.
+  - **Delete** asks inside its own row (Cancel, Delete), then goes to `/`.
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
