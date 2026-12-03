@@ -17,9 +17,9 @@ import (
 func TestUI(t *testing.T) {
 	flows := []struct {
 		id    string
-		reply func(r *reefd) fakeapi.Reply
+		reply func(t *testing.T, r *reefd) fakeapi.Reply
 	}{
-		{"chat.8", func(r *reefd) fakeapi.Reply {
+		{"chat.8", func(t *testing.T, r *reefd) fakeapi.Reply {
 			// Held long enough for the browser to see part of the reply, then let go.
 			release := make(chan struct{})
 			feed := r.watch(t)
@@ -34,8 +34,8 @@ func TestUI(t *testing.T) {
 			}()
 			return fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release}
 		}},
-		{"chat.12", func(*reefd) fakeapi.Reply { return fakeapi.Reply{Text: "Kept."} }},
-		{"chat.15", func(*reefd) fakeapi.Reply {
+		{"chat.12", func(*testing.T, *reefd) fakeapi.Reply { return fakeapi.Reply{Text: "Kept."} }},
+		{"chat.15", func(*testing.T, *reefd) fakeapi.Reply {
 			return fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})}
 		}},
 	}
@@ -43,7 +43,7 @@ func TestUI(t *testing.T) {
 		t.Run(f.id, func(t *testing.T) {
 			fake := fakeapi.New(t)
 			r := start(t, t.TempDir(), fake)
-			fake.Queue(f.reply(r))
+			fake.Queue(f.reply(t, r))
 
 			cmd := exec.Command("bun", "x", "playwright", "test", "--grep", "^"+f.id+" ")
 			cmd.Dir = "../../e2e"
