@@ -174,7 +174,7 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		cancel(errDeleted)
 		<-done
 	}
-	err := wk.store.DeleteBot(ctx, id)
+	err := wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	if err == nil {
 		wk.listChanged()
 	}
