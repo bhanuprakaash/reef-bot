@@ -118,7 +118,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, w.Handler(), http.FileServerFS(ui)),
+		Handler:           guard(token, bound, w.Handler(), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -180,6 +180,18 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 		}
 	}
 	return engine.Config{Path: path, Claude: claude, Dir: dir, Env: env, Stderr: stderr}, nil
+}
+
+// app serves the built web app: the file at the path, else index.html, so a reload on a route of the
+// app (/bots/3) opens the app.
+func app(ui fs.FS) http.Handler {
+	files := http.FileServerFS(ui)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := fs.Stat(ui, strings.TrimPrefix(r.URL.Path, "/")); err != nil {
+			r.URL.Path = "/"
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 // guard is the whole of auth, in order:
