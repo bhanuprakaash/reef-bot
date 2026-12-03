@@ -102,10 +102,11 @@ type Event struct {
 type Claim struct {
 	RunID  int64
 	Events []Event // oldest first, never empty
-	// The bot's settings when the run started.
+	// The bot's settings and the owner's name when the run started.
 	Persona string
 	Model   string
 	Effort  string
+	Owner   string
 }
 
 // Meta is what a committed run cost.
@@ -412,8 +413,9 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return nil
 		}
 		c.Events = events
-		err = tx.QueryRowContext(ctx, "SELECT persona, model, effort FROM bots WHERE id = ?", botID).
-			Scan(&c.Persona, &c.Model, &c.Effort)
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort,
+			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}

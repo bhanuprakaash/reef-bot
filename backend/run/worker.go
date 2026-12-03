@@ -5,6 +5,7 @@ package run
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,10 @@ var (
 	errStopped = errors.New("stopped")
 	// errDeleted is the cause of a bot's goroutine and run cancelled by its deletion.
 	errDeleted = errors.New("deleted")
+
+	// _core is the core prompt: the same for every bot, with {owner} and {persona} to fill.
+	//go:embed core.md
+	_core string
 
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
@@ -261,7 +266,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	prompt := strings.Join(texts, "\n\n")
 	res, err := engine.Run(runCtx, wk.engine, engine.Spec{
-		Prompt: prompt, SystemPrompt: c.Persona, Model: c.Model, Effort: c.Effort,
+		Prompt: prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model, Effort: c.Effort,
 	}, func(u engine.Update) { b.update(c.RunID, u) })
 
 	write := context.WithoutCancel(ctx)
@@ -313,6 +318,12 @@ func newBot(wk *Worker, id int64) *bot {
 		id: id, wk: wk, wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		subs: map[chan struct{}]struct{}{},
 	}
+}
+
+// systemPrompt is the core prompt with the owner's name in every {owner}, the persona's included.
+func systemPrompt(owner, persona string) string {
+	fill := strings.NewReplacer("{owner}", owner).Replace
+	return strings.Replace(fill(_core), "{persona}", strings.TrimSpace(fill(persona)), 1)
 }
 
 // validate checks the fields that are set (not nil).
