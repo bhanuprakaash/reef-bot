@@ -44,11 +44,16 @@ type Worker struct {
 	ctx   context.Context // Run's, nil until it starts and again once it is done
 	abort context.CancelCauseFunc
 	wg    sync.WaitGroup // every bot's goroutine
+
+	listMu      sync.Mutex // guards listVersion and listSubs
+	listVersion int64      // bumped after every change in any bot, and in the set of bots
+	listSubs    map[chan struct{}]struct{}
 }
 
 // bot is one bot's live state. mu guards every field below it.
 type bot struct {
 	id   int64
+	wk   *Worker
 	wake chan struct{} // cap 1: a pending event may be waiting
 	gone chan struct{} // closed when the bot is deleted, which ends its watchers
 
@@ -71,9 +76,12 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, log *slog.Logg
 	if err != nil {
 		return nil, err
 	}
-	wk := &Worker{store: st, engine: eng, log: log, bots: make(map[int64]*bot, len(bots))}
+	wk := &Worker{
+		store: st, engine: eng, log: log, bots: make(map[int64]*bot, len(bots)),
+		listSubs: map[chan struct{}]struct{}{},
+	}
 	for _, b := range bots {
-		wk.bots[b.ID] = newBot(b.ID)
+		wk.bots[b.ID] = newBot(wk, b.ID)
 	}
 	return wk, nil
 }
@@ -120,13 +128,14 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if err != nil {
 		return store.Bot{}, err
 	}
-	nb := newBot(b.ID)
+	nb := newBot(wk, b.ID)
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
 	wk.bots[b.ID] = nb
 	if wk.ctx != nil {
 		wk.start(nb)
 	}
+	wk.listChanged()
 	return b, nil
 }
 
@@ -136,7 +145,11 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	if err := validate(req.Name, req.Model, req.Effort); err != nil {
 		return store.Bot{}, err
 	}
-	return wk.store.UpdateBot(ctx, id, store.BotPatch(req))
+	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
+	if err == nil {
+		wk.listChanged()
+	}
+	return b, err
 }
 
 // DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
@@ -156,7 +169,11 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		cancel(errDeleted)
 		<-done
 	}
-	return wk.store.DeleteBot(ctx, id)
+	err := wk.store.DeleteBot(ctx, id)
+	if err == nil {
+		wk.listChanged()
+	}
+	return err
 }
 
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.
@@ -291,9 +308,9 @@ func (wk *Worker) start(b *bot) {
 	})
 }
 
-func newBot(id int64) *bot {
+func newBot(wk *Worker, id int64) *bot {
 	return &bot{
-		id: id, wake: make(chan struct{}, 1), gone: make(chan struct{}),
+		id: id, wk: wk, wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		subs: map[chan struct{}]struct{}{},
 	}
 }
@@ -316,8 +333,7 @@ func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.runID, b.stop, b.draft, b.status = runID, stop, "", ""
-	b.version++
-	b.notify()
+	b.bump()
 }
 
 // ended clears the run in progress and tells watchers.
@@ -325,16 +341,14 @@ func (b *bot) ended() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.runID, b.stop, b.draft, b.status = 0, nil, "", ""
-	b.version++
-	b.notify()
+	b.bump()
 }
 
 // changed tells watchers the store changed.
 func (b *bot) changed() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.version++
-	b.notify()
+	b.bump()
 }
 
 // update adds text to the reply so far (no version bump: watchers send only the new part), or sets
@@ -361,10 +375,28 @@ func sentence(string, json.RawMessage) string {
 	return "Working…"
 }
 
-// notify wakes every watcher without blocking; mu is held. A watcher already woken keeps its one
-// pending wake and reads the latest state when it gets to it, so nothing is dropped or queued.
-func (b *bot) notify() {
-	for ch := range b.subs {
+// bump is a change the bot list shows too; mu is held.
+func (b *bot) bump() {
+	b.version++
+	b.notify()
+	b.wk.listChanged()
+}
+
+// notify wakes every watcher without blocking; mu is held.
+func (b *bot) notify() { wake(b.subs) }
+
+// listChanged tells the bot list's watchers.
+func (wk *Worker) listChanged() {
+	wk.listMu.Lock()
+	defer wk.listMu.Unlock()
+	wk.listVersion++
+	wake(wk.listSubs)
+}
+
+// wake wakes every watcher without blocking. A watcher already woken keeps its one pending wake and
+// reads the latest state when it gets to it, so nothing is dropped or queued.
+func wake(subs map[chan struct{}]struct{}) {
+	for ch := range subs {
 		select {
 		case ch <- struct{}{}:
 		default:

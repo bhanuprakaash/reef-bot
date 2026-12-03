@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,20 +25,29 @@ func (wk *Worker) Handler() http.Handler {
 	mux.HandleFunc("POST /api/bots/{bot}/messages", wk.send)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", wk.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", wk.stream)
+	mux.HandleFunc("GET /api/bots/stream", wk.streamBots)
 	return mux
 }
 
 func (wk *Worker) listBots(w http.ResponseWriter, r *http.Request) {
-	bots, err := wk.store.Bots(r.Context())
+	bots, err := wk.apiBots(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, bots)
+}
+
+func (wk *Worker) apiBots(ctx context.Context) ([]api.Bot, error) {
+	bots, err := wk.store.Bots(ctx)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]api.Bot, 0, len(bots))
 	for _, b := range bots {
 		out = append(out, apiBot(b))
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // createBot decodes api.CreateBot -> 201 with the bot.
@@ -133,19 +143,29 @@ func (wk *Worker) stop(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// stream writes Watch's frames as SSE: `event: <name>\ndata: <json>\n\n`, ": ping\n\n" for the zero
-// Frame, flushing after each. The request context ends with the client or with reefd
-// (http.Server.BaseContext), so Shutdown doesn't wait on open streams.
+// stream writes Watch's frames as SSE.
 func (wk *Worker) stream(w http.ResponseWriter, r *http.Request) {
 	id := botID(r)
 	if _, err := wk.bot(id); err != nil {
 		fail(w, err)
 		return
 	}
+	_ = wk.Watch(r.Context(), id, sse(w))
+}
+
+// streamBots writes WatchBots' frames as SSE.
+func (wk *Worker) streamBots(w http.ResponseWriter, r *http.Request) {
+	_ = wk.WatchBots(r.Context(), sse(w))
+}
+
+// sse starts an event stream and returns the emit that writes a frame to it: `event: <name>\ndata:
+// <json>\n\n`, ": ping\n\n" for the zero Frame, flushing after each. The request context ends with
+// the client or with reefd (http.Server.BaseContext), so Shutdown doesn't wait on open streams.
+func sse(w http.ResponseWriter) func(Frame) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	rc := http.NewResponseController(w)
-	_ = wk.Watch(r.Context(), id, func(f Frame) error {
+	return func(f Frame) error {
 		if f.Event == "" {
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return err
@@ -160,7 +180,7 @@ func (wk *Worker) stream(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		return rc.Flush()
-	})
+	}
 }
 
 // botID is the {bot} path value; one that isn't a number matches no bot.
