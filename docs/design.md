@@ -472,7 +472,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   bot's time zone and writes nothing until Create routine. Run now starts one run at once and
   leaves the next slot as it was; it is the owner's only, with no tool. There is no run history: a
   routine's briefs are in the chat, under its badge. A monitoring tab may come later. Replaces
-  "Work: Coming soon" and the mock-up's routines in `bot.json`.
+  "Work: Coming soon" and the mock-up's routines in `bot.json`. The editor opens in the drawer, in place of the
+  tab's lists, with the drawer's header and tabs kept: the canvas draws it as its own panel, but
+  the drawer already has close and tabs. Its header shows "Saving…" while a change is sent and
+  "Saved" after.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
   `rename_to`. It finds the routine by name, so the same name changes it. Every call is a routine
@@ -485,6 +488,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
 - **A routine card follows the card rules:** a retried run finds its own card; a newer `set_routine`
   for the same routine replaces the older pending card; a card whose routine changed since it was
   proposed (an edit in Work, another tab, another card) is stale at the click and writes nothing.
+  The card's title is "New routine", "Change routine", "Pause routine" or "Remove routine", then
+  the name; a rename strikes the old name. After Set it the card says "Routine set: Morning brief,
+  weekdays 8:30" (", paused" when paused) or "Routine removed: Morning brief". A remove card has
+  no Edit first: there is no instruction to edit.
 - **Follow-ups keep the mock-up's tools word for word:** `schedule_followup`, `list_timers` and
   `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
   they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
