@@ -20,18 +20,22 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Greeting:** a new bot's first message, fixed text from Reef with no model call.
 - **Skill:** the owner's own way of doing a task, which a bot reads before doing it.
 - **Event:** anything that should start a run: a message, a routine or follow-up coming due, a job
-  ending, a card answered.
+  ending. A card's outcome is an event too, but it waits for the next message.
 - **Run:** one short model call over pending events.
 - **Session:** the model's context across a burst of runs. A cache, never the record.
 - **Outbox:** what a bot said; the record the chat shows.
-- **Card:** an action waiting for the owner's click: a send, a `me.md` change, a job start, a push.
-  The click does it, with no model call.
+- **Card:** an action waiting for the owner's click: a send, a `me.md` change, a persona change, a
+  job start, a push. The click does it at most once, with no model judgement.
+- **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
+- **Outside read:** a session reading Slack (later email): after it, actions the bot could take
+  alone wait for a card.
 - **Routine:** a run on the owner's schedule ("weekdays 8:30").
 - **Follow-up:** a one-off run a bot set for itself.
 - **Brief:** what a routine run tells the owner.
 - **Bookmark:** where a source was last read up to.
 - **Ledger:** what briefs reported, and what is still open.
-- **Connection:** a tool a bot can read. **Borrowed** from Claude, or **provided** by Reef.
+- **Connection:** a source a bot can read, turned on per bot in Profile. **Borrowed** from Claude
+  (Slack: Claude's own connector), or **provided** by Reef.
 - **Job:** a coding task a bot hands off; it runs in a sandbox.
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
 - **Explore job:** a read-only job that answers questions about a repo.
