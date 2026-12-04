@@ -21,12 +21,11 @@ import (
 // that is gone. A first message has no recent chat before it, so that part of the mock-up's prompt
 // can't appear.
 var _expected = map[string]string{
-	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
-	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
 	"tools: mcp__slack__list_channels missing":      "replaced by the connector's tools",
 	"tools: mcp__slack__read_channel missing":       "replaced by the connector's tools",
 	"tools: mcp__slack__search missing":             "replaced by the connector's tools",
 	"tools: mcp__slack__send_message missing":       "replaced by the connector's tools",
+	"tools: mcp__setup__set_persona unexpected":     "#43: set_persona stays for the bot's life; after setup it is a persona card",
 	"tools: mcp__timers__cancel_followup missing":   "slice 5",
 	"tools: mcp__timers__list_timers missing":       "slice 5",
 	"tools: mcp__timers__schedule_followup missing": "slice 5",

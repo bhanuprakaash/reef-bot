@@ -1,5 +1,6 @@
 // Package cards is what a bot proposes and the owner clicks: an action that runs only on the
-// click, with no model judgement. A send is the one kind so far. The bot's call is turned into a
+// click, with no model judgement. A send, a me.md change and a persona change are the kinds so
+// far (own.go has the last two). The bot's call is turned into a
 // card by the gate and never runs; Answer does what the click says. How a card ended reaches the bot
 // as an `[Update: …]` line with the owner's next message. Nothing here knows memory or the
 // run: what a click does outside the store is the caller's Effects.
@@ -107,8 +108,8 @@ func Block(owner string, pending []store.Card) string {
 	}
 	lines := make([]string, len(pending))
 	for i, c := range pending {
-		lines[i] = fmt.Sprintf("- card waiting for %s's answer since %s: send to %s: \"%s\"",
-			owner, c.At.UTC().Format("2006-01-02"), c.Channel, clip(c.Text, 80))
+		lines[i] = fmt.Sprintf("- card waiting for %s's answer since %s: %s \"%s\"",
+			owner, c.At.UTC().Format("2006-01-02"), what(c), clip(c.Text, 80))
 	}
 	return "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
 		strings.Join(lines, "\n") + "\n</cards>"
@@ -120,8 +121,19 @@ func Told(owner string) store.Told {
 	return func(c store.Card) string { return "[Update: " + described(owner, c) + "]" }
 }
 
+// what is what a pending card would do, up to its text.
+func what(c store.Card) string {
+	if c.Kind == api.CardSend {
+		return "send to " + c.Channel + ":"
+	}
+	return whatOwn(c)
+}
+
 // described is how a card stands, in the mock-up's words, for a card that is no longer pending.
 func described(owner string, c store.Card) string {
+	if c.Kind != api.CardSend {
+		return describedOwn(owner, c)
+	}
 	switch c.State {
 	case api.CardDone:
 		if c.Final != c.Text {

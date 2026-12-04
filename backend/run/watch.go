@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/cards"
 	"reefbot/store"
 )
 
@@ -189,8 +190,12 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 
 // apiCard is c as the web app sees it.
 func apiCard(c store.Card) api.Card {
-	return api.Card{
+	card := api.Card{
 		ID: c.ID, After: c.After, Kind: c.Kind, Channel: c.Channel, ReplyTo: c.ReplyTo, Text: c.Text,
 		Final: c.Final, State: c.State, Result: c.Result, At: c.At.UnixMilli(),
 	}
+	if c.Kind == api.CardMemory {
+		card.File, card.Old = cards.MemoryFile, cards.MemoryOf(c, "").Old
+	}
+	return card
 }

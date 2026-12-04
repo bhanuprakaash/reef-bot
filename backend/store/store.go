@@ -406,6 +406,19 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, 
 	return b, err
 }
 
+// Persona returns the bot's persona as it is now. ErrNoBot when there is no such bot.
+func (s *Store) Persona(ctx context.Context, id int64) (string, error) {
+	var persona string
+	err := s.db.QueryRowContext(ctx, "SELECT persona FROM bots WHERE id = ?", id).Scan(&persona)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNoBot
+	case err != nil:
+		return "", fmt.Errorf("read persona: %w", err)
+	}
+	return persona, nil
+}
+
 // UpdateBot applies the patch and returns the bot. ErrNoBot when there is none.
 func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error) {
 	var connections *string

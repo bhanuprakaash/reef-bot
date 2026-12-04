@@ -102,8 +102,11 @@ func Recover(ctx context.Context, st *store.Store) error {
 		return err
 	}
 	for _, c := range stuck {
-		_, _, err := st.MoveCard(ctx, c.Bot, c.ID, api.CardAnswered, api.CardUnsure, "",
-			"the send run ended before Slack answered; check Slack", Told(owner))
+		why := "reefd stopped before the click was done"
+		if c.Kind == api.CardSend {
+			why = "the send run ended before Slack answered; check Slack"
+		}
+		_, _, err := st.MoveCard(ctx, c.Bot, c.ID, api.CardAnswered, api.CardUnsure, "", why, Told(owner))
 		if err != nil {
 			return fmt.Errorf("recover card %d: %w", c.ID, err)
 		}

@@ -336,9 +336,11 @@ func TestMemory(t *testing.T) {
 		r := start(t, home, fake)
 		secondID := r.create(t, "Second")
 
+		// A write to me.md is a card, so the owner's own edit puts the line there.
+		writeFile(t, filepath.Join(home, "memory", "me.md"),
+			"# Me: who the owner is and how they like things\n- 2026-12-01: Prefers short answers\n")
 		newTalk(t, r, fake).say(t,
 			remember("people.md", "Tomas Ruiz leads infra"),
-			remember("ME.md", "Prefers short answers"),
 			remember("loops.md", "Reply to Dana"),
 		)
 		got := newTalk(t, r.as(secondID), fake).say(t, readMemory("people.md"), readMemory("me.md"), readMemory("loops.md"))

@@ -23,11 +23,13 @@ import (
 	"reefbot/protocol"
 )
 
+// Unseen ends what a memory tool, or the card that stands for one, tells the model.
+const Unseen = " The owner hasn't seen anything from this turn yet: the answer to what they " +
+	"asked still goes in your final message, in full."
+
 const (
 	_pageChars = 16_000
-	_unseen    = " The owner hasn't seen anything from this turn yet: the answer to what they " +
-		"asked still goes in your final message, in full."
-	_more = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
+	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
 		"rest.\n"
 )
 
@@ -242,18 +244,12 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	case err != nil:
 		return m.broke("read", base, err)
 	}
-	day := time.Now().In(loc).Format(time.DateOnly)
-	entry := "- " + day + ": " + strings.TrimPrefix(a.Line, "- ")
-	// A line already there is a retried run's: nothing is added.
-	if !strings.Contains("\n"+body, "\n"+entry+"\n") {
-		if !strings.HasSuffix(body, "\n") {
-			body += "\n"
-		}
-		if err := c.put(path, base, body+entry+"\n"); err != nil {
+	if body, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
+		if err := c.put(path, base, body); err != nil {
 			return m.broke("save", base, err)
 		}
 	}
-	return text("saved to " + base + "." + _unseen)
+	return text("saved to " + base + "." + Unseen)
 }
 
 func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -283,11 +279,10 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	if count != 1 {
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
-	body = _blankLines.ReplaceAllString(strings.Replace(body, a.Old, a.New, 1), "\n")
-	if err := c.put(path, base, body); err != nil {
+	if err := c.put(path, base, replaced(body, a.Old, a.New)); err != nil {
 		return m.broke("save", base, err)
 	}
-	return text("updated " + base + "." + _unseen)
+	return text("updated " + base + "." + Unseen)
 }
 
 func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
@@ -497,13 +492,10 @@ func (m *Memory) ensure(botID int64) error {
 // whatever their case. ok is false for
 // anything but a plain file name, so nothing outside the memory folders is reached.
 func (m *Memory) file(botID int64, name string) (path, base string, ok bool) {
-	if !isLeaf(name) {
+	base, ok = leaf(name)
+	if !ok {
 		return "", "", false
 	}
-	if strings.HasSuffix(strings.ToLower(name), ".md") {
-		name = name[:len(name)-len(".md")]
-	}
-	base = name + ".md"
 	if lower := strings.ToLower(base); slices.Contains(_shared, lower) {
 		return filepath.Join(m.shared(), lower), lower, true
 	}
@@ -554,6 +546,36 @@ func (m *Memory) shared() string { return filepath.Join(m.home, "memory") }
 
 func (m *Memory) own(botID int64) string {
 	return filepath.Join(m.home, "bots", strconv.FormatInt(botID, 10), "memory")
+}
+
+// leaf is the name of a memory file with its ".md" suffix, whatever its case or whether it was
+// given; ok is false for anything but a plain file name.
+func leaf(name string) (base string, ok bool) {
+	if !isLeaf(name) {
+		return "", false
+	}
+	if strings.HasSuffix(strings.ToLower(name), ".md") {
+		name = name[:len(name)-len(".md")]
+	}
+	return name + ".md", true
+}
+
+// withLine is body with the dated line added, and false when it is a line already: a retried
+// run's.
+func withLine(body, day, line string) (string, bool) {
+	entry := "- " + day + ": " + strings.TrimPrefix(line, "- ")
+	if strings.Contains("\n"+body, "\n"+entry+"\n") {
+		return body, false
+	}
+	if !strings.HasSuffix(body, "\n") {
+		body += "\n"
+	}
+	return body + entry + "\n", true
+}
+
+// replaced is body with its one old text swapped for with, and the blank lines that leaves closed.
+func replaced(body, old, with string) string {
+	return _blankLines.ReplaceAllString(strings.Replace(body, old, with, 1), "\n")
 }
 
 func isLeaf(name string) bool {
