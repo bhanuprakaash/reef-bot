@@ -17,8 +17,9 @@ import (
 )
 
 // _expected is every way a run's request still differs from the mock-up's, each with the slice that
-// closes it or why it stays. The test fails on a difference not listed here, and on a listed one that is gone. A
-// first message has no recent chat before it, so that part of the mock-up's prompt can't appear.
+// closes it or why it stays. The test fails on a difference not listed here, and on a listed one
+// that is gone. A first message has no recent chat before it, so that part of the mock-up's prompt
+// can't appear.
 var _expected = map[string]string{
 	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
 	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
