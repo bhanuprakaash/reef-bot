@@ -134,6 +134,12 @@ func TestUI(t *testing.T) {
 		{"timers.27", nil},
 		{"timers.28", brief},
 		{"timers.29", nil},
+		{"timers.30", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
+				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
+					`","prompt":"Did Ravi reply?"}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
+		}},
 		{"briefs.4", brief},
 		{"briefs.6", brief},
 		{"setup.1", nil},

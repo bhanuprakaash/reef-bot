@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
-// open). The flows that run a routine (timers.28, briefs.4, briefs.6) have fake Slack as Claude
+// open). timers.30's model script: call 1 is a tool call mcp__timers__schedule_followup, input
+// {"name":"check-ravi","at":<48 hours ahead>,"prompt":"Did Ravi reply?"}; call 2 is the text
+// "Follow-up's set.". The flows that run a routine (timers.28, briefs.4, briefs.6) have fake Slack as Claude
 // Code's connector, Slack on for Reef, and this model script, which a flow lets go on by fetching
 // REEF_RELEASE:
 //   call 1: a tool call mcp__owner__notify_owner, input {"text":"Sam is waiting on the on-call swap.","items":[]}
@@ -190,6 +192,27 @@ test("timers.29 Delete routine asks in place and removes the routine", async ({ 
   await expect(drawer(page).getByRole("button", { name: "+ New routine" })).toBeVisible();
   await expect(row(page, /Morning brief/)).toHaveCount(0);
   await expect(drawer(page).getByRole("switch")).toHaveCount(0);
+});
+
+test("timers.30 Work lists a follow-up with when it runs, and Cancel removes it with no card", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("textbox", { name: "Message" }).fill("Check on Ravi in two days");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(log(page)).toContainText("Follow-up's set.");
+  await openWork(page);
+
+  const followup = drawer(page).getByText("check-ravi", { exact: true });
+  await expect(followup).toBeVisible();
+  await expect(
+    drawer(page).getByText(/^(today|Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d{2} · once$/),
+  ).toBeVisible();
+
+  await drawer(page).getByRole("button", { name: "Cancel check-ravi" }).click();
+  await expect(followup).toHaveCount(0);
+  await expect(drawer(page).getByText("None yet")).toBeVisible();
+  await expect(page.locator("[data-card]")).toHaveCount(0);
 });
 
 test("briefs.4 a brief sits under a badge in the bot's colour, and the badge opens its routine in Work", async ({
