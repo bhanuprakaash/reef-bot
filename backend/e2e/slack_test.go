@@ -152,31 +152,38 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.3 each Slack read shows its status sentence", func(t *testing.T) {
+	t.Run("slack.3 each Slack read shows its status sentence, with the channel's name once a result has named it", func(t *testing.T) {
 		t.Parallel()
-		for _, c := range []struct{ name, tool, input, want string }{
-			{"channel", "read_channel", `{"channel_id":"C_ENG"}`, "Checking #C_ENG…"},
-			{"channel by name", "read_channel", `{"channel_id":"#eng"}`, "Checking #eng…"},
-			{"thread", "read_thread", `{"channel_id":"C_ENG","message_ts":"1764000000.000100"}`, "Reading the thread in #C_ENG…"},
-			{"search", "search_public", `{"query":"retry"}`, `Searching Slack for "retry"…`},
-			{"channels", "search_channels", `{"query":"eng"}`, "Looking at your channels…"},
+		search := slackCall("search_channels", `{"query":"eng"}`)
+		for _, c := range []struct {
+			name  string
+			calls []call // the last one's sentence is checked
+			want  string
+		}{
+			{"channel seen in a search", []call{search, slackCall("read_channel", `{"channel_id":"C_ENG"}`)}, "Checking #eng…"},
+			{"channel not seen", []call{slackCall("read_channel", `{"channel_id":"C_ENG"}`)}, "Checking a channel…"},
+			{"channel by name", []call{slackCall("read_channel", `{"channel_id":"#eng"}`)}, "Checking #eng…"},
+			{"thread, channel seen in a read", []call{
+				slackCall("read_channel", `{"channel_id":"C_ENG"}`),
+				slackCall("read_thread", `{"channel_id":"C_ENG","message_ts":"1764000000.000100"}`),
+			}, "Reading the thread in #eng…"},
+			{"search", []call{slackCall("search_public", `{"query":"retry"}`)}, `Searching Slack for "retry"…`},
+			{"channels", []call{search}, "Looking at your channels…"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
 				r, fake, _ := startSlack(t, fakeslack.Config{})
 				release := make(chan struct{})
-				fake.Queue(
-					fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__slack__slack_" + c.tool, Input: c.input}},
-					fakeapi.Reply{Text: "Done.", Pause: release},
-				)
+				for i, tc := range c.calls {
+					fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i), Name: tc.name, Input: tc.input}})
+				}
+				fake.Queue(fakeapi.Reply{Text: "Done.", Pause: release})
 				feed := r.watch(t)
 				r.send(t, "m1", "go")
-				answering(t, fake, 2)
-				if got := feed.until(t, "the status shows", func(s api.Snapshot) bool {
-					return s.Running != nil && s.Running.Status != ""
-				}).Running.Status; got != c.want {
-					t.Errorf("status %q, want %q", got, c.want)
-				}
+				answering(t, fake, len(c.calls)+1)
+				feed.until(t, "the status "+c.want, func(s api.Snapshot) bool {
+					return s.Running != nil && s.Running.Status == c.want
+				})
 				close(release)
 				feed.until(t, "the run commits", committed(2))
 			})

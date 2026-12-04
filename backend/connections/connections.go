@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,14 @@ var (
 	_writes = prefixed("send_message send_message_draft schedule_message add_reaction add_list_comment " +
 		"add_list_record create_canvas create_conversation create_list update_canvas update_list " +
 		"update_list_comment update_list_record get_file_upload_url complete_file_upload")
+)
+
+var (
+	// _channel is a channel as a Slack result writes it: "#eng (C0ENG)", or "#eng (ID: C0ENG)" in
+	// search_public.
+	_channel = regexp.MustCompile(`#([\p{L}\p{N}_-]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
+	// _id is what a channel id looks like; a channel's name never does, as Slack's are lowercase.
+	_id = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 )
 
 func prefixed(names string) []string {
@@ -132,9 +141,20 @@ func Gate(p protocol.CanUseToolParams) (res protocol.CanUseToolResult, ok bool) 
 	return protocol.CanUseToolResult{Behavior: "allow"}, true
 }
 
+// Names reads the channels a Slack tool result names, as name by id ("C0ENG": "eng"). reefd has no
+// Slack token: the connector's own results are the only place a name meets its id.
+func Names(result []byte) map[string]string {
+	names := map[string]string{}
+	for _, m := range _channel.FindAllSubmatch(result, -1) {
+		names[string(m[2])] = string(m[1])
+	}
+	return names
+}
+
 // Sentence is the status line for a Slack tool call ("slack.slack_read_channel"), the mock-up's
-// words; ok is false for any other tool.
-func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
+// words; ok is false for any other tool. names are the channels the run has seen (see Names): the
+// connector takes ids, so a channel id not in names shows as "a channel".
+func Sentence(tool string, input json.RawMessage, names map[string]string) (line string, ok bool) {
 	server, name, _ := strings.Cut(tool, ".")
 	if server != Slack {
 		return "", false
@@ -145,7 +165,9 @@ func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
 	}
 	_ = json.Unmarshal(input, &in)
 	channel := "a channel"
-	if in.ChannelID != "" {
+	if name, ok := names[in.ChannelID]; ok {
+		channel = "#" + name
+	} else if in.ChannelID != "" && !_id.MatchString(in.ChannelID) {
 		channel = "#" + strings.TrimPrefix(in.ChannelID, "#")
 	}
 	switch strings.TrimPrefix(name, "slack_") {

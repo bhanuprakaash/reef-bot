@@ -59,17 +59,23 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 
 // spec is the engine's spec for the planned run. outside is the run's flag that its session has
 // read Slack: the hook sets it and the gate reads it, one after the other, as the engine reads its
-// messages, and the run reads it once the engine is done.
+// messages, and the run reads it once the engine is done. names are the channels the run's Slack
+// results named, by id: the hook adds to it and the status sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
-	outside *bool) engine.Spec {
+	outside *bool, names map[string]string) engine.Spec {
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Gate:     wk.gate(ctx, b, c, t.servers, outside),
 		CallTool: wk.callTool(ctx, b, c, pl),
 		Hooks:    []protocol.HookMatcher{{Event: "PostToolUse", Matcher: "^mcp__" + connections.Slack + "__"}},
-		Hook: func(protocol.HookParams) protocol.HookResult {
+		Hook: func(p protocol.HookParams) protocol.HookResult {
 			*outside = true // a Slack call that failed fires PostToolUseFailure, not this
+			var in struct {
+				Response json.RawMessage `json:"tool_response"`
+			}
+			_ = json.Unmarshal(p.Input, &in)
+			maps.Copy(names, connections.Names(in.Response))
 			return protocol.HookResult{}
 		},
 	}
@@ -270,8 +276,8 @@ var _sentences = map[string]string{
 
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
 // one is "Working…".
-func sentence(tool string, input json.RawMessage) string {
-	if line, ok := connections.Sentence(tool, input); ok {
+func sentence(tool string, input json.RawMessage, names map[string]string) string {
+	if line, ok := connections.Sentence(tool, input, names); ok {
 		return line
 	}
 	if line, ok := cards.Sentence(tool, input); ok {

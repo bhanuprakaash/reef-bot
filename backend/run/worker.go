@@ -399,6 +399,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var res engine.Result
 	var known string
 	outside := false // the session has read Slack
+	names := map[string]string{}
 	tools, err := wk.tools(runCtx, c)
 	if err == nil {
 		known, err = wk.known(runCtx, b.id, c.Owner)
@@ -409,8 +410,8 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools, &outside),
-			func(u engine.Update) { b.update(c.RunID, u) })
+		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools, &outside, names),
+			func(u engine.Update) { b.update(c.RunID, u, names) })
 	}
 
 	write := context.WithoutCancel(ctx)
@@ -584,13 +585,13 @@ func (b *bot) changed() {
 }
 
 // update sets the status sentence for a tool call and tells watchers.
-func (b *bot) update(runID int64, u engine.Update) {
+func (b *bot) update(runID int64, u engine.Update, names map[string]string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.runID != runID {
 		return
 	}
-	b.status = sentence(u.Tool, u.ToolInput)
+	b.status = sentence(u.Tool, u.ToolInput, names)
 	b.version++
 	b.notify()
 }

@@ -229,7 +229,11 @@ users other than the owner.
   "Searching Slack for "…"…", "Looking at your channels…", "Preparing a message to #eng for your
   approval…"); a tool without one shows "Working…". The connector's tool names differ from the
   mock-up's fake: `slack_search_public` takes the search sentence, `slack_search_channels` the
-  channels one, and the channel comes from `channel_id`.
+  channels one. The real connector takes a channel id, not a name (the owner saw "Checking
+  #C04E5DX38G4…"), and reefd has no Slack token to look a name up. So a run remembers the
+  `#name (id)` pairs its Slack results show (read by `PostToolUse`'s `tool_response`), and a sentence
+  names the channel once its id was seen; before that it says "a channel", never the id. A
+  `channel_id` that is already a name keeps its `#`. Replaces `#` plus `channel_id` as it came.
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/prompt/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
