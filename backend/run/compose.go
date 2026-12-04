@@ -141,9 +141,12 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	ch := cards.MemoryChange{Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
 		n, err := wk.memory.MeMatches(b.id, in.Old)
-		if err != nil || n != 1 {
+		switch {
+		case err != nil:
+			return deny("could not read me.md"), true, err
+		case n != 1:
 			return deny(fmt.Sprintf(`"old" matched %d times in me.md; it must match exactly once`, n)),
-				true, err
+				true, nil
 		}
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
