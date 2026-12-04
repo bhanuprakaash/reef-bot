@@ -242,3 +242,11 @@ test("bots.16 the Work and Memory tabs show Coming soon", async ({ page }) => {
     await expect(drawer(page).getByRole("tabpanel")).toHaveText("Coming soon");
   }
 });
+
+test("bots.18 the drawer's Close button closes it", async ({ page }) => {
+  await open(page);
+  await openDrawer(page, "Reef");
+
+  await drawer(page).getByRole("button", { name: "Close" }).click();
+  await expect(drawer(page)).toBeHidden();
+});
