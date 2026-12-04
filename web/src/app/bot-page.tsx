@@ -32,8 +32,14 @@ function BotView({
           chat={chat}
           botId={bot.id}
           botName={bot.name}
+          zone={bot.timezone}
           colour={colourVars[colourOf(bot.look, bot.colour)]}
           setup={bot.persona.trim() === ""}
+          onBrief={(timer) => {
+            setTab("Work");
+            setRoutine(timer);
+            setDrawer(true);
+          }}
         />
       </section>
       {drawer && (
