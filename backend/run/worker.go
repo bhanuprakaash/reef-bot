@@ -426,7 +426,8 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		err = wk.store.Commit(write, c.RunID, events, reply(res),
 			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
-				Timezone: c.Timezone, Seen: pl.Seen, System: pl.Hash, Outside: outside})
+				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
+				Outside: outside})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands

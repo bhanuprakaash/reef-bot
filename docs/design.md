@@ -191,6 +191,11 @@ users other than the owner.
     too: SHA-256 of the system prompt, a NUL byte, then our tool definitions and the sorted names of
     the connectors the run gets, so a bot that gains or loses Slack starts a new session (#43; every
     bot started one new session after the upgrade);
+  - its run's init reported a connector needing sign-in: that session has no tools of it and
+    `claude` keeps its first tool list, so the owner signing in would change nothing. The run stores
+    a hash no later run sends (its hash with the needs-auth names), so the next run starts a new
+    session. Replaces resuming it, which left Slack missing, with no sign-in line, until the
+    session ended;
   - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
     `[Now: …]`.
 

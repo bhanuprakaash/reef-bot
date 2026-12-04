@@ -217,6 +217,17 @@ func reply(res engine.Result) string {
 	return res.Reply + "\n\n" + line
 }
 
+// sessionHash is the system hash a run stores. A run whose init reported a connector needing
+// sign-in has no tools of it, and claude keeps a resumed session's first tool list, so the owner
+// signing in would change nothing: a hash no later run sends makes the next run start a new
+// session.
+func sessionHash(hash string, needsAuth []string) string {
+	if len(needsAuth) == 0 {
+		return hash
+	}
+	return hash + "+needs-auth:" + strings.Join(needsAuth, ",")
+}
+
 // Connections are the owner's connections as last probed; the first call probes.
 func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
 	return wk.conn.List(ctx)

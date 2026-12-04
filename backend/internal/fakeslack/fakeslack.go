@@ -105,12 +105,13 @@ type Call struct {
 
 // Server is a running fake Slack.
 type Server struct {
-	srv       *httptest.Server
-	needsAuth bool
+	srv *httptest.Server
+	dir string // claude's config dir
 
-	mu    sync.Mutex
-	slack Slack
-	calls []Call
+	mu        sync.Mutex
+	needsAuth bool
+	slack     Slack
+	calls     []Call
 }
 
 // Default is the mock-up's snapshot with its timestamps moved to the present.
@@ -170,7 +171,7 @@ func New(t testing.TB, api *fakeapi.Server, cfg Config) *Server {
 // NewIn is New for a CLAUDE_CONFIG_DIR of the test's own; dir must exist.
 func NewIn(t testing.TB, dir string, cfg Config) *Server {
 	t.Helper()
-	s := &Server{slack: cfg.Slack, needsAuth: cfg.NeedsAuth}
+	s := &Server{slack: cfg.Slack, needsAuth: cfg.NeedsAuth, dir: dir}
 	if len(s.slack.Channels) == 0 {
 		s.slack = Default(t)
 	}
@@ -184,6 +185,44 @@ func NewIn(t testing.TB, dir string, cfg Config) *Server {
 
 // URL is the MCP endpoint.
 func (s *Server) URL() string { return s.srv.URL + "/mcp" }
+
+// SignIn is the owner signing in again in Claude Code: the connector accepts calls, and claude
+// forgets that it was rejected, in its needs-auth cache and in its saved OAuth state.
+func (s *Server) SignIn(t testing.TB) {
+	t.Helper()
+	s.mu.Lock()
+	s.needsAuth = false
+	s.mu.Unlock()
+	if err := os.Remove(filepath.Join(s.dir, "mcp-needs-auth-cache.json")); err != nil &&
+		!errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fakeslack: %v", err)
+	}
+	path := filepath.Join(s.dir, ".credentials.json")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	file := map[string]json.RawMessage{}
+	if err == nil {
+		err = json.Unmarshal(data, &file)
+	}
+	if err == nil {
+		delete(file, "mcpOAuth")
+		data, err = json.Marshal(file)
+	}
+	if err == nil {
+		err = os.WriteFile(path, data, 0o600)
+	}
+	if err != nil {
+		t.Fatalf("fakeslack: %v", err)
+	}
+}
+
+func (s *Server) signedOut() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.needsAuth
+}
 
 // Calls returns every tool call so far, in order.
 func (s *Server) Calls() []Call {
@@ -251,7 +290,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.URL.Path != "/mcp":
 		http.NotFound(w, r)
-	case s.needsAuth:
+	case s.signedOut():
 		w.Header().Set("WWW-Authenticate",
 			`Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
 		http.Error(w, "sign in", http.StatusUnauthorized)

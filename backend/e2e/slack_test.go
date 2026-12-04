@@ -242,7 +242,7 @@ func TestSlack(t *testing.T) {
 
 	t.Run("slack.5 a connector whose sign-in expired gives the sign-in line", func(t *testing.T) {
 		t.Parallel()
-		r, fake, _ := startSlack(t, fakeslack.Config{NeedsAuth: true})
+		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
 		talk := newTalk(t, r, fake)
 
 		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}}) {
@@ -256,6 +256,22 @@ func TestSlack(t *testing.T) {
 		}
 		if tools := slackTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
 			t.Errorf("a connector that needs auth has tools %v", tools)
+		}
+
+		// The owner signs in: a resumed session would keep its tool list without Slack, so the
+		// next run starts a new one.
+		slack.SignIn(t)
+		r.connections(t, http.MethodPost)
+		talk.say(t)
+		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+			t.Errorf("reply %q after signing in", reply)
+		}
+		reqs := fake.Requests()
+		last := reqs[len(reqs)-1]
+		newSession(t, userTexts(t, last), "go")
+		if tools := slackTools(toolNames(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
+			t.Errorf("after signing in the tools are %v, want Slack's reads", tools)
 		}
 	})
 
