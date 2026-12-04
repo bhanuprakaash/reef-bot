@@ -17,6 +17,8 @@ import (
 
 	"reefbot/api"
 	"reefbot/engine"
+	"reefbot/memory"
+	"reefbot/protocol"
 	"reefbot/store"
 )
 
@@ -55,6 +57,7 @@ type Worker struct {
 	store  *store.Store
 	engine engine.Config
 	waits  []time.Duration // before each run again after a server error
+	memory *memory.Memory
 	log    *slog.Logger
 
 	mu    sync.Mutex // guards bots and ctx
@@ -91,13 +94,14 @@ type bot struct {
 // New loads the bots. The store has already recovered runs a previous reefd left open. A run that
 // ends in a server error runs again after each of waits, then fails.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	log *slog.Logger) (*Worker, error) {
+	mem *memory.Memory, log *slog.Logger) (*Worker, error) {
 	bots, err := st.Bots(ctx)
 	if err != nil {
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, log: log, bots: make(map[int64]*bot, len(bots)),
+		store: st, engine: eng, waits: waits, memory: mem, log: log,
+		bots: make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {
@@ -179,7 +183,8 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
-// then removes it and its messages. The cancelled run writes nothing to the store.
+// moves its memory aside, then removes it and its messages. The cancelled run writes nothing to the
+// store.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	wk.mu.Lock()
 	b, ok := wk.bots[id]
@@ -194,6 +199,9 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	if cancel != nil {
 		cancel(errDeleted)
 		<-done
+	}
+	if err := wk.memory.Retire(id, time.Now()); err != nil {
+		return err
 	}
 	err := wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	if err == nil {
@@ -286,6 +294,10 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	prompt := strings.Join(texts, "\n\n")
 	res, err := engine.Run(runCtx, wk.engine, engine.Spec{
 		Prompt: prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model, Effort: c.Effort,
+		Servers: memory.Servers(),
+		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
+			return wk.memory.Call(b.id, c.Timezone, p)
+		},
 	}, func(u engine.Update) { b.update(c.RunID, u) })
 
 	write := context.WithoutCancel(ctx)

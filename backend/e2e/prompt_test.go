@@ -25,13 +25,8 @@ var _expected = map[string]string{
 	"system: <memory> missing":                      "slice 3",
 	"message: <known> missing":                      "slice 3",
 	"message: [Now: …] missing":                     "slice 3",
-	"tools: DeferredToolPlaceholder missing":        "slice 3",
-	"tools: mcp__memory__edit_memory missing":       "slice 3",
-	"tools: mcp__memory__read_memory missing":       "slice 3",
-	"tools: mcp__memory__remember missing":          "slice 3",
-	"tools: mcp__progress__drop_progress missing":   "slice 3",
-	"tools: mcp__progress__read_progress missing":   "slice 3",
-	"tools: mcp__progress__save_progress missing":   "slice 3",
+	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
+	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
 	"tools: mcp__slack__list_channels missing":      "slice 4",
 	"tools: mcp__slack__read_channel missing":       "slice 4",
 	"tools: mcp__slack__search missing":             "slice 4",

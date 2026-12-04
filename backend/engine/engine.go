@@ -45,6 +45,10 @@ type Spec struct {
 	SystemPrompt string
 	Model        string
 	Effort       string
+	// Servers are the in-process MCP servers the engine serves. CallTool answers each tool call of
+	// theirs, on the goroutine that called Run, so it must not block for long.
+	Servers  []protocol.Server
+	CallTool func(protocol.CallToolParams) protocol.CallToolResult
 }
 
 // Result is a run that ended with a reply.
@@ -84,9 +88,11 @@ type Update struct {
 // JSON-RPC error) returns an error that says why, an *APIError when it ended on an API error.
 //
 // Run returns only after the engine's process group is gone, so no claude outlives it.
-// The engine has no tools in a run yet: Run denies every canUseTool and answers hooks with {}.
+// Run allows the memory and progress tools, denies every other canUseTool and answers hooks with {}.
 func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, error) {
-	params, err := json.Marshal(protocol.RunParams{Prompt: spec.Prompt, Options: options(cfg, spec)})
+	params, err := json.Marshal(protocol.RunParams{
+		Prompt: spec.Prompt, Options: options(cfg, spec), Servers: spec.Servers,
+	})
 	if err != nil {
 		return Result{}, fmt.Errorf("encode run: %w", err)
 	}
@@ -138,6 +144,8 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 			case m.Method == protocol.MethodCanUseTool || m.Method == protocol.MethodHook:
 				res, _ := json.Marshal(decide(m))
 				send(protocol.Message{ID: m.ID, Result: res})
+			case m.Method == protocol.MethodCallTool:
+				send(callTool(m, spec.CallTool))
 			case m.ID == _runID && m.Method == "":
 				answer = &m
 				done = nil
@@ -270,12 +278,26 @@ func updates(params json.RawMessage) []Update {
 	return nil
 }
 
-// decide answers an engine request: canUseTool is denied, a hook gets {}.
+// decide answers an engine request: canUseTool is allowed for reefd's own tools and denied for
+// the rest, a hook gets {}.
 func decide(m protocol.Message) any {
-	if m.Method == protocol.MethodCanUseTool {
-		return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
+	if m.Method != protocol.MethodCanUseTool {
+		return protocol.HookResult{}
 	}
-	return protocol.HookResult{}
+	var p protocol.CanUseToolParams
+	if json.Unmarshal(m.Params, &p) == nil &&
+		(strings.HasPrefix(p.ToolName, "mcp__memory__") || strings.HasPrefix(p.ToolName, "mcp__progress__")) {
+		return protocol.CanUseToolResult{Behavior: "allow"}
+	}
+	return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
+}
+
+// callTool answers the engine's request to run one of reefd's tools.
+func callTool(m protocol.Message, call func(protocol.CallToolParams) protocol.CallToolResult) protocol.Message {
+	var p protocol.CallToolParams
+	_ = json.Unmarshal(m.Params, &p) // a call that doesn't decode names no tool, which call refuses
+	res, _ := json.Marshal(call(p))
+	return protocol.Message{ID: m.ID, Result: res}
 }
 
 // outcome turns the run's answer into a Result, or an error unless Subtype is "success" and

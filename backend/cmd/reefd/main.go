@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"reefbot/engine"
+	"reefbot/memory"
 	"reefbot/run"
 	"reefbot/store"
 )
@@ -112,7 +113,7 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, waits, log)
+	w, err := run.New(ctx, st, eng, waits, memory.New(*home), log)
 	if err != nil {
 		return err
 	}

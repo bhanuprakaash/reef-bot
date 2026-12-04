@@ -545,6 +545,12 @@ type reefd struct {
 // last, so it wins over the rest.
 func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reefd {
 	t.Helper()
+	return startIn(t, home, fake, "Asia/Tokyo")
+}
+
+// startIn is start with the Mac's time zone set to zone.
+func startIn(t *testing.T, home string, fake *fakeapi.Server, zone string) *reefd {
+	t.Helper()
 	bin := t.TempDir()
 	claude, _ := exec.LookPath("claude")
 	for name, target := range map[string]string{"claude": claude, "reef-engine": os.Getenv("REEF_ENGINE")} {
@@ -557,7 +563,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	cmd.Env = append([]string{
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
-		"TZ=Asia/Tokyo",
+		"TZ=" + zone,
 		"REEF_TOKEN=" + token,
 		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
 	}, append(fake.Env(), env...)...)
