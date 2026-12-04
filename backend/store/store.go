@@ -8,12 +8,14 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,6 +55,7 @@ var (
 type Store struct {
 	db   *sql.DB
 	lock *os.File
+	zone string // this Mac's time zone, the default for a bot
 }
 
 // Bot is a bot as the sidebar lists it.
@@ -64,6 +67,7 @@ type Bot struct {
 	Effort       string
 	Look         string
 	Colour       string
+	Timezone     string    // an IANA name
 	PinnedAt     time.Time // zero when not pinned
 	Preview      string    // the text of the latest chat line, "" when none
 	Running      bool      // it has an open run
@@ -83,13 +87,14 @@ type NewBot struct {
 // BotPatch is a partial update: nil fields are left as they are. Pinned true pins the bot now
 // unless it is pinned already; false unpins it.
 type BotPatch struct {
-	Name    *string
-	Persona *string
-	Model   *string
-	Effort  *string
-	Look    *string
-	Colour  *string
-	Pinned  *bool
+	Name     *string
+	Persona  *string
+	Model    *string
+	Effort   *string
+	Look     *string
+	Colour   *string
+	Timezone *string
+	Pinned   *bool
 }
 
 // Event is an event a run took. Chat is the only source yet, so it is the message text.
@@ -98,15 +103,20 @@ type Event struct {
 	Text string
 }
 
-// Claim is a run that just started over every pending event of its bot.
+// Claim is a run that just started over every ready event of its bot.
 type Claim struct {
 	RunID  int64
 	Events []Event // oldest first, never empty
+	// Waits is the most server-error waits any of the events has had.
+	Waits int
+	// Next is when an event that is waiting becomes ready, set only when none is ready now.
+	Next time.Time
 	// The bot's settings and the owner's name when the run started.
-	Persona string
-	Model   string
-	Effort  string
-	Owner   string
+	Persona  string
+	Model    string
+	Effort   string
+	Timezone string
+	Owner    string
 }
 
 // Meta is what a committed run cost.
@@ -114,6 +124,40 @@ type Meta struct {
 	CostUSD  float64
 	Duration time.Duration
 	Turns    int
+}
+
+// Session is what a committed run records for the next run: the model session it ran in and what
+// that session knew.
+type Session struct {
+	ID       string
+	Tokens   int    // input tokens of its last model call, cache reads and writes included
+	Date     string // YYYY-MM-DD in Timezone
+	Timezone string
+	Seen     map[string]string // memory file name -> hash, as the session last saw it
+}
+
+// Last is a bot's last ended run, as the next run reads it. Session.ID is empty when there is none
+// or it did not commit, which leaves no session to resume.
+type Last struct {
+	Session Session
+	EndedAt time.Time
+	// SpentUSD is what the session has cost so far, the sum of its runs' recorded costs. claude
+	// reports a resumed session's total, so a resumed run's own cost is its total less this.
+	SpentUSD float64
+}
+
+// Exchange is what the owner said in one run and the bot's reply.
+type Exchange struct {
+	Say   string
+	Reply string
+}
+
+// Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
+// adds one to the events' server-error waits.
+type Wait struct {
+	Until       time.Time
+	Reason      string // the run's error
+	ServerError bool
 }
 
 // Message is one line of the chat: an owner's event or a bot's outbox row.
@@ -124,11 +168,23 @@ type Message struct {
 	Status  string // owner only: pending, running, done or failed
 	Error   string
 	At      time.Time
+	// RetryAt is when a pending message that is waiting to run again is tried; zero otherwise.
+	RetryAt time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, and its open run (0 when none).
+// Notice is a memory or progress save, shown after the owner message its run answered.
+type Notice struct {
+	ID    int64
+	After string // the ID of that message
+	File  string // as the chat names it: "people.md", "progress/p1.md"
+	At    time.Time
+}
+
+// Chat is a bot's recent messages, oldest first, the notices after them, and its open run (0 when
+// none).
 type Chat struct {
 	Messages []Message
+	Notices  []Notice
 	OpenRun  int64
 }
 
@@ -168,8 +224,11 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		_ = lock.Close()
 		return nil, fmt.Errorf("open db: %w", err)
 	}
-	s := &Store{db: sql.OpenDB(conn), lock: lock}
+	s := &Store{db: sql.OpenDB(conn), lock: lock, zone: localZone()}
 	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	if err == nil {
+		err = backfillZones(ctx, s.db, s.zone)
+	}
 	if err == nil {
 		err = recoverRuns(ctx, s.db)
 	}
@@ -186,8 +245,8 @@ func (s *Store) Close() error {
 }
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
-// transaction that also sets user_version. before runs ahead of each one, except on a fresh
-// database, which has nothing to back up.
+// transaction that also sets user_version. before runs once, ahead of the first one, so a backup
+// holds the database as it was before this start; a fresh database has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -197,7 +256,7 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
 	}
-	fresh := current == 0
+	backedUp := current == 0
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -218,10 +277,11 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		if !fresh {
+		if !backedUp {
 			if err := before(current); err != nil {
 				return fmt.Errorf("before %s: %w", name, err)
 			}
+			backedUp = true
 		}
 		if err := apply(ctx, db, n, string(body)); err != nil {
 			return fmt.Errorf("apply %s: %w", name, err)
@@ -231,8 +291,8 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	return nil
 }
 
-// backup copies the database at version v into home/backups before a migration and keeps the
-// newest _keepBackup.
+// backup copies the database at version v into home/backups before a start's migrations and keeps
+// the newest _keepBackup.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	dir := filepath.Join(home, _backupDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -252,6 +312,15 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
+	}
+	return nil
+}
+
+// backfillZones gives every bot that has no time zone yet (those from before the column) zone.
+func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
+	_, err := db.ExecContext(ctx, "UPDATE bots SET timezone = ? WHERE timezone = ''", zone)
+	if err != nil {
+		return fmt.Errorf("backfill time zones: %w", err)
 	}
 	return nil
 }
@@ -291,8 +360,9 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot) (Bot, error) {
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO bots
-			(name, persona, model, effort, look, colour, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, nowMs())
+			(name, persona, model, effort, look, colour, timezone, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, nowMs())
 		if err != nil {
 			return fmt.Errorf("create bot: %w", err)
 		}
@@ -317,9 +387,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
+			timezone = COALESCE(?, timezone),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
-			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Pinned, nowMs(), id)
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, p.Pinned,
+			nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
 		}
@@ -336,9 +408,15 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 	return b, err
 }
 
-// DeleteBot removes the bot with its outbox, events and runs. ErrNoBot when there is none.
+// DeleteBot removes the bot with its outbox, events, notices and runs. ErrNoBot when there is
+// none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's notices: %w", err)
+		}
 		for _, table := range []string{"outbox", "events", "runs"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
 				return fmt.Errorf("delete bot's %s: %w", table, err)
@@ -386,22 +464,31 @@ func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) er
 	return nil
 }
 
-// Claim starts a run over every pending event of the bot. It returns a zero Claim when none is
-// pending.
+// Claim starts a run over every ready event of the bot: pending, and not waiting for its
+// not_before. It returns a zero Claim, with Next set when an event is waiting, when none is ready.
 func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text' FROM events
+		now := nowMs()
+		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text', not_before FROM events
 			WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 		var events []Event
+		var next int64
 		for rows.Next() {
 			var e Event
-			if err := rows.Scan(&e.ID, &e.Text); err != nil {
+			var notBefore sql.NullInt64
+			if err := rows.Scan(&e.ID, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
+			}
+			if notBefore.Int64 > now {
+				if next == 0 || notBefore.Int64 < next {
+					next = notBefore.Int64
+				}
+				continue
 			}
 			events = append(events, e)
 		}
@@ -410,17 +497,20 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		}
 		_ = rows.Close()
 		if len(events) == 0 {
+			if next != 0 {
+				c.Next = time.UnixMilli(next)
+			}
 			return nil
 		}
 		c.Events = events
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort,
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
 		res, err := tx.ExecContext(ctx,
-			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, nowMs())
+			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, now)
 		if err != nil {
 			return fmt.Errorf("start run: %w", err)
 		}
@@ -429,9 +519,15 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("start run: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = ?, attempts = attempts + 1
-			WHERE bot_id = ? AND run_id IS NULL`, runID, botID)
+			WHERE bot_id = ? AND run_id IS NULL AND COALESCE(not_before, 0) <= ?`,
+			runID, botID, now)
 		if err != nil {
 			return fmt.Errorf("take events: %w", err)
+		}
+		err = tx.QueryRowContext(ctx,
+			"SELECT max(waits) FROM events WHERE run_id = ?", runID).Scan(&c.Waits)
+		if err != nil {
+			return fmt.Errorf("count waits: %w", err)
 		}
 		c.RunID = runID
 		return nil
@@ -439,13 +535,25 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	return c, err
 }
 
-// Commit ends the run with its reply: the outbox row and the run's end in one transaction.
-func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m Meta) error {
+// Commit ends the run with its reply and its session: the outbox row and the run's end in one
+// transaction.
+func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m Meta,
+	sess Session) error {
+	seen, err := json.Marshal(sess.Seen)
+	if err != nil {
+		return fmt.Errorf("encode files seen: %w", err)
+	}
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO outbox
+		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
+			local_date = ?, timezone = ?, files_seen = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), runID)
+		if err != nil {
+			return fmt.Errorf("record session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 			(bot_id, run_id, prompt, reply, meta, created_at)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?
 			FROM runs WHERE id = ?`,
@@ -457,6 +565,55 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 	})
 }
 
+// LastRun returns the bot's last ended run, a zero Last when it has none.
+func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
+	var l Last
+	var ended int64
+	var seen string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
+		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
+		COALESCE(files_seen, '{}'),
+		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
+			WHERE s.session_id = runs.session_id), 0)
+		FROM runs WHERE bot_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, botID).
+		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
+			&l.SpentUSD)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Last{}, nil
+	case err != nil:
+		return Last{}, fmt.Errorf("read last run: %w", err)
+	}
+	l.EndedAt = time.UnixMilli(ended)
+	if err := json.Unmarshal([]byte(seen), &l.Session.Seen); err != nil {
+		return Last{}, fmt.Errorf("decode files seen: %w", err)
+	}
+	return l, nil
+}
+
+// Exchanges returns the bot's last n exchanges, oldest first.
+func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT prompt, reply FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT ?", botID, n)
+	if err != nil {
+		return nil, fmt.Errorf("list exchanges: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]Exchange, 0, n)
+	for rows.Next() {
+		var e Exchange
+		if err := rows.Scan(&e.Say, &e.Reply); err != nil {
+			return nil, fmt.Errorf("scan exchange: %w", err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list exchanges: %w", err)
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
 // Fail ends the run with reason; its events read as failed and are never retried.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -464,24 +621,56 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	})
 }
 
-// Chat returns the bot's last limit messages and its open run.
+// Defer ends the run without a reply and puts its events back to pending, to be claimed again at
+// w.Until. ErrRunEnded when it already ended.
+func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
+			attempts = attempts - 1, waits = waits + ? WHERE run_id = ?`,
+			w.Until.UnixMilli(), w.ServerError, runID)
+		if err != nil {
+			return fmt.Errorf("requeue events: %w", err)
+		}
+		return nil
+	})
+}
+
+// AddNotice records that the run's tool saved file. The run must still hold its events: the notice
+// belongs after the newest of them.
+func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
+		(run_id, after_event, tool, file, created_at)
+		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ?), ?, ?, ?)`,
+		runID, runID, tool, file, nowMs())
+	if err != nil {
+		return fmt.Errorf("add notice: %w", err)
+	}
+	return nil
+}
+
+// Chat returns the bot's last limit messages, the notices that follow them, and its open run.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		// Messages sort by event id. A reply takes the id of the last event of its run, so it sorts
 		// right after what it answered and before any message sent while the run worked.
-		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at FROM (
+		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at, retry_at FROM (
 			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
 			       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
 			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
-			       r.error AS error, e.created_at AS at, e.id AS seq
+			       r.error AS error, e.created_at AS at,
+			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
+			       e.id AS seq
 			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
 			UNION ALL
-			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at,
+			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL,
 			       (SELECT max(id) FROM events WHERE run_id = o.run_id)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
-		) ORDER BY seq, from_bot`, botID, botID, limit)
+		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
 		if err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}
@@ -490,17 +679,26 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			var m Message
 			var runErr sql.NullString
 			var at int64
-			if err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at); err != nil {
+			var retryAt sql.NullInt64
+			if err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt); err != nil {
 				return fmt.Errorf("scan message: %w", err)
 			}
 			m.Error = runErr.String
 			m.At = time.UnixMilli(at)
+			if retryAt.Valid {
+				m.RetryAt = time.UnixMilli(retryAt.Int64)
+			}
 			c.Messages = append(c.Messages, m)
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}
 		_ = rows.Close()
+		if len(c.Messages) > 0 {
+			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
+		}
 		err = tx.QueryRowContext(ctx,
 			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL", botID).Scan(&c.OpenRun)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -509,6 +707,33 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		return nil
 	})
 	return c, err
+}
+
+// notices reads the bot's notices made since since, each after the owner message its run answered,
+// which the notice stored when it was made: a run put back to wait or cut off no longer holds its
+// events.
+func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Notice, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT n.id, e.source_id, n.file, n.created_at
+		FROM notices n JOIN runs r ON r.id = n.run_id JOIN events e ON e.id = n.after_event
+		WHERE r.bot_id = ? AND n.created_at >= ? ORDER BY n.id`, botID, since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("list notices: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Notice
+	for rows.Next() {
+		var n Notice
+		var at int64
+		if err := rows.Scan(&n.ID, &n.After, &n.File, &at); err != nil {
+			return nil, fmt.Errorf("scan notice: %w", err)
+		}
+		n.At = time.UnixMilli(at)
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list notices: %w", err)
+	}
+	return out, nil
 }
 
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
@@ -521,7 +746,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 			       row_number() OVER (PARTITION BY bot_id ORDER BY at DESC, from_bot DESC) AS n
 			FROM lines
 		)
-		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.pinned_at,
+		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
 		       COALESCE(l.at, b.created_at)
@@ -538,7 +763,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var pinned sql.NullInt64
 		var activity int64
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&pinned, &b.Preview, &b.Running, &activity)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}
@@ -601,6 +826,19 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// localZone is this Mac's IANA zone name. time.Local prints "Local" unless TZ is set, so the name
+// comes from the /etc/localtime symlink; "UTC" when that fails.
+func localZone() string {
+	if name := time.Local.String(); name != "Local" {
+		return name
+	}
+	target, err := os.Readlink("/etc/localtime")
+	if _, name, ok := strings.Cut(target, "zoneinfo/"); err == nil && ok {
+		return name
+	}
+	return "UTC"
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }

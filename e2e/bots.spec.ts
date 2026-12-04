@@ -265,3 +265,21 @@ test("bots.19 deleting a bot clears its draft for the next bot with its id", asy
   await bots(page).filter({ hasText: "Quill" }).click();
   await expect(page.getByRole("textbox", { name: "Message Quill" })).toHaveValue("");
 });
+
+test("bots.20 the time zone defaults to this Mac's, saves at once, and survives a reload", async ({
+  page,
+}) => {
+  await open(page);
+  await openDrawer(page, "Reef");
+
+  const zone = drawer(page).getByRole("combobox", { name: "Time zone" });
+  await expect(zone).toHaveValue("Asia/Tokyo");
+  await zone.selectOption("Pacific/Auckland");
+  await expect
+    .poll(async () => (await (await page.request.get(api("/api/bots"))).json())[0].timezone)
+    .toBe("Pacific/Auckland");
+
+  await page.reload();
+  await openDrawer(page, "Reef");
+  await expect(zone).toHaveValue("Pacific/Auckland");
+});

@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev e2e-ui app
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -79,6 +79,11 @@ dev: $(ENGINE)
 	trap 'kill $$vite' EXIT; \
 	echo "Open http://localhost:5173/?token=$$token"; \
 	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
+
+# Real model, the owner's claude, real tokens: the mock-up's scenarios that need no Slack, 3 runs
+# each on temp homes (backend/e2e/eval_test.go).
+eval: $(ENGINE)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run TestEval ./e2e
 
 CHROMIUM = e2e/node_modules/.chromium
 

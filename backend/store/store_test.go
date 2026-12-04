@@ -95,8 +95,12 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 2 {
-			t.Errorf("user_version = %d, want 2", got)
+		files, err := _migrations.ReadDir("migrations")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := userVersion(t, s); got != len(files) {
+			t.Errorf("user_version = %d, want %d", got, len(files))
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +113,19 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(2)
-		files["migrations/003_bad.sql"] = &fstest.MapFile{
+		current := userVersion(t, s)
+		bad := fmt.Sprintf("%03d_bad.sql", current+1)
+		files := migrations(current)
+		files["migrations/"+bad] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "003_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 003_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), bad) {
+			t.Fatalf("migrate error = %v, want one naming %s", err, bad)
 		}
-		if got := userVersion(t, s); got != 2 {
-			t.Errorf("user_version = %d, want 2", got)
+		if got := userVersion(t, s); got != current {
+			t.Errorf("user_version = %d, want %d", got, current)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -129,21 +135,33 @@ func TestHome(t *testing.T) {
 		}
 	})
 
-	t.Run("home.4 a backup is taken before each migration, the last 3 kept", func(t *testing.T) {
+	t.Run("home.6 a start that migrates takes one backup, of the database before it; the last 3 kept", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		s := open(t, home)
 		if got := backupVersions(t, home); len(got) != 0 {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
-
-		for n := 2; n <= 6; n++ {
+		start := func(n int) {
+			t.Helper()
 			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
 			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
 				t.Fatal(err)
 			}
 		}
-		want := []string{"v3.db", "v4.db", "v5.db"}
+
+		current := userVersion(t, s)
+		start(current + 4)
+		if got, want := backupVersions(t, home), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
+			t.Errorf("backups after four migrations in one start = %v, want %v", got, want)
+		}
+		start(current + 4)
+		for n := current + 5; n <= current+7; n++ {
+			start(n)
+		}
+		want := []string{
+			fmt.Sprintf("v%d.db", current+4), fmt.Sprintf("v%d.db", current+5), fmt.Sprintf("v%d.db", current+6),
+		}
 		if got := backupVersions(t, home); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)
 		}
@@ -161,15 +179,54 @@ func TestHome(t *testing.T) {
 			bots[i].ID, bots[i].LastActivity = 0, time.Time{}
 		}
 		want := []Bot{{
-			Name:    "Reef",
-			Persona: "You help the owner with whatever they ask, plainly and briefly.",
-			Model:   "sonnet",
-			Effort:  "medium",
-			Look:    "jellyfish",
-			Colour:  "orange",
+			Name:     "Reef",
+			Persona:  "You help the owner with whatever they ask, plainly and briefly.",
+			Model:    "sonnet",
+			Effort:   "medium",
+			Look:     "jellyfish",
+			Colour:   "orange",
+			Timezone: localZone(),
 		}}
 		if !slices.Equal(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)
+		}
+	})
+}
+
+func TestTimezone(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bots.20 a bot without a zone gets this Mac's when the store opens", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		s := open(t, home)
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE bots SET timezone = ''"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		bots, err := open(t, home).Bots(t.Context())
+		if err != nil || len(bots) != 1 || bots[0].Timezone != localZone() {
+			t.Fatalf("Bots = %+v, %v, want zone %q", bots, err, localZone())
+		}
+	})
+
+	t.Run("bots.20 a claim carries the bot's zone as last saved", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		zone := "Pacific/Auckland"
+		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+
+		c, err := s.Claim(t.Context(), bot)
+		if err != nil || c.Timezone != zone {
+			t.Fatalf("Claim zone = %q, %v, want %q", c.Timezone, err, zone)
 		}
 	})
 }
@@ -200,7 +257,7 @@ func TestClaim(t *testing.T) {
 	}
 
 	meta := Meta{CostUSD: 0.5, Duration: 1500 * time.Millisecond, Turns: 2}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta); err != nil {
+	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta, Session{}); err != nil {
 		t.Fatal(err)
 	}
 	var stored string
@@ -208,7 +265,7 @@ func TestClaim(t *testing.T) {
 	if want := `{"usd":0.5,"ms":1500,"turns":2}`; err != nil || stored != want {
 		t.Errorf("meta = %q, %v, want %q", stored, err, want)
 	}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta); !errors.Is(err, ErrRunEnded) {
+	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta, Session{}); !errors.Is(err, ErrRunEnded) {
 		t.Errorf("second Commit error = %v, want ErrRunEnded", err)
 	}
 	if again, err := s.Claim(ctx, bot); err != nil || again.RunID != 0 || len(again.Events) != 0 {
@@ -242,6 +299,103 @@ func TestFail(t *testing.T) {
 	if err := s.Fail(ctx, c.RunID, "again"); !errors.Is(err, ErrRunEnded) {
 		t.Errorf("second Fail error = %v, want ErrRunEnded", err)
 	}
+}
+
+func TestDefer(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	for _, m := range []string{"m1", "m2"} {
+		if err := s.AddMessage(ctx, bot, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := s.Claim(ctx, bot)
+	if err != nil || first.Waits != 0 {
+		t.Fatalf("Claim = %+v, %v, want no waits yet", first, err)
+	}
+	until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	if err := s.Defer(ctx, first.RunID, Wait{Until: until, Reason: "rate_limit"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Defer(ctx, first.RunID, Wait{Until: until}); !errors.Is(err, ErrRunEnded) {
+		t.Errorf("second Defer error = %v, want ErrRunEnded", err)
+	}
+
+	if c, err := s.Claim(ctx, bot); err != nil || c.RunID != 0 || !c.Next.Equal(until) {
+		t.Errorf("Claim while waiting = %+v, %v, want nothing and Next %s", c, err, until)
+	}
+	chat, err := s.Chat(ctx, bot, 10)
+	if err != nil || chat.OpenRun != 0 || len(chat.Messages) != 2 ||
+		chat.Messages[0].Status != "pending" || !chat.Messages[0].RetryAt.Equal(until) {
+		t.Errorf("Chat = %+v, %v, want two pending messages, waiting until %s", chat, err, until)
+	}
+
+	if err := s.AddMessage(ctx, bot, "m3", "m3"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{0, 1} {
+		c, err := s.Claim(ctx, bot)
+		if err != nil || len(c.Events) != 1 || c.Events[0].Text != "m3" || c.Waits != want {
+			t.Fatalf("Claim = %+v, %v, want m3 alone after %d waits", c, err, want)
+		}
+		past := Wait{Until: time.Now().Add(-time.Second), ServerError: true}
+		if err := s.Defer(ctx, c.RunID, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestServerErrorWaits(t *testing.T) {
+	// claimCut starts a run over the bot's message and ends it as a crash does.
+	claimCut := func(t *testing.T, s *Store, bot int64) Claim {
+		t.Helper()
+		c, err := s.Claim(t.Context(), bot)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v, want a run", c, err)
+		}
+		if err := recoverRuns(t.Context(), s.db); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	t.Run("chat.27 server-error waits don't use up the tries a crash leaves", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			c, err := s.Claim(t.Context(), bot)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want a run", c, err)
+			}
+			past := Wait{Until: time.Now().Add(-time.Second), ServerError: true}
+			if err := s.Defer(t.Context(), c.RunID, past); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		claimCut(t, s, bot)
+		claimCut(t, s, bot)
+		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID == 0 || c.Waits != 2 {
+			t.Errorf("Claim after two waits and two crashes = %+v, %v, want a run with 2 waits", c, err)
+		}
+	})
+
+	t.Run("chat.27 crashes don't use up the server-error waits", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		claimCut(t, s, bot)
+		claimCut(t, s, bot)
+		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID == 0 || c.Waits != 0 {
+			t.Errorf("Claim after two crashes = %+v, %v, want a run with no waits", c, err)
+		}
+	})
 }
 
 func TestRecoverRuns(t *testing.T) {
@@ -319,7 +473,7 @@ func TestChat_orderMidRun(t *testing.T) {
 	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}); err != nil {
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -339,6 +493,113 @@ func TestChat_orderMidRun(t *testing.T) {
 	if !slices.Equal(lines, want) {
 		t.Errorf("Chat = %v, want %v", lines, want)
 	}
+}
+
+func TestChat_notices(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
+		t.Fatal(err)
+	}
+	cut, err := s.Claim(ctx, bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddNotice(ctx, cut.RunID, "remember", "people.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Defer(ctx, cut.RunID, Wait{Until: time.Now().Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(ctx, bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond) // m2 is after the run started
+	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddNotice(ctx, c.RunID, "save_progress", "progress/p1.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
+		t.Fatal(err)
+	}
+
+	chat, err := s.Chat(ctx, bot, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range chat.Notices {
+		got = append(got, n.After+" "+n.File)
+	}
+	if want := []string{"m1 people.md", "m1 progress/p1.md"}; !slices.Equal(got, want) {
+		t.Errorf("notices = %q, want %q", got, want)
+	}
+}
+
+func TestChat_noticesBehindNewerMessage(t *testing.T) {
+	t.Run("memory.14 a notice shows after the message its run answered, also behind a newer one", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		ctx := t.Context()
+		if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
+			t.Fatal(err)
+		}
+		waiting, err := s.Claim(ctx, bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddNotice(ctx, waiting.RunID, "remember", "people.md"); err != nil {
+			t.Fatal(err)
+		}
+		wait := Wait{Until: time.Now().Add(time.Hour), ServerError: true}
+		if err := s.Defer(ctx, waiting.RunID, wait); err != nil {
+			t.Fatal(err)
+		}
+
+		// m2 runs alone while m1 waits; then m1's wait is over and it runs behind m2.
+		if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
+			t.Fatal(err)
+		}
+		newer, err := s.Claim(ctx, bot)
+		if err != nil || len(newer.Events) != 1 || newer.Events[0].Text != "second" {
+			t.Fatalf("Claim = %+v, %v, want m2 alone", newer, err)
+		}
+		if err := s.AddNotice(ctx, newer.RunID, "remember", "loops.md"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Commit(ctx, newer.RunID, "second", "reply to second", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE events SET not_before = NULL"); err != nil {
+			t.Fatal(err)
+		}
+		late, err := s.Claim(ctx, bot)
+		if err != nil || len(late.Events) != 1 || late.Events[0].Text != "first" {
+			t.Fatalf("Claim = %+v, %v, want m1 alone", late, err)
+		}
+		if err := s.AddNotice(ctx, late.RunID, "save_progress", "progress/p1.md"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Commit(ctx, late.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+
+		chat, err := s.Chat(ctx, bot, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range chat.Notices {
+			got = append(got, n.After+" "+n.File)
+		}
+		if want := []string{"m1 people.md", "m2 loops.md", "m1 progress/p1.md"}; !slices.Equal(got, want) {
+			t.Errorf("notices = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestOpen_relativeHome(t *testing.T) {
@@ -369,7 +630,7 @@ func TestCommit_together(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := s.Commit(t.Context(), c.RunID, "hi", "Hello.", Meta{}); err == nil {
+		if err := s.Commit(t.Context(), c.RunID, "hi", "Hello.", Meta{}, Session{}); err == nil {
 			t.Fatal("Commit stored a reply the outbox refused")
 		}
 		chat, err := s.Chat(t.Context(), bot, 40)

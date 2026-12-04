@@ -13,9 +13,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"reefbot/api"
 	"reefbot/engine"
+	"reefbot/memory"
+	"reefbot/protocol"
 	"reefbot/store"
 )
 
@@ -36,12 +39,23 @@ var (
 
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
+
+	_serverErrors = []string{"server_error", "overloaded"}
+)
+
+const (
+	_rateLimit = "rate_limit"
+	// _resetFallback is the wait for a rate limit with no reset time in the future.
+	_resetFallback = 60 * time.Second
+	_outageLine    = "Claude's servers kept failing; try again later."
 )
 
 // Worker runs every bot's events.
 type Worker struct {
 	store  *store.Store
 	engine engine.Config
+	waits  []time.Duration
+	memory *memory.Memory
 	log    *slog.Logger
 
 	mu    sync.Mutex // guards bots and ctx
@@ -69,20 +83,22 @@ type bot struct {
 	mu      sync.Mutex
 	runID   int64                   // the run in progress, 0 when none
 	stop    context.CancelCauseFunc // cancels it
-	draft   string                  // its reply so far
 	status  string                  // its status sentence: the latest tool call's, "" before any
 	version int64                   // bumped after every store change; watchers re-read on change
 	subs    map[chan struct{}]struct{}
 }
 
-// New loads the bots. The store has already recovered runs a previous reefd left open.
-func New(ctx context.Context, st *store.Store, eng engine.Config, log *slog.Logger) (*Worker, error) {
+// New loads the bots. The store has already recovered runs a previous reefd left open. A run that
+// ends in a server error runs again after each of waits, then fails.
+func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
+	mem *memory.Memory, log *slog.Logger) (*Worker, error) {
 	bots, err := st.Bots(ctx)
 	if err != nil {
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, log: log, bots: make(map[int64]*bot, len(bots)),
+		store: st, engine: eng, waits: waits, memory: mem, log: log,
+		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {
@@ -132,7 +148,8 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if req.Colour == "" {
 		req.Colour = "orange"
 	}
-	if err := validate(&req.Name, &req.Model, &req.Effort); err != nil {
+	var noTimezone *string // a new bot gets this Mac's
+	if err := validate(&req.Name, &req.Model, &req.Effort, noTimezone); err != nil {
 		return store.Bot{}, err
 	}
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req))
@@ -153,7 +170,7 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 // UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, ErrNoBot for no such bot.
 // A run in progress keeps the settings it started with; the next one uses the new ones.
 func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (store.Bot, error) {
-	if err := validate(req.Name, req.Model, req.Effort); err != nil {
+	if err := validate(req.Name, req.Model, req.Effort, req.Timezone); err != nil {
 		return store.Bot{}, err
 	}
 	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
@@ -164,7 +181,8 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
-// then removes it and its messages. The cancelled run writes nothing to the store.
+// moves its memory aside, then removes it and its messages. The run it stopped puts its messages
+// back to pending, so a delete that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	wk.mu.Lock()
 	b, ok := wk.bots[id]
@@ -173,18 +191,28 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		return ErrNoBot
 	}
 	delete(wk.bots, id)
-	close(b.gone)
 	cancel, done := b.cancel, b.done
 	wk.mu.Unlock()
 	if cancel != nil {
 		cancel(errDeleted)
 		<-done
 	}
-	err := wk.store.DeleteBot(context.WithoutCancel(ctx), id)
+	err := wk.memory.Retire(id, time.Now())
 	if err == nil {
-		wk.listChanged()
+		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	}
-	return err
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	if err != nil {
+		wk.bots[id] = b
+		if wk.ctx != nil {
+			wk.start(b)
+		}
+		return err
+	}
+	close(b.gone)
+	wk.listChanged()
+	return nil
 }
 
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.
@@ -244,12 +272,10 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 			return err
 		}
 		if c.RunID == 0 {
-			select {
-			case <-ctx.Done():
+			if !b.idle(ctx, c.Next) {
 				return nil
-			case <-b.wake:
-				continue
 			}
+			continue
 		}
 		if err := wk.run(ctx, b, c); err != nil {
 			return err
@@ -257,9 +283,10 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 	}
 }
 
-// run does one claimed run and ends it in the store: committed with the reply, or failed with why
-// ('stopped' for Stop). When ctx (reefd, or the bot's deletion) is done and the owner didn't stop
-// the run, it writes nothing and leaves the run open. The error is a failed store write.
+// run does one claimed run and ends it in the store: committed with the reply, failed with why
+// ('stopped' for Stop), or deferred (see end). When reefd's ctx is done and the owner didn't stop
+// the run, it writes nothing and leaves the run open. A run cut off by the bot's deletion is
+// deferred at once. The error is a failed store write.
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -271,27 +298,76 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		texts[i] = e.Text
 	}
 	prompt := strings.Join(texts, "\n\n")
-	res, err := engine.Run(runCtx, wk.engine, engine.Spec{
-		Prompt: prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model, Effort: c.Effort,
-	}, func(u engine.Update) { b.update(c.RunID, u) })
+	pl, err := wk.plan(runCtx, b.id, c, prompt, time.Now())
+	var res engine.Result
+	if err == nil {
+		res, err = engine.Run(runCtx, wk.engine, engine.Spec{
+			Prompt: pl.prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model,
+			Effort: c.Effort, Resume: pl.resume, Servers: memory.Servers(),
+			CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
+				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.seen)
+				if saved != "" {
+					wk.notice(ctx, b, c.RunID, p.Tool, saved)
+				}
+				return res
+			},
+		}, func(u engine.Update) { b.update(c.RunID, u) })
+	}
 
 	write := context.WithoutCancel(ctx)
 	switch {
 	case errors.Is(context.Cause(runCtx), errStopped):
 		return nil // Stop already ended it in the store
+	case errors.Is(context.Cause(ctx), errDeleted):
+		// The delete may still fail, and then the bot works on with this message.
+		err = wk.store.Defer(write, c.RunID,
+			store.Wait{Until: time.Now(), Reason: errDeleted.Error()})
 	case ctx.Err() != nil:
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
-		err = wk.store.Fail(write, c.RunID, err.Error())
+		err = wk.end(write, c, err)
 	default:
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
-			store.Meta{CostUSD: res.CostUSD, Duration: res.Duration, Turns: res.Turns})
+			store.Meta{CostUSD: res.CostUSD - pl.spent, Duration: res.Duration, Turns: res.Turns},
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date,
+				Timezone: c.Timezone, Seen: pl.seen})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// notice: the file is already saved, so a store error is logged, not told to the model.
+func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file string) {
+	if err := wk.store.AddNotice(context.WithoutCancel(ctx), runID, tool, file); err != nil {
+		wk.log.Warn("notice not stored", "bot", b.id, "run", runID, "err", err)
+		return
+	}
+	b.changed()
+}
+
+func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
+	reason := runErr.Error()
+	var apiErr *engine.APIError
+	if errors.As(runErr, &apiErr) {
+		now := time.Now()
+		switch {
+		case apiErr.Kind == _rateLimit:
+			until := apiErr.ResetsAt
+			if !until.After(now) {
+				until = now.Add(_resetFallback)
+			}
+			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
+			return wk.store.Defer(ctx, c.RunID, store.Wait{
+				Until: now.Add(wk.waits[c.Waits]), Reason: reason, ServerError: true})
+		case slices.Contains(_serverErrors, apiErr.Kind):
+			reason = _outageLine
+		}
+	}
+	return wk.store.Fail(ctx, c.RunID, reason)
 }
 
 // bot returns the bot with this id, or ErrNoBot.
@@ -333,7 +409,7 @@ func systemPrompt(owner, persona string) string {
 }
 
 // validate checks the fields that are set (not nil).
-func validate(name, model, effort *string) error {
+func validate(name, model, effort, timezone *string) error {
 	switch {
 	case name != nil && strings.TrimSpace(*name) == "":
 		return fmt.Errorf("%w: name is blank", ErrInvalid)
@@ -341,15 +417,43 @@ func validate(name, model, effort *string) error {
 		return fmt.Errorf("%w: model %q is not one of %v", ErrInvalid, *model, _models)
 	case effort != nil && !slices.Contains(_efforts, *effort):
 		return fmt.Errorf("%w: effort %q is not one of %v", ErrInvalid, *effort, _efforts)
+	case timezone != nil && !validZone(*timezone):
+		return fmt.Errorf("%w: time zone %q is not an IANA name", ErrInvalid, *timezone)
 	}
 	return nil
+}
+
+// validZone is true for a zone name Go can load. LoadLocation reads "" as UTC and "Local" as this
+// process's zone, neither of which names a zone.
+func validZone(name string) bool {
+	if name == "" || name == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
+}
+
+func (b *bot) idle(ctx context.Context, next time.Time) bool {
+	var due <-chan time.Time
+	if !next.IsZero() {
+		t := time.NewTimer(time.Until(next))
+		defer t.Stop()
+		due = t.C
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-b.wake:
+	case <-due:
+	}
+	return true
 }
 
 // started records the run in progress and tells watchers.
 func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.draft, b.status = runID, stop, "", ""
+	b.runID, b.stop, b.status = runID, stop, ""
 	b.bump()
 }
 
@@ -357,7 +461,7 @@ func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
 func (b *bot) ended() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.draft, b.status = 0, nil, "", ""
+	b.runID, b.stop, b.status = 0, nil, ""
 	b.bump()
 }
 
@@ -368,27 +472,35 @@ func (b *bot) changed() {
 	b.bump()
 }
 
-// update adds text to the reply so far (no version bump: watchers send only the new part), or sets
-// the status sentence for a tool call (version++: watchers get a snapshot).
+// update sets the status sentence for a tool call and tells watchers.
 func (b *bot) update(runID int64, u engine.Update) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.runID != runID {
 		return
 	}
-	if u.Text != "" {
-		b.draft += u.Text
-	}
-	if u.Tool != "" {
-		b.status = sentence(u.Tool, u.ToolInput)
-		b.version++
-	}
+	b.status = sentence(u.Tool, u.ToolInput)
+	b.version++
 	b.notify()
 }
 
-// sentence is the status line for a tool call, written by our code ("Checking #eng…"). No tool has
-// one yet; each tool adds its sentence when it arrives.
-func sentence(string, json.RawMessage) string {
+// _sentences are the mock-up's status lines, word for word, by tool name without its server.
+var _sentences = map[string]string{
+	"read_memory":   "Checking your notes…",
+	"remember":      "Updating your notes…",
+	"edit_memory":   "Updating your notes…",
+	"read_progress": "Opening a saved draft…",
+	"save_progress": "Saving a draft…",
+	"drop_progress": "Removing a draft…",
+}
+
+// sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
+// one is "Working…".
+func sentence(tool string, _ json.RawMessage) string {
+	_, name, _ := strings.Cut(tool, ".")
+	if s, ok := _sentences[name]; ok {
+		return s
+	}
 	return "Working…"
 }
 

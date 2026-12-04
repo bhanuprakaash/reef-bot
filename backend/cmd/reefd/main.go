@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"reefbot/engine"
+	"reefbot/memory"
 	"reefbot/run"
 	"reefbot/store"
 )
@@ -48,7 +49,10 @@ var (
 	_envOptional = []string{
 		"ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+		"CLAUDE_CODE_MAX_RETRIES", "CLAUDE_CODE_OAUTH_TOKEN",
 	}
+
+	_retryWaits = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
 )
 
 func main() {
@@ -103,7 +107,11 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, log)
+	waits, err := retryWaits()
+	if err != nil {
+		return err
+	}
+	w, err := run.New(ctx, st, eng, waits, memory.New(*home, log), log)
 	if err != nil {
 		return err
 	}
@@ -153,6 +161,22 @@ func serve(ctx context.Context) (err error) {
 		log.Info("stopped")
 		return nil
 	}
+}
+
+func retryWaits() ([]time.Duration, error) {
+	env := os.Getenv("REEF_RETRY_WAITS")
+	if env == "" {
+		return _retryWaits, nil
+	}
+	var waits []time.Duration
+	for _, s := range strings.Split(env, ",") {
+		d, err := time.ParseDuration(strings.TrimSpace(s))
+		if err != nil {
+			return nil, fmt.Errorf("REEF_RETRY_WAITS: %w", err)
+		}
+		waits = append(waits, d)
+	}
+	return waits, nil
 }
 
 // engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.

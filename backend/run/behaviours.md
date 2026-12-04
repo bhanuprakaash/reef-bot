@@ -15,16 +15,19 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.5` A sent message is stored before any run starts and shows in the chat at once.
 - `chat.6` The same message id sent twice is one message and one run.
 - `chat.7` A message with no text, or a body that isn't JSON, is a 400 and stores nothing.
-- `chat.8` The reply streams in as text while the run works, then shows as the bot's message once the run ends.
+- `chat.8` ~~The reply streams in as text while the run works, then shows as the bot's message once the run ends.~~ Retired: the owner sees only the final message, so no reply text streams; replaced by `chat.28`.
 - `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
 - `chat.10` Messages sent during a run wait, then go together in the next run.
+- `chat.28` While a run works the chat shows only its status line, never text the model writes before or between tool calls; the reply shows once, whole, as the bot's message when the run ends.
 
 ## History
 
 - `chat.11` A reply is kept only when its run ends cleanly: the reply and the message's done state are written together.
 - `chat.12` Reload keeps the history: a new connection starts with the messages and replies so far.
 - `chat.13` History survives a `reefd` restart.
-- `chat.14` A failed or stopped run's half-streamed text is gone after a reconnect.
+- `chat.14` ~~A failed or stopped run's half-streamed text is gone after a reconnect.~~ Retired: no reply text streams any more; replaced by `chat.29`.
+- `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
+- `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 
 ## Stop
 
@@ -32,7 +35,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.16` A stopped message never runs again, not even after a restart.
 - `chat.17` After Stop, no `claude` or engine process from that run is left.
 - `chat.18` Stop with an old run's id does nothing to the current run.
-- `chat.19` A run that ends in an API error fails like Stop, with the error shown, and isn't retried.
+- `chat.19` ~~A run that ends in an API error fails like Stop, with the error shown, and isn't retried.~~ Retired: replaced by `chat.23`, `chat.24`, `chat.25`.
 
 ## Recovery
 
@@ -42,6 +45,25 @@ its reason. Model judgement lives with the evals, not here.
 ## Composer
 
 - `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
+
+## Waiting
+
+- `chat.23` A rate-limited run waits until the reset, isn't counted as a try, and runs again.
+- `chat.24` A server error runs again after each wait, then fails with one line.
+- `chat.25` Any other API error fails like Stop, with the error shown, and isn't retried.
+- `chat.26` A waiting message says when it is tried again.
+- `chat.27` Server-error waits and crash recoveries are counted apart: neither uses up the other's tries.
+
+## Sessions
+
+- `sessions.1` A message within 60 min of the last, after a run under 40k tokens, resumes the session.
+- `sessions.2` A message over 60 min after the last starts a new session.
+- `sessions.3` After a run whose last model call was over 40k tokens, the next message starts a new session.
+- `sessions.4` A message on a new local date in the bot's time zone starts a new session, even under 60 min.
+- `sessions.5` After a failed or stopped run, the next run starts a new session without the stopped message.
+- `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
+- `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
+- `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
 
 ## Bots
 
@@ -64,3 +86,5 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
 - `bots.18` The drawer's Close button closes it.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
+- `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
+- `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.

@@ -37,6 +37,10 @@ export const MethodHook = "hook";
  */
 export const MethodInterrupt = "interrupt";
 /**
+ * Methods.
+ */
+export const MethodCallTool = "callTool";
+/**
  * Message is every line on the wire. A request has Method and ID, a notification Method only, a
  * response ID and one of Result or Error. Params and Result hold the method's struct below.
  */
@@ -63,6 +67,47 @@ export interface RunParams {
   prompt: string;
   options: RunOptions;
   hooks?: HookMatcher[];
+  /**
+   * Servers are in-process MCP servers the engine serves; each tool call is asked as `callTool`.
+   */
+  servers?: Server[];
+}
+/**
+ * Server is one in-process MCP server: its tools are mcp__<Name>__<tool>.
+ */
+export interface Server {
+  name: string;
+  tools: Tool[];
+}
+/**
+ * Tool is an MCP tool definition. InputSchema is JSON Schema, sent to the model as given.
+ */
+export interface Tool {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+}
+/**
+ * CallToolParams are the params of `callTool`.
+ */
+export interface CallToolParams {
+  server: string;
+  tool: string;
+  input: unknown;
+}
+/**
+ * CallToolResult is MCP's tool result.
+ */
+export interface CallToolResult {
+  content: TextContent[];
+  isError?: boolean;
+}
+/**
+ * TextContent is a text block of a tool result.
+ */
+export interface TextContent {
+  type: string;
+  text: string;
 }
 /**
  * RunOptions is the typed subset of the SDK's query() options that Reef passes. Field names are the
@@ -88,10 +133,6 @@ export interface RunOptions {
   cwd: string;
   env: { [key: string]: string};
   resume?: string;
-  /**
-   * IncludePartialMessages makes the SDK send stream_event text deltas.
-   */
-  includePartialMessages: boolean;
   pathToClaudeCodeExecutable: string;
 }
 /**
@@ -146,6 +187,9 @@ export interface HookResult {
 /**
  * RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
  * reply to commit (the SDK's last assistant text), so reefd never decodes the result message itself.
+ * Error is the last assistant message's error ("rate_limit", "server_error", "overloaded"…), empty
+ * when it had none. RateLimitResetsAt is when a rejected `rate_limit_event` says the limit resets,
+ * nil without one.
  */
 export interface RunResult {
   sessionId: string;
@@ -156,4 +200,6 @@ export interface RunResult {
   durationMs: number /* int64 */;
   totalCostUsd: number /* float64 */;
   usage: unknown;
+  error?: string;
+  rateLimitResetsAt?: any /* time.Time */;
 }

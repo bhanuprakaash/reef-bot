@@ -11,6 +11,10 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Only the open bot's creature moves.
 - **Memory:** what a bot keeps between runs, as files the owner can read and edit. `me.md` and
   `people.md` are shared by every bot; the rest is the bot's own.
+- **Progress item:** unfinished work a bot saves (a draft, a half-done task) so a later session can
+  pick it up; one file in the bot's `progress/` folder.
+- **Notice:** the quiet line a memory or progress save leaves in the chat, after the owner message its
+  run answered. Stored, so a reload keeps it.
 - **Skill:** the owner's own way of doing a task, which a bot reads before doing it.
 - **Event:** anything that should start a run: a message, a routine or follow-up coming due, a job
   ending, a card answered.

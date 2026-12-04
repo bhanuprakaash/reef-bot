@@ -11,7 +11,8 @@ generated from it.
 	                               activity, newest first
 	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 	                               effort not in the lists
-	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above; 404 for no such bot
+	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
+	                               can't load; 404 for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
 	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
@@ -20,8 +21,8 @@ generated from it.
 	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
 	                               a message stored, a run starting or ending, a bot created,
 	                               updated or deleted; ": ping" every 15 s
-	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change and
-	                               `text` while a reply streams; ": ping" every 15 s
+	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change;
+	                               ": ping" every 15 s
 
 A snapshot is the whole chat state and a `bots` event is the whole list, so a client replaces its
 state on each one; reconnecting is just a new first event.
@@ -31,10 +32,6 @@ state on each one; reconnecting is just a new first event.
  * SSE event names.
  */
 export const EventSnapshot = "snapshot";
-/**
- * SSE event names.
- */
-export const EventText = "text";
 /**
  * SSE event names.
  */
@@ -74,6 +71,7 @@ export interface Bot {
   effort: string; // low, medium or high
   look: string;
   colour: string;
+  timezone: string; // an IANA name; a new bot starts with this Mac's
   pinnedAt?: number /* int64 */; // unix ms, null when not pinned
   preview: string; // the text of the latest chat line, "" when none
   running: boolean;
@@ -101,6 +99,7 @@ export interface UpdateBot {
   effort?: string;
   look?: string;
   colour?: string;
+  timezone?: string;
   pinned?: boolean;
 }
 /**
@@ -139,28 +138,36 @@ export interface Message {
   status?: string;
   error?: string;
   at: number /* int64 */; // unix ms
+  /**
+   * RetryAt is set on a pending owner message that waits to run again after a rate limit or a
+   * server error: unix ms when it is tried.
+   */
+  retryAt?: number /* int64 */;
 }
 /**
- * Snapshot is the chat's whole state: the last 40 messages, oldest first, and the run in progress.
+ * Notice is one memory or progress save: a quiet line after the owner message its run answered, in
+ * the order the saves were made. It is stored, so a reload shows it.
+ */
+export interface Notice {
+  id: number /* int64 */;
+  after: string; // the ID of that message
+  file: string; // the file saved: "people.md", "progress/p1.md"
+  at: number /* int64 */; // unix ms
+}
+/**
+ * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices after them,
+ * and the run in progress.
  */
 export interface Snapshot {
   messages: Message[];
+  notices: Notice[];
   running?: Running;
 }
 /**
- * Running is the run in progress and its reply so far. The reply so far is never stored: a stopped
- * or failed run discards it.
+ * Running is the run in progress. Its reply shows only once committed, as a Message.
  * The web shows three soft dots in the bot's colour, then Status when set.
  */
 export interface Running {
   runId: number /* int64 */;
-  text: string;
   status: string; // the latest tool call's sentence; live only, never stored
-}
-/**
- * Text is more of the running reply; the client appends it to Running.Text when RunID matches.
- */
-export interface Text {
-  runId: number /* int64 */;
-  text: string;
 }

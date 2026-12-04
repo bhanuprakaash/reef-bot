@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestBots(t *testing.T) {
 
 		want := api.Bot{
 			ID: r.bot, Name: "Renamed", Persona: "Be brief.", Model: "haiku", Effort: "low",
-			Look: "octopus", Colour: "teal",
+			Look: "octopus", Colour: "teal", Timezone: "Asia/Tokyo",
 		}
 		check := func(when string, bots []api.Bot) {
 			t.Helper()
@@ -162,6 +163,45 @@ func TestBots(t *testing.T) {
 		}
 	})
 
+	t.Run("bots.20 the time zone defaults to this Mac's, saves, and a bad one is a 400", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		fake := fakeapi.New(t)
+		r := start(t, home, fake)
+		made := r.as(r.create(t, "Scout"))
+		zones := func(r *reefd) string {
+			var got []string
+			for _, b := range r.bots(t) {
+				got = append(got, b.Timezone)
+			}
+			return strings.Join(got, ",")
+		}
+		if got := zones(r); got != "Asia/Tokyo,Asia/Tokyo" {
+			t.Fatalf("default zones %s, want the seeded and the new bot on Asia/Tokyo", got)
+		}
+
+		for _, body := range []string{`{"timezone":"Mars/Olympus"}`, `{"timezone":""}`, `{"timezone":"Local"}`} {
+			if res := r.patch(t, made.bot, body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("patch %s: %d", body, res.StatusCode)
+			}
+		}
+		if got := zones(r); got != "Asia/Tokyo,Asia/Tokyo" {
+			t.Fatalf("zones after bad patches %s", got)
+		}
+
+		if res := r.patch(t, made.bot, `{"timezone":"Pacific/Auckland"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		want := "Pacific/Auckland,Asia/Tokyo"
+		if got := zones(r); got != want {
+			t.Fatalf("zones %s, want %s", got, want)
+		}
+		r.quit(t)
+		if got := zones(start(t, home, fake)); got != want {
+			t.Fatalf("zones after the restart %s, want %s", got, want)
+		}
+	})
+
 	t.Run("bots.11 a deleted bot and its messages are gone, also after a restart", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
@@ -207,11 +247,10 @@ func TestBots(t *testing.T) {
 		fake := fakeapi.New(t)
 		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
 		r := start(t, t.TempDir(), fake)
-		feed := r.watch(t)
 		r.send(t, "m1", "talk")
-		feed.until(t, "the reply streams", streaming)
+		answering(t, fake, 1)
 		if n := len(processes(t, r.bin)); n < 2 {
-			t.Fatalf("found %d processes under %s while the run streams, want the engine and claude", n, r.bin)
+			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
 		}
 
 		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), ""); res.StatusCode != http.StatusNoContent {
@@ -219,6 +258,37 @@ func TestBots(t *testing.T) {
 		}
 		if left := processes(t, r.bin); len(left) != 0 {
 			t.Fatalf("left after delete: %q", left)
+		}
+	})
+
+	t.Run("bots.21 a delete that fails leaves the bot listed and working, and its message runs again", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		// A file where the deleted folder should be, so moving the bot's memory aside fails.
+		writeFile(t, filepath.Join(home, "deleted"), "in the way")
+		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
+		r := start(t, home, fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		answering(t, fake, 1)
+
+		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
+		if res.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("delete: %d, want 500", res.StatusCode)
+		}
+		got := feed.until(t, "the message runs again", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Back."},
+		})
+		if got := names(r.bots(t)); got != "Reef" {
+			t.Errorf("bots %s, want Reef", got)
+		}
+		fake.Queue(fakeapi.Reply{Text: "Still here."})
+		r.send(t, "m2", "again")
+		got = feed.until(t, "a new message gets its reply", committed(4))
+		if reply := got.Messages[3].Text; reply != "Still here." {
+			t.Errorf("reply %q, want %q", reply, "Still here.")
 		}
 	})
 
@@ -233,8 +303,10 @@ func TestBots(t *testing.T) {
 		first.send(t, "m1", "go")
 		second.send(t, "m1", "go")
 
+		answering(t, fake, 1)
+		answering(t, fake, 2)
 		for _, f := range feeds {
-			f.until(t, "both replies stream at once", streaming)
+			f.until(t, "both runs show at once", running)
 		}
 		close(release)
 		var replies []string

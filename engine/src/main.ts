@@ -3,18 +3,27 @@
 import {
   type HookCallbackMatcher,
   type HookEvent,
+  type McpSdkServerConfigWithInstance,
   type Options,
   type PermissionResult,
   type Query,
   query,
   type SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolParams,
   type CanUseToolParams,
   type HookMatcher,
   type HookParams,
   type HookResult,
   type Message,
+  MethodCallTool,
   MethodCanUseTool,
   MethodHook,
   MethodInterrupt,
@@ -23,6 +32,7 @@ import {
   type RunParams,
   type RunResult,
   type SDKParams,
+  type Server,
   Version,
 } from "./protocol.gen";
 
@@ -54,17 +64,23 @@ async function main(): Promise<void> {
 async function run(id: number, p: RunParams): Promise<void> {
   let result: SDKResultMessage | undefined;
   let failure: unknown;
+  let error: string | undefined;
+  let resetsAt: number | undefined;
   try {
     q = query({ prompt: p.prompt, options: options(p) });
     for await (const msg of q) {
       send({ jsonrpc: Version, method: MethodSDK, params: { message: msg } satisfies SDKParams });
       if (msg.type === "result") result = msg;
+      if (msg.type === "assistant") error = msg.error;
+      if (msg.type === "rate_limit_event" && msg.rate_limit_info.status === "rejected") {
+        resetsAt = msg.rate_limit_info.resetsAt;
+      }
     }
   } catch (e) {
     failure = e;
   }
   const answer: Message = result
-    ? { jsonrpc: Version, id, result: toRunResult(result) }
+    ? { jsonrpc: Version, id, result: toRunResult(result, error, resetsAt) }
     : { jsonrpc: Version, id, error: { code: -32000, message: String(failure ?? "no result") } };
   // Exit only once the answer is written: one run per process.
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
@@ -82,7 +98,39 @@ function options(p: RunParams): Options {
         toolUseID,
       } satisfies CanUseToolParams) as Promise<PermissionResult>,
     hooks: hooks(p.hooks ?? []),
+    mcpServers: servers(p.servers ?? []),
   };
+}
+
+// servers serves reefd's tools in-process. The low-level handlers send each inputSchema as given:
+// the SDK's tool() takes Zod and would rewrite it.
+function servers(ss: Server[]): Options["mcpServers"] {
+  const out: Record<string, McpSdkServerConfigWithInstance> = {};
+  for (const s of ss) {
+    const instance = new McpServer(
+      { name: s.name, version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: s.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema as { type: "object" },
+        _meta: { "anthropic/alwaysLoad": true },
+      })),
+    }));
+    instance.server.setRequestHandler(
+      CallToolRequestSchema,
+      async (r) =>
+        (await ask(MethodCallTool, {
+          server: s.name,
+          tool: r.params.name,
+          input: r.params.arguments ?? {},
+        } satisfies CallToolParams)) as CallToolResult,
+    );
+    out[s.name] = { type: "sdk", name: s.name, instance };
+  }
+  return out;
 }
 
 // hooks wires each matcher to one callback that asks reefd.
@@ -124,7 +172,8 @@ function settle(m: Message): void {
   w?.resolve(m);
 }
 
-function toRunResult(r: SDKResultMessage): RunResult {
+// resetsAt is the SDK's: unix seconds.
+function toRunResult(r: SDKResultMessage, error?: string, resetsAt?: number): RunResult {
   return {
     sessionId: r.session_id,
     subtype: r.subtype,
@@ -134,6 +183,8 @@ function toRunResult(r: SDKResultMessage): RunResult {
     durationMs: r.duration_ms,
     totalCostUsd: r.total_cost_usd,
     usage: r.usage,
+    error,
+    rateLimitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt * 1000).toISOString(),
   };
 }
 

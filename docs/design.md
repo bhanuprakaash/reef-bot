@@ -28,7 +28,13 @@ users other than the owner.
     HTTP + SSE API for React.
   - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
     message to Go and asks Go for every `canUseTool` and hook decision.
-  - Our tools live in Go as an MCP server over local HTTP (`mcpServers: { reef: { type: "http" } }`).
+  - Our tools are in-process MCP servers in the engine, one per mock-up name (`memory`, `progress`),
+    so tool names are the mock-up's (`mcp__memory__remember`). Go sends their definitions in `run`;
+    the engine forwards each call to Go as `callTool`, and Go answers. The engine serves them with the
+    MCP SDK's low-level handlers, because `tool()` takes Zod and would rewrite the schemas we send as
+    given. Why: `claude` runs the tool loop and calls only built-in or MCP tools; in-process needs no
+    listener or token, and an engine serves one run, so Go knows the bot. Replaces an MCP server in Go
+    over local HTTP.
   - Go spawns the engine and talks over stdin/stdout, one message per line.
   - Why: Go for the product (atoll's code and tests carry over); the SDK for Claude (the mock-up's
     behaviour was tested on it, and it has no Go version). Tested 2026-12-02: works end to end.
@@ -44,7 +50,8 @@ users other than the owner.
     after `interrupt`); a JSON-RPC error only when no result came. An API error is a result with
     `is_error`, so Go fails the run on `is_error` as well as on a non-`success` subtype.
   - `sdk` (engine notification): each SDK message, raw. Go decodes only the types it uses.
-  - `canUseTool`, `hook` (engine requests): Go answers with the same id.
+  - `canUseTool`, `hook`, `callTool` (engine requests): Go answers with the same id. `callTool` is
+    one call of a tool in `run`'s `servers`: `{server, tool, input}` in, an MCP result out.
   - `interrupt` (Go notification): the engine calls `q.interrupt()`.
   - `connectors` (Go's request): `query()` up to init, then `mcpServerStatus()`; no tokens spent.
     Configs carry sign-in headers: kept in memory, never logged.
@@ -70,11 +77,15 @@ users other than the owner.
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
-    `look` and `colour` (atoll's creature names; the web owns their lists) and `pinned_at` (pin
-    order is pin time). The owner's name is the one `settings` row, `owner_name`.
+    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
+    `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
   - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
-    gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
-    delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
+    gone, then the bot and its events, runs, outbox and notices go in one transaction. A run cut short
+    by the delete puts its messages back to pending, so a delete that fails (the memory can't move, or
+    the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
+    go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
+    a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
+    Not the Trash: Finder automation asks for a macOS permission.
     Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
     nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
@@ -84,6 +95,23 @@ users other than the owner.
     transaction each. A table arrives with the slice that needs it.
 - **Files:** memory, `progress/`, skills, job logs and worktrees. The bot reads and writes memory
   through its tools; a skill is a folder.
+- **Memory is markdown files in two folders:** `~/.reef/memory/` holds `me.md` and `people.md`,
+  shared by every bot; `~/.reef/bots/<id>/memory/` holds the bot's `loops.md`, `done.md` and
+  `progress/`. Each file's first line says what it is. Why: the mock-up's layout and its tested tool
+  texts (`remember`, `edit_memory`, `read_memory`, `save_progress`, `read_progress`, `drop_progress`),
+  word for word.
+  - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
+    only writer (it locks the home), so the mock-up's `.lock` file and dead-writer takeover add nothing.
+  - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
+    `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
+    two tools; `save_progress` without an `id` still makes a new item.
+  - **`me.md` is written like any file until cards exist**, which add the owner's approval. Safe
+    until then: no outside content reaches a bot. The tool descriptions leave out the mock-up's
+    sentence about proposing `me.md` changes until then, a gap `TestPrompt` lists.
+  - **A tool that fails tells the model the file's name only** ("could not save people.md"); the
+    full error, with its path, goes to reefd's log. Why: the error text holds a path under `~/.reef`,
+    and nothing from there goes to the model but the memory itself. A file name's suffix is `.md`
+    in lowercase whatever the model wrote, so the listing finds every file a tool made.
 
 ## Backend and UI
 
@@ -92,18 +120,22 @@ users other than the owner.
   - `backend/protocol` (engine messages) → `engine/src/protocol.gen.ts`; `backend/api` (HTTP and
     SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
   - tygo is a `go.mod` tool; `check` generates into a temp dir and fails when a `.gen.ts` differs.
-- **The chat's live feed is two SSE events, `snapshot` and `text`, pulled from state.** A snapshot is
-  the whole chat (the last 40 messages and the run in progress with its reply so far), sent first and
-  after every change; `text` carries the next part of the streaming reply. A watcher re-reads the
-  state when woken, so a slow client gets fewer, larger frames, nothing queues, and the client
-  replaces its state on each snapshot with no reducer. A reconnect mid-run gets the reply so far in
-  its first snapshot and keeps streaming; a stopped or failed run's partial reply is never stored.
-  Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
-  needed a slow-client policy and a client state machine that matched the server's.
+- **The chat's live feed is one SSE event, `snapshot`, pulled from state.** A snapshot is the whole
+  chat (the last 40 messages, their notices and the run in progress with its status sentence), sent
+  first and after every change. A watcher re-reads the state when woken, so a slow client gets
+  fewer, larger frames, nothing queues, and the client replaces its state on each snapshot with no
+  reducer. Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events,
+  which needed a slow-client policy and a client state machine that matched the server's.
+- **The reply lands whole, once, when its run commits; nothing of it streams.** While a run works
+  the chat shows only the status line: three dots and the latest tool call's sentence. The engine
+  doesn't ask the SDK for partial messages, so reefd never sees reply text before the result. Why:
+  the owner sees only the final message, as `core.md` tells the model; with tools a run has several
+  turns, and streaming showed text written before or between tool calls, then swapped it for the
+  final message. Replaces slice 1's `text` event, which streamed the reply so far from every turn.
 - **The sidebar is live through one stream, `GET /api/bots/stream`:** event `bots`, the whole bot
   list (preview, running, last activity), sent first and after any change in any bot: a message
-  stored, a run starting or ending, a bot created, changed or deleted; not on reply text, which the
-  list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
+  stored, a run starting or ending, a bot created, changed or deleted; not on a status sentence,
+  which the list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
   Why: the owner talks to several bots at once; a stream is instant and sends nothing when idle.
   Replaces atoll's 2 s poll, and the feed being per bot only.
 - **The server decides the sidebar's order** (the store's `Bots` query): pinned bots in pin order,
@@ -113,19 +145,70 @@ users other than the owner.
   deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
   effort, and the owner's name, in the transaction that claims it, so a change applies from the
   next run and a run never mixes old and new settings. Replaces a bot list fixed at start-up.
+- **Each bot has a time zone,** an IANA name, this Mac's by default: read in Go from the
+  `/etc/localtime` symlink (`time.Local` prints "Local"), "UTC" if that fails. A new bot gets it at
+  create; bots from before the column get it when the store opens. A `PATCH` accepts any name Go can
+  load, else a 400 that changes nothing. A run's claim reads it with the other settings. Why: a
+  bot's dates and its new-day rule follow the zone the owner set for it, not the Mac's. Replaces
+  nothing; no earlier slice had a zone.
+- **A run resumes the bot's last model session or starts a new one; Go decides before the run,
+  from the bot's last ended run** (`resumes`, one function, literal thresholds). The session is a
+  cache, never the record. A new session when:
+  - there is no last run, or it didn't commit (failed, stopped, interrupted, or put back to wait);
+  - it ended 60 minutes ago or more: the prompt cache lasts an hour, and after it a resume pays for the
+    whole transcript again;
+  - its last model call had 40k input tokens or more (input plus cache reads and writes, from the
+    last assistant message's usage): every call re-reads all of it. A starting number, as in the
+    mock-up. A message that starts under 40k can end far over; nothing is done mid-session;
+  - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
+    `[Now: …]`.
+
+  Otherwise `resume` is the last run's session. A new session's first message is, word for word from
+  the mock-up and in its order: `<known>` (`me.md` in full, then one line for each other memory
+  file and each `progress/` item), `<recent_chat>` (the last 5 exchanges, from the outbox's prompt and
+  reply), `[Now: Thu, Dec 3, 2026, 16:46 UTC (UTC)]` in the bot's zone, then the events. A resumed run
+  sends the events alone, unless a memory or `progress/` file differs from what the session last saw,
+  another bot's write included: then the whole `<known>` again, after "Changed since you last saw
+  them: <files>." Memory is in the message, not the system prompt, which the SDK caches as one block:
+  a memory change there would re-bill core and persona.
+  - **State is columns on `runs`, written when the run commits:** `session_id`, `call_tokens`,
+    `local_date`, `timezone` and `files_seen` (JSON, file name to hash, every memory file and
+    `progress/` item). `files_seen` is the memory as the run began plus what its own tool calls
+    wrote, unless the file had changed since the session saw it: another bot's write during the run
+    stays unseen, also when the run then writes the same file, so the next run names it. Why: one
+    source with the run it belongs to, no table to keep in step, and a restart keeps resuming.
+    Replaces the mock-up's in-memory `seen`, whose loss on a restart started a new session.
+  - **A run's cost is its own:** claude reports a resumed session's running total, so a resumed run
+    stores that less what the session's earlier runs recorded (`outbox.meta`).
+  - **The zone name in `[Now: …]` is written as JavaScript's en-US writes it** (`UTC`, `EST`,
+    `GMT+5:30`), as the mock-up did. Go matches it for 813 of 838 zone and date pairs tried against
+    Node; the rest are mostly Canadian and Mexican zones and Portugal's. Revisit if the owner uses one.
 - **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
   `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
-  #eng"), after three soft dots in the bot's colour. Live only. Until a bot has tools, only the
-  dots show.
+  #eng"), after three soft dots in the bot's colour. Live only. Before the first tool call only the
+  dots show. Each tool's sentence is the mock-up's, word for word, and arrives with the tool
+  (memory and progress: "Checking your notes…", "Updating your notes…", "Opening a saved draft…",
+  "Saving a draft…", "Removing a draft…"); a tool without one shows "Working…".
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
-  the persona's too. `<memory>`, `<known>`, `[Now: …]` and recent chat join with sessions and
-  memory; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
-  hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
-  others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
-- **Memory saves show as a notice** in the chat; the reply doesn't mention them.
+  the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
+  (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
+  first message carries; `<actions>` and `<content_is_not_instructions>` join with Slack and cards.
+  Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
+  their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
+  until the first tools.
+- **Memory saves show as a notice** in the chat; the reply doesn't mention them. Each save is a
+  stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
+  written when the tool saves, not when the run commits, so a notice shows while the run works, in a
+  failed or stopped run, and after a reload or restart. Only a call that wrote or removed a file
+  counts: `remember`'s repeated line, a read and a failed edit make none. The snapshot lists them
+  next to the messages, each naming the owner message its run answered (`after_event`, taken while
+  the run still owns its events, so a message that ran after a newer one keeps its own notices), and
+  the chat draws each as a quiet `✎ <file>` line after it. The row has the file, not the saved text.
+  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
+  `✎ <file>: <text>`.
 
 ## Connections
 
@@ -168,16 +251,40 @@ users other than the owner.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
   for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
-  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests
-  reach the fake API without product code knowing about fakes.
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests reach the fake API without product code
+  knowing about fakes. `CLAUDE_CODE_OAUTH_TOKEN` is the owner's own login: it passes through like
+  `ANTHROPIC_API_KEY`, and reefd never sets it. The app sets neither it nor `CLAUDE_CODE_MAX_RETRIES`.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
   bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
   quit's cut-off runs retry on the next start; the Stop button's don't.
 - **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
   (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
   then read EOF and kill their groups.
-- **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
-  when Tauri's pipe closes.
+- **Crashes:** a run that fails on a rate limit or a server error waits and runs again (next point);
+  any other failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits when
+  Tauri's pipe closes.
+- **Retries: rate limits and server errors wait and run again.** The engine reports the last
+  assistant message's `error` and, from a rejected `rate_limit_event`, the reset time. Replaces
+  treating every API error as a failed run.
+  - `rate_limit`: the run's events go back to pending with `not_before` = the reset (now + 60 s when
+    there is none or it is past), and the try the run took is given back, so waiting is not a failure.
+  - `server_error`, `overloaded`: waits of 30 s, 2 min and 10 min, one per wait, then the run fails
+    with "Claude's servers kept failing; try again later." Each event counts its server-error waits in
+    `events.waits`, apart from `attempts`, which counts only the runs a crash cut off: a wait gives its
+    try back, so two waits don't leave a crash one try less, and two crashes don't skip a wait. Replaces
+    counting both in `attempts`.
+  - Anything else, and Stop, fails as before.
+  - The store claims only events whose `not_before` has passed, and the bot's worker sleeps until
+    the earliest one, so a wait survives a restart. A message sent meanwhile runs at once, alone, and
+    its reply comes first. The chat shows a waiting message as pending with "Waiting to try again at
+    <time>"; it has no run, so Stop does nothing to it.
+  - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
+    `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
+    read like `REEF_ENGINE`) to shorten Go's. `claude` reports a reset time only to an OAuth login, so
+    a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
+  - Why: a limit or an outage ends by itself; failing the message would make the owner type it
+    again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.
 - **reefd serves `index.html` for any path that is no file** (the app routes with the browser
   history, so a reload on `/bots/3` must open the app). `/api` and the token swap are unchanged.
   Replaces plain file serving, which answered a reload of `/bots/3` with 404.
@@ -258,8 +365,10 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
-  - **So far** Profile has name, persona, model, effort, creature and colour, pin and delete; Work
-    and Memory say "Coming soon".
+  - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
+    delete; Work and Memory say "Coming soon".
+  - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
+    list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
   - **Model is a small segmented control,** like Effort, not the design's select: three choices fit,
     and the tests choose them as radios. Revisit when the model list grows.
   - **Pin is a pill, "Pin to sidebar", or "Unpin" when pinned,** next to "Delete bot". It is a
@@ -305,10 +414,17 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
   fails on any difference not on its expected list; each expected gap names the slice that closes
   it, and a gap that closes must leave the list. Only what `claude` writes from the machine, its
-  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored.
+  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored,
+  and so is the clock and date in `[Now: …]`; its zone words are compared.
   `go test -v -run TestPrompt ./e2e` prints the gaps.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
-  or tool change. The judge is advisory.
+  or tool change: `make eval`, a Go test behind the `eval` build tag (`backend/e2e/eval_test.go`).
+  Each run is the real reefd, engine and the owner's `claude` on its own temp home, with the
+  mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
+  with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
+  last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
+  isn't ported: read the transcripts the runs log. Only scenarios that need no Slack so far; the rest
+  come with Slack. Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
   no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.
@@ -337,7 +453,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     `scripts/guard` or `REVIEW.md`. The owner makes and merges such changes by hand.
 - **Verify skills next to their package** (`backend/.claude/skills/verify/`). Claude finds one once it
   touches a file in that folder. The backend's uses the real model (Haiku) on a temp home: a message
-  streams back, history survives a restart, Stop works.
+  lands whole, history survives a restart, Stop works.
 - **One reviewer before the PR** (`.claude/agents/reviewer.md`), run in the session as the review
   gate, reading `REVIEW.md` from `main` so a change can't edit what judges it. Not the managed GitHub
   Code Review; `REVIEW.md` only borrows its format (code.claude.com/docs/en/code-review-customize):
@@ -368,4 +484,6 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
-- **Database backup before each migration**, last 3 kept. A fresh home has nothing to back up.
+- **One database backup per start that migrates**, of the database before its first migration;
+  last 3 kept. A fresh home has nothing to back up. Replaces a backup before each migration: a start
+  with four migrations kept only the middle steps and deleted the copy from before the upgrade.

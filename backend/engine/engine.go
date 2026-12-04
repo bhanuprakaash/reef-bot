@@ -45,6 +45,12 @@ type Spec struct {
 	SystemPrompt string
 	Model        string
 	Effort       string
+	// Resume is the session to continue; empty starts a new one.
+	Resume string
+	// Servers are the in-process MCP servers the engine serves. CallTool answers each tool call of
+	// theirs, on the goroutine that called Run, so it must not block for long.
+	Servers  []protocol.Server
+	CallTool func(protocol.CallToolParams) protocol.CallToolResult
 }
 
 // Result is a run that ended with a reply.
@@ -53,12 +59,25 @@ type Result struct {
 	CostUSD  float64
 	Duration time.Duration
 	Turns    int
+	// SessionID is the model session the run ended in.
+	SessionID string
+	// Tokens is the input of the run's last model call, cache reads and writes included.
+	Tokens int
 }
 
-// Update is one live thing from a run: a piece of the reply's text, or a tool call starting.
-// Exactly one of Text and Tool is set.
+// APIError is a run that ended on an API error. Kind is the SDK's name for it ("rate_limit",
+// "server_error", "overloaded", "authentication_failed"…); ResetsAt is when a rate limit ends,
+// zero when claude gave no time.
+type APIError struct {
+	Kind     string
+	ResetsAt time.Time
+	Message  string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+// Update is one live thing from a run: a tool call starting.
 type Update struct {
-	Text string
 	Tool string // the tool's name without mcp__, as "server.tool"; its input is in ToolInput
 	// ToolInput is the tool call's input, for the status sentence.
 	ToolInput json.RawMessage
@@ -70,12 +89,14 @@ type Update struct {
 // Cancelling ctx stops the run: `interrupt`, then stdin closed after 5 s, then the process group
 // killed after 2 s more. Run then returns context.Cause(ctx), whatever the engine answered.
 // A run that ends any other way than a successful result (error subtype, is_error, a crash, a
-// JSON-RPC error) returns an error that says why.
+// JSON-RPC error) returns an error that says why, an *APIError when it ended on an API error.
 //
 // Run returns only after the engine's process group is gone, so no claude outlives it.
-// The engine has no tools in a run yet: Run denies every canUseTool and answers hooks with {}.
+// Run allows the tools of spec.Servers, denies every other canUseTool and answers hooks with {}.
 func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, error) {
-	params, err := json.Marshal(protocol.RunParams{Prompt: spec.Prompt, Options: options(cfg, spec)})
+	params, err := json.Marshal(protocol.RunParams{
+		Prompt: spec.Prompt, Options: options(cfg, spec), Servers: spec.Servers,
+	})
 	if err != nil {
 		return Result{}, fmt.Errorf("encode run: %w", err)
 	}
@@ -114,6 +135,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	var closeT, killT <-chan time.Time
 	done := ctx.Done()
 	var answer *protocol.Message
+	var tokens int
 	for lines != nil {
 		select {
 		case m, ok := <-lines:
@@ -124,9 +146,14 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				for _, u := range updates(m.Params) {
 					on(u)
 				}
+				if n := callTokens(m.Params); n > 0 {
+					tokens = n
+				}
 			case m.Method == protocol.MethodCanUseTool || m.Method == protocol.MethodHook:
-				res, _ := json.Marshal(decide(m))
+				res, _ := json.Marshal(decide(m, spec.Servers))
 				send(protocol.Message{ID: m.ID, Result: res})
+			case m.Method == protocol.MethodCallTool:
+				send(callTool(m, spec.CallTool))
 			case m.ID == _runID && m.Method == "":
 				answer = &m
 				done = nil
@@ -170,7 +197,9 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	if err := json.Unmarshal(answer.Result, &r); err != nil {
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
-	return outcome(r)
+	res, err := outcome(r)
+	res.SessionID, res.Tokens = r.SessionID, tokens
+	return res, err
 }
 
 // options holds what is the same for every run.
@@ -184,6 +213,7 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 	return protocol.RunOptions{
 		Model:        spec.Model,
 		Effort:       spec.Effort,
+		Resume:       spec.Resume,
 		Thinking:     protocol.Thinking{Type: "adaptive"},
 		SystemPrompt: spec.SystemPrompt,
 		Title:        "chat",
@@ -193,7 +223,6 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 		StrictMCPConfig:            true,
 		Cwd:                        cfg.Dir,
 		Env:                        env,
-		IncludePartialMessages:     true,
 		PathToClaudeCodeExecutable: cfg.Claude,
 	}
 }
@@ -215,15 +244,13 @@ func read(r io.Reader, lines chan<- protocol.Message) error {
 
 // sdkMessage is the part of an SDK message reefd reads. Everything else passes through unread.
 type sdkMessage struct {
-	Type  string `json:"type"` // "stream_event" or "assistant"
-	Event struct {
-		Type  string `json:"type"` // "content_block_delta"
-		Delta struct {
-			Type string `json:"type"` // "text_delta"
-			Text string `json:"text"`
-		} `json:"delta"`
-	} `json:"event"`
+	Type    string `json:"type"` // "assistant"
 	Message struct {
+		Usage struct {
+			Input         int `json:"input_tokens"`
+			CacheRead     int `json:"cache_read_input_tokens"`
+			CacheCreation int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
 		Content []struct {
 			Type  string          `json:"type"` // "tool_use"
 			Name  string          `json:"name"`
@@ -232,49 +259,79 @@ type sdkMessage struct {
 	} `json:"message"`
 }
 
-// updates returns what an SDK message carries for the live chat: a stream_event text delta, or the
-// tool_use blocks of an assistant message.
+// updates returns what an SDK message carries for the live chat: the tool_use blocks of an
+// assistant message.
 func updates(params json.RawMessage) []Update {
 	var p protocol.SDKParams
 	var m sdkMessage
 	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil {
 		return nil
 	}
-	switch m.Type {
-	case "stream_event":
-		if m.Event.Type == "content_block_delta" && m.Event.Delta.Type == "text_delta" &&
-			m.Event.Delta.Text != "" {
-			return []Update{{Text: m.Event.Delta.Text}}
-		}
-	case "assistant":
-		var us []Update
-		for _, c := range m.Message.Content {
-			if c.Type == "tool_use" {
-				name := strings.Replace(strings.TrimPrefix(c.Name, "mcp__"), "__", ".", 1)
-				us = append(us, Update{Tool: name, ToolInput: c.Input})
-			}
-		}
-		return us
+	if m.Type != "assistant" {
+		return nil
 	}
-	return nil
+	var us []Update
+	for _, c := range m.Message.Content {
+		if c.Type == "tool_use" {
+			name := strings.Replace(strings.TrimPrefix(c.Name, "mcp__"), "__", ".", 1)
+			us = append(us, Update{Tool: name, ToolInput: c.Input})
+		}
+	}
+	return us
 }
 
-// decide answers an engine request: canUseTool is denied, a hook gets {}.
-func decide(m protocol.Message) any {
-	if m.Method == protocol.MethodCanUseTool {
-		return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
+func callTokens(params json.RawMessage) int {
+	var p protocol.SDKParams
+	var m sdkMessage
+	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil ||
+		m.Type != "assistant" {
+		return 0
 	}
-	return protocol.HookResult{}
+	u := m.Message.Usage
+	return u.Input + u.CacheRead + u.CacheCreation
+}
+
+func decide(m protocol.Message, servers []protocol.Server) any {
+	if m.Method != protocol.MethodCanUseTool {
+		return protocol.HookResult{}
+	}
+	var p protocol.CanUseToolParams
+	if json.Unmarshal(m.Params, &p) == nil {
+		for _, s := range servers {
+			if strings.HasPrefix(p.ToolName, "mcp__"+s.Name+"__") {
+				return protocol.CanUseToolResult{Behavior: "allow"}
+			}
+		}
+	}
+	return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
+}
+
+func callTool(m protocol.Message,
+	call func(protocol.CallToolParams) protocol.CallToolResult) protocol.Message {
+	var p protocol.CallToolParams
+	// A call that doesn't decode names no tool, which call refuses.
+	_ = json.Unmarshal(m.Params, &p)
+	res, _ := json.Marshal(call(p))
+	return protocol.Message{ID: m.ID, Result: res}
 }
 
 // outcome turns the run's answer into a Result, or an error unless Subtype is "success" and
-// IsError is false. A failed result's message is Result when set, else Subtype.
+// IsError is false. A failed result's message is Result when set, else Subtype; it is an *APIError
+// when the last assistant message carried an error.
 func outcome(r protocol.RunResult) (Result, error) {
 	if r.Subtype != "success" || r.IsError {
+		msg := r.Subtype
 		if r.Result != "" {
-			return Result{}, errors.New(r.Result)
+			msg = r.Result
 		}
-		return Result{}, errors.New(r.Subtype)
+		if r.Error == "" {
+			return Result{}, errors.New(msg)
+		}
+		e := &APIError{Kind: r.Error, Message: msg}
+		if r.RateLimitResetsAt != nil {
+			e.ResetsAt = *r.RateLimitResetsAt
+		}
+		return Result{}, e
 	}
 	return Result{
 		Reply:    r.Result,

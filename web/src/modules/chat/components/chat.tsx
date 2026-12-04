@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import { FromOwner, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
 import { Composer } from "@/modules/chat/components/composer";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
 const bubble =
   "whitespace-pre-wrap rounded-[20px] px-[18px] text-[15px] leading-[1.6] [overflow-wrap:anywhere]";
@@ -17,7 +19,7 @@ export function Chat({
   botName: string;
   colour: string;
 }) {
-  const { messages, running } = useChat(botId);
+  const { messages, notices, running } = useChat(botId);
   return (
     <>
       <div
@@ -26,27 +28,39 @@ export function Chat({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         <div className={`${column} mt-auto flex flex-col gap-3 pt-2 pb-4`}>
-          {messages.map((m) =>
-            m.from === FromOwner ? (
-              <div
-                key={m.id}
-                data-from={m.from}
-                className="flex max-w-130 flex-col items-end gap-1 self-end"
-              >
-                <p className={`${bubble} bg-accent py-2.5 text-accent-ink`}>{m.text}</p>
-                {m.status === StatusFailed && (
-                  <small className="px-2 text-xs text-danger">{m.error}</small>
-                )}
-              </div>
-            ) : (
-              <p key={m.id} data-from={m.from} className={botBubble}>
-                {m.text}
-              </p>
-            ),
-          )}
+          {messages.map((m) => (
+            <Fragment key={m.id}>
+              {m.from === FromOwner ? (
+                <div
+                  data-from={m.from}
+                  className="flex max-w-130 flex-col items-end gap-1 self-end"
+                >
+                  <p className={`${bubble} bg-accent py-2.5 text-accent-ink`}>{m.text}</p>
+                  {m.status === StatusFailed && (
+                    <small className="px-2 text-xs text-danger">{m.error}</small>
+                  )}
+                  {m.retryAt && (
+                    <small className="px-2 text-xs text-muted">
+                      Waiting to try again at {time.format(m.retryAt)}.
+                    </small>
+                  )}
+                </div>
+              ) : (
+                <p data-from={m.from} className={botBubble}>
+                  {m.text}
+                </p>
+              )}
+              {notices
+                .filter((n) => n.after === m.id)
+                .map((n) => (
+                  <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
+                    ✎ {n.file}
+                  </small>
+                ))}
+            </Fragment>
+          ))}
           {running && (
             <div data-from="bot" className="flex flex-col gap-3">
-              {running.text && <p className={botBubble}>{running.text}</p>}
               <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">
                 <Wave colour={colour} />
                 <span className="tide">{running.status}</span>
