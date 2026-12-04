@@ -94,7 +94,7 @@ type Update struct {
 // JSON-RPC error) returns an error that says why, an *APIError when it ended on an API error.
 //
 // Run returns only after the engine's process group is gone, so no claude outlives it.
-// Run allows the memory and progress tools, denies every other canUseTool and answers hooks with {}.
+// Run allows the tools of spec.Servers, denies every other canUseTool and answers hooks with {}.
 func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, error) {
 	params, err := json.Marshal(protocol.RunParams{
 		Prompt: spec.Prompt, Options: options(cfg, spec), Servers: spec.Servers,
@@ -152,7 +152,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 					tokens = n
 				}
 			case m.Method == protocol.MethodCanUseTool || m.Method == protocol.MethodHook:
-				res, _ := json.Marshal(decide(m))
+				res, _ := json.Marshal(decide(m, spec.Servers))
 				send(protocol.Message{ID: m.ID, Result: res})
 			case m.Method == protocol.MethodCallTool:
 				send(callTool(m, spec.CallTool))
@@ -299,28 +299,34 @@ func updates(params json.RawMessage) []Update {
 func callTokens(params json.RawMessage) int {
 	var p protocol.SDKParams
 	var m sdkMessage
-	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil || m.Type != "assistant" {
+	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil ||
+		m.Type != "assistant" {
 		return 0
 	}
 	u := m.Message.Usage
 	return u.Input + u.CacheRead + u.CacheCreation
 }
 
-func decide(m protocol.Message) any {
+func decide(m protocol.Message, servers []protocol.Server) any {
 	if m.Method != protocol.MethodCanUseTool {
 		return protocol.HookResult{}
 	}
 	var p protocol.CanUseToolParams
-	if json.Unmarshal(m.Params, &p) == nil &&
-		(strings.HasPrefix(p.ToolName, "mcp__memory__") || strings.HasPrefix(p.ToolName, "mcp__progress__")) {
-		return protocol.CanUseToolResult{Behavior: "allow"}
+	if json.Unmarshal(m.Params, &p) == nil {
+		for _, s := range servers {
+			if strings.HasPrefix(p.ToolName, "mcp__"+s.Name+"__") {
+				return protocol.CanUseToolResult{Behavior: "allow"}
+			}
+		}
 	}
 	return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
 }
 
-func callTool(m protocol.Message, call func(protocol.CallToolParams) protocol.CallToolResult) protocol.Message {
+func callTool(m protocol.Message,
+	call func(protocol.CallToolParams) protocol.CallToolResult) protocol.Message {
 	var p protocol.CallToolParams
-	_ = json.Unmarshal(m.Params, &p) // a call that doesn't decode names no tool, which call refuses
+	// A call that doesn't decode names no tool, which call refuses.
+	_ = json.Unmarshal(m.Params, &p)
 	res, _ := json.Marshal(call(p))
 	return protocol.Message{ID: m.ID, Result: res}
 }
