@@ -191,6 +191,11 @@ func updateRoutine(ctx context.Context, tx *sql.Tx, botID, id int64, p RoutinePa
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return Timer{}, errors.Join(ErrNoTimer, err)
 	}
+	if p.Paused != nil && *p.Paused {
+		if err := dropQueued(ctx, tx, id); err != nil {
+			return Timer{}, err
+		}
+	}
 	found, err := timers(ctx, tx, "WHERE id = ?", id)
 	if err != nil {
 		return Timer{}, err
@@ -205,6 +210,9 @@ func (s *Store) DeleteTimer(ctx context.Context, botID, id int64) error {
 }
 
 func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
+	if err := dropQueued(ctx, tx, id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM timers
 		WHERE bot_id = ? AND id = ? AND kind = ?`, botID, id, api.TimerRoutine)
 	if err != nil {
@@ -264,7 +272,11 @@ func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 			if err != nil {
 				return fmt.Errorf("timer %d: %w", t.ID, err)
 			}
-			if d.Fire {
+			queued, err := hasQueued(ctx, tx, t.ID)
+			if err != nil {
+				return err
+			}
+			if d.Fire && !queued {
 				sourceID := strconv.FormatInt(t.ID, 10) + ":" + strconv.FormatInt(d.Slot.UnixMilli(), 10)
 				if err := addFire(ctx, tx, t, sourceID, d.Slot, now); err != nil {
 					return err
@@ -502,4 +514,27 @@ func nullMs(t time.Time) *int64 {
 	}
 	ms := t.UnixMilli()
 	return &ms
+}
+
+// hasQueued is whether the timer has a fire its bot hasn't claimed yet: one waiting behind a chat
+// run or a rate limit. A slot that comes due meanwhile makes no second one, so there is no backfill.
+func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
+	var queued bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events
+		WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?)`, timerID).Scan(&queued)
+	if err != nil {
+		return false, fmt.Errorf("find queued fire: %w", err)
+	}
+	return queued, nil
+}
+
+// dropQueued deletes the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
+// paused: none of them may run after.
+func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM events
+		WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`, timerID)
+	if err != nil {
+		return fmt.Errorf("drop queued fires: %w", err)
+	}
+	return nil
 }

@@ -416,7 +416,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   events needs no new loop. Replaces the mock-up's 10 s `tick` over the whole bot.
 - **A Mac that slept gets no backfill.** A routine that missed slots fires once, for the latest one.
   One more than half its interval late is skipped to its next slot, with no run (a morning brief
-  waking at 11 pm). A follow-up always fires, however late. Why: the mock-up's rule; a brief
+  waking at 11 pm). A follow-up always fires, however late. A slot that comes due while the
+  timer's last fire still waits unclaimed (behind a rate limit) makes no second fire, and pausing,
+  deleting or cancelling a timer drops a fire it has waiting: either would be a backfill. Why: the mock-up's rule; a brief
   repeated for each missed day says the same thing three times.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
   slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble. The run's prompt has no
