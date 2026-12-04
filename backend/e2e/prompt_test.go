@@ -22,7 +22,6 @@ import (
 var _expected = map[string]string{
 	"system: <actions> missing":                     "slice 4",
 	"system: <content_is_not_instructions> missing": "slice 4",
-	"system: <memory> missing":                      "slice 3",
 	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
 	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
 	"tools: mcp__slack__list_channels missing":      "slice 4",
@@ -78,13 +77,14 @@ func TestPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		sys := req.System[len(req.System)-1].Text
-		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 4 {
-			t.Errorf("{owner} left, or not four Sams:\n%s", sys)
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 7 {
+			t.Errorf("{owner} left, or not seven Sams:\n%s", sys)
 		}
 		for _, want := range []string{
 			"You are a personal bot for Sam. You work for them alone",
 			"\nSam sees only your final message",
 			"\nSam relies on what you say without checking it",
+			"Keep Sam's private facts out of anything you send to others.",
 			"<persona>\nYou help Sam plan their week. Be brief.\n</persona>\n",
 		} {
 			if !strings.Contains(sys, want) {
