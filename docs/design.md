@@ -272,11 +272,13 @@ users other than the owner.
     card whose persona changed since it was proposed is stale; a newer pending persona card replaces
     the older. Why: the owner keeps adding duties in chat after setup (#43). Replaces offering
     `set_persona` only while the persona is empty, and retires `setup.5`. The tool's description
-    says a standing duty or a change in how the bot works goes here, whole persona merged, and
-    `loops.md` is for one-off promises and people waiting. Why: in an owner test on the real model
-    "you track the release announcements in my sm2-releases channel" went to `loops.md`, and only
-    "update your persona: …" made a card. Replaces a description that named only the card's
-    mechanics; `<actions>` and `core.md` stay the mock-up's words. Eval 37 checks it. `TestPrompt`
+    says a standing duty (something to watch or do from now on) goes here, whole persona merged;
+    `loops.md` is for one-off promises and people waiting, and how the owner likes things goes to
+    `me.md`. Why: in an owner test on the real model "you track the release announcements in my
+    sm2-releases channel" went to `loops.md`, and only "update your persona: …" made a card; a first
+    wording that also named "how to talk" sent "keep your answers short" to a persona card, not
+    `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
+    and `core.md` stay the mock-up's words. Evals 37 and 6 check it. `TestPrompt`
     lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
     mock-up source; they follow the mock-up's held-action and memory-card texts.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice

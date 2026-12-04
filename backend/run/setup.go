@@ -24,9 +24,9 @@ func setupServer(owner string) protocol.Server {
 		Name: "set_persona",
 		Description: "Save your job and voice as your persona, replacing the whole text. Only after " +
 			owner + " agreed to the brief; in their words. After setup, this proposes the new whole " +
-			"persona as a card for them to set. When " + owner + " gives you a standing duty or changes how you " +
-			"work (what to watch, what to do, how to talk), call this with your whole persona with it " +
-			"merged in; loops.md is only for one-off promises and people waiting.",
+			"persona as a card for them to set. When " + owner + " gives you a standing duty (something " +
+			"to watch or do from now on), call this with your whole persona with it merged in; loops.md is " +
+			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},` +
 			`"required":["text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}
