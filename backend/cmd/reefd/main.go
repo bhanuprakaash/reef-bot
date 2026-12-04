@@ -52,8 +52,6 @@ var (
 		"CLAUDE_CODE_MAX_RETRIES", "CLAUDE_CODE_OAUTH_TOKEN",
 	}
 
-	// _retryWaits are the waits before a run runs again after a server error; REEF_RETRY_WAITS
-	// (comma-separated durations, for tests) replaces them.
 	_retryWaits = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
 )
 
@@ -165,7 +163,6 @@ func serve(ctx context.Context) (err error) {
 	}
 }
 
-// retryWaits is REEF_RETRY_WAITS when set, else _retryWaits.
 func retryWaits() ([]time.Duration, error) {
 	env := os.Getenv("REEF_RETRY_WAITS")
 	if env == "" {

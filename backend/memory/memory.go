@@ -194,7 +194,6 @@ func (m *Memory) Retire(botID int64, at time.Time) error {
 	if err := os.Rename(src, dst); err != nil {
 		return fmt.Errorf("move bot memory: %w", err)
 	}
-	// The bot's folder is empty now; a failure leaves it empty, which nothing minds.
 	_ = os.Remove(filepath.Dir(src))
 	return nil
 }
@@ -459,7 +458,6 @@ func (m *Memory) hashes(botID int64) (map[string]string, error) {
 	return out, nil
 }
 
-// ensure makes the bot's folders and any starter file that is missing.
 func (m *Memory) ensure(botID int64) error {
 	for _, s := range _starter {
 		path, _, _ := m.file(botID, s.file)
@@ -491,7 +489,6 @@ func (m *Memory) file(botID int64, name string) (path, base string, ok bool) {
 	return filepath.Join(m.own(botID), base), base, true
 }
 
-// fileNames lists the memory files the bot has, shared ones too, sorted.
 func (m *Memory) fileNames(botID int64) ([]string, error) {
 	var names []string
 	for _, dir := range []string{m.shared(), m.own(botID)} {
@@ -524,7 +521,6 @@ func (m *Memory) progressIDs(botID int64) ([]string, error) {
 	return ids, nil
 }
 
-// item is the path of a progress item. ok is false for an id that isn't a plain name.
 func (m *Memory) item(botID int64, id string) (path string, ok bool) {
 	if !isLeaf(id) {
 		return "", false
@@ -538,7 +534,6 @@ func (m *Memory) own(botID int64) string {
 	return filepath.Join(m.home, "bots", strconv.FormatInt(botID, 10), "memory")
 }
 
-// isLeaf is true for a plain file name: no folders, no "..".
 func isLeaf(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`)
 }

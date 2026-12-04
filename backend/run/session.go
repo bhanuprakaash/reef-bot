@@ -11,13 +11,10 @@ import (
 	"reefbot/store"
 )
 
-// _northAmerican are the zone abbreviations an en-US browser writes as they are.
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
 }
 
-// plan is what a run needs before it starts: the session to continue ("" starts a new one), the
-// message to send, and what its session will have seen of the bot's memory.
 type plan struct {
 	resume string
 	prompt string
@@ -26,8 +23,6 @@ type plan struct {
 	seen   map[string]string
 }
 
-// plan decides whether the run continues the bot's last session and builds its message. events is
-// the owner's text for the run.
 func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events string,
 	now time.Time) (plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
@@ -72,8 +67,6 @@ func resumes(last store.Last, now time.Time, today string) bool {
 		last.Date == today
 }
 
-// changedFiles lists the memory files and progress items whose hash is not what the session saw,
-// a file added or removed since included.
 func changedFiles(seen, now map[string]string) []string {
 	var out []string
 	for name, hash := range now {
@@ -90,7 +83,6 @@ func changedFiles(seen, now map[string]string) []string {
 	return out
 }
 
-// recentChat is a new session's last exchanges as plain text, "" when there are none.
 func recentChat(owner string, exchanges []store.Exchange) string {
 	if len(exchanges) == 0 {
 		return ""

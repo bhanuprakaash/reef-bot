@@ -296,8 +296,6 @@ func updates(params json.RawMessage) []Update {
 	return nil
 }
 
-// callTokens is the input of the model call an assistant SDK message came from, cache reads and
-// writes included; 0 for any other message.
 func callTokens(params json.RawMessage) int {
 	var p protocol.SDKParams
 	var m sdkMessage
@@ -308,8 +306,6 @@ func callTokens(params json.RawMessage) int {
 	return u.Input + u.CacheRead + u.CacheCreation
 }
 
-// decide answers an engine request: canUseTool is allowed for reefd's own tools and denied for
-// the rest, a hook gets {}.
 func decide(m protocol.Message) any {
 	if m.Method != protocol.MethodCanUseTool {
 		return protocol.HookResult{}
@@ -322,7 +318,6 @@ func decide(m protocol.Message) any {
 	return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
 }
 
-// callTool answers the engine's request to run one of reefd's tools.
 func callTool(m protocol.Message, call func(protocol.CallToolParams) protocol.CallToolResult) protocol.Message {
 	var p protocol.CallToolParams
 	_ = json.Unmarshal(m.Params, &p) // a call that doesn't decode names no tool, which call refuses

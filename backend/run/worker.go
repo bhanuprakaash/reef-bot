@@ -40,7 +40,6 @@ var (
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
 
-	// _serverErrors are the API errors a run waits out; _rateLimit waits for its reset.
 	_serverErrors = []string{"server_error", "overloaded"}
 )
 
@@ -48,15 +47,14 @@ const (
 	_rateLimit = "rate_limit"
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
-	// _outageLine is the error of a run the servers kept failing after the last wait.
-	_outageLine = "Claude's servers kept failing; try again later."
+	_outageLine    = "Claude's servers kept failing; try again later."
 )
 
 // Worker runs every bot's events.
 type Worker struct {
 	store  *store.Store
 	engine engine.Config
-	waits  []time.Duration // before each run again after a server error
+	waits  []time.Duration
 	memory *memory.Memory
 	log    *slog.Logger
 
@@ -329,8 +327,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	return err
 }
 
-// notice records a save at the moment the tool made it and tells watchers. The file is already
-// saved, so a store error is logged, not told to the model.
+// notice: the file is already saved, so a store error is logged, not told to the model.
 func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file string) {
 	if err := wk.store.AddNotice(context.WithoutCancel(ctx), runID, tool, file); err != nil {
 		wk.log.Warn("notice not stored", "bot", b.id, "run", runID, "err", err)
@@ -339,9 +336,6 @@ func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file st
 	b.changed()
 }
 
-// end ends a run whose engine failed with runErr. A rate limit waits for its reset, and a server
-// error for the next of the worker's waits; either puts the events back to pending. Anything else,
-// and a server error with no wait left, fails the run.
 func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 	reason := runErr.Error()
 	var apiErr *engine.APIError
@@ -428,7 +422,6 @@ func validZone(name string) bool {
 	return err == nil
 }
 
-// idle waits for a wake, for next when it is set, or for ctx. It is false when ctx is done.
 func (b *bot) idle(ctx context.Context, next time.Time) bool {
 	var due <-chan time.Time
 	if !next.IsZero() {

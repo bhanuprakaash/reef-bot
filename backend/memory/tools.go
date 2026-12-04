@@ -9,9 +9,6 @@ import (
 // Servers are the in-process MCP servers a run gets: the names, descriptions and schemas are the
 // mock-up's (src/tools.ts, as sent to the model). Schemas stay literal JSON so their key order
 // reaches the model unchanged.
-//
-// The mock-up's tools also say that a change to me.md becomes a card the owner approves; that
-// sentence waits for the card.
 func Servers() []protocol.Server {
 	return []protocol.Server{
 		{Name: "memory", Tools: []protocol.Tool{

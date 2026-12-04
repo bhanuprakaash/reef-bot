@@ -322,7 +322,6 @@ func TestDefer(t *testing.T) {
 		t.Errorf("Chat = %+v, %v, want two pending messages, waiting until %s", chat, err, until)
 	}
 
-	// A message sent meanwhile is ready; a counted wait that is over keeps its try.
 	if err := s.AddMessage(ctx, bot, "m3", "m3"); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +447,6 @@ func TestChat_notices(t *testing.T) {
 	if err := s.AddNotice(ctx, cut.RunID, "remember", "people.md"); err != nil {
 		t.Fatal(err)
 	}
-	// Put back to wait: the run's events lose their run, and its notice keeps its place.
 	if err := s.Defer(ctx, cut.RunID, Wait{Until: time.Now().Add(-time.Second)}); err != nil {
 		t.Fatal(err)
 	}

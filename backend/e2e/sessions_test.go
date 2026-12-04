@@ -48,7 +48,6 @@ func (c *chat) ask(t *testing.T, text string, reply fakeapi.Reply) []string {
 	return c.send(t, text)
 }
 
-// send sends text and waits for the reply to what the fake has queued.
 func (c *chat) send(t *testing.T, text string) []string {
 	t.Helper()
 	c.sent++
@@ -59,7 +58,6 @@ func (c *chat) send(t *testing.T, text string) []string {
 	return userTexts(t, reqs[len(reqs)-1])
 }
 
-// lose sends text and has the scripted model fail it, then waits for it to show failed.
 func (c *chat) lose(t *testing.T, text string) {
 	t.Helper()
 	c.fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
@@ -71,7 +69,6 @@ func (c *chat) lose(t *testing.T, text string) {
 	})
 }
 
-// cut sends text, stops the run while its reply streams, and waits for it to end.
 func (c *chat) cut(t *testing.T, text string) {
 	t.Helper()
 	c.fake.Queue(fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})})
@@ -84,7 +81,6 @@ func (c *chat) cut(t *testing.T, text string) {
 	})
 }
 
-// userTexts is the text of each user message of a model request that has any, tool results aside.
 func userTexts(t *testing.T, req json.RawMessage) []string {
 	t.Helper()
 	var body struct {
@@ -118,7 +114,6 @@ func userTexts(t *testing.T, req json.RawMessage) []string {
 	return out
 }
 
-// resumed fails unless texts is a resumed session's n-th message: the earlier turns, then said as it is.
 func resumed(t *testing.T, texts []string, n int, said string) {
 	t.Helper()
 	if len(texts) != n || texts[n-1] != said {
@@ -126,7 +121,6 @@ func resumed(t *testing.T, texts []string, n int, said string) {
 	}
 }
 
-// newSession fails unless texts is a new session's one message, <known> first and said last.
 func newSession(t *testing.T, texts []string, said string) {
 	t.Helper()
 	if len(texts) != 1 || !strings.HasPrefix(texts[0], "<known>\n") || !strings.HasSuffix(texts[0], "\n"+said) {
@@ -146,7 +140,6 @@ func openDB(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-// ageLastRun makes the bot's last ended run end d earlier, as if the owner had waited.
 func ageLastRun(t *testing.T, home string, d time.Duration) {
 	t.Helper()
 	res, err := openDB(t, home).Exec(`UPDATE runs SET ended_at = ended_at - ?
@@ -363,7 +356,6 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
 
-		// A progress item the owner added by hand counts too.
 		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress", "p1.md"),
 			"# Draft DM to Dana\nHi\n")
 		resumed(t, c.ask(t, "fifth", fakeapi.Reply{Text: "Five."}), 5,

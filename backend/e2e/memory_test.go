@@ -19,7 +19,6 @@ import (
 const _unseen = " The owner hasn't seen anything from this turn yet: the answer to what they asked still " +
 	"goes in your final message, in full."
 
-// call is one tool call the scripted model makes.
 type call struct{ name, input string }
 
 // talk is one bot's chat in a test. Each say sends a message, has the scripted model make the calls
