@@ -98,3 +98,18 @@ test("chat.23 a waiting message says when it is tried again, then the reply come
   await expect(bot(page, "Back.")).toBeVisible();
   await expect(waiting).toBeHidden();
 });
+
+test("memory.9 each save shows as a notice, also after a reload", async ({ page }) => {
+  await open(page);
+  await send(page, "Tomas Ruiz leads infra");
+  const notice = page.locator("[data-notice]").filter({ hasText: "✎ people.md" });
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await release();
+  await expect(bot(page, "Noted.")).toBeVisible();
+  await expect(notice).toHaveCount(1);
+
+  await page.reload();
+  await expect(bot(page, "Noted.")).toBeVisible();
+  await expect(notice).toHaveCount(1);
+});

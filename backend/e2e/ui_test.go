@@ -40,6 +40,13 @@ func TestUI(t *testing.T) {
 		{"chat.22", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got both lines.", Pause: release}}
 		}},
+		{"memory.9", func(release chan struct{}) []fakeapi.Reply {
+			save := fakeapi.ToolUse{
+				ID: "toolu_1", Name: "mcp__memory__remember",
+				Input: `{"file":"people.md","line":"Tomas Ruiz leads infra"}`,
+			}
+			return []fakeapi.Reply{{Tool: &save}, {Text: "Noted.", Pause: release}}
+		}},
 		{"bots.1", nil},
 		{"bots.3", nil},
 		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
