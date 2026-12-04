@@ -577,6 +577,27 @@ func (s *Store) SetOwnerName(ctx context.Context, name string) error {
 	return nil
 }
 
+// SlackHost returns the link base of the owner's Slack workspace ("https://acme.slack.com"), ""
+// until a Slack result has shown it.
+func (s *Store) SlackHost(ctx context.Context) (string, error) {
+	var host string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'slack_host'").Scan(&host)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read slack host: %w", err)
+	}
+	return host, nil
+}
+
+// SetSlackHost keeps the workspace's link base unless one is kept already: the first one shown stays.
+func (s *Store) SetSlackHost(ctx context.Context, host string) error {
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO settings (key, value) VALUES ('slack_host', ?) ON CONFLICT (key) DO NOTHING", host)
+	if err != nil {
+		return fmt.Errorf("set slack host: %w", err)
+	}
+	return nil
+}
+
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
 func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events

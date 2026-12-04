@@ -12,3 +12,4 @@ lives with the evals, not here.
 - `slack.7` After a session reads Slack, `set_persona` during setup becomes a card, also in a later resumed run.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
 - `slack.9` First run, after the name, offers to connect Slack and makes a catch-up bot from the template, which replaces the seeded bot.
+- `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.

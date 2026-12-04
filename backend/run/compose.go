@@ -76,6 +76,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			}
 			_ = json.Unmarshal(p.Input, &in)
 			maps.Copy(names, connections.Names(in.Response))
+			wk.learnHost(ctx, in.Response)
 			return protocol.HookResult{}
 		},
 	}
@@ -290,13 +291,37 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 	return "Working…"
 }
 
-// known is the index blocks that join memory's in <known>: the bot's pending cards.
-func (wk *Worker) known(ctx context.Context, botID int64, owner string) (string, error) {
+// known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
+// Slack, how to link a message, then the bot's pending cards.
+func (wk *Worker) known(ctx context.Context, botID int64, owner string, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, botID)
 	if err != nil {
 		return "", err
 	}
-	return cards.Block(owner, pending), nil
+	links := ""
+	if slack {
+		host, err := wk.store.SlackHost(ctx)
+		if err != nil {
+			return "", err
+		}
+		links = "\nSlack links: none known yet; give the channel and the time instead of a link."
+		if host != "" {
+			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
+		}
+	}
+	return links + cards.Block(owner, pending), nil
+}
+
+// learnHost keeps the workspace's link base from a Slack result that carries a message link. The
+// connector's reads give a ts and no link, so the bot would guess the host.
+func (wk *Worker) learnHost(ctx context.Context, result []byte) {
+	host := connections.Host(result)
+	if host == "" {
+		return
+	}
+	if err := wk.store.SetSlackHost(context.WithoutCancel(ctx), host); err != nil {
+		wk.log.Warn("slack host not stored", "err", err)
+	}
 }
 
 // AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
@@ -334,6 +359,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if err != nil {
 				wk.log.Warn("send run failed", "bot", botID, "card", c.ID, "err", err)
 			}
+			wk.learnHost(ctx, []byte(out.Result))
 			return out
 		},
 		DraftHash: func(id string) string { return wk.memory.DraftHash(botID, id) },

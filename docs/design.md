@@ -379,6 +379,17 @@ users other than the owner.
   and any other Slack tool is denied ("Slack is read-only in this test."). The model sends only
   through our `send_message`, which makes a card; Slack's own send is called only by a Send click's
   run. Pages of a long channel follow the connector's cursor.
+- **Reef learns the workspace's link base and tells the bot, so it never guesses a host.** The
+  connector's channel and thread reads give each message's ts and no link; the owner saw the bot link
+  `getzino.slack.com` (guessed from their email domain) when the workspace is another. Only
+  `search_public`'s `Permalink:` and a send's `message_link` carry a full link. The first such link a
+  run's `PostToolUse` hook sees, or a Send click's result shows, gives its `https://<name>.slack.com`,
+  kept in `settings` (`slack_host`, one workspace, so the first stays). A bot with Slack on gets one
+  line in `<known>`, after memory's and before `<cards>`: `Slack links:
+  https://<name>.slack.com/archives/<channel id>/p<ts without the dot>`, or, until a link was seen,
+  `Slack links: none known yet; give the channel and the time instead of a link.` A session that began
+  before the base was known keeps the old line until its next new session. Replaces the bot guessing
+  the host.
 
 ## Coding
 

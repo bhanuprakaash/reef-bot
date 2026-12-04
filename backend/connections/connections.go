@@ -42,6 +42,8 @@ var (
 	_channel = regexp.MustCompile(`#([\p{L}\p{N}_-]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 	// _id is what a channel id looks like; a channel's name never does, as Slack's are lowercase.
 	_id = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	// _host is the start of a message link in a Slack result, up to the path.
+	_host = regexp.MustCompile(`https://[A-Za-z0-9.-]+\.slack\.com/archives/`)
 )
 
 func prefixed(names string) []string {
@@ -149,6 +151,14 @@ func Names(result []byte) map[string]string {
 		names[string(m[2])] = string(m[1])
 	}
 	return names
+}
+
+// Host reads the workspace's link base ("https://acme.slack.com") from a Slack tool result that
+// carries a message link (search_public's permalink, a send's message_link), "" when none does. The
+// connector's reads give a message's ts and no link, and the bot must not guess the host.
+func Host(result []byte) string {
+	m := _host.Find(result)
+	return strings.TrimSuffix(string(m), "/archives/")
 }
 
 // Sentence is the status line for a Slack tool call ("slack.slack_read_channel"), the mock-up's
