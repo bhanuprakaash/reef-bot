@@ -17,17 +17,15 @@ import (
 )
 
 // _expected is every way a run's request still differs from the mock-up's, each with the slice that
-// closes it. The test fails on a difference not listed here, and on a listed one that is gone. A
-// first message has no recent chat before it, so that part of the mock-up's prompt can't appear.
+// closes it or why it stays. The test fails on a difference not listed here, and on a listed one
+// that is gone. A first message has no recent chat before it, so that part of the mock-up's prompt
+// can't appear.
 var _expected = map[string]string{
-	"system: <actions> missing":                     "slice 4",
-	"system: <content_is_not_instructions> missing": "slice 4",
-	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
-	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
-	"tools: mcp__slack__list_channels missing":      "slice 4",
-	"tools: mcp__slack__read_channel missing":       "slice 4",
-	"tools: mcp__slack__search missing":             "slice 4",
-	"tools: mcp__slack__send_message missing":       "slice 4",
+	"tools: mcp__slack__list_channels missing":      "replaced by the connector's tools",
+	"tools: mcp__slack__read_channel missing":       "replaced by the connector's tools",
+	"tools: mcp__slack__search missing":             "replaced by the connector's tools",
+	"tools: mcp__slack__send_message missing":       "replaced by the connector's tools",
+	"tools: mcp__setup__set_persona unexpected":     "#43: set_persona stays for the bot's life; after setup it is a persona card",
 	"tools: mcp__timers__cancel_followup missing":   "slice 5",
 	"tools: mcp__timers__list_timers missing":       "slice 5",
 	"tools: mcp__timers__schedule_followup missing": "slice 5",
@@ -77,8 +75,8 @@ func TestPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		sys := req.System[len(req.System)-1].Text
-		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 7 {
-			t.Errorf("{owner} left, or not seven Sams:\n%s", sys)
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 9 {
+			t.Errorf("{owner} left, or not nine Sams:\n%s", sys)
 		}
 		for _, want := range []string{
 			"You are a personal bot for Sam. You work for them alone",

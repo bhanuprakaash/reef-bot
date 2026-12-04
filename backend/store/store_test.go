@@ -179,15 +179,16 @@ func TestHome(t *testing.T) {
 			bots[i].ID, bots[i].LastActivity = 0, time.Time{}
 		}
 		want := []Bot{{
-			Name:     "Reef",
-			Persona:  "You help the owner with whatever they ask, plainly and briefly.",
-			Model:    "sonnet",
-			Effort:   "medium",
-			Look:     "jellyfish",
-			Colour:   "orange",
-			Timezone: localZone(),
+			Name:        "Reef",
+			Persona:     "You help the owner with whatever they ask, plainly and briefly.",
+			Model:       "sonnet",
+			Effort:      "medium",
+			Look:        "jellyfish",
+			Colour:      "orange",
+			Timezone:    localZone(),
+			Connections: []string{},
 		}}
-		if !slices.Equal(bots, want) {
+		if !reflect.DeepEqual(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)
 		}
 	})
@@ -669,4 +670,21 @@ func TestCommit_together(t *testing.T) {
 			t.Fatalf("open run %d, messages %+v", chat.OpenRun, chat.Messages)
 		}
 	})
+}
+
+func TestSlackHost_firstStays(t *testing.T) {
+	t.Parallel()
+	s, _ := openBot(t)
+	ctx := t.Context()
+	if got, err := s.SlackHost(ctx); err != nil || got != "" {
+		t.Fatalf("SlackHost = %q, %v, want \"\"", got, err)
+	}
+	for _, host := range []string{"https://acme.slack.com", "https://other.slack.com"} {
+		if err := s.SetSlackHost(ctx, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.SlackHost(ctx); err != nil || got != "https://acme.slack.com" {
+		t.Errorf("SlackHost = %q, %v, want \"https://acme.slack.com\"", got, err)
+	}
 }

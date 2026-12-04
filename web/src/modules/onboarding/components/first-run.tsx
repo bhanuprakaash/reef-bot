@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import type { Bot } from "@/api.gen";
 import { Creature, type CreatureLook } from "@/components/creature";
-import { solidButton } from "@/components/settings-ui";
+import { outlineButton, solidButton } from "@/components/settings-ui";
+import { connectionsKey, SlackStatus } from "@/components/slack-status";
 import { TextField } from "@/components/text-field";
-import { setOwner } from "@/lib/api-client";
+import { firstRun, refreshConnections } from "@/lib/api-client";
 
 const floaters: { look: CreatureLook; size: number; place: string; drift: string }[] = [
   {
@@ -44,17 +47,26 @@ const floaters: { look: CreatureLook; size: number; place: string; drift: string
   },
 ];
 
-export function FirstRun() {
+const stepClass = "flex flex-col items-center gap-5.5 text-center motion-safe:animate-rise";
+const continueClass = `${solidButton} h-11 px-7 text-[14.5px]`;
+
+// bots is the list stream: the first bot opens once it has the new one, sooner the layout would
+// take it for a bot that doesn't exist.
+export function FirstRun({ bots }: { bots?: Bot[] }) {
+  const [step, setStep] = useState(0);
   const [name, setName] = useState("");
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: setOwner,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["owner"] }),
-  });
-  function saveName(e: FormEvent) {
-    e.preventDefault();
-    save.mutate({ name: name.trim() });
-  }
+  const create = useMutation({ mutationFn: () => firstRun({ name: name.trim() }) });
+  const made = create.data?.id;
+
+  useEffect(() => {
+    if (made !== undefined && bots?.some((b) => b.id === made)) {
+      navigate(`/bots/${made}`);
+      queryClient.invalidateQueries({ queryKey: ["owner"] });
+    }
+  }, [bots, made, navigate, queryClient]);
+
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
       <div aria-hidden="true" className="pointer-events-none">
@@ -66,43 +78,135 @@ export function FirstRun() {
       </div>
       <div className="relative flex w-full max-w-135 flex-col gap-7">
         <ol aria-label="Steps" className="flex justify-center gap-2">
-          <li aria-label="Step 1, current" className="h-1.5 w-7 rounded-full bg-accent" />
-        </ol>
-        <form
-          onSubmit={saveName}
-          className="flex flex-col items-center gap-5.5 text-center motion-safe:animate-rise"
-        >
-          <Creature size={84} />
-          <div>
-            <h1 className="text-[40px] font-normal tracking-tighter">Welcome to Reef Bot</h1>
-            <p className="mt-2.5 text-base text-muted">Your own team of bots on your Mac.</p>
-          </div>
-          <div className="flex w-full max-w-100 flex-col gap-2 text-left">
-            <label htmlFor="owner-name" className="text-[13px] text-muted">
-              What should your bots call you?
-            </label>
-            <TextField
-              id="owner-name"
-              size="lg"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+          {[0, 1, 2].map((i) => (
+            <li
+              key={i}
+              aria-label={i === step ? `Step ${i + 1}, current` : `Step ${i + 1}`}
+              className={`h-1.5 rounded-full ${i === step ? "w-7 bg-accent" : "w-1.5 bg-segment"}`}
             />
-          </div>
-          <button
-            type="submit"
-            disabled={!name.trim() || save.isPending}
-            className={`${solidButton} h-11 px-7 text-[14.5px]`}
-          >
-            Continue
-          </button>
-          {save.error && (
-            <p role="alert" className="text-sm text-danger">
-              {save.error.message}
-            </p>
-          )}
-        </form>
+          ))}
+        </ol>
+        {step === 0 && <NameStep name={name} onName={setName} onNext={() => setStep(1)} />}
+        {step === 1 && <SlackStep onNext={() => setStep(2)} />}
+        {step === 2 && (
+          <BotStep
+            creating={create.isPending || made !== undefined}
+            error={create.error?.message}
+            onCreate={() => create.mutate()}
+          />
+        )}
       </div>
+    </div>
+  );
+}
+
+function NameStep({
+  name,
+  onName,
+  onNext,
+}: {
+  name: string;
+  onName: (name: string) => void;
+  onNext: () => void;
+}) {
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    onNext();
+  }
+  return (
+    <form onSubmit={submit} className={stepClass}>
+      <Creature size={84} />
+      <div>
+        <h1 className="text-[40px] font-normal tracking-tighter">Welcome to Reef Bot</h1>
+        <p className="mt-2.5 text-base text-muted">Your own team of bots on your Mac.</p>
+      </div>
+      <div className="flex w-full max-w-100 flex-col gap-2 text-left">
+        <label htmlFor="owner-name" className="text-[13px] text-muted">
+          What should your bots call you?
+        </label>
+        <TextField
+          id="owner-name"
+          size="lg"
+          placeholder="Your name"
+          value={name}
+          onChange={(e) => onName(e.target.value)}
+        />
+      </div>
+      <button type="submit" disabled={!name.trim()} className={continueClass}>
+        Continue
+      </button>
+    </form>
+  );
+}
+
+function StepHead({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h1 className="text-[32px] font-normal tracking-tighter">{title}</h1>
+      <p className="mt-2.5 text-base text-muted">{children}</p>
+    </div>
+  );
+}
+
+function SlackStep({ onNext }: { onNext: () => void }) {
+  const queryClient = useQueryClient();
+  const check = useMutation({
+    mutationFn: refreshConnections,
+    onSuccess: (connections) => queryClient.setQueryData(connectionsKey, connections),
+  });
+  return (
+    <div className={stepClass}>
+      <StepHead title="Connect Slack">
+        Bots read Slack through Claude Code. To connect it, sign in to Slack in Claude Code (type{" "}
+        <code className="font-mono text-[14px] text-ink">/mcp</code> there), then check again. You
+        can also turn Slack on later, in a bot's profile.
+      </StepHead>
+      <SlackStatus className="text-[15px]" />
+      {check.error && (
+        <p role="alert" className="text-sm text-danger">
+          {check.error.message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`${outlineButton} h-11 px-7 text-[14.5px]`}
+          disabled={check.isPending}
+          onClick={() => check.mutate()}
+        >
+          Check again
+        </button>
+        <button type="button" className={continueClass} onClick={onNext}>
+          Continue
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BotStep({
+  creating,
+  error,
+  onCreate,
+}: {
+  creating: boolean;
+  error?: string;
+  onCreate: () => void;
+}) {
+  return (
+    <div className={stepClass}>
+      <StepHead title="Your first bot">
+        Reef makes a catch-up bot for Slack: what you missed, who is waiting on you. It replaces the
+        starter bot.
+      </StepHead>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <button type="button" className={continueClass} disabled={creating} onClick={onCreate}>
+        Create
+      </button>
     </div>
   );
 }

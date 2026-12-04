@@ -1,0 +1,110 @@
+package cards
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+
+	"reefbot/api"
+	"reefbot/engine"
+	"reefbot/protocol"
+)
+
+const (
+	// _slackSend is Slack's own send, which only this run may call.
+	_slackSend = "mcp__slack__slack_send_message"
+	_refused   = "Refused: only the one call the prompt gives is allowed."
+)
+
+// Outcome is how an action ended: a state of api.Card and why.
+type Outcome struct {
+	State  string
+	Result string
+}
+
+// Send posts text to channel, in the thread replyTo when that isn't "", through a narrow run over
+// the Slack connector in slack (its mcpServers entry): the model is asked to call Slack's send once
+// with exactly that input, and the gate lets through that one call and nothing else. Why a model
+// run at all: Slack is Claude's connector and reefd holds no Slack sign-in. The outcome comes from
+// the call's own hook, never from what the model says: Slack's answer, or an error. A run that
+// ended after the call went through but before Slack answered is unsure; one that made no call, or
+// another, sent nothing and failed. A run that errored before either failed with that error as its
+// result, and the error comes back for the caller to log.
+func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessage, channel,
+	replyTo, text string) (Outcome, error) {
+	input, _ := json.Marshal(struct {
+		ChannelID string `json:"channel_id"`
+		Message   string `json:"message"`
+		ThreadTS  string `json:"thread_ts,omitempty"`
+	}{channel, text, replyTo})
+	var allowed string // the tool_use id of the one call let through
+	var outcome *Outcome
+	spec := engine.Spec{
+		Prompt: "Call the tool " + _slackSend + " exactly once with exactly this JSON input, then stop. " +
+			"Call nothing else.\n" + string(input),
+		Model:      "haiku",
+		MCPServers: slack,
+		Gate: func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
+			if allowed != "" || p.ToolName != _slackSend || !sameJSON(p.Input, input) {
+				return deny(_refused)
+			}
+			allowed = p.ToolUseID
+			return protocol.CanUseToolResult{Behavior: "allow"}
+		},
+		Hooks: []protocol.HookMatcher{
+			{Event: "PostToolUse", Matcher: "^" + _slackSend + "$"},
+			{Event: "PostToolUseFailure", Matcher: "^" + _slackSend + "$"},
+		},
+		Hook: func(p protocol.HookParams) protocol.HookResult {
+			if p.ToolUseID == allowed && outcome == nil {
+				o := answered(p)
+				outcome = &o
+			}
+			return protocol.HookResult{}
+		},
+	}
+	_, err := engine.Run(ctx, eng, spec, func(engine.Update) {})
+	switch {
+	case outcome != nil:
+		return *outcome, err
+	case allowed != "":
+		return Outcome{State: api.CardUnsure,
+			Result: "the send run ended before Slack answered; check Slack"}, err
+	case err != nil:
+		return Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}, err
+	}
+	return Outcome{State: api.CardFailed,
+		Result: "the send run tried a different channel or text, or made no call; nothing was sent"}, nil
+}
+
+// answered is the outcome a hook of the one call carries: done with what Slack said, or failed
+// with its error.
+func answered(p protocol.HookParams) Outcome {
+	var in struct {
+		Response json.RawMessage `json:"tool_response"`
+		Error    string          `json:"error"`
+	}
+	_ = json.Unmarshal(p.Input, &in)
+	if p.Event == "PostToolUseFailure" {
+		return Outcome{State: api.CardFailed, Result: in.Error}
+	}
+	// An MCP tool's response is its content blocks; anything else is kept as it came.
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(in.Response, &blocks) != nil {
+		return Outcome{State: api.CardDone, Result: string(in.Response)}
+	}
+	var texts []string
+	for _, b := range blocks {
+		texts = append(texts, b.Text)
+	}
+	return Outcome{State: api.CardDone, Result: strings.Join(texts, "\n")}
+}
+
+// sameJSON is true when a and b are the same JSON value, whatever their key order or spacing.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}

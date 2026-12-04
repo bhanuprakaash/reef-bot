@@ -1,0 +1,416 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
+)
+
+const _signIn = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
+
+// startSlack starts reefd with a fake Slack registered as Claude Code's Slack connector, and the
+// seeded bot's Slack turned on.
+func startSlack(t *testing.T, cfg fakeslack.Config) (*reefd, *fakeapi.Server, *fakeslack.Server) {
+	t.Helper()
+	fake := fakeapi.New(t)
+	slack := fakeslack.New(t, fake, cfg)
+	r := start(t, t.TempDir(), fake)
+	r.connect(t, `["slack"]`)
+	return r, fake, slack
+}
+
+// connect sets the seeded bot's connections and wants 200.
+func (r *reefd) connect(t *testing.T, names string) {
+	t.Helper()
+	if res := r.patch(t, r.bot, `{"connections":`+names+`}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("connections %s: %d", names, res.StatusCode)
+	}
+}
+
+func (r *reefd) connections(t *testing.T, method string) []api.Connection {
+	t.Helper()
+	path := "/api/connections"
+	if method == http.MethodPost {
+		path += "/refresh"
+	}
+	var got []api.Connection
+	decode(t, request(t, r.client, method, r.url+path, ""), &got)
+	return got
+}
+
+func slackCall(tool string, input string) call { return call{"mcp__slack__slack_" + tool, input} }
+
+// toolNames is the name of each tool in a model request.
+func toolNames(t *testing.T, req json.RawMessage) []string {
+	t.Helper()
+	var body struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range body.Tools {
+		names = append(names, tool.Name)
+	}
+	return names
+}
+
+func slackTools(names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
+		return !strings.HasPrefix(n, "mcp__slack__")
+	})
+}
+
+func TestSlack(t *testing.T) {
+	t.Parallel()
+
+	t.Run("slack.1 a bot with Slack on reads channels and threads through the connector, and one without has no Slack tools", func(t *testing.T) {
+		t.Parallel()
+		seed := fakeslack.Default(t)
+		root := seed.Channels["C_ENG"].TS(1) // "p99 on /charge went from 180ms to 900ms"
+		fake := fakeapi.New(t)
+		slack := fakeslack.New(t, fake, fakeslack.Config{Slack: seed})
+		r := start(t, t.TempDir(), fake)
+		talk := newTalk(t, r, fake)
+
+		talk.say(t) // Slack is off
+		if got := slackTools(toolNames(t, fake.Requests()[0])); len(got) != 0 {
+			t.Fatalf("a bot without Slack has %v", got)
+		}
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}}) {
+			t.Fatalf("connections %+v", got)
+		}
+
+		r.connect(t, `["slack"]`)
+		got := talk.say(t,
+			slackCall("read_channel", `{"channel_id":"eng"}`),
+			slackCall("read_thread", fmt.Sprintf(`{"channel_id":"eng","message_ts":%q}`, root)),
+		)
+		tools := slackTools(toolNames(t, fake.Requests()[1]))
+		for _, want := range []string{"mcp__slack__slack_read_channel", "mcp__slack__slack_read_thread"} {
+			if !slices.Contains(tools, want) {
+				t.Errorf("tools %v lack %s", tools, want)
+			}
+		}
+		if !strings.Contains(got[0], `Message from Priya Shah <priya.shah@example.com> (U_PRIYA) at `) ||
+			!strings.Contains(got[0], `\n> @Bhanu can you review the retry-loop fix PR by Thursday?`) ||
+			!strings.Contains(got[0], `\n> Lunch order for Friday team lunch`) {
+			t.Errorf("channel read: %s", got[0])
+		}
+		if !strings.Contains(got[1], `THREAD PARENT MESSAGE`) || !strings.Contains(got[1], `Message TS: `+root) ||
+			!strings.Contains(got[1], `\n> p99 on /charge went from 180ms to 900ms`) ||
+			!strings.Contains(got[1], `THREAD REPLIES (1 total)`) ||
+			!strings.Contains(got[1], `\n> Rolled back to 4.1.`) || strings.Contains(got[1], "Lunch order") {
+			t.Errorf("thread read: %s", got[1])
+		}
+		calls := slack.Calls()
+		if len(calls) != 2 || calls[0].Tool != "slack_read_channel" || calls[1].Tool != "slack_read_thread" {
+			t.Errorf("calls %+v", calls)
+		}
+	})
+
+	t.Run("slack.2 Slack's own writes are hidden, and a Slack tool outside the allowed reads is denied", func(t *testing.T) {
+		t.Parallel()
+		r, fake, slack := startSlack(t, fakeslack.Config{})
+		talk := newTalk(t, r, fake)
+
+		got := talk.say(t,
+			slackCall("send_message", `{"channel_id":"C_ENG","message":"hi"}`),
+			slackCall("pin_message", `{"channel_id":"C_ENG","timestamp":"1"}`),
+		)
+		tools := slackTools(toolNames(t, fake.Requests()[0]))
+		for _, hidden := range []string{"mcp__slack__slack_send_message", "mcp__slack__slack_add_reaction"} {
+			if slices.Contains(tools, hidden) {
+				t.Errorf("the model can see %s in %v", hidden, tools)
+			}
+		}
+		if !slices.Contains(tools, "mcp__slack__slack_read_channel") ||
+			!slices.Contains(tools, "mcp__slack__slack_pin_message") {
+			t.Fatalf("the reads and the tool outside the list should be listed, got %v", tools)
+		}
+		if !strings.Contains(got[0], "No such tool") {
+			t.Errorf("a hidden write: %q", got[0])
+		}
+		if got[1] != "Slack is read-only in this test." {
+			t.Errorf("a tool outside the reads: %q", got[1])
+		}
+		if calls := slack.Calls(); len(calls) != 0 {
+			t.Errorf("Slack was called: %+v", calls)
+		}
+	})
+
+	t.Run("slack.3 each Slack read shows its status sentence, with the channel's name once a result has named it", func(t *testing.T) {
+		t.Parallel()
+		search := slackCall("search_channels", `{"query":"eng"}`)
+		for _, c := range []struct {
+			name  string
+			calls []call // the last one's sentence is checked
+			want  string
+		}{
+			{"channel seen in a search", []call{search, slackCall("read_channel", `{"channel_id":"C_ENG"}`)}, "Checking #eng…"},
+			{"channel not seen", []call{slackCall("read_channel", `{"channel_id":"C_ENG"}`)}, "Checking a channel…"},
+			{"channel by name", []call{slackCall("read_channel", `{"channel_id":"#eng"}`)}, "Checking #eng…"},
+			{"thread, channel seen in a read", []call{
+				slackCall("read_channel", `{"channel_id":"C_ENG"}`),
+				slackCall("read_thread", `{"channel_id":"C_ENG","message_ts":"1764000000.000100"}`),
+			}, "Reading the thread in #eng…"},
+			{"search", []call{slackCall("search_public", `{"query":"retry"}`)}, `Searching Slack for "retry"…`},
+			{"channels", []call{search}, "Looking at your channels…"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				r, fake, _ := startSlack(t, fakeslack.Config{})
+				release := make(chan struct{})
+				for i, tc := range c.calls {
+					fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i), Name: tc.name, Input: tc.input}})
+				}
+				fake.Queue(fakeapi.Reply{Text: "Done.", Pause: release})
+				feed := r.watch(t)
+				r.send(t, "m1", "go")
+				answering(t, fake, len(c.calls)+1)
+				feed.until(t, "the status "+c.want, func(s api.Snapshot) bool {
+					return s.Running != nil && s.Running.Status == c.want
+				})
+				close(release)
+				feed.until(t, "the run commits", committed(2))
+			})
+		}
+	})
+
+	t.Run("slack.4 a long channel reads to the end through the connector's cursor pages", func(t *testing.T) {
+		t.Parallel()
+		var msgs []fakeslack.Message
+		for i := range 120 {
+			msgs = append(msgs, fakeslack.Message{
+				TS: fmt.Sprintf("2026-12-01T%02d:%02d", 8+i/60, i%60), User: "U",
+				Text: fmt.Sprintf("message %03d", i),
+			})
+		}
+		r, fake, _ := startSlack(t, fakeslack.Config{Slack: fakeslack.Slack{
+			Users:    map[string]string{"U": "Una"},
+			Channels: map[string]fakeslack.Channel{"C_BIG": {Name: "big", Messages: msgs}},
+		}})
+		talk := newTalk(t, r, fake)
+
+		var read []string // the text of each message, across the pages, newest first
+		cursor, pages := "", 0
+		for {
+			pages++
+			input := `{"channel_id":"C_BIG"}`
+			if cursor != "" {
+				input = fmt.Sprintf(`{"channel_id":"C_BIG","cursor":%q}`, cursor)
+			}
+			var page struct {
+				Messages       string `json:"messages"`
+				PaginationInfo string `json:"pagination_info"`
+			}
+			if err := json.Unmarshal([]byte(talk.say(t, slackCall("read_channel", input))[0]), &page); err != nil {
+				t.Fatalf("page %d: %v", pages, err)
+			}
+			for _, l := range strings.Split(page.Messages, "\n") {
+				if text, ok := strings.CutPrefix(l, "> "); ok {
+					read = append(read, text)
+				}
+			}
+			next := regexp.MustCompile("cursor: `([^`]+)`").FindStringSubmatch(page.PaginationInfo)
+			if next == nil {
+				break
+			}
+			if pages > 5 {
+				t.Fatal("more pages than the messages need")
+			}
+			cursor = next[1]
+		}
+		if pages != 2 || len(read) != 120 {
+			t.Fatalf("%d pages with %d messages, want 2 pages and 120 messages", pages, len(read))
+		}
+		for i, text := range read {
+			if want := fmt.Sprintf("message %03d", 119-i); text != want {
+				t.Fatalf("message %d is %q, want %q: a message was skipped or repeated", i, text, want)
+			}
+		}
+	})
+
+	t.Run("slack.5 a connector whose sign-in expired gives the sign-in line", func(t *testing.T) {
+		t.Parallel()
+		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
+		talk := newTalk(t, r, fake)
+
+		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}}) {
+			t.Fatalf("connections %+v", got)
+		}
+		talk.say(t)
+
+		snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
+			t.Errorf("reply %q", reply)
+		}
+		if tools := slackTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+			t.Errorf("a connector that needs auth has tools %v", tools)
+		}
+
+		// The owner signs in: a resumed session would keep its tool list without Slack, so the
+		// next run starts a new one.
+		slack.SignIn(t)
+		r.connections(t, http.MethodPost)
+		talk.say(t)
+		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+			t.Errorf("reply %q after signing in", reply)
+		}
+		reqs := fake.Requests()
+		last := reqs[len(reqs)-1]
+		newSession(t, userTexts(t, last), "go")
+		if tools := slackTools(toolNames(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
+			t.Errorf("after signing in the tools are %v, want Slack's reads", tools)
+		}
+	})
+
+	t.Run("slack.6 turning Slack on or off starts a new session on the next run", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fakeslack.New(t, fake, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake)
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "one", fakeapi.Reply{Text: "1."}), "one")
+		resumed(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), 2, "two")
+		r.connect(t, `["slack"]`)
+		newSession(t, c.ask(t, "three", fakeapi.Reply{Text: "3."}), "three")
+		resumed(t, c.ask(t, "four", fakeapi.Reply{Text: "4."}), 2, "four")
+		r.connect(t, `[]`)
+		newSession(t, c.ask(t, "five", fakeapi.Reply{Text: "5."}), "five")
+	})
+
+	t.Run("slack.7 after a session reads Slack, set_persona during setup is a card, also in a later resumed run", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		fakeslack.New(t, fake, fakeslack.Config{})
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r = r.as(r.create(t, "Scout"))
+		r.connect(t, `["slack"]`)
+		c := newTalk(t, r, fake)
+		held := "Not set yet. This run has read Slack or email, so a card with this persona is waiting " +
+			"for Sam's answer, and it is set when they click Set. Don't retry, and don't say it is set."
+		states := func() []string {
+			var out []string
+			for _, card := range c.feed.until(t, "the chat", first).Cards {
+				out = append(out, card.Kind+" "+card.State)
+			}
+			return out
+		}
+
+		got := c.say(t, slackCall("read_channel", `{"channel_id":"eng"}`),
+			call{_setPersona, `{"text":"Watch #eng for Sam."}`})
+		equal(t, "after the read", got[1], held)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
+
+		// The next run reads nothing, but it resumes the session that did.
+		got = c.say(t, call{_setPersona, `{"text":"Watch #eng and #ops for Sam."}`})
+		reqs := fake.Requests()
+		resumed(t, userTexts(t, reqs[len(reqs)-1]), 2, "go")
+		equal(t, "in the resumed run", got[0], held)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
+
+		// A new session has read nothing yet.
+		ageLastRun(t, home, 2*time.Hour)
+		got = c.say(t, call{_setPersona, `{"text":"Watch #eng closely."}`})
+		equal(t, "in a new session", got[0], "Saved.")
+		equal(t, "persona", persona(t, r), "Watch #eng closely.")
+	})
+
+	t.Run("slack.10 a run learns the workspace's link base from a Slack result with a link and lists it in <known>", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		fakeslack.New(t, fake, fakeslack.Config{Slack: fakeslack.Default(t)})
+		r := start(t, home, fake)
+		r.connect(t, `["slack"]`)
+		c := newTalk(t, r, fake)
+		none := "\nSlack links: none known yet; give the channel and the time instead of a link.\n</known>"
+		known := "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n</known>"
+
+		// opening is the message that opened the session of the request at index i.
+		opening := func(i int) string { return userTexts(t, fake.Requests()[i])[0] }
+
+		got := c.say(t, slackCall("read_channel", `{"channel_id":"C_ENG"}`))
+		if first := opening(0); !strings.Contains(first, none) {
+			t.Errorf("first run's message:\n%s\nwant it to hold %q", first, none)
+		}
+		if strings.Contains(got[0], "slack.com/archives/") {
+			t.Fatalf("a channel read carries a link: %s", got[0])
+		}
+
+		ageLastRun(t, home, 2*time.Hour)
+		before := len(fake.Requests())
+		got = c.say(t, slackCall("search_public", `{"query":"retry"}`))
+		if !strings.Contains(got[0], "https://example.slack.com/archives/") {
+			t.Fatalf("search result carries no link: %s", got[0])
+		}
+		if second := opening(before); !strings.Contains(second, none) {
+			t.Errorf("second run's message:\n%s\nwant it to hold %q", second, none)
+		}
+
+		ageLastRun(t, home, 2*time.Hour)
+		before = len(fake.Requests())
+		c.say(t)
+		if third := opening(before); !strings.Contains(third, known) || strings.Contains(third, "none known") {
+			t.Errorf("third run's message:\n%s\nwant it to hold %q", third, known)
+		}
+	})
+
+	t.Run("slack.8 a new bot has no connections, and Slack turns on and off", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		got := func() []string { return r.bots(t)[0].Connections }
+
+		body, _ := io.ReadAll(r.get(t, "/api/bots").Body)
+		if !strings.Contains(string(body), `"connections":[]`) { // [], not null
+			t.Fatalf("a new bot: %s", body)
+		}
+		if res := r.patch(t, r.bot, `{"connections":["slack","slack"]}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("turn on: %d", res.StatusCode)
+		}
+		if got := got(); !slices.Equal(got, []string{"slack"}) {
+			t.Fatalf("after turning on, twice named: %v", got)
+		}
+		if res := r.patch(t, r.bot, `{"connections":["gmail"]}`); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("an unknown connection: %d, want 400", res.StatusCode)
+		}
+		if res := r.patch(t, r.bot, `{"name":"Renamed"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("rename: %d", res.StatusCode)
+		}
+		if got := got(); !slices.Equal(got, []string{"slack"}) {
+			t.Fatalf("a refused change or another field changed it: %v", got)
+		}
+		r.connect(t, `[]`)
+		if got := got(); got == nil || len(got) != 0 {
+			t.Fatalf("after turning off: %#v, want []", got)
+		}
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}}) {
+			t.Fatalf("with no connector: %+v", got)
+		}
+	})
+}

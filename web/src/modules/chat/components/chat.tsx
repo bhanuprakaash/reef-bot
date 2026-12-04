@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { FromOwner, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
+import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
@@ -23,7 +24,7 @@ export function Chat({
   colour: string;
   setup: boolean;
 }) {
-  const { messages, notices, running } = useChat(botId);
+  const { messages, notices, cards, running } = useChat(botId);
   const chips =
     setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (
@@ -63,8 +64,18 @@ export function Chat({
                     ✎ {n.file}
                   </small>
                 ))}
+              {cards
+                .filter((c) => c.after === m.id)
+                .map((c) => (
+                  <Card key={c.id} botId={botId} botName={botName} card={c} />
+                ))}
             </Fragment>
           ))}
+          {cards
+            .filter((c) => !messages.some((m) => m.id === c.after))
+            .map((c) => (
+              <Card key={c.id} botId={botId} botName={botName} card={c} />
+            ))}
           {running && (
             <div data-from="bot" className="flex flex-col gap-3">
               <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">

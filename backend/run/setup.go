@@ -14,12 +14,19 @@ func Greeting(name string) string {
 	return "Hi, I'm " + name + ". What should I do for you?"
 }
 
-// setupServer is the tool a run gets only while the bot's persona is empty.
+// _setPersona is the one tool of the setup server, as the gate sees it.
+const _setPersona = "mcp__setup__set_persona"
+
+// setupServer is the bot's tool for its persona: it saves while the persona is empty, and after
+// that proposes the new persona as a card.
 func setupServer(owner string) protocol.Server {
 	return protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
 		Description: "Save your job and voice as your persona, replacing the whole text. Only after " +
-			owner + " agreed to the brief; in their words.",
+			owner + " agreed to the brief; in their words. After setup, this proposes the new whole " +
+			"persona as a card for them to set. When " + owner + " gives you a standing duty (something " +
+			"to watch or do from now on), call this with your whole persona with it merged in; loops.md is " +
+			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},` +
 			`"required":["text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}

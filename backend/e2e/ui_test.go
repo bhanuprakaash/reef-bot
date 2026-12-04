@@ -16,15 +16,53 @@ import (
 	"time"
 
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 // TestUI runs each Playwright flow in e2e/ against its own reefd and fake API, scripted here, since
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
 // the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
 // REEF_RELEASE, once it has seen what it needs, and waits for model call n to begin its reply by
-// fetching REEF_ANSWERING?call=n. Every flow but bots.1 first sets the owner's name,
-// so the app opens on the bots.
+// fetching REEF_ANSWERING?call=n. Every flow but bots.1 and slack.9 first sets the owner's
+// name, so the app opens on the bots; those two leave it unset, to start on the first-run steps. A
+// flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
+// check says what must have reached Slack once the flow has passed.
 func TestUI(t *testing.T) {
+	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
+	// click's send run says.
+	proposal := func(more ...fakeapi.Reply) func(chan struct{}) []fakeapi.Reply {
+		return func(chan struct{}) []fakeapi.Reply {
+			send := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
+			return append([]fakeapi.Reply{{Tool: &send}, {Text: "Card's up."}}, more...)
+		}
+	}
+	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
+		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
+	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
+		"cards.3": func(t *testing.T, slack *fakeslack.Server) {
+			var sent []string
+			for _, c := range slack.Calls() {
+				if c.Tool == "slack_send_message" {
+					sent = append(sent, string(c.Input))
+				}
+			}
+			if want := `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`; len(sent) != 1 || sent[0] != want {
+				t.Errorf("Slack was sent %v, want %s once", sent, want)
+			}
+		},
+		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
+			for _, c := range slack.Calls() {
+				if c.Tool == "slack_send_message" {
+					t.Errorf("a discarded card sent %s", c.Input)
+				}
+			}
+		},
+		"slack.8": func(*testing.T, *fakeslack.Server) {},
+		"slack.9": func(*testing.T, *fakeslack.Server) {},
+	}
+	// A flow in ownerUnset starts on the first-run steps.
+	ownerUnset := map[string]bool{"bots.1": true, "slack.9": true}
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -71,6 +109,10 @@ func TestUI(t *testing.T) {
 		{"bots.18", nil},
 		{"bots.19", nil},
 		{"bots.20", nil},
+		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
+		{"cards.11", proposal()},
+		{"slack.8", nil},
+		{"slack.9", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
@@ -85,6 +127,11 @@ func TestUI(t *testing.T) {
 			}))
 			t.Cleanup(rel.Close)
 			fake := fakeapi.New(t)
+			check, slackOn := withSlack[f.id]
+			var slack *fakeslack.Server
+			if slackOn {
+				slack = fakeslack.New(t, fake, fakeslack.Config{})
+			}
 			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				n, err := strconv.Atoi(req.URL.Query().Get("call"))
 				if err != nil {
@@ -100,10 +147,13 @@ func TestUI(t *testing.T) {
 			// chat.26 needs a wait long enough to see.
 			env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
 			r := start(t, t.TempDir(), fake, env[f.id]...)
+			if slackOn {
+				r.connect(t, `["slack"]`)
+			}
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}
-			if f.id != "bots.1" {
+			if !ownerUnset[f.id] {
 				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
 				}
@@ -120,6 +170,9 @@ func TestUI(t *testing.T) {
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)
+			}
+			if slackOn {
+				check(t, slack)
 			}
 		})
 	}

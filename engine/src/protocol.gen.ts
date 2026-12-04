@@ -7,9 +7,9 @@ Package protocol is the JSON-RPC 2.0 contract between reefd and the engine, one 
 line. engine/src/protocol.gen.ts is generated from it.
 
 reefd sends one `run` request (id 1) and, to stop, an `interrupt` notification. The engine sends
-an `sdk` notification per SDK message, asks `canUseTool` and `hook`, and answers `run` once, after
-its last `sdk` notification. Ids start at 1 on each side; a message without an id is a
-notification.
+an `sdk` notification per SDK message, asks `canUseTool`, `hook` and `callTool`, and answers `run`
+once, after its last `sdk` notification. An engine started to probe gets one `connectors` request
+instead, and answers it. Ids start at 1 on each side; a message without an id is a notification.
 */
 
 /**
@@ -40,6 +40,10 @@ export const MethodInterrupt = "interrupt";
  * Methods.
  */
 export const MethodCallTool = "callTool";
+/**
+ * Methods.
+ */
+export const MethodConnectors = "connectors";
 /**
  * Message is every line on the wire. A request has Method and ID, a notification Method only, a
  * response ID and one of Result or Error. Params and Result hold the method's struct below.
@@ -108,6 +112,30 @@ export interface CallToolResult {
 export interface TextContent {
   type: string;
   text: string;
+}
+/**
+ * ConnectorsParams are the params of `connectors`: where claude is and what it runs with.
+ */
+export interface ConnectorsParams {
+  cwd: string;
+  env: { [key: string]: string};
+  pathToClaudeCodeExecutable: string;
+}
+/**
+ * Connector is an MCP server in the owner's Claude Code settings, as claude reports it.
+ * Status is the SDK's: "connected", "needs-auth", "failed", "pending" or "disabled". Config is the
+ * server's config as claude has it and can carry sign-in headers: keep it in memory, never log it.
+ */
+export interface Connector {
+  name: string;
+  status: string;
+  config?: unknown;
+}
+/**
+ * ConnectorsResult answers `connectors`.
+ */
+export interface ConnectorsResult {
+  connectors: Connector[];
 }
 /**
  * RunOptions is the typed subset of the SDK's query() options that Reef passes. Field names are the

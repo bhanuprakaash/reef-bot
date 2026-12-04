@@ -15,7 +15,7 @@ export function Layout() {
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
   if (!owner) return null;
-  if (!owner.name) return <FirstRun />;
+  if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
   const bot = bots.find((b) => String(b.id) === botId);
   const redirect = botId ? (bot ? null : "/") : bots[0] && `/bots/${bots[0].id}`;

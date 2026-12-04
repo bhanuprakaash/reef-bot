@@ -5,6 +5,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -49,6 +50,14 @@ var (
 	ErrRunEnded = errors.New("run already ended")
 	// ErrNoBot is returned for a bot id that doesn't exist.
 	ErrNoBot = errors.New("no such bot")
+	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
+	ErrOwnerSet = errors.New("the owner's name is already set")
+)
+
+// The bot a fresh home starts with, as migrations/001_chat.sql inserts it.
+const (
+	_seedName    = "Reef"
+	_seedPersona = "You help the owner with whatever they ask, plainly and briefly."
 )
 
 // Store is an open home.
@@ -72,6 +81,7 @@ type Bot struct {
 	Preview      string    // the text of the latest chat line, "" when none
 	Running      bool      // it has an open run
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
+	Connections  []string  // the connections it may use; never nil
 }
 
 // NewBot is what CreateBot stores.
@@ -95,12 +105,16 @@ type BotPatch struct {
 	Colour   *string
 	Timezone *string
 	Pinned   *bool
+	// Connections replaces the bot's connections.
+	Connections *[]string
 }
 
-// Event is an event a run took. Chat is the only source yet, so it is the message text.
+// Event is an event a run took. Text is the owner's message, or for a card event the line that
+// tells the bot how the card ended.
 type Event struct {
-	ID   int64
-	Text string
+	ID     int64
+	Source string // "chat" or "card"
+	Text   string
 }
 
 // Claim is a run that just started over every ready event of its bot.
@@ -117,6 +131,8 @@ type Claim struct {
 	Effort   string
 	Timezone string
 	Owner    string
+	// Connections are the connections the bot may use.
+	Connections []string
 }
 
 // Meta is what a committed run cost.
@@ -135,6 +151,7 @@ type Session struct {
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, as the session last saw it
 	System   string            // the hash of the system prompt its runs sent
+	Outside  bool              // the session has read outside content
 }
 
 // Last is a bot's last ended run, as the next run reads it. Session.ID is empty when there is none
@@ -181,11 +198,12 @@ type Notice struct {
 	At    time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, the notices after them, and its open run (0 when
-// none).
+// Chat is a bot's recent messages, oldest first, the notices and cards after them, and its open
+// run (0 when none).
 type Chat struct {
 	Messages []Message
 	Notices  []Notice
+	Cards    []Card
 	OpenRun  int64
 }
 
@@ -331,7 +349,9 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL WHERE attempts < ?
+		// A card's end is told with the next message, however many runs were cut off.
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
+			WHERE (attempts < ? OR source = 'card')
 			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
@@ -360,52 +380,139 @@ func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
 // committed run with no events, no session and an empty prompt.
 func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, error) {
 	var b Bot
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		now := nowMs()
-		res, err := tx.ExecContext(ctx, `INSERT INTO bots
-			(name, persona, model, effort, look, colour, timezone, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
-		if err != nil {
-			return fmt.Errorf("create bot: %w", err)
+	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		b, err = s.insertBot(ctx, tx, n, greeting)
+		return err
+	})
+	return b, err
+}
+
+func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
+	now := nowMs()
+	res, err := tx.ExecContext(ctx, `INSERT INTO bots
+		(name, persona, model, effort, look, colour, timezone, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
+	if err != nil {
+		return Bot{}, fmt.Errorf("create bot: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Bot{}, fmt.Errorf("create bot: %w", err)
+	}
+	if greeting != "" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at)
+			VALUES (?, ?, ?)`, id, now, now)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `INSERT INTO outbox
+				(bot_id, run_id, prompt, reply, meta, created_at)
+				VALUES (?, last_insert_rowid(), '', ?, '{}', ?)`, id, greeting, now)
 		}
-		id, err := res.LastInsertId()
 		if err != nil {
-			return fmt.Errorf("create bot: %w", err)
+			return Bot{}, fmt.Errorf("store greeting: %w", err)
 		}
-		if greeting != "" {
-			_, err = tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at)
-				VALUES (?, ?, ?)`, id, now, now)
-			if err == nil {
-				_, err = tx.ExecContext(ctx, `INSERT INTO outbox
-					(bot_id, run_id, prompt, reply, meta, created_at)
-					VALUES (?, last_insert_rowid(), '', ?, '{}', ?)`, id, greeting, now)
+	}
+	bots, err := listBots(ctx, tx, id)
+	if err != nil {
+		return Bot{}, err
+	}
+	return bots[0], nil
+}
+
+// SeededBots returns the ids of the bots a fresh home starts with that the owner hasn't renamed or
+// given another persona.
+func (s *Store) SeededBots(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM bots WHERE name = ? AND persona = ?",
+		_seedName, _seedPersona)
+	if err != nil {
+		return nil, fmt.Errorf("find seeded bots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("find seeded bots: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// FirstRun sets the owner's name, removes the bots in remove and stores a new bot that may use
+// connections, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set.
+func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n NewBot,
+	connections []string) (Bot, error) {
+	names, err := encodeNames(connections)
+	if err != nil {
+		return Bot{}, fmt.Errorf("encode connections: %w", err)
+	}
+	var b Bot
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var set int
+		err := tx.QueryRowContext(ctx,
+			"SELECT count(*) FROM settings WHERE key = 'owner_name' AND value <> ''").Scan(&set)
+		if err != nil {
+			return fmt.Errorf("read owner name: %w", err)
+		}
+		if set > 0 {
+			return ErrOwnerSet
+		}
+		for _, id := range remove {
+			if err := deleteBot(ctx, tx, id); err != nil {
+				return err
 			}
-			if err != nil {
-				return fmt.Errorf("store greeting: %w", err)
-			}
 		}
-		bots, err := listBots(ctx, tx, id)
+		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, owner)
 		if err != nil {
+			return fmt.Errorf("set owner name: %w", err)
+		}
+		if b, err = s.insertBot(ctx, tx, n, ""); err != nil {
 			return err
 		}
-		b = bots[0]
+		_, err = tx.ExecContext(ctx, "UPDATE bots SET connections = ? WHERE id = ?", names, b.ID)
+		if err != nil {
+			return fmt.Errorf("set connections: %w", err)
+		}
+		b.Connections = slices.Clone(connections)
 		return nil
 	})
 	return b, err
 }
 
+// Persona returns the bot's persona as it is now. ErrNoBot when there is no such bot.
+func (s *Store) Persona(ctx context.Context, id int64) (string, error) {
+	var persona string
+	err := s.db.QueryRowContext(ctx, "SELECT persona FROM bots WHERE id = ?", id).Scan(&persona)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNoBot
+	case err != nil:
+		return "", fmt.Errorf("read persona: %w", err)
+	}
+	return persona, nil
+}
+
 // UpdateBot applies the patch and returns the bot. ErrNoBot when there is none.
 func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error) {
+	var connections *string
+	if p.Connections != nil {
+		names, err := encodeNames(*p.Connections)
+		if err != nil {
+			return Bot{}, fmt.Errorf("encode connections: %w", err)
+		}
+		connections = &names
+	}
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
-			timezone = COALESCE(?, timezone),
+			timezone = COALESCE(?, timezone), connections = COALESCE(?, connections),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
-			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, p.Pinned,
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, connections, p.Pinned,
 			nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
@@ -423,29 +530,31 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 	return b, err
 }
 
-// DeleteBot removes the bot with its outbox, events, notices and runs. ErrNoBot when there is
-// none.
+// DeleteBot removes the bot with its cards, outbox, events, notices and runs. ErrNoBot when there
+// is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
-			"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-		if err != nil {
-			return fmt.Errorf("delete bot's notices: %w", err)
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
+}
+
+func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+	if err != nil {
+		return fmt.Errorf("delete bot's notices: %w", err)
+	}
+	for _, table := range []string{"cards", "outbox", "events", "runs"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
+			return fmt.Errorf("delete bot's %s: %w", table, err)
 		}
-		for _, table := range []string{"outbox", "events", "runs"} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
-				return fmt.Errorf("delete bot's %s: %w", table, err)
-			}
-		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
-		if err != nil {
-			return fmt.Errorf("delete bot: %w", err)
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return errors.Join(ErrNoBot, err)
-		}
-		return nil
-	})
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("delete bot: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(ErrNoBot, err)
+	}
+	return nil
 }
 
 // OwnerName returns the owner's name, "" until it is set.
@@ -468,6 +577,27 @@ func (s *Store) SetOwnerName(ctx context.Context, name string) error {
 	return nil
 }
 
+// SlackHost returns the link base of the owner's Slack workspace ("https://acme.slack.com"), ""
+// until a Slack result has shown it.
+func (s *Store) SlackHost(ctx context.Context) (string, error) {
+	var host string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'slack_host'").Scan(&host)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read slack host: %w", err)
+	}
+	return host, nil
+}
+
+// SetSlackHost keeps the workspace's link base unless one is kept already: the first one shown stays.
+func (s *Store) SetSlackHost(ctx context.Context, host string) error {
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO settings (key, value) VALUES ('slack_host', ?) ON CONFLICT (key) DO NOTHING", host)
+	if err != nil {
+		return fmt.Errorf("set slack host: %w", err)
+	}
+	return nil
+}
+
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
 func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events
@@ -485,7 +615,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text', not_before FROM events
+		rows, err := tx.QueryContext(ctx, `SELECT id, source, payload->>'text', not_before FROM events
 			WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -496,7 +626,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		for rows.Next() {
 			var e Event
 			var notBefore sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.Text, &notBefore); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if notBefore.Int64 > now {
@@ -511,18 +641,27 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		_ = rows.Close()
-		if len(events) == 0 {
+		// How cards ended wait for an owner message and start no run alone.
+		if !slices.ContainsFunc(events, func(e Event) bool { return e.Source == "chat" }) {
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
 			return nil
 		}
+		// The updates go before the messages, as the mock-up's do.
+		slices.SortStableFunc(events, func(a, b Event) int {
+			return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat"
+		})
 		c.Events = events
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone,
+		var connections string
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
+		}
+		if c.Connections, err = decodeNames(connections); err != nil {
+			return fmt.Errorf("read connections: %w", err)
 		}
 		res, err := tx.ExecContext(ctx,
 			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, now)
@@ -563,8 +702,9 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
-			local_date = ?, timezone = ?, files_seen = ?, system_hash = ? WHERE id = ?`,
-			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, runID)
+			local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, sess.Outside,
+			runID)
 		if err != nil {
 			return fmt.Errorf("record session: %w", err)
 		}
@@ -587,12 +727,12 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var seen string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
 		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
-		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''),
+		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(outside, 0),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, botID).
 		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.Session.System, &l.SpentUSD)
+			&l.Session.System, &l.Session.Outside, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
@@ -630,10 +770,19 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
-// Fail ends the run with reason; its events read as failed and are never retried.
+// Fail ends the run with reason; its events read as failed and are never retried. The card events
+// it took go back to pending: the bot has not heard them.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		return endRun(ctx, tx, runID, &reason)
+		if err := endRun(ctx, tx, runID, &reason); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			"UPDATE events SET run_id = NULL WHERE run_id = ? AND source = 'card'", runID)
+		if err != nil {
+			return fmt.Errorf("requeue card events: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -655,11 +804,11 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 }
 
 // AddNotice records that the run's tool saved file. The run must still hold its events: the notice
-// belongs after the newest of them.
+// belongs after the newest of its messages.
 func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
 		(run_id, after_event, tool, file, created_at)
-		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ?), ?, ?, ?)`,
+		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source = 'chat'), ?, ?, ?)`,
 		runID, runID, tool, file, nowMs())
 	if err != nil {
 		return fmt.Errorf("add notice: %w", err)
@@ -667,7 +816,8 @@ func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) e
 	return nil
 }
 
-// Chat returns the bot's last limit messages, the notices that follow them, and its open run.
+// Chat returns the bot's last limit messages, the notices and cards that follow them, and its open
+// run.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -680,10 +830,11 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			       r.error AS error, e.created_at AS at,
 			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
 			       e.id AS seq
-			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
+			FROM events e LEFT JOIN runs r ON r.id = e.run_id
+			WHERE e.bot_id = ? AND e.source = 'chat'
 			UNION ALL
 			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL,
-			       COALESCE((SELECT max(id) FROM events WHERE run_id = o.run_id), 0)
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = o.run_id AND source = 'chat'), 0)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
 		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
@@ -712,6 +863,12 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		_ = rows.Close()
 		if len(c.Messages) > 0 {
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
+			c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
+				AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`,
+				botID, c.Messages[0].At.UnixMilli())
+			if err != nil {
 				return err
 			}
 		}
@@ -755,9 +912,11 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
 func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 	rows, err := tx.QueryContext(ctx, `WITH lines AS (
-			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq FROM events
+			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq
+			FROM events WHERE source = 'chat'
 			UNION ALL SELECT bot_id, reply, created_at, 1,
-			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id), 0) FROM outbox
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id
+			                 AND source = 'chat'), 0) FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC) AS n
@@ -766,7 +925,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
-		       COALESCE(l.at, b.created_at)
+		       COALESCE(l.at, b.created_at), b.connections
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
@@ -779,10 +938,14 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var b Bot
 		var pinned sql.NullInt64
 		var activity int64
+		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		if b.Connections, err = decodeNames(connections); err != nil {
+			return nil, fmt.Errorf("read connections: %w", err)
 		}
 		if pinned.Valid {
 			b.PinnedAt = time.UnixMilli(pinned.Int64)
@@ -794,6 +957,19 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		return nil, fmt.Errorf("list bots: %w", err)
 	}
 	return bots, nil
+}
+
+// encodeNames is names as the JSON array a column holds; nil is [].
+func encodeNames(names []string) (string, error) {
+	b, err := json.Marshal(append([]string{}, names...))
+	return string(b), err
+}
+
+// decodeNames reads a JSON array of names; it never returns nil.
+func decodeNames(column string) ([]string, error) {
+	names := []string{}
+	err := json.Unmarshal([]byte(column), &names)
+	return names, err
 }
 
 // apply runs one migration unless user_version already covers it. The version is read inside the

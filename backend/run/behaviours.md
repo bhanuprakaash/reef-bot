@@ -96,6 +96,7 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.2` A chip sends its word as the owner's message.
 - `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
 - `setup.4` `set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.
-- `setup.5` Once the persona is set, the next run uses the normal prompt and has no `set_persona`.
+- `setup.5` ~~Once the persona is set, the next run uses the normal prompt and has no `set_persona`.~~ Retired: replaced by `setup.8` and `cards.15`.
 - `setup.6` A persona typed in Profile ends setup too.
 - `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.
+- `setup.8` Once the persona is set, the next run uses the normal prompt; `set_persona` stays, as a card.

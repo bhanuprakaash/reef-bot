@@ -103,12 +103,16 @@ func TestSetup(t *testing.T) {
 		}
 		equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
 
-		t.Run("setup.5 once the persona is set the next run is normal", func(t *testing.T) {
-			fake.Queue(fakeapi.Reply{Text: "Here's a draft."})
+		t.Run("setup.8 once the persona is set the next run is normal, and set_persona stays, as a card", func(t *testing.T) {
+			fake.Queue(
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _setPersona,
+					Input: `{"text":"Draft Sam's emails, shorter."}`}},
+				fakeapi.Reply{Text: "Here's a draft."},
+			)
 			r.send(t, "m2", "Reply to Dana")
-			feed.until(t, "the run commits", committed(5))
+			got := feed.until(t, "the run commits", committed(5))
 			next := sentIn(t, fake.Requests()[2])
-			if next.setup() || slices.Contains(next.tools, _setPersona) ||
+			if strings.Contains(next.system, "You're new") || !slices.Contains(next.tools, _setPersona) ||
 				!strings.Contains(next.system, "<persona>\nDraft Sam's emails, short and warm.\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}
@@ -116,6 +120,15 @@ func TestSetup(t *testing.T) {
 			if p := fake.Prompts()[2]; !strings.Contains(p, "<recent_chat>") {
 				t.Errorf("next run resumed:\n%s", p)
 			}
+			if want := "Not set yet. A card with this persona is waiting for Sam's answer, and it is set " +
+				"when they click Set. Don't retry, and don't say it is set."; toolResults(t, fake.Requests()[3])[0] != want {
+				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[3])[0], want)
+			}
+			if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||
+				got.Cards[0].Text != "Draft Sam's emails, shorter." {
+				t.Errorf("cards %+v, want one pending persona card", got.Cards)
+			}
+			equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
 		})
 	})
 
@@ -134,7 +147,7 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m2", "hello again")
 		feed.until(t, "the run commits", committed(5))
 		req := sentIn(t, fake.Requests()[1])
-		if strings.Contains(req.system, "You're new") || slices.Contains(req.tools, _setPersona) ||
+		if strings.Contains(req.system, "You're new") ||
 			!strings.Contains(req.system, "<persona>\nPlan Sam's week.\n</persona>") {
 			t.Errorf("still in setup:\ntools %v\n%s", req.tools, req.system)
 		}

@@ -118,6 +118,10 @@ func (s *Server) Env() []string {
 	}
 }
 
+// ConfigDir is the CLAUDE_CONFIG_DIR that Env gives claude. A test may seed it, as fakeslack does with
+// the connector claude finds there.
+func (s *Server) ConfigDir() string { return s.dir }
+
 // Queue adds replies for the next model calls, in order.
 func (s *Server) Queue(r ...Reply) {
 	s.mu.Lock()

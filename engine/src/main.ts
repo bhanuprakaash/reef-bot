@@ -19,12 +19,15 @@ import {
 import {
   type CallToolParams,
   type CanUseToolParams,
+  type ConnectorsParams,
+  type ConnectorsResult,
   type HookMatcher,
   type HookParams,
   type HookResult,
   type Message,
   MethodCallTool,
   MethodCanUseTool,
+  MethodConnectors,
   MethodHook,
   MethodInterrupt,
   MethodRun,
@@ -45,6 +48,8 @@ async function main(): Promise<void> {
   for await (const line of lines(Bun.stdin.stream())) {
     const m = JSON.parse(line) as Message;
     if (m.method === MethodRun && m.id) void run(m.id, m.params as RunParams);
+    else if (m.method === MethodConnectors && m.id)
+      void connectors(m.id, m.params as ConnectorsParams);
     else if (m.method === MethodInterrupt) void q?.interrupt();
     else if (m.id && !m.method) settle(m);
   }
@@ -86,6 +91,43 @@ async function run(id: number, p: RunParams): Promise<void> {
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
 }
 
+// connectors answers `connectors`: the MCP servers in the owner's Claude Code settings and how each
+// is doing, from a query that never gets a prompt, so no model call is made. A server is pending
+// right after start: wait until none is, at most 5 s. Configs can carry sign-in headers: they go to
+// reefd only, never to stderr.
+async function connectors(id: number, p: ConnectorsParams): Promise<void> {
+  const idle = (async function* () {
+    await new Promise<never>(() => {});
+  })();
+  let answer: Message;
+  const probe = query({
+    prompt: idle,
+    options: {
+      settingSources: ["user"],
+      tools: [],
+      cwd: p.cwd,
+      env: p.env,
+      pathToClaudeCodeExecutable: p.pathToClaudeCodeExecutable,
+    },
+  });
+  try {
+    let found = await probe.mcpServerStatus();
+    for (let i = 0; i < 50 && found.some((s) => s.status === "pending"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      found = await probe.mcpServerStatus();
+    }
+    const result: ConnectorsResult = {
+      connectors: found.map((s) => ({ name: s.name, status: s.status, config: s.config })),
+    };
+    answer = { jsonrpc: Version, id, result };
+  } catch (e) {
+    answer = { jsonrpc: Version, id, error: { code: -32000, message: String(e) } };
+  } finally {
+    probe.close();
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
+}
+
 // options are reefd's options as given, plus what only the engine can make: callbacks that ask
 // reefd.
 function options(p: RunParams): Options {
@@ -98,7 +140,8 @@ function options(p: RunParams): Options {
         toolUseID,
       } satisfies CanUseToolParams) as Promise<PermissionResult>,
     hooks: hooks(p.hooks ?? []),
-    mcpServers: servers(p.servers ?? []),
+    mcpServers: { ...(p.options as Options).mcpServers, ...servers(p.servers ?? []) },
+    mcpServersDelivery: "initialize",
   };
 }
 

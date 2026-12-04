@@ -1,0 +1,22 @@
+# Card behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+- `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.
+- `cards.2` Send it posts the card's text to its channel or thread once; a second click changes nothing.
+- `cards.3` Edit first sends the edited text, and the card shows "Edited and sent".
+- `cards.4` Discard sends nothing, and the card shows it was discarded.
+- `cards.5` reefd killed between answered and done: after the restart the card shows "May have been sent — check Slack" and is never sent.
+- `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
+- `cards.7` A card from a saved draft that changed before the click is stale and sends nothing; a sent card's draft is removed.
+- `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
+- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself.
+- `cards.10` A new session's first message lists the pending cards in `<cards>`.
+- `cards.11` A card answered in one tab shows its outcome in every open tab.
+- `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
+- `cards.13` The same `me.md` change while one is pending, or after it was discarded, is refused with the mock-up's text.
+- `cards.14` A memory card whose old text no longer matches at the click is stale and writes nothing.
+- `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
+- `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.
+- `cards.17` A send without `to` is refused and makes no card.

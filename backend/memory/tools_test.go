@@ -11,7 +11,7 @@ import (
 )
 
 // TestServers_MockUp holds the tools to the mock-up's request: each schema byte for byte, each
-// description word for word except the sentence about me.md becoming a card.
+// description word for word.
 func TestServers_MockUp(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../prompt/testdata/mockup-request.json")
@@ -37,8 +37,7 @@ func TestServers_MockUp(t *testing.T) {
 		if err := json.Compact(&schema, tool.InputSchema); err != nil {
 			t.Fatal(err)
 		}
-		description, _, _ := strings.Cut(tool.Description, " On me.md, the owner's own file")
-		want[tool.Name] = struct{ description, schema string }{description, schema.String()}
+		want[tool.Name] = struct{ description, schema string }{tool.Description, schema.String()}
 	}
 
 	got := 0
