@@ -504,6 +504,25 @@ func TestCards(t *testing.T) {
 		}
 	})
 
+	t.Run("a Send click after Slack left Claude Code fails the card at once, with no model run", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		if err := os.WriteFile(filepath.Join(d.fake.ConfigDir(), ".claude.json"), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d.r.connections(t, http.MethodPost)
+		calls := len(d.fake.Requests())
+
+		_, got := d.click(t, c.ID, `{"accept":true}`)
+		if got.State != api.CardFailed || got.Result != "Slack is not set up in Claude Code" {
+			t.Errorf("card %+v", got)
+		}
+		if n := len(d.fake.Requests()); n != calls {
+			t.Errorf("the click made %d model calls", n-calls)
+		}
+	})
+
 	t.Run("cards.8 a retried run that proposes the same send finds its card and is told how it stands", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=2s")
