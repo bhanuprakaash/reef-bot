@@ -7,7 +7,10 @@
 // notification.
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Version is the jsonrpc field of every message.
 const Version = "2.0"
@@ -112,13 +115,18 @@ type HookResult struct{}
 
 // RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
 // reply to commit (the SDK's last assistant text), so reefd never decodes the result message itself.
+// Error is the last assistant message's error ("rate_limit", "server_error", "overloaded"…), empty
+// when it had none. RateLimitResetsAt is when a rejected `rate_limit_event` says the limit resets,
+// nil without one.
 type RunResult struct {
-	SessionID    string          `json:"sessionId"`
-	Subtype      string          `json:"subtype"`
-	IsError      bool            `json:"isError"`
-	Result       string          `json:"result"`
-	NumTurns     int             `json:"numTurns"`
-	DurationMS   int64           `json:"durationMs"`
-	TotalCostUSD float64         `json:"totalCostUsd"`
-	Usage        json.RawMessage `json:"usage"`
+	SessionID         string          `json:"sessionId"`
+	Subtype           string          `json:"subtype"`
+	IsError           bool            `json:"isError"`
+	Result            string          `json:"result"`
+	NumTurns          int             `json:"numTurns"`
+	DurationMS        int64           `json:"durationMs"`
+	TotalCostUSD      float64         `json:"totalCostUsd"`
+	Usage             json.RawMessage `json:"usage"`
+	Error             string          `json:"error,omitempty"`
+	RateLimitResetsAt *time.Time      `json:"rateLimitResetsAt,omitempty"`
 }

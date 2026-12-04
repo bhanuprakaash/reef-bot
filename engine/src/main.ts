@@ -54,17 +54,23 @@ async function main(): Promise<void> {
 async function run(id: number, p: RunParams): Promise<void> {
   let result: SDKResultMessage | undefined;
   let failure: unknown;
+  let error: string | undefined;
+  let resetsAt: number | undefined;
   try {
     q = query({ prompt: p.prompt, options: options(p) });
     for await (const msg of q) {
       send({ jsonrpc: Version, method: MethodSDK, params: { message: msg } satisfies SDKParams });
       if (msg.type === "result") result = msg;
+      if (msg.type === "assistant") error = msg.error;
+      if (msg.type === "rate_limit_event" && msg.rate_limit_info.status === "rejected") {
+        resetsAt = msg.rate_limit_info.resetsAt;
+      }
     }
   } catch (e) {
     failure = e;
   }
   const answer: Message = result
-    ? { jsonrpc: Version, id, result: toRunResult(result) }
+    ? { jsonrpc: Version, id, result: toRunResult(result, error, resetsAt) }
     : { jsonrpc: Version, id, error: { code: -32000, message: String(failure ?? "no result") } };
   // Exit only once the answer is written: one run per process.
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
@@ -124,7 +130,8 @@ function settle(m: Message): void {
   w?.resolve(m);
 }
 
-function toRunResult(r: SDKResultMessage): RunResult {
+// resetsAt is the SDK's: unix seconds.
+function toRunResult(r: SDKResultMessage, error?: string, resetsAt?: number): RunResult {
   return {
     sessionId: r.session_id,
     subtype: r.subtype,
@@ -134,6 +141,8 @@ function toRunResult(r: SDKResultMessage): RunResult {
     durationMs: r.duration_ms,
     totalCostUsd: r.total_cost_usd,
     usage: r.usage,
+    error,
+    rateLimitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt * 1000).toISOString(),
   };
 }
 

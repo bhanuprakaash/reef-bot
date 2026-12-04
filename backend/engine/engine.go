@@ -55,6 +55,17 @@ type Result struct {
 	Turns    int
 }
 
+// APIError is a run that ended on an API error. Kind is the SDK's name for it ("rate_limit",
+// "server_error", "overloaded", "authentication_failed"…); ResetsAt is when a rate limit ends,
+// zero when claude gave no time.
+type APIError struct {
+	Kind     string
+	ResetsAt time.Time
+	Message  string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
 // Update is one live thing from a run: a piece of the reply's text, or a tool call starting.
 // Exactly one of Text and Tool is set.
 type Update struct {
@@ -70,7 +81,7 @@ type Update struct {
 // Cancelling ctx stops the run: `interrupt`, then stdin closed after 5 s, then the process group
 // killed after 2 s more. Run then returns context.Cause(ctx), whatever the engine answered.
 // A run that ends any other way than a successful result (error subtype, is_error, a crash, a
-// JSON-RPC error) returns an error that says why.
+// JSON-RPC error) returns an error that says why, an *APIError when it ended on an API error.
 //
 // Run returns only after the engine's process group is gone, so no claude outlives it.
 // The engine has no tools in a run yet: Run denies every canUseTool and answers hooks with {}.
@@ -268,13 +279,22 @@ func decide(m protocol.Message) any {
 }
 
 // outcome turns the run's answer into a Result, or an error unless Subtype is "success" and
-// IsError is false. A failed result's message is Result when set, else Subtype.
+// IsError is false. A failed result's message is Result when set, else Subtype; it is an *APIError
+// when the last assistant message carried an error.
 func outcome(r protocol.RunResult) (Result, error) {
 	if r.Subtype != "success" || r.IsError {
+		msg := r.Subtype
 		if r.Result != "" {
-			return Result{}, errors.New(r.Result)
+			msg = r.Result
 		}
-		return Result{}, errors.New(r.Subtype)
+		if r.Error == "" {
+			return Result{}, errors.New(msg)
+		}
+		e := &APIError{Kind: r.Error, Message: msg}
+		if r.RateLimitResetsAt != nil {
+			e.ResetsAt = *r.RateLimitResetsAt
+		}
+		return Result{}, e
 	}
 	return Result{
 		Reply:    r.Result,

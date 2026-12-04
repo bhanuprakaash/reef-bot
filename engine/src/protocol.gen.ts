@@ -146,6 +146,9 @@ export interface HookResult {
 /**
  * RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
  * reply to commit (the SDK's last assistant text), so reefd never decodes the result message itself.
+ * Error is the last assistant message's error ("rate_limit", "server_error", "overloaded"…), empty
+ * when it had none. RateLimitResetsAt is when a rejected `rate_limit_event` says the limit resets,
+ * nil without one.
  */
 export interface RunResult {
   sessionId: string;
@@ -156,4 +159,6 @@ export interface RunResult {
   durationMs: number /* int64 */;
   totalCostUsd: number /* float64 */;
   usage: unknown;
+  error?: string;
+  rateLimitResetsAt?: any /* time.Time */;
 }
