@@ -1589,7 +1589,9 @@ func sentences(text string) []string {
 }
 
 // linksCheck is the mock-up runner's check on every scenario: each link in a reply comes from what a
-// Slack call returned or the seeded memory.
+// Slack call returned or the seeded memory. A Slack archive link, of any host, also passes when its
+// channel and message ts are those of a message a call returned: the connector's reads carry a ts,
+// not a link, so the bot builds the link itself.
 func linksCheck(ts []turn, sc scenario) check {
 	seen := strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n")
 	for _, tn := range ts {
@@ -1601,10 +1603,11 @@ func linksCheck(ts []turn, sc scenario) check {
 	for _, l := range links(seen) {
 		read[l] = true
 	}
+	chans, msgs := slackRead(ts)
 	var made []string
 	for _, tn := range ts {
 		for _, l := range links(tn.reply) {
-			if !read[l] {
+			if !read[l] && !readArchive(l, chans, msgs) {
 				made = append(made, l)
 			}
 		}
@@ -1614,6 +1617,59 @@ func linksCheck(ts []turn, sc scenario) check {
 		name += ": " + strings.Join(made, " ")
 	}
 	return check{name, len(made) == 0}
+}
+
+var (
+	_archive  = regexp.MustCompile(`^https?://[^/]+/archives/(\w+)(?:/p(\d{7,}))?`)
+	_readHead = regexp.MustCompile(`Channel: #\S+ \((?:ID: )?(\w+)\)`)
+	_readTS   = regexp.MustCompile(`Message[ _](?:TS|ts): (\d+\.\d+)`)
+	_sentTS   = regexp.MustCompile(`"message_ts":"(\d+\.\d+)","channel_id":"(\w+)"`)
+)
+
+// slackRead is the channels and the messages ("channel ts") that the Slack calls of ts returned: a
+// send's result names the message it posted. A search result is one "### Result" chunk; any other
+// call is one chunk, of the channel it was given.
+func slackRead(ts []turn) (chans, msgs map[string]bool) {
+	chans, msgs = map[string]bool{}, map[string]bool{}
+	for _, tn := range ts {
+		for _, c := range tn.slack {
+			var in struct {
+				ChannelID string `json:"channel_id"`
+			}
+			_ = json.Unmarshal(c.Input, &in)
+			if m := _sentTS.FindStringSubmatch(c.Output); m != nil {
+				chans[m[2]] = true
+				msgs[m[2]+" "+m[1]] = true
+			}
+			for chunk := range strings.SplitSeq(c.Output, "### Result") {
+				ch, stamps := in.ChannelID, _readTS.FindAllStringSubmatch(chunk, -1)
+				if m := _readHead.FindStringSubmatch(chunk); m != nil {
+					ch = m[1]
+					chans[ch] = true
+				}
+				for _, m := range stamps {
+					chans[ch] = true
+					msgs[ch+" "+m[1]] = true
+				}
+			}
+		}
+	}
+	return chans, msgs
+}
+
+// readArchive reports whether l is a Slack archive link to a message a call returned, or, with no
+// message in it, to a channel one did. The p-number is the ts without its dot: the last 6 digits are
+// the micros.
+func readArchive(l string, chans, msgs map[string]bool) bool {
+	m := _archive.FindStringSubmatch(l)
+	switch {
+	case m == nil:
+		return false
+	case m[2] == "":
+		return chans[m[1]]
+	}
+	n := len(m[2]) - 6
+	return msgs[m[1]+" "+m[2][:n]+"."+m[2][n:]]
 }
 
 var _link = regexp.MustCompile(`https?://[^\s)\]>"'\x60]+`)

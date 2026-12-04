@@ -593,9 +593,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     `slack_read_thread` take `channel_id` (and `message_ts`), a message's ts is Slack's
     "seconds.micros", and results are one JSON object of strings (`messages` or `results`, and
     `pagination_info`). A channel read is newest first, 100 messages a page, and the next page's
-    cursor is in `pagination_info`; a send answers `message_link` and `message_context`. Why: the
-    real connector pages by message count with its own cursor and writes its own result texts; the
-    mock-up's fake paged by 16k characters with a `next_cursor` field. Replaces the mock-up's lists
+    cursor is in `pagination_info`; a send answers `message_link` and `message_context`. A read gives
+    each message's ts but no link; only a `slack_search_public` hit has a `Permalink`. A send's
+    `channel_id` may be a user's id, which DMs that user: the fixture's DM with them, or a new one,
+    and `message_context.channel_id` is that DM's. Why: the real connector pages by message count
+    with its own cursor and writes its own result texts; the mock-up's fake paged by 16k characters
+    with a `next_cursor` field; and the real connector builds no link for a read message and DMs by
+    user id, which a real model does. Replaces the mock-up's lists
     and shapes, which were only a guess at the connector. It has one tool the mock-up names in
     neither list, `slack_pin_message`, so the "denied" path can be tested. On macOS `claude` keeps a
     config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
@@ -631,7 +635,11 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   held-out 101-118, with fake Slack; each run has its own `CLAUDE_CONFIG_DIR` where fake Slack is
   the connector, so on a Mac the login must come from `CLAUDE_CODE_OAUTH_TOKEN` (`claude
   setup-token`). A step says how to answer each card its turn makes; Send runs the real Haiku send
-  run. Not ported yet: skills (28-31, 119-121, slice 7), jobs (32-35, 122-129, slice 8), and 24-25
+  run. The "links come from what it read" check lets a Slack archive link pass, on any host, when
+  its channel and ts (the p-number, the ts without its dot) match a message a Slack call returned
+  (a read, a search hit or a send), or its channel when it has no ts. Why: the connector's reads
+  carry a ts, not a link, so the model builds the link itself and its host varies; the check
+  caught that as made-up links. Not ported yet: skills (28-31, 119-121, slice 7), jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has

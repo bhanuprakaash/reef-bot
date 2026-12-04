@@ -19,7 +19,8 @@
 // pagination_info),
 // slack_read_thread (channel_id, message_ts: the parent and its replies), slack_search_public and
 // slack_search_channels (query), and the connector's own writes, which a bot must never reach:
-// slack_send_message (channel_id, message, thread_ts: answers {message_link, message_context}) and
+// slack_send_message (channel_id, which may be a user's id to DM them, message, thread_ts: answers
+// {message_link, message_context}) and
 // slack_add_reaction (channel_id, message_ts, emoji). A message's ts is Slack's "seconds.micros".
 // The fake also resolves a channel's name where the connector wants its id. Not captured, so
 // invented: the wording of a channel's cursor sentence and a thread's last one, add_reaction's
@@ -623,8 +624,12 @@ func (s *Server) readThread(ref, ts string) map[string]any {
 }
 
 // post is the connector's own send: the message lands in the channel as the owner's. A thread_ts
-// that is the ts of a message here puts the message in that message's thread; any other is kept.
+// that is the ts of a message here puts the message in that message's thread; any other is kept. A
+// channel_id that is a user's id sends a DM to that user, as the connector does.
 func (s *Server) post(channel, body, thread string) map[string]any {
+	if _, ok := s.slack.Users[channel]; ok && channel != s.slack.Owner {
+		channel = s.dm(channel)
+	}
 	id, c, errResult := s.channel(channel)
 	if errResult != nil {
 		return errResult
@@ -640,6 +645,18 @@ func (s *Server) post(channel, body, thread string) map[string]any {
 	s.slack.Channels[id] = c
 	served := c.TS(len(c.Messages) - 1)
 	return text(sent{Link: link(id, served), Context: sentContext{TS: served, ChannelID: id}})
+}
+
+// dm is the id of the DM channel with user: the fixture's, or a new one when it has none.
+func (s *Server) dm(user string) string {
+	for id, c := range s.slack.Channels {
+		if strings.HasPrefix(id, "D") && slices.ContainsFunc(c.Messages, func(m Message) bool { return m.User == user }) {
+			return id
+		}
+	}
+	id := "D" + strings.TrimPrefix(user, "U")
+	s.slack.Channels[id] = Channel{Name: "dm-" + strings.ReplaceAll(strings.ToLower(s.name(user)), " ", "-")}
+	return id
 }
 
 func (s *Server) name(user string) string {

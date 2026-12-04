@@ -129,6 +129,28 @@ func TestNewIn(t *testing.T) {
 	}
 }
 
+func TestSend_toUserID(t *testing.T) {
+	t.Parallel()
+	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+		Owner: "U_ME",
+		Users: map[string]string{"U_SAM": "Sam Lee", "U_RAVI": "Ravi Menon", "U_ME": "Me"},
+		Channels: map[string]fakeslack.Channel{"D_RAVI": {Name: "dm-ravi", Messages: []fakeslack.Message{
+			{TS: "2026-11-26T14:10", User: "U_RAVI", Text: "free to pair?"},
+		}}},
+	}})
+	for _, tt := range []struct{ name, user, suffix string }{
+		{"a DM that exists", "U_RAVI", `.000101","channel_id":"D_RAVI"}}`},
+		{"a DM that doesn't yet", "U_SAM", `.000100","channel_id":"D_SAM"}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := call(t, s, "slack_send_message", `{"channel_id":"`+tt.user+`","message":"hi"}`)
+			if !strings.HasSuffix(got, tt.suffix) {
+				t.Errorf("got %s, want it to end %s", got, tt.suffix)
+			}
+		})
+	}
+}
+
 // call makes one tools/call over HTTP and returns the first text block.
 func call(t *testing.T, s *fakeslack.Server, tool, args string) string {
 	t.Helper()
