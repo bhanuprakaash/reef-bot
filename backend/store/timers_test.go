@@ -86,13 +86,35 @@ func TestFireDue_queuedFire(t *testing.T) {
 		t.Parallel()
 		for _, drop := range []string{"pause", "delete"} {
 			s, bot, r := routine(t)
+			if err := s.AddMessage(t.Context(), bot, "m1", "hi"); err != nil {
+				t.Fatal(err)
+			}
+			hi, err := s.Claim(t.Context(), bot) // the owner's message goes before the fire
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Commit(t.Context(), hi.RunID, "hi", "Hello.", Meta{}, Session{}); err != nil {
+				t.Fatal(err)
+			}
 			c, err := s.Claim(t.Context(), bot)
 			if err != nil || c.RunID == 0 {
 				t.Fatalf("Claim = %+v, %v", c, err)
 			}
-			proposed(t, s, c.RunID, "Ravi, can you swap on-call?")
+			card := proposed(t, s, c.RunID, "Ravi, can you swap on-call?")
+			if err := s.AddNotice(t.Context(), c.RunID, "save_memory", "people.md"); err != nil {
+				t.Fatal(err)
+			}
 			if err := s.Defer(t.Context(), c.RunID, Wait{Until: now.Add(time.Hour), Reason: "rate_limit"}); err != nil {
 				t.Fatal(err)
+			}
+			chat, err := s.Chat(t.Context(), bot, 50)
+			if err != nil {
+				t.Fatalf("%s: the chat while the fire waits: %v", drop, err)
+			}
+			if len(chat.Cards) != 1 || chat.Cards[0].ID != card.ID || chat.Cards[0].After != "" ||
+				len(chat.Notices) != 1 || chat.Notices[0].After != "" {
+				t.Errorf("%s: cards %+v, notices %+v; want the card and the notice at the end", drop,
+					chat.Cards, chat.Notices)
 			}
 			if drop == "pause" {
 				paused := true

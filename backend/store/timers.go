@@ -540,9 +540,12 @@ func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
 	if err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)
 	}
-	runID, err := res.LastInsertId()
-	if n, _ := res.RowsAffected(); err != nil || n == 0 {
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
+	}
+	runID, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("drop queued fires: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE events SET run_id = ? WHERE "+queued, runID, timerID); err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)

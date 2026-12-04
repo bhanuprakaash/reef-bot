@@ -12,8 +12,9 @@ import (
 )
 
 // _afterID is the id the chat knows an event by, for the event a card or notice goes after: an
-// owner message's id, or the id of the brief its timer run left.
-const _afterID = `CASE e.source WHEN 'timer' THEN 'r' || e.run_id ELSE e.source_id END`
+// owner message's id, or the id of the brief its timer run left. A timer fire put back to wait has
+// no run, so its cards and notices follow no message and go at the end.
+const _afterID = `CASE e.source WHEN 'timer' THEN COALESCE('r' || e.run_id, '') ELSE e.source_id END`
 
 // _cardColumns are the columns every card read selects, in scan order; the third is the id of the
 // message the chat shows the card after (see _afterID).
