@@ -10,6 +10,7 @@ package run
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -34,6 +35,8 @@ var (
 	ErrNoBot = store.ErrNoBot
 	// ErrNoCard is returned for a card id that is not the bot's.
 	ErrNoCard = store.ErrNoCard
+	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
+	ErrOwnerSet = store.ErrOwnerSet
 
 	// errStopped is the cause of a run the owner stopped; its text is the events' error.
 	errStopped = errors.New("stopped")
@@ -44,6 +47,10 @@ var (
 	_efforts = []string{"low", "medium", "high"}
 
 	_serverErrors = []string{"server_error", "overloaded"}
+
+	// _catchUp is the mock-up's catch-up bot's persona (bots/catchup/persona.md), word for word.
+	//go:embed catchup.md
+	_catchUp string
 )
 
 const (
@@ -144,18 +151,7 @@ func (wk *Worker) Run(ctx context.Context) error {
 // CreateBot validates and stores a new bot and starts working it. ErrInvalid when the name is
 // blank or the model or effort is not in the lists.
 func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, error) {
-	if req.Model == "" {
-		req.Model = "sonnet"
-	}
-	if req.Effort == "" {
-		req.Effort = "medium"
-	}
-	if req.Look == "" {
-		req.Look = "jellyfish"
-	}
-	if req.Colour == "" {
-		req.Colour = "orange"
-	}
+	req = withDefaults(req)
 	var noTimezone *string // a new bot gets this Mac's
 	if err := validate(&req.Name, &req.Model, &req.Effort, noTimezone); err != nil {
 		return store.Bot{}, err
@@ -177,6 +173,23 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	}
 	wk.listChanged()
 	return b, nil
+}
+
+// withDefaults fills what a new bot starts with when the request leaves it empty.
+func withDefaults(req api.CreateBot) api.CreateBot {
+	if req.Model == "" {
+		req.Model = "sonnet"
+	}
+	if req.Effort == "" {
+		req.Effort = "medium"
+	}
+	if req.Look == "" {
+		req.Look = "jellyfish"
+	}
+	if req.Colour == "" {
+		req.Colour = "orange"
+	}
+	return req
 }
 
 // UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, also for a connection
@@ -204,11 +217,74 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 // moves its memory aside, then removes it and its messages. The run it stopped puts its messages
 // back to pending, so a delete that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
+	b, err := wk.halt(id)
+	if err != nil {
+		return err
+	}
+	err = wk.memory.Retire(id, time.Now())
+	if err == nil {
+		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
+	}
+	if err != nil {
+		wk.resume(b)
+		return err
+	}
+	close(b.gone)
+	wk.listChanged()
+	return nil
+}
+
+// FirstRun sets the owner's name and replaces the seeded bot with a catch-up bot that has Slack on,
+// as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
+func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
+	if strings.TrimSpace(owner) == "" {
+		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
+	}
+	ids, err := wk.store.SeededBots(ctx)
+	if err != nil {
+		return store.Bot{}, err
+	}
+	var halted []*bot
+	for _, id := range ids {
+		b, err := wk.halt(id)
+		if err != nil {
+			wk.resumeAll(halted)
+			return store.Bot{}, err
+		}
+		halted = append(halted, b)
+	}
+	catchUp := withDefaults(api.CreateBot{Name: "Catch-up", Persona: strings.TrimSpace(_catchUp)})
+	b, err := wk.store.FirstRun(context.WithoutCancel(ctx), owner, ids, store.NewBot(catchUp),
+		[]string{connections.Slack})
+	if err != nil {
+		wk.resumeAll(halted)
+		return store.Bot{}, err
+	}
+	for _, h := range halted {
+		close(h.gone)
+		if err := wk.memory.Retire(h.id, time.Now()); err != nil {
+			wk.log.Warn("retire seeded bot's memory", "bot", h.id, "err", err)
+		}
+	}
+	nb := newBot(wk, b.ID)
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	wk.bots[b.ID] = nb
+	if wk.ctx != nil {
+		wk.start(nb)
+	}
+	wk.listChanged()
+	return b, nil
+}
+
+// halt takes the bot out of the live set and stops its goroutine, waiting until no engine or
+// claude of it is left. ErrNoBot when it isn't live.
+func (wk *Worker) halt(id int64) (*bot, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[id]
 	if !ok {
 		wk.mu.Unlock()
-		return ErrNoBot
+		return nil, ErrNoBot
 	}
 	delete(wk.bots, id)
 	cancel, done := b.cancel, b.done
@@ -217,22 +293,23 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		cancel(errDeleted)
 		<-done
 	}
-	err := wk.memory.Retire(id, time.Now())
-	if err == nil {
-		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
-	}
+	return b, nil
+}
+
+// resume puts a halted bot back to work.
+func (wk *Worker) resume(b *bot) {
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
-	if err != nil {
-		wk.bots[id] = b
-		if wk.ctx != nil {
-			wk.start(b)
-		}
-		return err
+	wk.bots[b.id] = b
+	if wk.ctx != nil {
+		wk.start(b)
 	}
-	close(b.gone)
-	wk.listChanged()
-	return nil
+}
+
+func (wk *Worker) resumeAll(bots []*bot) {
+	for _, b := range bots {
+		wk.resume(b)
+	}
 }
 
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.

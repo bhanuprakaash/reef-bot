@@ -531,15 +531,25 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
-  offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist: the
-  name; Connect Slack (the connector's status, how to sign in through Claude Code's `/mcp`, Check
-  again, and Continue whatever the status); Your first bot, whose Create sends the name with
-  `POST /api/first-run`. That one transaction sets the owner's name, deletes the seeded Reef and
-  makes "Catch-up" with the mock-up's catch-up persona and Slack on; it is a 409 once a name is set.
-  Why the name is saved last: until Create the app stays in first run, so a reload can't leave a
-  named owner with no first bot. The layout shows first run, with no sidebar, while `GET /api/owner`
-  gives an empty name, and the step dots count the steps that exist. The name is typed, never read
-  from macOS. It can't be edited until Settings; the sidebar's bottom only shows it.
+  offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist so
+  far: the name, Connect Slack and Your first bot; the layout shows them, with no sidebar, while
+  `GET /api/owner` gives an empty name, and the step dots count the steps that exist. The name is
+  typed, never read from macOS. It can't be edited until Settings; the sidebar's bottom only shows
+  it.
+  - **Connect Slack** shows the connection's state (`GET /api/connections`, `POST
+    /api/connections/refresh` for Check again) and lets the owner go on whatever it is; Slack can
+    also be turned on later in a bot's Profile. Why: signing in happens in Claude Code, not in Reef,
+    so a missing connector must not block the first bot.
+  - **Your first bot's Create is one request, `POST /api/first-run`, which holds the name too,** and
+    does all of it in one store transaction: sets the owner's name, deletes the seeded bot ("Reef",
+    with its original persona; one the owner renamed or gave another persona stays) and creates
+    "Catch-up" with Slack on, the mock-up's catch-up persona word for word (`run/catchup.md`, with
+    `{owner}` filled at run time like any persona), sonnet, medium, and a new bot's usual creature. A
+    name already set is a 409, a blank one a 400. Why: no crash can leave a name with no bot or a
+    bot with no name, and the name step saves nothing alone, so leaving halfway keeps the home on
+    the first-run steps. Replaces the name step's own `PUT /api/owner` and a first bot made with a
+    second request. The catch-up bot has no greeting and no routine: its persona is set, so it skips
+    setup; the template's morning-brief routine waits for routines.
 
 ## Verification
 

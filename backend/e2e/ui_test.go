@@ -23,9 +23,10 @@ import (
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
 // the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
 // REEF_RELEASE, once it has seen what it needs, and waits for model call n to begin its reply by
-// fetching REEF_ANSWERING?call=n. Every flow but bots.1 first sets the owner's name,
-// so the app opens on the bots. A flow in withSlack has a fake Slack as Claude Code's connector and
-// the seeded bot's Slack on; its check says what must have reached Slack once the flow has passed.
+// fetching REEF_ANSWERING?call=n. Every flow but bots.1 and slack.9 first sets the owner's
+// name, so the app opens on the bots; those two leave it unset, to start on the first-run steps. A
+// flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
+// check says what must have reached Slack once the flow has passed.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
 	// click's send run says.
@@ -58,7 +59,10 @@ func TestUI(t *testing.T) {
 			}
 		},
 		"slack.8": func(*testing.T, *fakeslack.Server) {},
+		"slack.9": func(*testing.T, *fakeslack.Server) {},
 	}
+	// A flow in ownerUnset starts on the first-run steps.
+	ownerUnset := map[string]bool{"bots.1": true, "slack.9": true}
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -108,6 +112,7 @@ func TestUI(t *testing.T) {
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
 		{"slack.8", nil},
+		{"slack.9", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
@@ -148,7 +153,7 @@ func TestUI(t *testing.T) {
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}
-			if f.id != "bots.1" {
+			if !ownerUnset[f.id] {
 				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
 				}

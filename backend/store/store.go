@@ -50,6 +50,14 @@ var (
 	ErrRunEnded = errors.New("run already ended")
 	// ErrNoBot is returned for a bot id that doesn't exist.
 	ErrNoBot = errors.New("no such bot")
+	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
+	ErrOwnerSet = errors.New("the owner's name is already set")
+)
+
+// The bot a fresh home starts with, as migrations/001_chat.sql inserts it.
+const (
+	_seedName    = "Reef"
+	_seedPersona = "You help the owner with whatever they ask, plainly and briefly."
 )
 
 // Store is an open home.
@@ -372,36 +380,102 @@ func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
 // committed run with no events, no session and an empty prompt.
 func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, error) {
 	var b Bot
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		now := nowMs()
-		res, err := tx.ExecContext(ctx, `INSERT INTO bots
-			(name, persona, model, effort, look, colour, timezone, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
-		if err != nil {
-			return fmt.Errorf("create bot: %w", err)
+	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		b, err = s.insertBot(ctx, tx, n, greeting)
+		return err
+	})
+	return b, err
+}
+
+func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
+	now := nowMs()
+	res, err := tx.ExecContext(ctx, `INSERT INTO bots
+		(name, persona, model, effort, look, colour, timezone, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
+	if err != nil {
+		return Bot{}, fmt.Errorf("create bot: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Bot{}, fmt.Errorf("create bot: %w", err)
+	}
+	if greeting != "" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at)
+			VALUES (?, ?, ?)`, id, now, now)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `INSERT INTO outbox
+				(bot_id, run_id, prompt, reply, meta, created_at)
+				VALUES (?, last_insert_rowid(), '', ?, '{}', ?)`, id, greeting, now)
 		}
-		id, err := res.LastInsertId()
 		if err != nil {
-			return fmt.Errorf("create bot: %w", err)
+			return Bot{}, fmt.Errorf("store greeting: %w", err)
 		}
-		if greeting != "" {
-			_, err = tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at)
-				VALUES (?, ?, ?)`, id, now, now)
-			if err == nil {
-				_, err = tx.ExecContext(ctx, `INSERT INTO outbox
-					(bot_id, run_id, prompt, reply, meta, created_at)
-					VALUES (?, last_insert_rowid(), '', ?, '{}', ?)`, id, greeting, now)
+	}
+	bots, err := listBots(ctx, tx, id)
+	if err != nil {
+		return Bot{}, err
+	}
+	return bots[0], nil
+}
+
+// SeededBots returns the ids of the bots a fresh home starts with that the owner hasn't renamed or
+// given another persona.
+func (s *Store) SeededBots(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM bots WHERE name = ? AND persona = ?",
+		_seedName, _seedPersona)
+	if err != nil {
+		return nil, fmt.Errorf("find seeded bots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("find seeded bots: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// FirstRun sets the owner's name, removes the bots in remove and stores a new bot that may use
+// connections, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set.
+func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n NewBot,
+	connections []string) (Bot, error) {
+	names, err := encodeNames(connections)
+	if err != nil {
+		return Bot{}, fmt.Errorf("encode connections: %w", err)
+	}
+	var b Bot
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var set int
+		err := tx.QueryRowContext(ctx,
+			"SELECT count(*) FROM settings WHERE key = 'owner_name' AND value <> ''").Scan(&set)
+		if err != nil {
+			return fmt.Errorf("read owner name: %w", err)
+		}
+		if set > 0 {
+			return ErrOwnerSet
+		}
+		for _, id := range remove {
+			if err := deleteBot(ctx, tx, id); err != nil {
+				return err
 			}
-			if err != nil {
-				return fmt.Errorf("store greeting: %w", err)
-			}
 		}
-		bots, err := listBots(ctx, tx, id)
+		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, owner)
 		if err != nil {
+			return fmt.Errorf("set owner name: %w", err)
+		}
+		if b, err = s.insertBot(ctx, tx, n, ""); err != nil {
 			return err
 		}
-		b = bots[0]
+		_, err = tx.ExecContext(ctx, "UPDATE bots SET connections = ? WHERE id = ?", names, b.ID)
+		if err != nil {
+			return fmt.Errorf("set connections: %w", err)
+		}
+		b.Connections = slices.Clone(connections)
 		return nil
 	})
 	return b, err
@@ -459,26 +533,28 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 // DeleteBot removes the bot with its cards, outbox, events, notices and runs. ErrNoBot when there
 // is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
-			"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-		if err != nil {
-			return fmt.Errorf("delete bot's notices: %w", err)
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
+}
+
+func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+	if err != nil {
+		return fmt.Errorf("delete bot's notices: %w", err)
+	}
+	for _, table := range []string{"cards", "outbox", "events", "runs"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
+			return fmt.Errorf("delete bot's %s: %w", table, err)
 		}
-		for _, table := range []string{"cards", "outbox", "events", "runs"} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
-				return fmt.Errorf("delete bot's %s: %w", table, err)
-			}
-		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
-		if err != nil {
-			return fmt.Errorf("delete bot: %w", err)
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return errors.Join(ErrNoBot, err)
-		}
-		return nil
-	})
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("delete bot: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(ErrNoBot, err)
+	}
+	return nil
 }
 
 // OwnerName returns the owner's name, "" until it is set.
