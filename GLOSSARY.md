@@ -25,15 +25,22 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Session:** the model's context across a burst of runs. A cache, never the record.
 - **Outbox:** what a bot said; the record the chat shows.
 - **Card:** an action waiting for the owner's click: a send, a `me.md` change, a persona change, a
-  job start, a push. The click does it at most once, with no model judgement.
+  routine, a follow-up, a job start, a push. The click does it at most once, with no model judgement.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading Slack (later email): after it, actions the bot could take
   alone wait for a card.
-- **Routine:** a run on the owner's schedule ("weekdays 8:30").
+- **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in Work or by a routine card.
 - **Follow-up:** a one-off run a bot set for itself.
-- **Brief:** what a routine run tells the owner.
-- **Bookmark:** where a source was last read up to.
-- **Ledger:** what briefs reported, and what is still open.
+- **Timer:** a routine or a follow-up; when one comes due it is a timer event.
+- **Routine card:** a routine the bot proposed with `set_routine`, new or changed, waiting for the
+  owner's Set it.
+- **Brief:** what a routine run tells the owner, through `notify_owner`, in the bot's chat.
+- **Brief badge:** the chip over a brief in the chat, in the bot's colour, with the routine's name
+  and the time it ran; it opens the routine in Work.
+- **Status line (of a brief):** a quiet line Reef adds at the top of a brief: late, a failed read or
+  a half read.
+- **Bookmark:** where a routine last read a source up to.
+- **Ledger:** what a bot's briefs reported, and what is still open.
 - **Connection:** a source a bot can read, turned on per bot in Profile. **Borrowed** from Claude
   (Slack: Claude's own connector), or **provided** by Reef.
 - **Job:** a coding task a bot hands off; it runs in a sandbox.

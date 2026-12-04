@@ -63,9 +63,10 @@ users other than the owner.
   React), `desktop/` (Tauri), `e2e/` (Playwright). One root Makefile. Go 1.27.
   - Backend packages: `store` (the SQLite record), `run`, `server` (HTTP and SSE), `prompt` (system
     prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
-    process), `api` and `protocol` (the wire types), `cards`, `connections`, `internal/fakeapi` and
+    process), `api` and `protocol` (the wire types), `cards`, `connections`, `timers` (routines,
+    follow-ups and their tools), `briefs` (what a timer run tells the owner), `internal/fakeapi` and
     `internal/fakeslack` (the test fakes).
-  - **Each feature is a plain Go package** (`cards`, `connections`; later `timers`, `briefs`,
+  - **Each feature is a plain Go package** (`cards`, `connections`, `timers`, `briefs`; later
     `skills`, `jobs`). Feature packages import `store`, `engine` and `protocol`, never each other;
     what a click does outside the store is passed in by the caller (`cards.Effects`). `store` owns
     every SQL statement.
@@ -174,8 +175,9 @@ users other than the owner.
   load, else a 400 that changes nothing. A run's claim reads it with the other settings. Why: a
   bot's dates and its new-day rule follow the zone the owner set for it, not the Mac's. Replaces
   nothing; no earlier slice had a zone.
-- **A run resumes the bot's last model session or starts a new one; Go decides before the run,
-  from the bot's last ended run** (`resumes`, one function, literal thresholds). The session is a
+- **A chat run resumes the bot's last model session or starts a new one; Go decides before the
+  run, from the bot's last ended chat run** (a timer run always starts a new one: Routines and
+  briefs) (`resumes`, one function, literal thresholds). The session is a
   cache, never the record. A new session when:
   - there is no last run, or it didn't commit (failed, stopped, interrupted, or put back to wait);
   - it ended 60 minutes ago or more: the prompt cache lasts an hour, and after it a resume pays for the
@@ -285,7 +287,7 @@ users other than the owner.
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
-  first): kind (`send`, `memory`, `persona`; later `followup`, `start`, `push`), the retry key, the
+  first): kind (`send`, `memory`, `persona`, `routine`, `followup`; later `start`, `push`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
   - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
     ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
@@ -392,6 +394,143 @@ users other than the owner.
   `Slack links: none known yet; give the channel and the time instead of a link.` A session that began
   before the base was known keeps the old line until its next new session. Replaces the bot guessing
   the host.
+
+## Routines and briefs
+
+A routine is a run on the owner's schedule. A follow-up is a one-off run a bot set for itself. A
+brief is what a routine run tells the owner, in the bot's chat. Source: the mock-up's Timers and
+Brief correctness, changed where Reef keeps every bot in one database.
+
+- **Timers are rows in `timers`** (migration 012): a routine or a follow-up, with its bot, name,
+  instruction, schedule, paused flag and next slot. A routine's schedule is `daily HH:MM`,
+  `weekdays HH:MM` or `every Nm`, in its bot's time zone; a follow-up has none and runs once. A
+  routine's name is its bot's own, any case: the bot changes a routine by naming it. Why: Reef has
+  one database for every bot. Replaces the mock-up's `timers` in one bot's `bot.db`, and its
+  routines in `bot.json`, which made a routine exist twice. Migration 012 because 009 to 011 went
+  to cards and connections.
+- **A bot fires its own due timers, on its own goroutine, before it claims.** A due timer becomes a
+  `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same transaction, so a
+  slot never fires twice, even across a restart. There is no scheduler goroutine. While the bot has
+  anything scheduled it sleeps at most 10 s, and each pass reads the wall clock, so a clock jump
+  fires what is due. Why: the bot's loop already sleeps until its next event; one more source of
+  events needs no new loop. Replaces the mock-up's 10 s `tick` over the whole bot.
+- **A Mac that slept gets no backfill.** A routine that missed slots fires once, for the latest one.
+  One more than half its interval late is skipped to its next slot, with no run (a morning brief
+  waking at 11 pm). A follow-up always fires, however late. Why: the mock-up's rule; a brief
+  repeated for each missed day says the same thing three times.
+- **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
+  slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble. The run's prompt has no
+  late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
+  `[Scheduled for …; running late …]` prompt line, a listed prompt-diff gap.
+- **Claim order:** every ready owner message, all together, with card outcomes riding along; else
+  one timer fire, oldest first, alone. `runs.kind` records which (`chat` or `timer`; jobs come with
+  slice 8). Why: the owner talking comes first, and a timer is not the owner talking, so it must not
+  join their messages. A card outcome rides only an owner message, never a timer run.
+- **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
+  chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
+  only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
+  mock-up's line: `[Routine "Morning brief". Sam isn't in the chat: call notify_owner only when
+  there is something worth telling them; if nothing changed, finish without calling it.]` and the
+  routine's instruction. Why: a routine reads Slack the chat never asked for; the chat's session
+  stays the owner's. The cache lasts 5 minutes because nothing resumes the session after it.
+- **Only `notify_owner` reaches the owner from a timer run.** The `owner` server exists in timer
+  runs only. Its text, word for word, is the brief; the model's own reply is dropped. A run that
+  calls nothing leaves no message and no outbox row: a quiet day shows nothing. The tool's
+  description is the mock-up's. Why: a brief must be something the bot chose to say, never its
+  thinking aloud.
+- **Briefs land in the bot's chat in the app only.** There is no Slack DM delivery and no delivery
+  state. Replaces the mock-up's `slack_dm` target and `delivery_status`. Why: the app is the one chat
+  surface; a DM would need a send run per brief.
+- **A brief in the chat has a badge, then its bubble.** The badge sits centred in the chat column,
+  tinted in the bot's colour, with a repeat icon, the routine's name and the time it ran ("Morning
+  brief · 8:30"). Clicking it opens that routine in Work. The bubble sits below it, on the left.
+  Status lines Reef adds sit at the top of the bubble, in grey, rendered from the outbox row (its
+  label and `brief`: when it was due and fired, the sources it failed or half read), never from the
+  model's text. An on-time, full brief has none. Replaces the layout's "routine posts labelled" and
+  the mock-up's lines appended to the reply.
+- **A routine that can't start doesn't call the model.** A routine whose bot has Slack off, or whose
+  Slack is signed out, missing or failing in the last probe, ends at once: the badge over a red box,
+  "Couldn't run: Slack is signed out. Sign in again in Claude Code (/mcp).". No model call, no
+  bookmark moves, and the fire is done until the next slot. Slack failing during a run is the
+  mock-up's way instead: the brief plus the failed-read line, or the line alone. Only a run killed
+  mid-way is retried. A timer run that fails otherwise shows the box with why ("Couldn't run:
+  Claude's servers kept failing; it runs again at its next time."). Why: a brief over a source that
+  was never there is no brief, and a call that can only fail costs tokens.
+- **A routine run uses its bot's connections** (Profile), like any run. A routine has none of its
+  own. Revisit with Gmail (slice 6).
+- **The sidebar marks a bot unread** when a brief lands, or a routine fails, while its chat isn't
+  open. Opening the chat clears it. The bot list carries `lastBrief`; the browser keeps when it last
+  opened each chat in local storage, as it keeps drafts. Why: briefs arrive while the owner is
+  elsewhere, and the app has no notifications.
+- **`<recent_chat>` includes briefs**, written as the mock-up writes them: `(Routine "Morning
+  brief")` and the brief. Why: the chat must know what a routine already told the owner.
+- **Work › Routines** lists each routine: its name, schedule, next run, and a pause switch, with
+  "+ New routine" below. A row opens the editor: name, schedule (Daily, Weekdays or Every, then the
+  time in the bot's zone or the minutes), the instruction, Paused, Run now and Delete routine. Each
+  field saves on change, like Profile, with no card: it is the owner's own action. An invalid
+  schedule is refused and shown, and saves nothing. A new routine starts as Weekdays 9:00 in the
+  bot's time zone and writes nothing until Create routine. Run now starts one run at once and
+  leaves the next slot as it was; it is the owner's only, with no tool. There is no run history: a
+  routine's briefs are in the chat, under its badge. A monitoring tab may come later. Replaces
+  "Work: Coming soon" and the mock-up's routines in `bot.json`.
+- **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
+  whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
+  `rename_to`. It finds the routine by name, so the same name changes it. Every call is a routine
+  card that shows the change (new; old → new; paused; removed; renamed) with Set it and Edit first;
+  only the owner's click writes it, once, in the transaction that ends the card. Edit first edits
+  the instruction. `<timers>` lists the routine names, so the bot changes the right one. Why a card
+  every time, not only after an outside read: a routine repeats unattended, so one planted from
+  Slack would be a lasting injection. Grok's automations, made in chat with no confirmation, were
+  the other way looked at. Replaces "routines are the owner's alone, in Work".
+- **A routine card follows the card rules:** a retried run finds its own card; a newer `set_routine`
+  for the same routine replaces the older pending card; a card whose routine changed since it was
+  proposed (an edit in Work, another tab, another card) is stale at the click and writes nothing.
+- **Follow-ups keep the mock-up's tools word for word:** `schedule_followup`, `list_timers` and
+  `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
+  they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
+  "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has no `skills`
+  until slice 7. A follow-up is keyed like a card (its name, time and instruction, and an event
+  shared with the run that set it), so a retried run finds it and sets none twice. After an outside
+  read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click.
+  The prompt-diff gaps are listed in `TestPrompt`.
+- **`<timers>` joins `<known>` after `<cards>`:** the active follow-ups, as the mock-up lists them,
+  then the routine names and schedules. The mock-up listed follow-ups only; a listed prompt-diff
+  gap.
+- **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
+  once") and Cancel: the owner's own action, no card. Coding jobs stays "Coming soon".
+- **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`.
+  A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
+  source's time to read from: that routine's bookmark, or 24 hours before the run's start when it has
+  none. A source read with no failed call moves that routine's bookmark to the run's start, in the
+  transaction that commits the brief. Other routines' bookmarks don't move. A follow-up's reads
+  never move one; a failed, stopped or killed run moves none. A first run's source that failed or
+  wasn't read keeps the window `<bookmarks>` showed. Deleting a routine deletes its bookmarks. Why
+  per routine: the mock-up had one bot with one routine in its own `bot.db`, so per source was per
+  routine there; in Reef's one database, a shared bookmark lets one routine's clean read (an hourly
+  watch of #releases) move past messages another routine never read (the morning brief's #eng).
+  Replaces "per source" (2026-12-04).
+- **Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`.**
+  `slack_search_channels` alone reads no messages.
+- **A failed read keeps the bookmark and says so.** A source is failed when its server didn't
+  connect, or any of its tools errored with something other than a known answer, matched at the
+  start, `execution_failed: ` allowed (`channel_not_found`, `not_in_channel`, `thread_not_found`).
+  One failed call keeps the bookmark even if a retry worked: the retry may have read less. The brief
+  starts with "Couldn't read Slack this time, so this doesn't cover it; the next brief will.", or
+  the line goes alone. The fire is done, not retried. Why: a wrong freeze reads again; a wrong move
+  loses messages.
+- **A half read keeps the bookmark and says so.** A read whose result offers a next-page cursor in
+  `pagination_info` that the run never follows is half read. The brief starts with "Slack had more
+  than I read this time; the next brief picks up the rest.". Paging to the end moves the bookmark
+  and adds no line. A source both failed and half read gets only the failed line; a follow-up gets
+  neither. The real connector pages by count with a cursor sentence, not `has_more` (#51).
+- **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`.
+  It is what briefs reported and what is still open. `notify_owner`'s items are written at commit;
+  `resolve_item` closes an open one at commit. A failed run writes none. An item reported again
+  keeps its first-reported date. A timer run's `<ledger>` lists its bot's open items only, with the
+  asked date from the id's ts, else the first-reported date, labelled so. Item ids are
+  `slack:<channel id>:<Message TS>`: the real connector gives every message its ts (#51). Why per
+  bot: one bot's open items must never reach another bot's runs, and a bot's routines share what it
+  already reported. Replaces the mock-up's ledger in one bot's `bot.db`.
 
 ## Coding
 
@@ -520,7 +659,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   bot's chat opens on its greeting and chips (Bot setup in chat). The
   carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
 - **Chat:** messages and composer in one centred column, at most 920 px with 40 px sides; bubbles on
-  both sides; routine posts labelled; outcomes of cards as quiet lines; the status line, after three
+  both sides; a brief under its badge (Routines and briefs); outcomes of cards as quiet lines; the status line, after three
   dots in the bot's colour. Replaces a column the full width of the window and a running label under
   each waiting message.
 - **Header:** 64 px, the window's own colour. The island (the bot's creature and name) sits in the
@@ -553,7 +692,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   (files, skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete; Work and Memory say "Coming soon". An empty persona means the bot is in setup (see Bot
+    delete; Work has routines and follow-ups (Routines and briefs), its coding jobs and Memory say
+    "Coming soon". An empty persona means the bot is in setup (see Bot
     setup in chat).
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
@@ -590,7 +730,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     bot with no name, and the name step saves nothing alone, so leaving halfway keeps the home on
     the first-run steps. Replaces the name step's own `PUT /api/owner` and a first bot made with a
     second request. The catch-up bot has no greeting and no routine: its persona is set, so it skips
-    setup; the template's morning-brief routine waits for routines.
+    setup. The template's morning brief is not made for it: the owner sets one in Work or asks in
+    the chat, which shows a routine card. Why: a routine that starts by itself reads Slack before
+    the owner chose a time.
 
 ## Verification
 
