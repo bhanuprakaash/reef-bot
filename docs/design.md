@@ -400,7 +400,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   and so is the clock and date in `[Now: …]`; its zone words are compared.
   `go test -v -run TestPrompt ./e2e` prints the gaps.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
-  or tool change. The judge is advisory.
+  or tool change: `make eval`, a Go test behind the `eval` build tag (`backend/e2e/eval_test.go`).
+  Each run is the real reefd, engine and the owner's `claude` on its own temp home, with the
+  mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
+  with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
+  last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
+  isn't ported: read the transcripts the runs log. Only scenarios that need no Slack so far; the rest
+  come with Slack. Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
   no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.

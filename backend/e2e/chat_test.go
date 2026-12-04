@@ -5,6 +5,7 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -539,8 +540,8 @@ type reefd struct {
 	killed bool // the test killed it on purpose
 }
 
-// start runs reefd on home with the fake's env and a token; reads the ready line; swaps the token
-// for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
+// start runs reefd on home with the fake's env, or the owner's claude login when fake is nil, and a
+// token; reads the ready line; swaps the token for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
 // of this reefd's own, so their command lines name it. Cleanup closes stdin and waits. env is added
 // last, so it wins over the rest.
 func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reefd {
@@ -552,6 +553,9 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 			t.Fatal(err)
 		}
 	}
+	if fake != nil {
+		env = append(fake.Env(), env...)
+	}
 	token := fmt.Sprintf("%x", time.Now().UnixNano())
 	cmd := exec.Command(_reefd, "--home", home)
 	cmd.Env = append([]string{
@@ -560,7 +564,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 		"TZ=Asia/Tokyo",
 		"REEF_TOKEN=" + token,
 		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
-	}, append(fake.Env(), env...)...)
+	}, env...)
 	cmd.Stderr = testWriter{t}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -732,16 +736,18 @@ func (r *reefd) watch(t *testing.T) *feed {
 type feed struct {
 	views <-chan api.Snapshot
 	last  *api.Snapshot
+	wait  time.Duration // how long until waits; 30 s when zero
 }
 
-// until reads frames until ok holds for the current view, failing after 30 s with what and the last
-// view.
+// until reads frames until ok holds for the current view, failing after f.wait with what and the
+// last view.
 func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.Snapshot {
 	t.Helper()
 	if f.last != nil && ok(*f.last) {
 		return *f.last
 	}
-	timeout := time.After(30 * time.Second)
+	wait := cmp.Or(f.wait, 30*time.Second)
+	timeout := time.After(wait)
 	for {
 		select {
 		case v := <-f.views:
@@ -750,7 +756,7 @@ func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.
 				return v
 			}
 		case <-timeout:
-			t.Fatalf("waited 30 s for %s; last view %+v", what, f.last)
+			t.Fatalf("waited %s for %s; last view %+v", wait, what, f.last)
 		}
 	}
 }
