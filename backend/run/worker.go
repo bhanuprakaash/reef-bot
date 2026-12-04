@@ -37,12 +37,24 @@ var (
 
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
+
+	// _serverErrors are the API errors a run waits out; _rateLimit waits for its reset.
+	_serverErrors = []string{"server_error", "overloaded"}
+)
+
+const (
+	_rateLimit = "rate_limit"
+	// _resetFallback is the wait for a rate limit with no reset time in the future.
+	_resetFallback = 60 * time.Second
+	// _outageLine is the error of a run the servers kept failing after the last wait.
+	_outageLine = "Claude's servers kept failing; try again later."
 )
 
 // Worker runs every bot's events.
 type Worker struct {
 	store  *store.Store
 	engine engine.Config
+	waits  []time.Duration // before each run again after a server error
 	log    *slog.Logger
 
 	mu    sync.Mutex // guards bots and ctx
@@ -76,14 +88,16 @@ type bot struct {
 	subs    map[chan struct{}]struct{}
 }
 
-// New loads the bots. The store has already recovered runs a previous reefd left open.
-func New(ctx context.Context, st *store.Store, eng engine.Config, log *slog.Logger) (*Worker, error) {
+// New loads the bots. The store has already recovered runs a previous reefd left open. A run that
+// ends in a server error runs again after each of waits, then fails.
+func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
+	log *slog.Logger) (*Worker, error) {
 	bots, err := st.Bots(ctx)
 	if err != nil {
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, log: log, bots: make(map[int64]*bot, len(bots)),
+		store: st, engine: eng, waits: waits, log: log, bots: make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {
@@ -245,12 +259,10 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 			return err
 		}
 		if c.RunID == 0 {
-			select {
-			case <-ctx.Done():
+			if !b.idle(ctx, c.Next) {
 				return nil
-			case <-b.wake:
-				continue
 			}
+			continue
 		}
 		if err := wk.run(ctx, b, c); err != nil {
 			return err
@@ -258,8 +270,8 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 	}
 }
 
-// run does one claimed run and ends it in the store: committed with the reply, or failed with why
-// ('stopped' for Stop). When ctx (reefd, or the bot's deletion) is done and the owner didn't stop
+// run does one claimed run and ends it in the store: committed with the reply, failed with why
+// ('stopped' for Stop), or deferred (see end). When ctx (reefd, or the bot's deletion) is done and the owner didn't stop
 // the run, it writes nothing and leaves the run open. The error is a failed store write.
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
@@ -284,7 +296,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
-		err = wk.store.Fail(write, c.RunID, err.Error())
+		err = wk.end(write, c, err)
 	default:
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
 			store.Meta{CostUSD: res.CostUSD, Duration: res.Duration, Turns: res.Turns})
@@ -293,6 +305,32 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// end ends a run whose engine failed with runErr. A rate limit waits for its reset, and a server
+// error for the next of the worker's waits; either puts the events back to pending. Anything else,
+// and a server error with no wait left, fails the run.
+func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
+	reason := runErr.Error()
+	var apiErr *engine.APIError
+	if errors.As(runErr, &apiErr) {
+		now := time.Now()
+		switch {
+		case apiErr.Kind == _rateLimit:
+			until := apiErr.ResetsAt
+			if !until.After(now) {
+				until = now.Add(_resetFallback)
+			}
+			// A rate limit is not the run's fault, so the try it took is given back.
+			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason, Uncounted: true})
+		case slices.Contains(_serverErrors, apiErr.Kind) && c.Tries <= len(wk.waits):
+			return wk.store.Defer(ctx, c.RunID,
+				store.Wait{Until: now.Add(wk.waits[c.Tries-1]), Reason: reason})
+		case slices.Contains(_serverErrors, apiErr.Kind):
+			reason = _outageLine
+		}
+	}
+	return wk.store.Fail(ctx, c.RunID, reason)
 }
 
 // bot returns the bot with this id, or ErrNoBot.
@@ -356,6 +394,23 @@ func validZone(name string) bool {
 	}
 	_, err := time.LoadLocation(name)
 	return err == nil
+}
+
+// idle waits for a wake, for next when it is set, or for ctx. It is false when ctx is done.
+func (b *bot) idle(ctx context.Context, next time.Time) bool {
+	var due <-chan time.Time
+	if !next.IsZero() {
+		t := time.NewTimer(time.Until(next))
+		defer t.Stop()
+		due = t.C
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-b.wake:
+	case <-due:
+	}
+	return true
 }
 
 // started records the run in progress and tells watchers.

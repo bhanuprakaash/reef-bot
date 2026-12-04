@@ -113,6 +113,9 @@ type Message struct {
 	Status string `json:"status,omitempty"`
 	Error  string `json:"error,omitempty"`
 	At     int64  `json:"at"` // unix ms
+	// RetryAt is set on a pending owner message that waits to run again after a rate limit or a
+	// server error: unix ms when it is tried.
+	RetryAt int64 `json:"retryAt,omitempty"`
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, and the run in progress.

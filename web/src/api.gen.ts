@@ -142,6 +142,11 @@ export interface Message {
   status?: string;
   error?: string;
   at: number /* int64 */; // unix ms
+  /**
+   * RetryAt is set on a pending owner message that waits to run again after a rate limit or a
+   * server error: unix ms when it is tried.
+   */
+  retryAt?: number /* int64 */;
 }
 /**
  * Snapshot is the chat's whole state: the last 40 messages, oldest first, and the run in progress.

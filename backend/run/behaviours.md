@@ -32,7 +32,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.16` A stopped message never runs again, not even after a restart.
 - `chat.17` After Stop, no `claude` or engine process from that run is left.
 - `chat.18` Stop with an old run's id does nothing to the current run.
-- `chat.19` A run that ends in an API error fails like Stop, with the error shown, and isn't retried.
+- `chat.19` ~~A run that ends in an API error fails like Stop, with the error shown, and isn't retried.~~ Retired: replaced by `chat.23`, `chat.24`, `chat.25`.
 
 ## Recovery
 
@@ -42,6 +42,12 @@ its reason. Model judgement lives with the evals, not here.
 ## Composer
 
 - `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
+
+## Waiting
+
+- `chat.23` A rate-limited run waits until the reset, isn't counted as a try, and runs again.
+- `chat.24` A server error runs again after each wait, then fails with one line.
+- `chat.25` Any other API error fails like Stop, with the error shown, and isn't retried.
 
 ## Bots
 

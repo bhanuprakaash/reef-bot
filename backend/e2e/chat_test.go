@@ -453,7 +453,7 @@ func TestStop(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.19 an API error fails the run with the error shown, not retried", func(t *testing.T) {
+	t.Run("chat.25 any other API error fails the run with the error shown, not retried", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
@@ -541,8 +541,9 @@ type reefd struct {
 
 // start runs reefd on home with the fake's env and a token; reads the ready line; swaps the token
 // for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
-// of this reefd's own, so their command lines name it. Cleanup closes stdin and waits.
-func start(t *testing.T, home string, fake *fakeapi.Server) *reefd {
+// of this reefd's own, so their command lines name it. Cleanup closes stdin and waits. env is added
+// last, so it wins over the rest.
+func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reefd {
 	t.Helper()
 	bin := t.TempDir()
 	claude, _ := exec.LookPath("claude")
@@ -559,7 +560,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server) *reefd {
 		"TZ=Asia/Tokyo",
 		"REEF_TOKEN=" + token,
 		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
-	}, fake.Env()...)
+	}, append(fake.Env(), env...)...)
 	cmd.Stderr = testWriter{t}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
