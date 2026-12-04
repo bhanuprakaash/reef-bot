@@ -28,7 +28,7 @@ test("chat.28 while a run works only its status shows, then the whole reply once
   await send(page, "anything urgent?");
   await expect(owner(page, "anything urgent?")).toBeVisible();
 
-  await expect(bot(page, "Working…")).toBeVisible();
+  await expect(bot(page, "Checking your notes…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
   await answering(2);
   await expect(bot(page, "Let me look")).toBeHidden();

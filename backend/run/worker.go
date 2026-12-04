@@ -484,9 +484,23 @@ func (b *bot) update(runID int64, u engine.Update) {
 	b.notify()
 }
 
-// sentence is the status line for a tool call, written by our code ("Checking #eng…"). No tool has
-// one yet; each tool adds its sentence when it arrives.
-func sentence(string, json.RawMessage) string {
+// _sentences are the mock-up's status lines, word for word, by tool name without its server.
+var _sentences = map[string]string{
+	"read_memory":   "Checking your notes…",
+	"remember":      "Updating your notes…",
+	"edit_memory":   "Updating your notes…",
+	"read_progress": "Opening a saved draft…",
+	"save_progress": "Saving a draft…",
+	"drop_progress": "Removing a draft…",
+}
+
+// sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
+// one is "Working…".
+func sentence(tool string, _ json.RawMessage) string {
+	_, name, _ := strings.Cut(tool, ".")
+	if s, ok := _sentences[name]; ok {
+		return s
+	}
 	return "Working…"
 }
 

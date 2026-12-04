@@ -226,6 +226,37 @@ func TestMessage(t *testing.T) {
 		})
 	})
 
+	t.Run("chat.30 each memory and progress tool call shows its sentence", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct{ tool, input, want string }{
+			{"mcp__memory__read_memory", `{"file":"people.md"}`, "Checking your notes…"},
+			{"mcp__memory__remember", `{"file":"people.md","line":"Tomas leads infra"}`, "Updating your notes…"},
+			{"mcp__memory__edit_memory", `{"file":"people.md","old":"x","new":"y"}`, "Updating your notes…"},
+			{"mcp__progress__read_progress", `{"id":"p1"}`, "Opening a saved draft…"},
+			{"mcp__progress__save_progress", `{"about":"a draft","text":"Hi"}`, "Saving a draft…"},
+			{"mcp__progress__drop_progress", `{"id":"p1"}`, "Removing a draft…"},
+		} {
+			t.Run(c.tool, func(t *testing.T) {
+				t.Parallel()
+				fake := fakeapi.New(t)
+				release := make(chan struct{})
+				fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.tool, Input: c.input}},
+					fakeapi.Reply{Text: "Done.", Pause: release})
+				r := start(t, t.TempDir(), fake)
+				feed := r.watch(t)
+				r.send(t, "m1", "go")
+				answering(t, fake, 2)
+				if got := feed.until(t, "the status shows", func(s api.Snapshot) bool {
+					return s.Running != nil && s.Running.Status != ""
+				}).Running.Status; got != c.want {
+					t.Errorf("status %q, want %q", got, c.want)
+				}
+				close(release)
+				feed.until(t, "the run commits", committed(2))
+			})
+		}
+	})
+
 	t.Run("chat.9 the chat shows the run while it works and not after", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

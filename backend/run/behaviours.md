@@ -27,6 +27,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.13` History survives a `reefd` restart.
 - `chat.14` ~~A failed or stopped run's half-streamed text is gone after a reconnect.~~ Retired: no reply text streams any more; replaced by `chat.29`.
 - `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
+- `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 
 ## Stop
 

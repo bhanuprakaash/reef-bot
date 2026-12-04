@@ -186,8 +186,10 @@ users other than the owner.
 - **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
   `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
-  #eng"), after three soft dots in the bot's colour. Live only. Until a bot has tools, only the
-  dots show.
+  #eng"), after three soft dots in the bot's colour. Live only. Before the first tool call only the
+  dots show. Each tool's sentence is the mock-up's, word for word, and arrives with the tool
+  (memory and progress: "Checking your notes…", "Updating your notes…", "Opening a saved draft…",
+  "Saving a draft…", "Removing a draft…"); a tool without one shows "Working…".
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
