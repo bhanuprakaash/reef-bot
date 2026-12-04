@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// _cardColumns are the columns every card read selects, in scan order; the fourth is the source id
+// _cardColumns are the columns every card read selects, in scan order; the third is the source id
 // of the card's after_event, the owner message the chat shows it after.
-const _cardColumns = `c.id, c.bot_id, c.run_id, e.source_id, c.kind, c.key, c.channel, c.reply_to, c.text,
+const _cardColumns = `c.id, c.bot_id, e.source_id, c.kind, c.key, c.channel, c.reply_to, c.text,
 	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
 	c.created_at`
 
@@ -24,7 +24,6 @@ var ErrNoCard = errors.New("no such card")
 type Card struct {
 	ID        int64
 	Bot       int64
-	Run       int64 // the run that proposed it
 	After     string
 	Kind      string
 	Key       string
@@ -208,7 +207,7 @@ func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, 
 		var c Card
 		var input string
 		var at int64
-		err := rows.Scan(&c.ID, &c.Bot, &c.Run, &c.After, &c.Kind, &c.Key, &c.Channel, &c.ReplyTo, &c.Text,
+		err := rows.Scan(&c.ID, &c.Bot, &c.After, &c.Kind, &c.Key, &c.Channel, &c.ReplyTo, &c.Text,
 			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at)
 		if err != nil {
 			return nil, fmt.Errorf("scan card: %w", err)
