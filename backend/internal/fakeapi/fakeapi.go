@@ -43,6 +43,17 @@ type Reply struct {
 	// Status, when set, answers with this HTTP status and an Anthropic error body instead. Mind
 	// claude's retries: 400, 422, 5xx and 401 are retried and would find the queue empty; 403 is not.
 	Status int
+	// Header is added to a Status answer, e.g. retry-after on a 429.
+	Header map[string]string
+	// Tool, when set, answers with one tool_use block instead of text.
+	Tool *ToolUse
+}
+
+// ToolUse is a tool call the model makes.
+type ToolUse struct {
+	ID    string
+	Name  string
+	Input string // JSON
 }
 
 // Server is a running fake API.
@@ -154,6 +165,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case !queued:
 		s.unexpected(w, "%s %s: nothing queued", r.Method, r.RequestURI)
 	case reply.Status != 0:
+		for k, v := range reply.Header {
+			w.Header().Set(k, v)
+		}
 		writeError(w, reply.Status, fmt.Sprintf("scripted status %d", reply.Status))
 	default:
 		var req struct {
@@ -178,10 +192,19 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, mod
 		events = append(events, map[string]any{"type": "content_block_delta", "index": 0,
 			"delta": map[string]any{"type": "text_delta", "text": c}})
 	}
+	stop := "end_turn"
+	if reply.Tool != nil {
+		stop = "tool_use"
+		events = append(events[:1],
+			map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
+				"type": "tool_use", "id": reply.Tool.ID, "name": reply.Tool.Name, "input": map[string]any{}}},
+			map[string]any{"type": "content_block_delta", "index": 0,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": reply.Tool.Input}})
+	}
 	events = append(events,
 		map[string]any{"type": "content_block_stop", "index": 0},
 		map[string]any{"type": "message_delta",
-			"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+			"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
 			"usage": map[string]any{"output_tokens": 1}},
 		map[string]any{"type": "message_stop"},
 	)
@@ -269,10 +292,19 @@ func send(w http.ResponseWriter, event map[string]any) error {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
+	kind := "permission_error"
+	switch {
+	case status == http.StatusTooManyRequests:
+		kind = "rate_limit_error"
+	case status == 529:
+		kind = "overloaded_error"
+	case status >= 500:
+		kind = "api_error"
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"type":  "error",
-		"error": map[string]any{"type": "permission_error", "message": "fakeapi: " + msg},
+		"error": map[string]any{"type": kind, "message": "fakeapi: " + msg},
 	})
 }
