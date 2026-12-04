@@ -71,6 +71,11 @@ export function Chat({
                 ))}
             </Fragment>
           ))}
+          {cards
+            .filter((c) => !messages.some((m) => m.id === c.after))
+            .map((c) => (
+              <Card key={c.id} botId={botId} botName={botName} card={c} />
+            ))}
           {running && (
             <div data-from="bot" className="flex flex-col gap-3">
               <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">
