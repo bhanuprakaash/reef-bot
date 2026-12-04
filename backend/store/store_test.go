@@ -495,6 +495,34 @@ func TestChat_orderMidRun(t *testing.T) {
 	}
 }
 
+func TestBots_previewSameMillisecond(t *testing.T) {
+	t.Parallel()
+	s, _ := openBot(t)
+	ctx := t.Context()
+	b, err := s.CreateBot(ctx, NewBot{Name: "A", Model: "sonnet", Effort: "medium"}, "Hi, I'm A.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMessage(ctx, b.ID, "m1", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"events", "outbox"} {
+		if _, err := s.db.ExecContext(ctx, "UPDATE "+table+" SET created_at = 1000"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bots, err := s.Bots(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range bots {
+		if got.ID == b.ID && got.Preview != "hello" {
+			t.Errorf("Preview = %q, want %q", got.Preview, "hello")
+		}
+	}
+}
+
 func TestChat_notices(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)
