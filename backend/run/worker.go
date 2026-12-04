@@ -69,6 +69,8 @@ type Worker struct {
 	conn   *connections.Connections
 	log    *slog.Logger
 
+	firstRun sync.Mutex // one first run at a time: the second finds the name set, not the bot gone
+
 	mu    sync.Mutex // guards bots and ctx
 	bots  map[int64]*bot
 	ctx   context.Context // Run's, nil until it starts and again once it is done
@@ -240,6 +242,8 @@ func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error)
 	if strings.TrimSpace(owner) == "" {
 		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
 	}
+	wk.firstRun.Lock()
+	defer wk.firstRun.Unlock()
 	ids, err := wk.store.SeededBots(ctx)
 	if err != nil {
 		return store.Bot{}, err

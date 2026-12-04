@@ -91,3 +91,21 @@ func TestFirstRun_NameSet(t *testing.T) {
 	r.send(t, "m1", "hello")
 	feed.until(t, "the seeded bot answers", committed(2))
 }
+
+// TestFirstRun_Twice: two first runs at once, one is made and the other is a 409, never a 404.
+func TestFirstRun_Twice(t *testing.T) {
+	t.Parallel()
+	r := start(t, t.TempDir(), fakeapi.New(t))
+	statuses := make(chan int, 2)
+	for _, name := range []string{"Sam", "Kim"} {
+		go func() {
+			res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"`+name+`"}`)
+			statuses <- res.StatusCode
+		}()
+	}
+	got := []int{<-statuses, <-statuses}
+	slices.Sort(got)
+	if !slices.Equal(got, []int{http.StatusCreated, http.StatusConflict}) {
+		t.Fatalf("statuses %v, want one 201 and one 409", got)
+	}
+}
