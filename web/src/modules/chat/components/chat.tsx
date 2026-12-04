@@ -3,6 +3,7 @@ import { Wave } from "@/components/wave";
 import { Composer } from "@/modules/chat/components/composer";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
 const bubble =
   "whitespace-pre-wrap rounded-[20px] px-[18px] text-[15px] leading-[1.6] [overflow-wrap:anywhere]";
@@ -36,6 +37,11 @@ export function Chat({
                 <p className={`${bubble} bg-accent py-2.5 text-accent-ink`}>{m.text}</p>
                 {m.status === StatusFailed && (
                   <small className="px-2 text-xs text-danger">{m.error}</small>
+                )}
+                {m.retryAt && (
+                  <small className="px-2 text-xs text-muted">
+                    Waiting to try again at {time.format(m.retryAt)}.
+                  </small>
                 )}
               </div>
             ) : (

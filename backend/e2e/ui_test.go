@@ -31,6 +31,9 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Morning. Nothing urgent today.", Pause: release}}
 		}},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
+		{"chat.23", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}
+		}},
 		{"chat.15", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "This goes on and on", Pause: make(chan struct{})}}
 		}},
@@ -65,7 +68,9 @@ func TestUI(t *testing.T) {
 			}))
 			t.Cleanup(rel.Close)
 			fake := fakeapi.New(t)
-			r := start(t, t.TempDir(), fake)
+			// chat.23 needs a wait long enough to see.
+			env := map[string][]string{"chat.23": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
+			r := start(t, t.TempDir(), fake, env[f.id]...)
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}

@@ -87,3 +87,14 @@ test("chat.22 Enter sends, Shift+Enter adds a line, Send needs text, Stop while 
   await expect(bot(page, "Got both lines.")).toBeVisible();
   await expect(stop).toBeHidden();
 });
+
+test("chat.23 a waiting message says when it is tried again, then the reply comes", async ({
+  page,
+}) => {
+  await open(page);
+  await send(page, "hello");
+  const waiting = owner(page, "hello").getByText(/^Waiting to try again at /);
+  await expect(waiting).toBeVisible();
+  await expect(bot(page, "Back.")).toBeVisible();
+  await expect(waiting).toBeHidden();
+});
