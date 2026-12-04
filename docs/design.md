@@ -93,6 +93,19 @@ users other than the owner.
     transaction each. A table arrives with the slice that needs it.
 - **Files:** memory, `progress/`, skills, job logs and worktrees. The bot reads and writes memory
   through its tools; a skill is a folder.
+- **Memory is markdown files in two folders:** `~/.reef/memory/` holds `me.md` and `people.md`,
+  shared by every bot; `~/.reef/bots/<id>/memory/` holds the bot's `loops.md`, `done.md` and
+  `progress/`. Each file's first line says what it is. Why: the mock-up's layout and its tested tool
+  texts (`remember`, `edit_memory`, `read_memory`, `save_progress`, `read_progress`, `drop_progress`),
+  word for word.
+  - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
+    only writer (it locks the home), so the mock-up's `.lock` file and dead-writer takeover add nothing.
+  - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
+    `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
+    two tools; `save_progress` without an `id` still makes a new item.
+  - **`me.md` is written like any file until cards exist** (slice 4 adds the owner's approval). Safe
+    until then: no outside content reaches a bot. The tool descriptions leave out the mock-up's
+    sentence about proposing `me.md` changes until then, a gap `TestPrompt` lists.
 
 ## Backend and UI
 
