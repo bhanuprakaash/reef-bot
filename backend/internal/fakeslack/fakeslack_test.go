@@ -82,6 +82,33 @@ func TestServer(t *testing.T) {
 	})
 }
 
+func TestNewIn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := fakeslack.NewIn(t, dir, fakeslack.Config{Slack: fakeslack.Slack{
+		Users:    map[string]string{"U": "Una"},
+		Channels: map[string]fakeslack.Channel{"C_ONE": {Name: "one"}},
+	}})
+
+	data, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+	if err != nil || !strings.Contains(string(data), `"plugin:slack:slack"`) || !strings.Contains(string(data), s.URL()) {
+		t.Fatalf("%s, %v", data, err)
+	}
+	if err := s.Arrive("C_NONE", fakeslack.Message{}); err == nil {
+		t.Error("a message arrived in a channel the fake doesn't have")
+	}
+	if err := s.Arrive("C_ONE", fakeslack.Message{TS: "2026-12-01T09:12", User: "U", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	got := call(t, s, "slack_read_channel", `{"channel":"one"}`)
+	if !strings.Contains(got, `"from":"Una"`) || !strings.Contains(got, `"text":"hello"`) {
+		t.Errorf("read %q", got)
+	}
+	if calls := s.Calls(); len(calls) != 1 || calls[0].Output != got {
+		t.Errorf("calls %+v, want one that returned %q", calls, got)
+	}
+}
+
 // call makes one tools/call over HTTP and returns the first text block.
 func call(t *testing.T, s *fakeslack.Server, tool, args string) string {
 	t.Helper()

@@ -9,7 +9,9 @@
 //
 // New registers the server in the fake API's CLAUDE_CONFIG_DIR/.claude.json as
 // mcpServers["plugin:slack:slack"], the name Claude Code gives the real connector, so product code
-// finds it as it would the real one. An existing .claude.json is kept and merged into.
+// finds it as it would the real one. An existing .claude.json is kept and merged into. NewIn does
+// the same in any CLAUDE_CONFIG_DIR, for a test that runs the owner's own claude with no fake API.
+// Arrive adds a message while a test runs, as one that came in from someone else.
 //
 // Tools are named as the real connector's (slack_ prefix) and shaped as the mock-up's fake Slack
 // (reef-bot-mock src/tools.ts `slackServer`, `paged`, `show`; fixtures/slack.json): slack_read_channel
@@ -96,8 +98,9 @@ type Config struct {
 
 // Call is one tool call the fake received.
 type Call struct {
-	Tool  string          // as listed: "slack_read_channel"
-	Input json.RawMessage // the call's arguments
+	Tool   string          // as listed: "slack_read_channel"
+	Input  json.RawMessage // the call's arguments
+	Output string          // the text it returned
 }
 
 // Server is a running fake Slack.
@@ -161,13 +164,19 @@ func Load(data []byte, now time.Time) (Slack, error) {
 // config dir. Call it before starting reefd.
 func New(t testing.TB, api *fakeapi.Server, cfg Config) *Server {
 	t.Helper()
+	return NewIn(t, api.ConfigDir(), cfg)
+}
+
+// NewIn is New for a CLAUDE_CONFIG_DIR of the test's own; dir must exist.
+func NewIn(t testing.TB, dir string, cfg Config) *Server {
+	t.Helper()
 	s := &Server{slack: cfg.Slack, needsAuth: cfg.NeedsAuth}
 	if len(s.slack.Channels) == 0 {
 		s.slack = Default(t)
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
-	if err := register(api.ConfigDir(), s.URL()); err != nil {
+	if err := register(dir, s.URL()); err != nil {
 		t.Fatalf("fakeslack: %v", err)
 	}
 	return s
@@ -181,6 +190,19 @@ func (s *Server) Calls() []Call {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls)
+}
+
+// Arrive adds m to a channel the fake already has, as a message that came in while the test runs.
+func (s *Server) Arrive(channel string, m Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.slack.Channels[channel]
+	if !ok {
+		return fmt.Errorf("no channel %q", channel)
+	}
+	c.Messages = append(slices.Clone(c.Messages), m)
+	s.slack.Channels[channel] = c
+	return nil
 }
 
 // register adds the server to dir/.claude.json, keeping what is there.
@@ -297,10 +319,17 @@ type found struct {
 	shown
 }
 
-func (s *Server) call(tool string, args json.RawMessage) map[string]any {
+func (s *Server) call(tool string, args json.RawMessage) (result map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, Call{Tool: tool, Input: slices.Clone(args)})
+	n := len(s.calls) - 1
+	defer func() {
+		blocks, _ := result["content"].([]map[string]string)
+		for _, b := range blocks {
+			s.calls[n].Output += b["text"]
+		}
+	}()
 	var in struct {
 		Channel   string  `json:"channel"`
 		Since     string  `json:"since"`
