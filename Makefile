@@ -80,7 +80,7 @@ dev: $(ENGINE)
 	echo "Open http://localhost:5173/?token=$$token"; \
 	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
 
-# Real model, the owner's claude, real tokens: the mock-up's scenarios that need no Slack, 3 runs
+# Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
 # each on temp homes (backend/e2e/eval_test.go).
 eval: $(ENGINE)
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run TestEval ./e2e
