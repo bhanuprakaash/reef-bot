@@ -123,8 +123,11 @@ type Event struct {
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
 // event.
 type Claim struct {
-	RunID  int64
-	Events []Event // oldest first, never empty
+	RunID int64
+	Bot   int64
+	// Started is when the run started.
+	Started time.Time
+	Events  []Event // oldest first, never empty
 	// Timer is the fire a timer run works, nil for a run over messages.
 	Timer *Fire
 	// Waits is the most server-error waits any of the events has had.
@@ -740,7 +743,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		if err != nil {
 			return fmt.Errorf("count waits: %w", err)
 		}
-		c.RunID = runID
+		c.RunID, c.Bot, c.Started = runID, botID, time.UnixMilli(now)
 		return nil
 	})
 	return c, err
@@ -777,11 +780,16 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 	})
 }
 
-// CommitTimer ends a timer run: its outbox row and the run's end in one transaction. A nil said is a
-// run with nothing to tell the owner, which leaves no row.
-func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, said *Said, m Meta) error {
+// CommitTimer ends a timer run: its outbox row, what it wrote (its bookmarks and its ledger) and the
+// run's end in one transaction. A nil said is a run with nothing to tell the owner, which leaves no
+// row.
+func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, said *Said, w Wrote,
+	m Meta) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
+			return err
+		}
+		if err := w.write(ctx, tx, runID); err != nil {
 			return err
 		}
 		if said == nil {

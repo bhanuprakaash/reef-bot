@@ -218,6 +218,10 @@ func NewIn(t testing.TB, dir string, cfg Config) *Server {
 // URL is the MCP endpoint.
 func (s *Server) URL() string { return s.srv.URL + "/mcp" }
 
+// Stop takes the connector down: it refuses connections from now on, as one whose server is gone,
+// which claude reports as not connected.
+func (s *Server) Stop() { s.srv.Close() }
+
 // SignIn is the owner signing in again in Claude Code: the connector accepts calls, and claude
 // forgets that it was rejected, in its needs-auth cache and in its saved OAuth state.
 func (s *Server) SignIn(t testing.TB) {

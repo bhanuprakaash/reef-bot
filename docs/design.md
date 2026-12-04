@@ -505,19 +505,24 @@ Brief correctness, changed where Reef keeps every bot in one database.
   gap.
 - **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
   once") and Cancel: the owner's own action, no card. Coding jobs stays "Coming soon".
-- **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`.
+- **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
+  (migration 013).
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
   source's time to read from: that routine's bookmark, or 24 hours before the run's start when it has
   none. A source read with no failed call moves that routine's bookmark to the run's start, in the
   transaction that commits the brief. Other routines' bookmarks don't move. A follow-up's reads
   never move one; a failed, stopped or killed run moves none. A first run's source that failed or
-  wasn't read keeps the window `<bookmarks>` showed. Deleting a routine deletes its bookmarks. Why
+  wasn't read keeps the window `<bookmarks>` showed. Deleting a routine deletes its bookmarks (the
+  table cascades from `timers`, so every way a routine goes takes them). Why
   per routine: the mock-up had one bot with one routine in its own `bot.db`, so per source was per
   routine there; in Reef's one database, a shared bookmark lets one routine's clean read (an hourly
   watch of #releases) move past messages another routine never read (the morning brief's #eng).
   Replaces "per source" (2026-12-04).
 - **Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`.**
-  `slack_search_channels` alone reads no messages.
+  `slack_search_channels` alone reads no messages. A run's reads are decided from what the engine
+  reports: the connector's `PostToolUse` and `PostToolUseFailure` hooks (a result, a failure with its
+  error text) and the init message's server statuses. A known answer is a read, not a failure. Why
+  hooks: reefd has no Slack token, and a tool result passes through the engine anyway.
 - **A failed read keeps the bookmark and says so.** A source is failed when its server didn't
   connect, or any of its tools errored with something other than a known answer, matched at the
   start, `execution_failed: ` allowed (`channel_not_found`, `not_in_channel`, `thread_not_found`).
@@ -530,11 +535,15 @@ Brief correctness, changed where Reef keeps every bot in one database.
   than I read this time; the next brief picks up the rest.". Paging to the end moves the bookmark
   and adds no line. A source both failed and half read gets only the failed line; a follow-up gets
   neither. The real connector pages by count with a cursor sentence, not `has_more` (#51).
-- **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`.
+- **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`
+  (migration 014).
   It is what briefs reported and what is still open. `notify_owner`'s items are written at commit;
   `resolve_item` closes an open one at commit. A failed run writes none. An item reported again
   keeps its first-reported date. A timer run's `<ledger>` lists its bot's open items only, with the
-  asked date from the id's ts, else the first-reported date, labelled so. Item ids are
+  asked date from the id's ts, else the first-reported date, labelled so. The ts is the connector's
+  Message TS (seconds, then micros) or an ISO time like the tool's example (`2026-11-25T11:05`, UTC);
+  `resolve_item` is on the `owner` server beside `notify_owner`, and refuses an id that wasn't open when
+  the run started. Item ids are
   `slack:<channel id>:<Message TS>`: the real connector gives every message its ts (#51). Why per
   bot: one bot's open items must never reach another bot's runs, and a bot's routines share what it
   already reported. Replaces the mock-up's ledger in one bot's `bot.db`.

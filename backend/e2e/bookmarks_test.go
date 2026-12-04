@@ -1,0 +1,479 @@
+package e2e
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
+)
+
+const (
+	_failedLine = "Couldn't read Slack this time, so this doesn't cover it; the next brief will."
+	_halfLine   = "Slack had more than I read this time; the next brief picks up the rest."
+	_marksOpen  = "\n<bookmarks>\nRead each source from its time; what came before was covered by an " +
+		"earlier run:\n"
+	_marksClose = "\n</bookmarks>"
+	// _markLine and _otherLine are the lines <bookmarks> gives for _mark and _other, in Tokyo.
+	_markLine  = "- slack: since 2026-12-03T23:30Z (Fri, Dec 4, 2026, 08:30 GMT+9 (Asia/Tokyo))"
+	_otherLine = "- slack: since 2026-12-02T03:15Z (Wed, Dec 2, 2026, 12:15 GMT+9 (Asia/Tokyo))"
+	_day       = 24 * time.Hour
+)
+
+var (
+	_mark  = time.Date(2026, 12, 3, 23, 30, 0, 0, time.UTC)
+	_other = time.Date(2026, 12, 2, 3, 15, 0, 0, time.UTC)
+)
+
+// diary is a shelf whose routine runs a test counts, to run one and wait for it to end.
+type diary struct {
+	*shelf
+	ended  int // runs that ended
+	briefs int // briefs the chat shows
+	calls  int // tool calls scripted so far
+}
+
+func newDiary(t *testing.T) *diary { return &diary{shelf: newShelf(t, fakeslack.Config{})} }
+
+// slack is a model call of a Slack tool (its name without slack_).
+func (d *diary) slack(tool, input string) fakeapi.ToolUse {
+	d.calls++
+	return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_s%d", d.calls), Name: "mcp__slack__slack_" + tool, Input: input}
+}
+
+// owner is a model call of notify_owner.
+func (d *diary) owner(text, items string) fakeapi.ToolUse {
+	d.calls++
+	return notify(fmt.Sprintf("toolu_o%d", d.calls), text, items)
+}
+
+// script queues a timer run that makes each call, then ends with a reply no one sees.
+func (d *diary) script(calls ...fakeapi.ToolUse) {
+	for _, c := range calls {
+		d.fake.Queue(fakeapi.Reply{Tool: &c})
+	}
+	d.quiet()
+}
+
+// run runs the routine now, waits for the run to end and returns the first message the model got.
+func (d *diary) run(t *testing.T, id int64) string {
+	t.Helper()
+	calls := len(d.fake.Requests())
+	d.r.runNow(t, id)
+	d.ended++
+	timerRunsEnded(t, d.home, d.ended)
+	return userTexts(t, d.fake.Requests()[calls])[0]
+}
+
+// timerRunsEnded waits until n timer runs have ended.
+func timerRunsEnded(t *testing.T, home string, n int) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		got := number(t, home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NOT NULL")
+		if got == int64(n) {
+			return
+		}
+		if got > int64(n) || time.Now().After(end) {
+			t.Fatalf("%d timer runs have ended, want %d", got, n)
+		}
+	}
+}
+
+// brief is the brief the last run left: the chat shows one more than before.
+func (d *diary) brief(t *testing.T) api.Message {
+	t.Helper()
+	d.briefs++
+	got := briefs(d.r.watch(t).until(t, "the brief shows", hasBriefs(d.briefs)))
+	return got[d.briefs-1]
+}
+
+func (d *diary) noBrief(t *testing.T) {
+	t.Helper()
+	if got := number(t, d.home, "SELECT count(*) FROM outbox WHERE label != ''"); got != int64(d.briefs) {
+		t.Errorf("%d briefs, want the %d there were: nothing to tell", got, d.briefs)
+	}
+}
+
+func wantLines(t *testing.T, m api.Message, text string, lines ...string) {
+	t.Helper()
+	if m.Text != text || m.Brief == nil || !slices.Equal(m.Brief.Lines, lines) {
+		t.Errorf("brief %+v, want the text %q under the lines %q", m, text, lines)
+	}
+}
+
+func number(t *testing.T, home, query string, args ...any) int64 {
+	t.Helper()
+	var n int64
+	if err := openDB(t, home).QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func setMark(t *testing.T, home string, timer int64, at time.Time) {
+	t.Helper()
+	_, err := openDB(t, home).Exec(`INSERT OR REPLACE INTO bookmarks (timer_id, source, since, updated_at)
+		VALUES (?, 'slack', ?, ?)`, timer, at.UnixMilli(), at.UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// markOf is the routine's slack bookmark in unix ms, 0 when it has none.
+func markOf(t *testing.T, home string, timer int64) int64 {
+	t.Helper()
+	return number(t, home, "SELECT COALESCE(max(since), 0) FROM bookmarks WHERE timer_id = ?", timer)
+}
+
+// lastStart is when the latest timer run started, in unix ms.
+func lastStart(t *testing.T, home string) int64 {
+	t.Helper()
+	return number(t, home, "SELECT max(started_at) FROM runs WHERE kind = 'timer'")
+}
+
+// lastStartOf is when the latest run of the timer started, in unix ms.
+func lastStartOf(t *testing.T, home string, timer int64) int64 {
+	t.Helper()
+	return number(t, home, `SELECT max(r.started_at) FROM runs r JOIN events e ON e.run_id = r.id
+		WHERE e.source = 'timer' AND e.source_id LIKE ?`, strconv.FormatInt(timer, 10)+":%")
+}
+
+// markLine is the line <bookmarks> gives for a bookmark at ms, in Tokyo.
+func markLine(ms int64) string {
+	at := time.UnixMilli(ms)
+	return "- slack: since " + at.UTC().Format("2006-01-02T15:04") + "Z (" +
+		at.In(tokyo()).Format("Mon, Jan 2, 2006, 15:04") + " GMT+9 (Asia/Tokyo))"
+}
+
+// wantMarks wants the first message's <bookmarks> block to hold just this line.
+func wantMarks(t *testing.T, text, line string) {
+	t.Helper()
+	_, rest, ok := strings.Cut(text, _marksOpen)
+	got, _, _ := strings.Cut(rest, _marksClose)
+	if !ok || got != line {
+		t.Errorf("the first message has bookmarks %q, want %q in %q", got, line, text)
+	}
+}
+
+func TestBookmarks(t *testing.T) {
+	t.Parallel()
+	d := newDiary(t)
+	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	releases := d.r.newRoutine(t, api.NewRoutine{Name: "Releases", Schedule: "weekdays 10:00", Prompt: "Watch #releases."})
+	scout := d.r.create(t, "Scout")
+	scouting := d.r.as(scout).newRoutine(t, api.NewRoutine{Name: "Scouting", Schedule: "weekdays 11:00", Prompt: "Look around."})
+	var window string
+
+	t.Run("briefs.8 a routine with no bookmark reads from 24 hours before the run's start", func(t *testing.T) {
+		d.quiet()
+		text := d.run(t, standup.ID)
+		window = markLine(lastStart(t, d.home) - _day.Milliseconds())
+		wantMarks(t, text, window)
+		if strings.Index(text, "<bookmarks>") > strings.Index(text, "</known>") {
+			t.Errorf("<bookmarks> is not in <known>: %q", text)
+		}
+	})
+
+	t.Run("briefs.13 a source not read on a first run keeps the window <bookmarks> showed", func(t *testing.T) {
+		if got, want := markOf(t, d.home, standup.ID), lastStart(t, d.home)-_day.Milliseconds(); got != want {
+			t.Errorf("bookmark %d, want the first run's start minus 24 hours, %d", got, want)
+		}
+		d.quiet()
+		wantMarks(t, d.run(t, standup.ID), window)
+	})
+
+	t.Run("briefs.8 a late run reads from the routine's bookmark, the last brief", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, _mark)
+		d.quiet()
+		wantMarks(t, d.run(t, standup.ID), _markLine)
+	})
+
+	t.Run("briefs.9 a source read moves that routine's bookmark to the run's start, and no other routine's", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, _mark)
+		setMark(t, d.home, releases.ID, _other)
+		setMark(t, d.home, scouting.ID, _other)
+		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
+		d.run(t, standup.ID)
+
+		if got, want := markOf(t, d.home, standup.ID), lastStart(t, d.home); got != want {
+			t.Errorf("Standup's bookmark %d, want the run's start %d", got, want)
+		}
+		for name, id := range map[string]int64{"Releases": releases.ID, "Scouting, in another bot": scouting.ID} {
+			if got := markOf(t, d.home, id); got != _other.UnixMilli() {
+				t.Errorf("%s's bookmark moved to %d, want %d", name, got, _other.UnixMilli())
+			}
+		}
+	})
+
+	t.Run("briefs.22 two routines reading one source keep their own bookmarks", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, _mark)
+		setMark(t, d.home, releases.ID, _other)
+		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
+		d.run(t, standup.ID)
+		d.quiet()
+		wantMarks(t, d.run(t, releases.ID), _otherLine)
+		if got, want := markOf(t, d.home, standup.ID), lastStartOf(t, d.home, standup.ID); got != want {
+			t.Errorf("Standup's bookmark %d, want the start of its own run, %d", got, want)
+		}
+	})
+
+	t.Run("briefs.21 deleting a routine deletes its bookmarks, and deleting a bot its routines'", func(t *testing.T) {
+		count := func(timer int64) int64 {
+			return number(t, d.home, "SELECT count(*) FROM bookmarks WHERE timer_id = ?", timer)
+		}
+		setMark(t, d.home, standup.ID, _mark)
+		setMark(t, d.home, scouting.ID, _mark)
+		if res := d.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", standup.ID), ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete routine: %d", res.StatusCode)
+		}
+		if got, kept := count(standup.ID), count(releases.ID); got != 0 || kept != 1 {
+			t.Errorf("bookmarks left: Standup's %d, Releases' %d, want 0 and 1", got, kept)
+		}
+		res := request(t, d.r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", d.r.url, scout), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete bot: %d", res.StatusCode)
+		}
+		if got := count(scouting.ID); got != 0 {
+			t.Errorf("%d bookmarks of the deleted bot's routine left, want 0", got)
+		}
+	})
+}
+
+func TestBookmarkReads(t *testing.T) {
+	t.Parallel()
+	seed := fakeslack.Default(t)
+	d := &diary{shelf: newShelf(t, fakeslack.Config{Slack: seed})}
+	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	thread := fmt.Sprintf(`{"channel_id":"eng","message_ts":%q}`, seed.Channels["C_ENG"].TS(1))
+
+	for _, c := range []struct {
+		name  string
+		tool  string
+		input string
+		moved bool
+	}{
+		{"slack_read_channel moves the bookmark", "read_channel", `{"channel_id":"eng"}`, true},
+		{"slack_read_thread moves the bookmark", "read_thread", thread, true},
+		{"slack_search_public moves the bookmark", "search_public", `{"query":"retry"}`, true},
+		{"slack_search_channels alone leaves the bookmark", "search_channels", `{"query":"eng"}`, false},
+		{"no call leaves the bookmark", "", "", false},
+	} {
+		t.Run("briefs.10 "+c.name, func(t *testing.T) {
+			setMark(t, d.home, standup.ID, _mark)
+			if c.tool == "" {
+				d.quiet()
+			} else {
+				d.script(d.slack(c.tool, c.input))
+			}
+			d.run(t, standup.ID)
+			want := _mark.UnixMilli()
+			if c.moved {
+				want = lastStart(t, d.home)
+			}
+			if got := markOf(t, d.home, standup.ID); got != want {
+				t.Errorf("bookmark %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestFollowupReads(t *testing.T) {
+	t.Parallel()
+	d := newDiary(t)
+	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	setMark(t, d.home, standup.ID, _mark)
+
+	// A follow-up fires on a start, as one that came due while the Mac slept does.
+	followup := func(name string) string {
+		calls := len(d.fake.Requests())
+		d.r.quit(t)
+		addFollowup(t, d.home, d.r.bot, name, "Check Slack again.", time.Now().Add(-time.Minute))
+		d.r = start(d.t, d.home, d.fake)
+		d.ended++
+		timerRunsEnded(t, d.home, d.ended)
+		return userTexts(t, d.fake.Requests()[calls])[0]
+	}
+
+	t.Run("briefs.11 a follow-up's reads never move a bookmark, and it is given none", func(t *testing.T) {
+		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
+		text := followup("again")
+		if got := markOf(t, d.home, standup.ID); got != _mark.UnixMilli() {
+			t.Errorf("bookmark moved to %d, want %d", got, _mark.UnixMilli())
+		}
+		if strings.Contains(text, "<bookmarks>") {
+			t.Errorf("a follow-up's first message has bookmarks: %q", text)
+		}
+		if n := number(t, d.home, "SELECT count(*) FROM bookmarks"); n != 1 {
+			t.Errorf("%d bookmarks, want only the routine's", n)
+		}
+	})
+
+	t.Run("briefs.16 a follow-up gets neither the failed nor the half-read line", func(t *testing.T) {
+		d.script(
+			d.slack("read_channel", `{"channel_id":"eng","limit":1}`),
+			d.slack("read_channel", `{"channel_id":"eng","oldest":"x"}`))
+		followup("once more")
+		d.noBrief(t)
+	})
+}
+
+func TestUnfinishedRuns(t *testing.T) {
+	t.Parallel()
+	items := `[{"id":"slack:C_ENG:2026-11-25T11:05","summary":"review the retry-loop PR","status":"open"}]`
+	for _, how := range []string{"failed", "stopped", "killed"} {
+		t.Run("briefs.12 a "+how+" run moves no bookmark and writes no ledger", func(t *testing.T) {
+			t.Parallel()
+			d := newDiary(t)
+			standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+			setMark(t, d.home, standup.ID, _mark)
+			feed := d.r.watch(t)
+			feed.until(t, "the first snapshot", first)
+			o, r := d.owner("Review waits.", items), d.slack("read_channel", `{"channel_id":"eng"}`)
+			d.fake.Queue(fakeapi.Reply{Tool: &o}, fakeapi.Reply{Tool: &r})
+			if how == "failed" {
+				d.fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+			} else {
+				d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+			}
+			d.r.runNow(t, standup.ID)
+			switch how {
+			case "failed":
+				timerRunsEnded(t, d.home, 1)
+			case "stopped":
+				answering(t, d.fake, 3)
+				d.r.stop(t, feed.until(t, "the run shows", running).Running.RunID)
+				timerRunsEnded(t, d.home, 1)
+			case "killed":
+				answering(t, d.fake, 3)
+				d.r.kill(t)
+			}
+
+			if got := markOf(t, d.home, standup.ID); got != _mark.UnixMilli() {
+				t.Errorf("bookmark %d, want it unmoved at %d", got, _mark.UnixMilli())
+			}
+			if n := number(t, d.home, "SELECT count(*) FROM ledger"); n != 0 {
+				t.Errorf("%d ledger items, want none", n)
+			}
+		})
+	}
+}
+
+func TestFailedReads(t *testing.T) {
+	t.Parallel()
+	seed := fakeslack.Default(t)
+	fake := fakeapi.New(t)
+	slack := fakeslack.New(t, fake, fakeslack.Config{Slack: seed})
+	d := &diary{shelf: newShelfOn(t, fake)}
+	d.r.connections(t, http.MethodGet) // probed, as a bot that has been running is: a later outage is a surprise
+	pages := len(seed.Channels["C_ENG"].Messages) - 1
+	bad := `{"channel_id":"eng","oldest":"x"}`
+	var made int
+	// fresh is a routine of its own, so each case starts from the same place.
+	fresh := func(t *testing.T, bookmark bool) api.Timer {
+		made++
+		r := d.r.newRoutine(t, api.NewRoutine{Name: fmt.Sprintf("Routine %d", made), Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		if bookmark {
+			setMark(t, d.home, r.ID, _mark)
+		}
+		return r
+	}
+	// unfailed wants the run done, not retried, with its bookmark where want says.
+	done := func(t *testing.T, r api.Timer, want int64) {
+		t.Helper()
+		if got := markOf(t, d.home, r.ID); got != want {
+			t.Errorf("bookmark %d, want %d", got, want)
+		}
+		if open := number(t, d.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); open != 0 {
+			t.Errorf("%d timer events waiting to run, want 0: the fire is done", open)
+		}
+		if runs := number(t, d.home, "SELECT count(*) FROM runs WHERE kind = 'timer'"); runs != int64(d.ended) {
+			t.Errorf("%d timer runs, want %d: nothing is retried", runs, d.ended)
+		}
+	}
+
+	t.Run("briefs.14 a tool error that isn't a known answer fails the source: the bookmark stays and the brief starts with the line", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", bad), d.owner("Two PRs wait.", `[]`))
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "Two PRs wait.", _failedLine)
+		done(t, r, _mark.UnixMilli())
+	})
+
+	t.Run("briefs.14 a failed read with nothing to tell leaves the line alone", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", bad))
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "", _failedLine)
+		done(t, r, _mark.UnixMilli())
+	})
+
+	t.Run("briefs.14 one failed call keeps the bookmark even when a retry worked", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", bad), d.slack("read_channel", `{"channel_id":"eng"}`))
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "", _failedLine)
+		done(t, r, _mark.UnixMilli())
+	})
+
+	for _, c := range []struct{ name, tool, input string }{
+		{"channel_not_found", "read_channel", `{"channel_id":"nowhere"}`},
+		{"not_in_channel", "read_channel", `{"channel_id":"leads"}`},
+		{"thread_not_found", "read_thread", `{"channel_id":"eng","message_ts":"1.000100"}`},
+	} {
+		t.Run("briefs.14 "+c.name+" is a known answer: the source isn't failed and its bookmark moves", func(t *testing.T) {
+			r := fresh(t, true)
+			d.script(d.slack(c.tool, c.input))
+			d.run(t, r.ID)
+			d.noBrief(t)
+			done(t, r, lastStart(t, d.home))
+		})
+	}
+
+	t.Run("briefs.13 a source that failed on a first run keeps the window <bookmarks> showed", func(t *testing.T) {
+		r := fresh(t, false)
+		d.script(d.slack("read_channel", bad))
+		d.run(t, r.ID)
+		d.brief(t)
+		done(t, r, lastStart(t, d.home)-_day.Milliseconds())
+	})
+
+	t.Run("briefs.15 a read with a next page the run never follows is half read: the bookmark stays and the brief starts with the line", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), d.owner("Standup is short.", `[]`))
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "Standup is short.", _halfLine)
+		done(t, r, _mark.UnixMilli())
+	})
+
+	t.Run("briefs.15 paging to the end moves the bookmark and adds no line", func(t *testing.T) {
+		r := fresh(t, true)
+		page := fmt.Sprintf(`{"channel_id":"eng","limit":%d`, pages)
+		d.script(d.slack("read_channel", page+`}`), d.slack("read_channel", page+fmt.Sprintf(`,"cursor":"%d"}`, pages)))
+		d.run(t, r.ID)
+		d.noBrief(t)
+		done(t, r, lastStart(t, d.home))
+	})
+
+	t.Run("briefs.16 a source both failed and half read gets only the failed line", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), d.slack("read_channel", bad))
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "", _failedLine)
+		done(t, r, _mark.UnixMilli())
+	})
+
+	t.Run("briefs.14 a server that didn't connect fails the source: the line goes alone and the bookmark stays", func(t *testing.T) {
+		r := fresh(t, true)
+		slack.Stop()
+		d.quiet()
+		d.run(t, r.ID)
+		wantLines(t, d.brief(t), "", _failedLine)
+		done(t, r, _mark.UnixMilli())
+	})
+}

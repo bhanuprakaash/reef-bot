@@ -25,20 +25,25 @@ const (
 // _late is how long after its slot a routine may fire before its brief says so.
 const _late = 5 * time.Minute
 
-// Item is a thing a brief's text reports, as the model gave it.
-type Item struct {
-	ID      string `json:"id"`
-	Summary string `json:"summary"`
-	Status  string `json:"status"` // "open" or "resolved"
-}
-
 // Staged is what one timer run has told notify_owner so far. It reaches the owner when the run
 // ends, so a run that fails or is retried never half-delivers. It is used on one goroutine, the
 // one that runs the engine.
 type Staged struct {
 	texts []string
-	// Items are each call's items, for the ledger.
-	Items []Item
+	// Items are each call's items, for the ledger, and Resolved the ids resolve_item closed.
+	Items    []store.Item
+	Resolved []string
+	// open are the ids that were open when the run started: the only ones resolve_item closes.
+	open []string
+}
+
+// NewStaged is a run's staged tool calls; open are its bot's open ledger items.
+func NewStaged(open []store.Reported) *Staged {
+	s := &Staged{}
+	for _, r := range open {
+		s.open = append(s.open, r.ID)
+	}
+	return s
 }
 
 // Servers is the tools of a timer run: the mock-up's `notify_owner`, its description word for word
@@ -64,27 +69,57 @@ func Servers(owner string) []protocol.Server {
 			`while it still needs the owner or someone is still waiting, resolved once it's done or ` +
 			`answered. Empty if the text reports no such thing."}},"required":["text","items"],` +
 			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}, {
+		Name: "resolve_item",
+		Description: "Mark an open item in <ledger> resolved when you found it's done or answered, " +
+			"so no brief reports it again. Needs no message to the owner.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
+			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
+			`result or <ledger>, e.g. slack:C_ENG:2026-11-25T11:05 or gmail:t_lena"}},` +
+			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 }
 
 // Sentence is the status line for a call of an owner tool ("owner.notify_owner"), the mock-up's
 // words; ok is false for any other tool.
 func Sentence(tool string) (line string, ok bool) {
-	return "Writing to you…", tool == Server+".notify_owner"
+	switch tool {
+	case Server + ".notify_owner":
+		return "Writing to you…", true
+	case Server + ".resolve_item":
+		return "Closing an item…", true
+	}
+	return "", false
 }
 
-// Call answers the model's call of notify_owner: it stages the text and the items.
+// Call answers the model's call of an owner tool: notify_owner stages the text and the items,
+// resolve_item stages the close of an open item.
 func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallToolResult {
+	if p.Tool == "resolve_item" {
+		var in struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		if !slices.Contains(s.open, in.ID) {
+			return answer("no open item "+in.ID+": use an id from <ledger>", true)
+		}
+		s.Resolved = append(s.Resolved, in.ID)
+		return answer(in.ID+" is marked resolved when this run ends.", false)
+	}
 	var in struct {
-		Text  string `json:"text"`
-		Items []Item `json:"items"`
+		Text  string       `json:"text"`
+		Items []store.Item `json:"items"`
 	}
 	_ = json.Unmarshal(p.Input, &in)
 	s.texts = append(s.texts, strings.TrimSpace(in.Text))
 	s.Items = append(s.Items, in.Items...)
-	return protocol.CallToolResult{Content: []protocol.TextContent{{
-		Type: "text", Text: "queued for " + owner + ": it reaches them when this run ends.",
-	}}}
+	return answer("queued for "+owner+": it reaches them when this run ends.", false)
+}
+
+func answer(text string, isError bool) protocol.CallToolResult {
+	return protocol.CallToolResult{
+		Content: []protocol.TextContent{{Type: "text", Text: text}}, IsError: isError,
+	}
 }
 
 // Text is what reaches the owner: each staged text, a blank line between them, word for word.

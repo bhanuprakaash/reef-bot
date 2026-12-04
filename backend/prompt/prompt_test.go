@@ -75,7 +75,7 @@ func TestStamp(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := stamp(tt.at, loc); got != tt.want {
+			if got := Stamp(tt.at, loc); got != tt.want {
 				t.Errorf("stamp = %q, want %q", got, tt.want)
 			}
 		})

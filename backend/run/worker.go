@@ -411,6 +411,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		_, slack := tools.mcp[connections.Slack]
 		known, err = wk.known(runCtx, b.id, c.Owner, slack)
+		known += tools.blocks
 	}
 	if err == nil {
 		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,

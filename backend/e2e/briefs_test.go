@@ -111,10 +111,15 @@ func TestBriefs(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.3 a quiet day leaves no message and no outbox row, and the fire is done", func(t *testing.T) {
+	t.Run("briefs.3 a quiet day leaves no message and no outbox row, moves the bookmark of what it read, and the fire is done", func(t *testing.T) {
+		read := fakeapi.ToolUse{ID: "toolu_q1", Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`}
+		s.fake.Queue(fakeapi.Reply{Tool: &read})
 		s.quiet()
 		s.r.runNow(t, standup.ID)
 		runsEnded(t, s.home, 2)
+		if got, want := markOf(t, s.home, standup.ID), lastStart(t, s.home); got != want {
+			t.Errorf("Standup's bookmark %d after the quiet day, want the run's start %d", got, want)
+		}
 
 		got := s.r.watch(t).until(t, "the first snapshot", first)
 		if len(got.Messages) != 1 {

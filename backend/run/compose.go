@@ -33,6 +33,9 @@ type toolset struct {
 	mcp        map[string]json.RawMessage // connectors claude connects to itself
 	disallowed []string                   // tools hidden from the model
 	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
+	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
+	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
+	blocks string
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
 	// first tool list, so a run with other tools must not resume it.
 	described []byte
@@ -48,7 +51,14 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 			return toolset{}, err
 		}
 		t.servers = append(t.servers, briefs.Servers(c.Owner)...)
-		t.staged = &briefs.Staged{}
+		open, err := wk.store.OpenItems(ctx, c.Bot)
+		if err != nil {
+			return toolset{}, err
+		}
+		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads()
+		if t.blocks, err = wk.timerBlocks(ctx, c, open); err != nil {
+			return toolset{}, err
+		}
 	}
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
@@ -79,9 +89,18 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Gate:     wk.gate(ctx, b, c, t.servers, outside),
 		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
-		Hooks:    []protocol.HookMatcher{{Event: "PostToolUse", Matcher: "^mcp__" + connections.Slack + "__"}},
+		Hooks: []protocol.HookMatcher{
+			{Event: "PostToolUse", Matcher: _slackTools},
+			{Event: "PostToolUseFailure", Matcher: _slackTools},
+		},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
-			*outside = true // a Slack call that failed fires PostToolUseFailure, not this
+			if t.reads != nil {
+				t.reads.Hook(p)
+			}
+			if p.Event == "PostToolUseFailure" {
+				return protocol.HookResult{} // a failed call read nothing: it sets no flag
+			}
+			*outside = true
 			var in struct {
 				Response json.RawMessage `json:"tool_response"`
 			}
@@ -92,6 +111,9 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		},
 	}
 }
+
+// _slackTools matches the connector's tools in a hook.
+const _slackTools = "^mcp__" + connections.Slack + "__"
 
 // gate answers canUseTool: Slack's tools as the connections package says, a send becomes a card,
 // so does a change of me.md or of the persona, our other tools allowed, anything else denied.
@@ -286,11 +308,30 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
 				Outside: outside})
 	}
-	told := &store.Said{Reply: t.staged.Text()}
+	failed, half, read := t.reads.Outcome(res.Down)
+	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
 	if told.Reply == "" && len(briefs.Lines(c.Timer.Brief(*told), c.Timezone)) == 0 {
 		told = nil
 	}
-	return wk.store.CommitTimer(ctx, c.RunID, events, told, meta)
+	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
+	if c.Timer.Kind == api.TimerRoutine {
+		wrote.Sources, wrote.Moved = briefs.Sources(), read
+	}
+	return wk.store.CommitTimer(ctx, c.RunID, events, told, wrote, meta)
+}
+
+// timerBlocks are the blocks a timer run adds to <known> after the features': a routine's
+// <bookmarks>, then the bot's <ledger> of open items.
+func (wk *Worker) timerBlocks(ctx context.Context, c store.Claim, open []store.Reported) (string, error) {
+	blocks := ""
+	if c.Timer.Kind == api.TimerRoutine {
+		marks, err := wk.store.Bookmarks(ctx, c.Timer.Timer)
+		if err != nil {
+			return "", err
+		}
+		blocks = briefs.Bookmarks(marks, c.Started, c.Timezone)
+	}
+	return blocks + briefs.Ledger(open, c.Timezone), nil
 }
 
 // fail ends the run failed with reason. A timer run also leaves its error row in the same
