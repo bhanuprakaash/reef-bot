@@ -37,7 +37,11 @@ function outcome(card: CardData): string {
     case CardStale:
       return "Stale — redraft?";
     case CardUnsure:
-      return "May have been sent — check Slack";
+      return card.kind === CardSend
+        ? "May have been sent — check Slack"
+        : card.kind === CardMemory
+          ? "May have been saved — check me.md"
+          : "May have been set — check the persona";
     case CardFailed:
       return `Not done — ${card.result}`;
     default:
