@@ -111,7 +111,7 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, waits, memory.New(*home), log)
+	w, err := run.New(ctx, st, eng, waits, memory.New(*home, log), log)
 	if err != nil {
 		return err
 	}

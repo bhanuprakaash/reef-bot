@@ -1,6 +1,6 @@
-// Package memory is what a bot keeps between runs: memory files and progress items under the home,
-// and the tools that read and write them. The shared folder holds me.md and people.md, the same for
-// every bot; each bot's own folder holds the rest. The owner can read and edit the files.
+// Package memory is what a bot keeps between runs: memory files and progress items under the
+// home, and the tools that read and write them. The shared folder holds me.md and people.md, the
+// same for every bot; each bot's own folder holds the rest. The owner can read and edit the files.
 package memory
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,9 +25,10 @@ import (
 
 const (
 	_pageChars = 16_000
-	_unseen    = " The owner hasn't seen anything from this turn yet: the answer to what they asked " +
-		"still goes in your final message, in full."
-	_more = "More follows: call this tool again with `cursor` set to next_cursor to read the rest.\n"
+	_unseen    = " The owner hasn't seen anything from this turn yet: the answer to what they " +
+		"asked still goes in your final message, in full."
+	_more = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
+		"rest.\n"
 )
 
 var (
@@ -47,107 +49,58 @@ var (
 // people.md at once both land; reefd is the only writer, so there is no lock file.
 type Memory struct {
 	home string
+	log  *slog.Logger
 	mu   sync.Mutex
 }
 
-// Entry is one memory file or progress item and its first line without the leading "#".
-type Entry struct {
-	Name  string
-	About string
+// New returns the memory under home. A tool failure is logged in full, and the model is told only
+// which file it was about.
+func New(home string, log *slog.Logger) *Memory {
+	return &Memory{home: home, log: log}
 }
 
-// New returns the memory under home.
-func New(home string) *Memory {
-	return &Memory{home: home}
+// change is what one tool call did to the memory, and the run's map of the memory its session has
+// seen.
+type change struct {
+	seen  map[string]string
+	saved string // the file the call wrote or removed, "" when none
 }
 
 // Call runs one tool call of the bot's run. zone is the bot's time zone; a failure the model can
-// act on is the result's text with IsError set. saved is the file the call wrote or removed, as the
-// chat names it ("people.md", "progress/p1.md"), and "" when it changed nothing. seen is the run's
-// map of the memory its session has seen: the files this call changed go in at their new hash, or
-// out when it removed them.
+// act on is the result's text with IsError set. saved is the file the call wrote or removed, as
+// the chat names it ("people.md", "progress/p1.md"), and "" when it changed nothing. seen is the
+// run's map of the memory its session has seen: a file this call wrote goes in at its new hash, or
+// out when the call removed it. A file that had changed since the session saw it, because another
+// bot wrote it, stays as it was, so the next run names it.
 func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams,
 	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return fail(err.Error()), ""
+		return m.broke("open", "memory", err), ""
 	}
-	before, err := m.hashes(botID)
-	if err != nil {
-		return fail(err.Error()), ""
-	}
-	res, saved = m.dispatch(botID, zone, p)
-	after, err := m.hashes(botID)
-	if err != nil {
-		return fail(err.Error()), ""
-	}
-	for name, hash := range after {
-		if before[name] != hash {
-			seen[name] = hash
-		}
-	}
-	for name := range before {
-		if _, ok := after[name]; !ok {
-			delete(seen, name)
-		}
-	}
-	return res, saved
+	c := &change{seen: seen}
+	res = m.dispatch(botID, zone, p, c)
+	return res, c.saved
 }
 
-func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams) (res protocol.CallToolResult, saved string) {
+func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams,
+	c *change) protocol.CallToolResult {
 	switch p.Server + "." + p.Tool {
 	case "memory.remember":
-		res = m.remember(botID, zone, p.Input, &saved)
+		return m.remember(botID, zone, p.Input, c)
 	case "memory.edit_memory":
-		res = m.edit(botID, p.Input, &saved)
+		return m.edit(botID, p.Input, c)
 	case "memory.read_memory":
-		res = m.read(botID, p.Input)
+		return m.read(botID, p.Input)
 	case "progress.save_progress":
-		res = m.save(botID, p.Input, &saved)
+		return m.save(botID, p.Input, c)
 	case "progress.read_progress":
-		res = m.readProgress(botID, p.Input)
+		return m.readProgress(botID, p.Input)
 	case "progress.drop_progress":
-		res = m.drop(botID, p.Input, &saved)
-	default:
-		res = fail(fmt.Sprintf("no tool %s.%s", p.Server, p.Tool))
+		return m.drop(botID, p.Input, c)
 	}
-	return res, saved
-}
-
-// Index lists the bot's memory files and progress items, each with its first line, sorted by name.
-// It creates the starter files first, so a new bot's index lists them.
-func (m *Memory) Index(botID int64) (files, progress []Entry, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.ensure(botID); err != nil {
-		return nil, nil, err
-	}
-	names, err := m.fileNames(botID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, name := range names {
-		path, _, _ := m.file(botID, name)
-		about, err := firstLine(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		files = append(files, Entry{Name: name, About: about})
-	}
-	ids, err := m.progressIDs(botID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, id := range ids {
-		path, _ := m.item(botID, id)
-		about, err := firstLine(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		progress = append(progress, Entry{Name: id, About: about})
-	}
-	return files, progress, nil
+	return fail(fmt.Sprintf("no tool %s.%s", p.Server, p.Tool))
 }
 
 // Snapshot is a bot's memory as a run begins: the text of its <known> block, and a hash of every
@@ -157,8 +110,8 @@ type Snapshot struct {
 	Hashes map[string]string
 }
 
-// Snapshot reads both at once, so the hashes are of what Known shows. Like Index, it creates the
-// starter files first.
+// Snapshot reads both at once, so the hashes are of what Known shows. It creates the starter files
+// first, so a new bot's <known> lists them.
 func (m *Memory) Snapshot(botID int64) (Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -176,20 +129,33 @@ func (m *Memory) Snapshot(botID int64) (Snapshot, error) {
 	return Snapshot{Known: known, Hashes: hashes}, nil
 }
 
-// Retire moves the bot's memory folder to deleted/<id>-<time>/ in the home. Shared memory stays.
-// It does nothing when the bot has no memory folder.
+// Retire moves the bot's memory folder to deleted/<id>-<time>/ in the home, with a number after it
+// when that name is taken. Shared memory stays. It does nothing when the bot has no memory folder.
 func (m *Memory) Retire(botID int64, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	src := m.own(botID)
-	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+	_, err := os.Stat(src)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return fmt.Errorf("find bot memory: %w", err)
 	}
-	dst := filepath.Join(m.home, "deleted", fmt.Sprintf("%d-%s", botID, at.UTC().Format("20060102T150405Z")))
+	name := fmt.Sprintf("%d-%s", botID, at.UTC().Format("20060102T150405Z"))
+	dst := filepath.Join(m.home, "deleted", name)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return fmt.Errorf("create deleted folder: %w", err)
+	}
+	for n := 2; ; n++ {
+		_, err := os.Lstat(dst)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("find deleted folder: %w", err)
+		}
+		dst = filepath.Join(m.home, "deleted", name+"-"+strconv.Itoa(n))
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return fmt.Errorf("move bot memory: %w", err)
@@ -198,7 +164,8 @@ func (m *Memory) Retire(botID int64, at time.Time) error {
 	return nil
 }
 
-func (m *Memory) remember(botID int64, zone string, in json.RawMessage, saved *string) protocol.CallToolResult {
+func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
+	c *change) protocol.CallToolResult {
 	var a struct {
 		File string `json:"file"`
 		Line string `json:"line"`
@@ -219,23 +186,23 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage, saved *s
 	case errors.Is(err, fs.ErrNotExist):
 		body = "# " + strings.TrimSuffix(base, ".md") + "\n"
 	case err != nil:
-		return fail(err.Error())
+		return m.broke("read", base, err)
 	}
-	entry := "- " + time.Now().In(loc).Format(time.DateOnly) + ": " + strings.TrimPrefix(a.Line, "- ")
+	day := time.Now().In(loc).Format(time.DateOnly)
+	entry := "- " + day + ": " + strings.TrimPrefix(a.Line, "- ")
 	// A line already there is a retried run's: nothing is added.
 	if !strings.Contains("\n"+body, "\n"+entry+"\n") {
 		if !strings.HasSuffix(body, "\n") {
 			body += "\n"
 		}
-		if err := write(path, body+entry+"\n"); err != nil {
-			return fail(err.Error())
+		if err := c.put(path, base, body+entry+"\n"); err != nil {
+			return m.broke("save", base, err)
 		}
-		*saved = base
 	}
 	return text("saved to " + base + "." + _unseen)
 }
 
-func (m *Memory) edit(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
+func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
 	var a struct {
 		File string `json:"file"`
 		Old  string `json:"old"`
@@ -253,7 +220,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, saved *string) protocol.C
 	case errors.Is(err, fs.ErrNotExist):
 		return fail("no memory file " + base)
 	case err != nil:
-		return fail(err.Error())
+		return m.broke("read", base, err)
 	}
 	count := 0
 	if a.Old != "" {
@@ -263,10 +230,9 @@ func (m *Memory) edit(botID int64, in json.RawMessage, saved *string) protocol.C
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
 	body = _blankLines.ReplaceAllString(strings.Replace(body, a.Old, a.New, 1), "\n")
-	if err := write(path, body); err != nil {
-		return fail(err.Error())
+	if err := c.put(path, base, body); err != nil {
+		return m.broke("save", base, err)
 	}
-	*saved = base
 	return text("updated " + base + "." + _unseen)
 }
 
@@ -288,7 +254,7 @@ func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
 	case errors.Is(err, fs.ErrNotExist):
 		return fail("no memory file " + base)
 	case err != nil:
-		return fail(err.Error())
+		return m.broke("read", base, err)
 	}
 	if a.Query != "" {
 		head, rest, _ := strings.Cut(strings.TrimRightFunc(body, unicode.IsSpace), "\n")
@@ -303,7 +269,7 @@ func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
 	return paged(body, a.Cursor)
 }
 
-func (m *Memory) save(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
+func (m *Memory) save(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
 	var a struct {
 		About string `json:"about"`
 		Text  string `json:"text"`
@@ -314,7 +280,7 @@ func (m *Memory) save(botID int64, in json.RawMessage, saved *string) protocol.C
 	}
 	ids, err := m.progressIDs(botID)
 	if err != nil {
-		return fail(err.Error())
+		return m.broke("read", "progress", err)
 	}
 	key := a.ID
 	switch {
@@ -328,12 +294,12 @@ func (m *Memory) save(botID int64, in json.RawMessage, saved *string) protocol.C
 		}
 		key = "p" + strconv.Itoa(top+1)
 	}
-	body := "# " + strings.Join(strings.Fields(a.About), " ") + "\n" + strings.TrimSpace(a.Text) + "\n"
+	about := strings.Join(strings.Fields(a.About), " ")
+	body := "# " + about + "\n" + strings.TrimSpace(a.Text) + "\n"
 	path, _ := m.item(botID, key)
-	if err := write(path, body); err != nil {
-		return fail(err.Error())
+	if err := c.put(path, "progress/"+key+".md", body); err != nil {
+		return m.broke("save", key, err)
 	}
-	*saved = "progress/" + key + ".md"
 	return text("saved as " + key)
 }
 
@@ -354,12 +320,12 @@ func (m *Memory) readProgress(botID int64, in json.RawMessage) protocol.CallTool
 	case errors.Is(err, fs.ErrNotExist):
 		return fail("no item " + a.ID)
 	case err != nil:
-		return fail(err.Error())
+		return m.broke("read", a.ID, err)
 	}
 	return paged(body, a.Cursor)
 }
 
-func (m *Memory) drop(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
+func (m *Memory) drop(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
 	var a struct {
 		ID string `json:"id"`
 	}
@@ -370,14 +336,13 @@ func (m *Memory) drop(botID int64, in json.RawMessage, saved *string) protocol.C
 	if !ok {
 		return text(a.ID + " is already gone")
 	}
-	err := os.Remove(path)
+	err := c.remove(path, "progress/"+strings.TrimSuffix(a.ID, ".md")+".md")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return text(a.ID + " is already gone")
 	case err != nil:
-		return fail(err.Error())
+		return m.broke("drop", a.ID, err)
 	}
-	*saved = "progress/" + strings.TrimSuffix(a.ID, ".md") + ".md"
 	return text("dropped " + a.ID)
 }
 
@@ -424,11 +389,12 @@ func (m *Memory) known(botID int64) (string, error) {
 		}
 		items = append(items, "- "+id+": "+about)
 	}
-	return known + "\n<progress>\nUnfinished work, one item each (read one with read_progress before " +
-		"acting on it):\n" + strings.Join(items, "\n") + "\n</progress>", nil
+	return known + "\n<progress>\nUnfinished work, one item each (read one with read_progress " +
+		"before acting on it):\n" + strings.Join(items, "\n") + "\n</progress>", nil
 }
 
-// hashes is the SHA-256 of every memory file the bot has and every progress item. The lock is held.
+// hashes is the SHA-256 of every memory file the bot has and every progress item. The lock is
+// held.
 func (m *Memory) hashes(botID int64) (map[string]string, error) {
 	names, err := m.fileNames(botID)
 	if err != nil {
@@ -445,7 +411,7 @@ func (m *Memory) hashes(botID int64) (map[string]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", name, err)
 		}
-		out[name] = fmt.Sprintf("%x", sha256.Sum256(body))
+		out[name] = digest(body)
 	}
 	for _, id := range ids {
 		path, _ := m.item(botID, id)
@@ -453,7 +419,7 @@ func (m *Memory) hashes(botID int64) (map[string]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read progress %s: %w", id, err)
 		}
-		out["progress/"+id+".md"] = fmt.Sprintf("%x", sha256.Sum256(body))
+		out["progress/"+id+".md"] = digest(body)
 	}
 	return out, nil
 }
@@ -472,17 +438,18 @@ func (m *Memory) ensure(botID int64) error {
 	return nil
 }
 
-// file is the path and stored name of a memory file as the model named it: ".md" is added when it
-// is missing, and me.md and people.md go to the shared folder whatever their case. ok is false for
+// file is the path and stored name of a memory file as the model named it: the suffix is ".md"
+// whatever its case or whether it was given, and me.md and people.md go to the shared folder
+// whatever their case. ok is false for
 // anything but a plain file name, so nothing outside the memory folders is reached.
 func (m *Memory) file(botID int64, name string) (path, base string, ok bool) {
 	if !isLeaf(name) {
 		return "", "", false
 	}
-	base = name
-	if !strings.HasSuffix(strings.ToLower(base), ".md") {
-		base += ".md"
+	if strings.HasSuffix(strings.ToLower(name), ".md") {
+		name = name[:len(name)-len(".md")]
 	}
+	base = name + ".md"
 	if lower := strings.ToLower(base); slices.Contains(_shared, lower) {
 		return filepath.Join(m.shared(), lower), lower, true
 	}
@@ -498,7 +465,8 @@ func (m *Memory) fileNames(botID int64) ([]string, error) {
 		}
 		for _, e := range entries {
 			isShared := slices.Contains(_shared, strings.ToLower(e.Name()))
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") && isShared == (dir == m.shared()) {
+			inShared := dir == m.shared()
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") && isShared == inShared {
 				names = append(names, e.Name())
 			}
 		}
@@ -567,6 +535,60 @@ func write(path, body string) error {
 	return nil
 }
 
+// put writes the file and records it as the call's change.
+func (c *change) put(path, name, body string) error {
+	before, err := sum(path)
+	if err != nil {
+		return err
+	}
+	if err := write(path, body); err != nil {
+		return err
+	}
+	c.record(name, before, digest([]byte(body)))
+	return nil
+}
+
+// remove deletes the file and records it as the call's change.
+func (c *change) remove(path, name string) error {
+	before, err := sum(path)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	c.record(name, before, "")
+	return nil
+}
+
+// record puts the file in seen at its new hash (out when after is ""), unless it was not as the
+// session saw it before the call: that is another bot's write, which the next run names.
+func (c *change) record(name, before, after string) {
+	c.saved = name
+	if before != c.seen[name] {
+		return
+	}
+	if after == "" {
+		delete(c.seen, name)
+		return
+	}
+	c.seen[name] = after
+}
+
+// sum is the hash of the file at path, "" when there is none.
+func sum(path string) (string, error) {
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return digest(body), nil
+}
+
+func digest(body []byte) string { return fmt.Sprintf("%x", sha256.Sum256(body)) }
+
 // paged is body as the result of a read: one page, cut on a line end (a line longer than a page is
 // cut at the page size), with a paging line after it. A body that fits one page is returned as it
 // is. The cursor is a character offset as a string.
@@ -575,8 +597,10 @@ func paged(body string, cursor *string) protocol.CallToolResult {
 	start := 0
 	if cursor != nil {
 		n, err := strconv.Atoi(*cursor)
-		if err != nil || !_digits.MatchString(*cursor) || n > len(chars) || (n > 0 && n == len(chars)) {
-			return fail(fmt.Sprintf(`bad cursor "%s": use the next_cursor of the last page`, *cursor))
+		if err != nil || !_digits.MatchString(*cursor) || n > len(chars) ||
+			(n > 0 && n == len(chars)) {
+			return fail(fmt.Sprintf(
+				`bad cursor "%s": use the next_cursor of the last page`, *cursor))
 		}
 		start = n
 	}
@@ -600,7 +624,8 @@ func paged(body string, cursor *string) protocol.CallToolResult {
 	}
 	if end < len(chars) {
 		b.WriteString(_more)
-		fmt.Fprintf(&b, `paging: {"has_more":true,"next_cursor":"%d","total_chars":%d}`, end, len(chars))
+		fmt.Fprintf(&b, `paging: {"has_more":true,"next_cursor":"%d","total_chars":%d}`,
+			end, len(chars))
 	} else {
 		fmt.Fprintf(&b, `paging: {"has_more":false,"total_chars":%d}`, len(chars))
 	}
@@ -617,6 +642,14 @@ func fail(s string) protocol.CallToolResult {
 	return r
 }
 
+// broke logs a failure in full and tells the model only which file it was about: the error holds a
+// path on this Mac.
+func (m *Memory) broke(verb, name string, err error) protocol.CallToolResult {
+	m.log.Warn("memory tool failed", "action", verb, "file", name, "err", err)
+	return fail("could not " + verb + " " + name)
+}
+
 func refused(name string) protocol.CallToolResult {
-	return fail(fmt.Sprintf("%q is not a memory file: give a file name from the index, not a path", name))
+	return fail(fmt.Sprintf(
+		"%q is not a memory file: give a file name from the index, not a path", name))
 }

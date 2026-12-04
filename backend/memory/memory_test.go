@@ -3,48 +3,28 @@ package memory_test
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"reefbot/memory"
 	"reefbot/protocol"
 )
 
-func call(m *memory.Memory, bot int64, server, tool, input string) string {
-	res, _ := m.Call(bot, "UTC", protocol.CallToolParams{Server: server, Tool: tool, Input: json.RawMessage(input)}, map[string]string{})
-	return res.Content[0].Text
+func newMemory(t *testing.T) (*memory.Memory, string) {
+	t.Helper()
+	home := t.TempDir()
+	return memory.New(home, slog.New(slog.DiscardHandler)), home
 }
 
-func TestIndex(t *testing.T) {
-	t.Parallel()
-
-	t.Run("memory.6 the index lists each file's and item's first line", func(t *testing.T) {
-		t.Parallel()
-		m := memory.New(t.TempDir())
-		call(m, 7, "memory", "remember", `{"file":"notes","line":"x"}`)
-		call(m, 7, "progress", "save_progress", `{"about":"Draft DM to Sam","text":"Hi"}`)
-		call(m, 7, "progress", "save_progress", `{"about":"Finish the report","text":"Half done"}`)
-
-		files, progress, err := m.Index(7)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantFiles := []memory.Entry{
-			{Name: "done.md", About: "Done: closed loops and how they closed"},
-			{Name: "loops.md", About: "Loops: open promises and people waiting"},
-			{Name: "me.md", About: "Me: who the owner is and how they like things"},
-			{Name: "notes.md", About: "notes"},
-			{Name: "people.md", About: "People: who's who and how to reach them"},
-		}
-		wantProgress := []memory.Entry{
-			{Name: "p1", About: "Draft DM to Sam"},
-			{Name: "p2", About: "Finish the report"},
-		}
-		if fmt.Sprint(files) != fmt.Sprint(wantFiles) || fmt.Sprint(progress) != fmt.Sprint(wantProgress) {
-			t.Errorf("files %v\nprogress %v", files, progress)
-		}
-	})
+func call(m *memory.Memory, bot int64, server, tool, input string) string {
+	p := protocol.CallToolParams{Server: server, Tool: tool, Input: json.RawMessage(input)}
+	res, _ := m.Call(bot, "UTC", p, map[string]string{})
+	return res.Content[0].Text
 }
 
 func TestRemember(t *testing.T) {
@@ -52,11 +32,12 @@ func TestRemember(t *testing.T) {
 
 	t.Run("memory.7 bots writing people.md at once all land", func(t *testing.T) {
 		t.Parallel()
-		m := memory.New(t.TempDir())
+		m, _ := newMemory(t)
 		var wg sync.WaitGroup
 		for i := range 40 {
 			wg.Go(func() {
-				call(m, int64(i%4), "memory", "remember", fmt.Sprintf(`{"file":"people.md","line":"person %d"}`, i))
+				line := fmt.Sprintf(`{"file":"people.md","line":"person %d"}`, i)
+				call(m, int64(i%4), "memory", "remember", line)
 			})
 		}
 		wg.Wait()
@@ -65,6 +46,73 @@ func TestRemember(t *testing.T) {
 		for i := range 40 {
 			if !strings.Contains(got, fmt.Sprintf(": person %d\n", i)) {
 				t.Errorf("person %d is missing:\n%s", i, got)
+			}
+		}
+	})
+
+	t.Run("memory.13 a file name's .md suffix is lowercase whatever the model wrote", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		call(m, 7, "memory", "remember", `{"file":"Notes.MD","line":"x"}`)
+
+		if _, err := os.Stat(filepath.Join(home, "bots", "7", "memory", "Notes.md")); err != nil {
+			t.Errorf("Notes.md was not written: %v", err)
+		}
+		if got := call(m, 7, "memory", "read_memory", `{"file":"Notes"}`); !strings.Contains(got, ": x\n") {
+			t.Errorf("read_memory Notes = %q", got)
+		}
+	})
+}
+
+func TestCall_failure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		block string // a folder made where the tool needs a file
+		tool  string
+		input string
+		want  string
+	}{
+		{"read", "bots/7/memory/notes.md", "read_memory", `{"file":"notes"}`, "could not read notes.md"},
+		{"save", "bots/7/memory/notes.md.tmp", "remember", `{"file":"notes","line":"x"}`,
+			"could not save notes.md"},
+	}
+	for _, tt := range tests {
+		t.Run("memory.12 a "+tt.name+" that fails names the file, not a path", func(t *testing.T) {
+			t.Parallel()
+			m, home := newMemory(t)
+			if err := os.MkdirAll(filepath.Join(home, tt.block), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := call(m, 7, "memory", tt.tool, tt.input); got != tt.want {
+				t.Errorf("result %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRetire(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.11 a bot deleted twice in one second keeps both folders", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+		for _, line := range []string{"first bot", "second bot"} {
+			call(m, 7, "memory", "remember", fmt.Sprintf(`{"file":"loops.md","line":%q}`, line))
+			if err := m.Retire(7, at); err != nil {
+				t.Fatalf("Retire: %v", err)
+			}
+		}
+
+		for dir, want := range map[string]string{
+			"7-20261204T100000Z": "first bot", "7-20261204T100000Z-2": "second bot",
+		} {
+			body, err := os.ReadFile(filepath.Join(home, "deleted", dir, "loops.md"))
+			if err != nil || !strings.Contains(string(body), ": "+want+"\n") {
+				t.Errorf("%s/loops.md = %q, %v, want a line %q", dir, body, err, want)
 			}
 		}
 	})
