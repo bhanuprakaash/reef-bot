@@ -141,7 +141,7 @@ func APIBot(b store.Bot) api.Bot {
 	out := api.Bot{
 		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
-		LastActivity: b.LastActivity.UnixMilli(),
+		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections,
 	}
 	if !b.PinnedAt.IsZero() {
 		ms := b.PinnedAt.UnixMilli()

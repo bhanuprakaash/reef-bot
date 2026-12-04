@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,7 @@ func TestBots(t *testing.T) {
 		want := api.Bot{
 			ID: r.bot, Name: "Renamed", Persona: "Be brief.", Model: "haiku", Effort: "low",
 			Look: "octopus", Colour: "teal", Timezone: "Asia/Tokyo",
+			Connections: []string{},
 		}
 		check := func(when string, bots []api.Bot) {
 			t.Helper()
@@ -122,7 +124,7 @@ func TestBots(t *testing.T) {
 			}
 			got := bots[0]
 			got.PinnedAt, got.LastActivity = nil, 0
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s: bot %+v, want %+v", when, got, want)
 			}
 		}

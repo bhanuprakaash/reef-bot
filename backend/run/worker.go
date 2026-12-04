@@ -1,15 +1,15 @@
 // Package run keeps each bot live and turns its pending events into runs. It owns the live bots
 // (one goroutine each, started on create and stopped on delete), the run loop (claim, engine, then
 // commit, fail, or defer with a retry wait), Stop, the live state (run in progress, status
-// sentence, versions) and the streams that read it, and passing each tool call to the package that
-// owns the tool. Other packages reach a bot by storing an event and waking it, not by adding code
-// here: HTTP is server's, prompt text and sessions are prompt's, and tools are their own packages.
-// The store is the record; this package holds only what is live.
+// sentence, versions) and the streams that read it. compose.go is the one file that knows the
+// features: a run's tools, the gate on each tool call and its dispatch to the package that owns the
+// tool. Other packages reach a bot by storing an event and waking it, not by adding code here: HTTP
+// is server's, prompt text and sessions are prompt's, and tools are their own packages. The store is
+// the record; this package holds only what is live.
 package run
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/connections"
 	"reefbot/engine"
 	"reefbot/memory"
 	"reefbot/prompt"
-	"reefbot/protocol"
 	"reefbot/store"
 )
 
@@ -56,6 +56,7 @@ type Worker struct {
 	engine engine.Config
 	waits  []time.Duration
 	memory *memory.Memory
+	conn   *connections.Connections
 	log    *slog.Logger
 
 	mu    sync.Mutex // guards bots and ctx
@@ -97,7 +98,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, memory: mem, log: log,
+		store: st, engine: eng, waits: waits, memory: mem, conn: connections.New(eng), log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -171,11 +172,19 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	return b, nil
 }
 
-// UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, ErrNoBot for no such bot.
-// A run in progress keeps the settings it started with; the next one uses the new ones.
+// UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, also for a connection
+// Reef doesn't know; ErrNoBot for no such bot. A run in progress keeps the settings it started
+// with; the next one uses the new ones.
 func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (store.Bot, error) {
 	if err := validate(req.Name, req.Model, req.Effort, req.Timezone); err != nil {
 		return store.Bot{}, err
+	}
+	if req.Connections != nil {
+		names, err := validConnections(*req.Connections)
+		if err != nil {
+			return store.Bot{}, err
+		}
+		req.Connections = &names
 	}
 	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
 	if err == nil {
@@ -302,27 +311,16 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		texts[i] = e.Text
 	}
 	events := strings.Join(texts, "\n\n")
-	pl, err := prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, time.Now())
+	var pl prompt.Plan
 	var res engine.Result
+	tools, err := wk.tools(runCtx, c)
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engine, engine.Spec{
-			Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model,
-			Effort: c.Effort, Resume: pl.Resume, Servers: servers(c),
-			CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
-				if p.Server == "setup" && p.Tool == "set_persona" {
-					res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
-					if saved {
-						wk.notice(ctx, b, c.RunID, p.Tool, "persona")
-					}
-					return res
-				}
-				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
-				if saved != "" {
-					wk.notice(ctx, b, c.RunID, p.Tool, saved)
-				}
-				return res
-			},
-		}, func(u engine.Update) { b.update(c.RunID, u) })
+		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, tools.described,
+			time.Now())
+	}
+	if err == nil {
+		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools),
+			func(u engine.Update) { b.update(c.RunID, u) })
 	}
 
 	write := context.WithoutCancel(ctx)
@@ -339,7 +337,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:
-		err = wk.store.Commit(write, c.RunID, events, res.Reply,
+		err = wk.store.Commit(write, c.RunID, events, reply(res),
 			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: pl.Hash})
@@ -411,15 +409,6 @@ func newBot(wk *Worker, id int64) *bot {
 		id: id, wk: wk, wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		subs: map[chan struct{}]struct{}{},
 	}
-}
-
-// servers are the run's tools: memory and progress, and set_persona while the persona is empty.
-func servers(c store.Claim) []protocol.Server {
-	s := memory.Servers()
-	if strings.TrimSpace(c.Persona) == "" {
-		s = append(s, setupServer(c.Owner))
-	}
-	return s
 }
 
 // validate checks the fields that are set (not nil).
@@ -496,27 +485,6 @@ func (b *bot) update(runID int64, u engine.Update) {
 	b.status = sentence(u.Tool, u.ToolInput)
 	b.version++
 	b.notify()
-}
-
-// _sentences are the mock-up's status lines, word for word, by tool name without its server.
-var _sentences = map[string]string{
-	"read_memory":   "Checking your notes…",
-	"remember":      "Updating your notes…",
-	"edit_memory":   "Updating your notes…",
-	"read_progress": "Opening a saved draft…",
-	"save_progress": "Saving a draft…",
-	"drop_progress": "Removing a draft…",
-	"set_persona":   "Saving your job…",
-}
-
-// sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
-// one is "Working…".
-func sentence(tool string, _ json.RawMessage) string {
-	_, name, _ := strings.Cut(tool, ".")
-	if s, ok := _sentences[name]; ok {
-		return s
-	}
-	return "Working…"
 }
 
 // bump is a change the bot list shows too; mu is held.

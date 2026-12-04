@@ -36,7 +36,7 @@ var _northAmerican = []string{
 // Plan is what one run sends the model.
 type Plan struct {
 	System string // the system prompt
-	Hash   string // its hash, which the session keeps
+	Hash   string // the hash of the system prompt and the tools, which the session keeps
 	Resume string
 	Prompt string
 	Date   string  // today in the bot's zone, YYYY-MM-DD
@@ -44,9 +44,11 @@ type Plan struct {
 	Seen   map[string]string
 }
 
-// Build plans the run that claimed events (the owner's messages, joined) at now.
+// Build plans the run that claimed events (the owner's messages, joined) at now. tools says which
+// tools the run has (their definitions and the connections wired): claude keeps a resumed session's
+// first tool list, so the session is resumed only by a run with the same tools.
 func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64, c store.Claim,
-	events string, now time.Time) (Plan, error) {
+	events string, tools []byte, now time.Time) (Plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return Plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
@@ -60,7 +62,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 		return Plan{}, err
 	}
 	system := systemPrompt(c.Owner, c.Persona)
-	sum := sha256.Sum256([]byte(system))
+	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
 		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
 
@@ -84,8 +86,9 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 
 // resumes is the one rule for a run: it continues the bot's last session only when that run
 // committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was
-// under 40k tokens, today in the bot's zone is the date it ran on, and the system prompt is the
-// session's (claude keeps a resumed session's first one, tools included). Otherwise a new session.
+// under 40k tokens, today in the bot's zone is the date it ran on, and the system prompt and tools
+// (as one hash) are the session's: claude keeps a resumed session's first of each. Otherwise a new
+// session.
 func resumes(last store.Last, now time.Time, today, system string) bool {
 	return last.Session.ID != "" &&
 		now.Sub(last.EndedAt) < 60*time.Minute &&

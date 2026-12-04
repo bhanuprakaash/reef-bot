@@ -72,6 +72,7 @@ type Bot struct {
 	Preview      string    // the text of the latest chat line, "" when none
 	Running      bool      // it has an open run
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
+	Connections  []string  // the connections it may use; never nil
 }
 
 // NewBot is what CreateBot stores.
@@ -95,6 +96,8 @@ type BotPatch struct {
 	Colour   *string
 	Timezone *string
 	Pinned   *bool
+	// Connections replaces the bot's connections.
+	Connections *[]string
 }
 
 // Event is an event a run took. Chat is the only source yet, so it is the message text.
@@ -117,6 +120,8 @@ type Claim struct {
 	Effort   string
 	Timezone string
 	Owner    string
+	// Connections are the connections the bot may use.
+	Connections []string
 }
 
 // Meta is what a committed run cost.
@@ -397,15 +402,23 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, 
 
 // UpdateBot applies the patch and returns the bot. ErrNoBot when there is none.
 func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error) {
+	var connections *string
+	if p.Connections != nil {
+		names, err := encodeNames(*p.Connections)
+		if err != nil {
+			return Bot{}, fmt.Errorf("encode connections: %w", err)
+		}
+		connections = &names
+	}
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
-			timezone = COALESCE(?, timezone),
+			timezone = COALESCE(?, timezone), connections = COALESCE(?, connections),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
-			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, p.Pinned,
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, connections, p.Pinned,
 			nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
@@ -518,11 +531,15 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return nil
 		}
 		c.Events = events
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone,
+		var connections string
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
+		}
+		if c.Connections, err = decodeNames(connections); err != nil {
+			return fmt.Errorf("read connections: %w", err)
 		}
 		res, err := tx.ExecContext(ctx,
 			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, now)
@@ -766,7 +783,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
-		       COALESCE(l.at, b.created_at)
+		       COALESCE(l.at, b.created_at), b.connections
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
@@ -779,10 +796,14 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var b Bot
 		var pinned sql.NullInt64
 		var activity int64
+		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		if b.Connections, err = decodeNames(connections); err != nil {
+			return nil, fmt.Errorf("read connections: %w", err)
 		}
 		if pinned.Valid {
 			b.PinnedAt = time.UnixMilli(pinned.Int64)
@@ -794,6 +815,19 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		return nil, fmt.Errorf("list bots: %w", err)
 	}
 	return bots, nil
+}
+
+// encodeNames is names as the JSON array a column holds; nil is [].
+func encodeNames(names []string) (string, error) {
+	b, err := json.Marshal(append([]string{}, names...))
+	return string(b), err
+}
+
+// decodeNames reads a JSON array of names; it never returns nil.
+func decodeNames(column string) ([]string, error) {
+	names := []string{}
+	err := json.Unmarshal([]byte(column), &names)
+	return names, err
 }
 
 // apply runs one migration unless user_version already covers it. The version is read inside the

@@ -30,6 +30,8 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("DELETE /api/bots/{bot}", s.deleteBot)
 	mux.HandleFunc("GET /api/owner", s.owner)
 	mux.HandleFunc("PUT /api/owner", s.setOwner)
+	mux.HandleFunc("GET /api/connections", s.connections)
+	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
@@ -109,6 +111,26 @@ func (s *server) setOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// connections answers with the owner's connections, probed on the first call.
+func (s *server) connections(w http.ResponseWriter, r *http.Request) {
+	conns, err := s.wk.Connections(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, conns)
+}
+
+// refreshConnections probes again and answers with the connections.
+func (s *server) refreshConnections(w http.ResponseWriter, r *http.Request) {
+	conns, err := s.wk.RefreshConnections(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, conns)
 }
 
 // send decodes api.SendRequest; run.ErrInvalid -> 400, run.ErrNoBot -> 404, ok (new or repeat) -> 202.
