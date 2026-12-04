@@ -13,7 +13,7 @@ import (
 
 // _northAmerican are the zone abbreviations an en-US browser writes as they are.
 var _northAmerican = []string{
-	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT", "HAST", "HADT",
+	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
 }
 
 // plan is what a run needs before it starts: the session to continue ("" starts a new one), the
