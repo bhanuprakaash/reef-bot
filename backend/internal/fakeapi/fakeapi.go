@@ -13,7 +13,8 @@
 // here), or a model call with nothing queued, fails the test and gets a 403 with an Anthropic error
 // body. The 403 is deliberate: claude retries 400, 422, 5xx and 401, which would drain the queue,
 // but not 403, and its message reaches the error text. A reply still queued when the test ends
-// fails it too.
+// fails it too. Each reply has its own message id: claude merges the assistant messages of a
+// resumed session that share one.
 package fakeapi
 
 import (
@@ -155,6 +156,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body})
+	id := fmt.Sprintf("msg_fake_%d", len(s.log))
 	var reply Reply
 	queued := len(s.queue) > 0
 	if queued && isModelCall(r.Method, r.URL.Path) {
@@ -177,18 +179,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal(body, &req) // an unreadable body only loses the echoed model
-		s.stream(w, r, reply, req.Model)
+		s.stream(w, r, reply, req.Model, id)
 	}
 }
 
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model string) {
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model, id string) {
 	usage := map[string]any{"input_tokens": 1, "output_tokens": 1}
 	for k, v := range reply.Usage {
 		usage[k] = v
 	}
 	events := []map[string]any{
 		{"type": "message_start", "message": map[string]any{
-			"id": "msg_fake", "type": "message", "role": "assistant", "model": model,
+			"id": id, "type": "message", "role": "assistant", "model": model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": usage,
 		}},
 		{"type": "content_block_start", "index": 0,
