@@ -14,7 +14,6 @@ import (
 	"reefbot/api"
 	"reefbot/protocol"
 	"reefbot/store"
-	"reefbot/timers"
 )
 
 // RoutineOf is the change a routine card stands for.
@@ -34,8 +33,7 @@ func FollowupOf(c store.Card) *api.FollowupChange {
 // ProposeRoutine turns the bot's call of set_routine into a card and answers it: nothing is
 // written until the owner sets it. A newer card for the same routine replaces the older pending one.
 func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner string,
-	p timers.Proposal) (protocol.CanUseToolResult, error) {
-	ch := p.Change
+	ch api.RoutineChange, prompt string) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(ch)
 	held := "Not set yet. A card with this routine is waiting for " + owner + "'s answer, and it is " +
 		"set when they click Set it. Don't retry, and don't say it is set."
@@ -44,8 +42,8 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 			"and it is removed when they click Set it. Don't retry, and don't say it is removed."
 	}
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: p.Prompt, Input: input,
-		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, p.Prompt, fmt.Sprint(ch.Paused),
+		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
+		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, fmt.Sprint(ch.Paused),
 			fmt.Sprint(ch.Remove), ch.RenameTo),
 		Replaces: true,
 	}, refusals{
@@ -58,11 +56,11 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 // ProposeFollowup turns the bot's follow-up, set after an outside read, into a card and answers
 // the call: nothing is scheduled until the owner sets it.
 func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner string,
-	f timers.Followup) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(api.FollowupChange{Name: f.Name, At: f.At.UnixMilli()})
+	f api.FollowupChange, prompt string) (protocol.CanUseToolResult, error) {
+	input, _ := json.Marshal(f)
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardFollowup, Text: f.Prompt, Input: input,
-		Key: sameKey(api.CardFollowup, f.Name, fmt.Sprint(f.At.UnixMilli()), f.Prompt),
+		Kind: api.CardFollowup, Text: prompt, Input: input,
+		Key: sameKey(api.CardFollowup, f.Name, fmt.Sprint(f.At), prompt),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
@@ -74,17 +72,8 @@ func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner stri
 
 // SetRoutine is the click on a routine card, which is answered: it writes the routine and ends the
 // card in one transaction, unless the routine changed since the card was proposed, when the card
-// ends stale and nothing is written. final is the instruction the click used.
-func SetRoutine(ctx context.Context, st *store.Store, c store.Card, final string,
-	now time.Time) (Outcome, error) {
-	zone, err := st.Timezone(ctx, c.Bot)
-	if err != nil {
-		return Outcome{}, err
-	}
-	set, err := timers.Write(*RoutineOf(c), final, zone, now)
-	if err != nil {
-		return Outcome{}, err
-	}
+// ends stale and nothing is written. set is the routine as the click writes it.
+func SetRoutine(ctx context.Context, st *store.Store, c store.Card, set store.RoutineSet) (Outcome, error) {
 	owner, err := st.OwnerName(ctx)
 	if err != nil {
 		return Outcome{}, err

@@ -6,7 +6,7 @@ import (
 )
 
 // every30 is the rule of an `every 30m` routine: its slot fires, and the next is 30 minutes on.
-func every30(t Timer, _ string, now time.Time) (Due, error) {
+func every30(t Timer, _ string, _ time.Time) (Due, error) {
 	return Due{Slot: t.Next, Fire: true, Next: t.Next.Add(30 * time.Minute)}, nil
 }
 

@@ -241,7 +241,7 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	case why != "":
 		return deny(why), true, nil
 	}
-	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop)
+	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt)
 	return res, true, err
 }
 
@@ -251,7 +251,8 @@ func (wk *Worker) followupCard(ctx context.Context, c store.Claim,
 	if why != "" {
 		return deny(why), true, nil
 	}
-	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner, f)
+	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner,
+		api.FollowupChange{Name: f.Name, At: f.At.UnixMilli()}, f.Prompt)
 	return res, true, err
 }
 
@@ -661,7 +662,14 @@ func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final st
 	var out cards.Outcome
 	var err error
 	if c.Kind == api.CardRoutine {
-		out, err = cards.SetRoutine(ctx, wk.store, c, final, time.Now())
+		var zone string
+		var set store.RoutineSet
+		if zone, err = wk.store.Timezone(ctx, c.Bot); err == nil {
+			set, err = timers.Write(*cards.RoutineOf(c), final, zone, time.Now())
+		}
+		if err == nil {
+			out, err = cards.SetRoutine(ctx, wk.store, c, set)
+		}
 	} else {
 		out, err = cards.SetFollowup(ctx, wk.store, c)
 	}

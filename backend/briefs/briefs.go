@@ -6,6 +6,7 @@ package briefs
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -111,10 +112,19 @@ func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallTool
 		Items []store.Item `json:"items"`
 	}
 	_ = json.Unmarshal(p.Input, &in)
+	for _, it := range in.Items {
+		if !_itemID.MatchString(it.ID) {
+			return answer(`item id "`+it.ID+`" must match `+_itemID.String()+`: nothing was queued`, true)
+		}
+	}
 	s.texts = append(s.texts, strings.TrimSpace(in.Text))
 	s.Items = append(s.Items, in.Items...)
 	return answer("queued for "+owner+": it reaches them when this run ends.", false)
 }
+
+// _itemID is the pattern of an item's id in notify_owner's schema. The engine serves our tools
+// without checking their input against it, so it is checked here.
+var _itemID = regexp.MustCompile(`^(slack|gmail):\S+$`)
 
 func answer(text string, isError bool) protocol.CallToolResult {
 	return protocol.CallToolResult{
