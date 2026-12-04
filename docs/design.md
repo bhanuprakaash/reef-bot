@@ -103,7 +103,7 @@ users other than the owner.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
     `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
     two tools; `save_progress` without an `id` still makes a new item.
-  - **`me.md` is written like any file until cards exist** (slice 4 adds the owner's approval). Safe
+  - **`me.md` is written like any file until cards exist**, which add the owner's approval. Safe
     until then: no outside content reaches a bot. The tool descriptions leave out the mock-up's
     sentence about proposing `me.md` changes until then, a gap `TestPrompt` lists.
 
