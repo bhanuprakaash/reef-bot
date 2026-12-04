@@ -528,12 +528,23 @@ func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	return queued, nil
 }
 
-// dropQueued deletes the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
-// paused: none of them may run after.
+// dropQueued ends the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
+// paused: none of them may run after. They end on a run that is already over rather than being
+// deleted, since a fire put back by a rate limit or a restart keeps what its earlier try made.
 func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM events
-		WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`, timerID)
+	const queued = `source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`
+	now := nowMs()
+	res, err := tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at, error, kind)
+		SELECT bot_id, ?, ?, 'its timer was paused or deleted', 'timer' FROM events WHERE `+queued+`
+		LIMIT 1`, now, now, timerID)
 	if err != nil {
+		return fmt.Errorf("drop queued fires: %w", err)
+	}
+	runID, err := res.LastInsertId()
+	if n, _ := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE events SET run_id = ? WHERE "+queued, runID, timerID); err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)
 	}
 	return nil

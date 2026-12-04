@@ -418,7 +418,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   One more than half its interval late is skipped to its next slot, with no run (a morning brief
   waking at 11 pm). A follow-up always fires, however late. A slot that comes due while the
   timer's last fire still waits unclaimed (behind a rate limit) makes no second fire, and pausing,
-  deleting or cancelling a timer drops a fire it has waiting: either would be a backfill. Why: the mock-up's rule; a brief
+  deleting or cancelling a timer drops a fire it has waiting: either would be a backfill. A dropped
+  fire ends on a run that is already over, not deleted, because a fire put back by a rate limit or a
+  restart keeps the cards and notices its first try made. A brief is an outbox row with a `brief`,
+  whatever its label: a follow-up the bot named "" is still a timer's. Why: the mock-up's rule; a brief
   repeated for each missed day says the same thing three times.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
   slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble. The run's prompt has no

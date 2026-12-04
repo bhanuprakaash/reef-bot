@@ -82,7 +82,7 @@ type Bot struct {
 	Running      bool      // it has an open run
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
-	// LastBrief is when its latest outbox row with a label was made (a brief, or a routine that
+	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
 	LastBrief time.Time
 }
@@ -870,7 +870,7 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 // greeting answers no message, so it is none; nor is a timer run that said nothing.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply, label, COALESCE(brief->>'kind', '')
-		FROM outbox WHERE bot_id = ? AND CASE label WHEN '' THEN prompt != '' ELSE reply != '' END
+		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE reply != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
 		return nil, fmt.Errorf("list exchanges: %w", err)
@@ -883,7 +883,7 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind); err != nil {
 			return nil, fmt.Errorf("scan exchange: %w", err)
 		}
-		if name != "" {
+		if kind != "" {
 			e.Label = Label(kind, name)
 		}
 		out = append(out, e)
@@ -1070,7 +1070,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
 		       COALESCE(l.at, b.created_at), b.connections,
-		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND label != '')
+		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL)
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)

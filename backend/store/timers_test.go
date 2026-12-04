@@ -81,4 +81,66 @@ func TestFireDue_queuedFire(t *testing.T) {
 			t.Errorf("Claim = run %d, %v; want nothing to run", c.RunID, err)
 		}
 	})
+
+	t.Run("a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
+		t.Parallel()
+		for _, drop := range []string{"pause", "delete"} {
+			s, bot, r := routine(t)
+			c, err := s.Claim(t.Context(), bot)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			proposed(t, s, c.RunID, "Ravi, can you swap on-call?")
+			if err := s.Defer(t.Context(), c.RunID, Wait{Until: now.Add(time.Hour), Reason: "rate_limit"}); err != nil {
+				t.Fatal(err)
+			}
+			if drop == "pause" {
+				paused := true
+				_, err = s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused})
+			} else {
+				err = s.DeleteTimer(t.Context(), bot, r.ID)
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", drop, err)
+			}
+			if n := queuedFires(t, s, bot); n != 0 {
+				t.Errorf("%s: %d fires still waiting, want 0", drop, n)
+			}
+		}
+	})
+}
+
+func TestCommitTimer_blankName(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	now := time.Now()
+	if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+		Name: "", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(t.Context(), bot)
+	if err != nil || c.Timer == nil {
+		t.Fatalf("Claim = %+v, %v", c, err)
+	}
+	if err := s.CommitTimer(t.Context(), c.RunID, "the timer's prompt", &Said{Reply: "Lena is waiting."},
+		Wrote{}, Meta{}); err != nil {
+		t.Fatal(err)
+	}
+	ex, err := s.Exchanges(t.Context(), bot, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Exchange{Say: "the timer's prompt", Reply: "Lena is waiting.", Label: `Routine ""`}); len(ex) != 1 || ex[0] != want {
+		t.Errorf("Exchanges = %+v, want the brief as a timer's, %+v", ex, want)
+	}
+	bots, err := s.Bots(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bots[0].LastBrief.IsZero() {
+		t.Error("LastBrief is zero after a brief")
+	}
 }
