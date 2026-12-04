@@ -54,5 +54,36 @@ test("chat.15 Stop ends the run", async ({ page }) => {
   await expect(bot(page, "This go")).toBeHidden();
   await expect(owner(page, "talk")).toContainText("stopped");
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  await page.getByRole("textbox", { name: "Message" }).fill("again");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+test("chat.22 Enter sends, Shift+Enter adds a line, Send needs text, Stop while working", async ({
+  page,
+}) => {
+  await open(page);
+  const box = page.getByRole("textbox", { name: "Message" });
+  const sendButton = page.getByRole("button", { name: "Send" });
+  const stop = page.getByRole("button", { name: "Stop" });
+  await expect(box).toHaveAttribute("placeholder", "Message Reef");
+  await expect(sendButton).toBeDisabled();
+
+  await box.fill("first line");
+  await expect(sendButton).toBeEnabled();
+  await box.press("Shift+Enter");
+  await box.pressSequentially("second line");
+  await expect(box).toHaveValue("first line\nsecond line");
+  await expect(stop).toBeHidden();
+
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await expect
+    .poll(() => owner(page, "first line").locator("p").textContent())
+    .toBe("first line\nsecond line");
+  await expect(stop).toBeVisible();
+  await expect(box).toHaveAttribute("placeholder", "Working…");
+
+  await release();
+  await expect(bot(page, "Got both lines.")).toBeVisible();
+  await expect(stop).toBeHidden();
 });

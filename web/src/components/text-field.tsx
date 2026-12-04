@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 const base = "text-ink outline-none placeholder:text-muted";
 const sizes = {
   sm: "h-9 rounded-xl border border-outline bg-bg px-3 text-sm focus:border-muted",
-  md: "h-12 rounded-2xl border border-tile bg-box px-4 text-base focus:border-muted",
+  md: "h-11 rounded-[14px] border border-tile bg-box px-3.5 text-[15px] focus:border-segment",
   lg: "h-13 rounded-[18px] border border-outline bg-box px-4.5 text-[17px] focus:border-muted",
   bare: "min-w-0 bg-transparent text-sm",
 };

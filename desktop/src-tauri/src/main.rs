@@ -14,7 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    webview::Color, AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 const MAX_RESTARTS: usize = 3;
@@ -42,14 +43,24 @@ fn main() {
                     handle.exit(0);
                 }
             });
-            let window = WebviewWindowBuilder::new(
+            let builder = WebviewWindowBuilder::new(
                 app,
                 "main",
                 WebviewUrl::External("about:blank".parse().expect("valid URL")),
             )
-            .title("Reef Bot")
-            .inner_size(1200.0, 800.0)
-            .build()?;
+            .title("Reef Bot");
+            // No title bar: the traffic lights sit in the sidebar's top row, centred on its 44 px.
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 37.0));
+            let window = builder
+                .theme(Some(Theme::Dark))
+                .background_color(Color(19, 19, 19, 255))
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(700.0, 500.0)
+                .build()?;
             let handle = app.handle().clone();
             *app.state::<Reefd>().thread.lock().unwrap() =
                 Some(thread::spawn(move || supervise(handle, window)));

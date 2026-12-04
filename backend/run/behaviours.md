@@ -39,6 +39,10 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.20` A run cut off by a `reefd` crash runs again on the next start, giving one reply, not two.
 - `chat.21` A message cut off by a crash for the third time fails without a model call.
 
+## Composer
+
+- `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
+
 ## Bots
 
 - `bots.1` A home with no owner name opens on the first-run name step; saving it opens the app; later starts skip it.
@@ -58,3 +62,5 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.15` Clicking the header island opens and closes the drawer.
 - `bots.16` The drawer's Work and Memory tabs show "Coming soon".
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
+- `bots.18` The drawer's Close button closes it.
+- `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.

@@ -74,6 +74,20 @@ function limbsAt(kind: Kind, state: CreatureState, f: Frame) {
     .join("");
 }
 
+// Each look's drawing sits off the middle of its 64-unit box, so the view box is centred on the
+// bounds of its still idle drawing (path coordinates come in x,y pairs).
+const viewBoxes = Object.fromEntries(
+  looks.map((look) => {
+    const kind = kinds[look];
+    const f = rest(kind);
+    const n = (bodyPath(kind, f) + limbsAt(kind, "idle", f)).match(/-?[\d.]+/g)?.map(Number) ?? [];
+    const xs = n.filter((_, i) => i % 2 === 0);
+    const ys = n.filter((_, i) => i % 2 === 1);
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2 - 32;
+    return [look, `${mid(xs).toFixed(1)} ${mid(ys).toFixed(1)} 64 64`];
+  }),
+) as Record<CreatureLook, string>;
+
 function workMotion(kind: ToolKind) {
   if (["read", "search", "memory"].includes(kind)) return "scan";
   if (["edit", "platform"].includes(kind)) return "bounce";
@@ -127,7 +141,7 @@ export function Creature({
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox={viewBoxes[known]}
       role="img"
       aria-label={`${lookName(known)}, ${state.replace("_", " ")}`}
       className="shrink-0 overflow-visible"

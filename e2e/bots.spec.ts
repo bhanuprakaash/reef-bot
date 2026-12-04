@@ -242,3 +242,26 @@ test("bots.16 the Work and Memory tabs show Coming soon", async ({ page }) => {
     await expect(drawer(page).getByRole("tabpanel")).toHaveText("Coming soon");
   }
 });
+
+test("bots.18 the drawer's Close button closes it", async ({ page }) => {
+  await open(page);
+  await openDrawer(page, "Reef");
+
+  await drawer(page).getByRole("button", { name: "Close" }).click();
+  await expect(drawer(page)).toBeHidden();
+});
+
+test("bots.19 deleting a bot clears its draft for the next bot with its id", async ({ page }) => {
+  await open(page);
+  const scout = await makeBot(page, "Scout");
+  await bots(page).filter({ hasText: "Scout" }).click();
+  await page.getByRole("textbox", { name: "Message" }).fill("half a thought");
+  await openDrawer(page, "Scout");
+  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(bots(page)).toHaveText(named("Reef"));
+
+  expect(await makeBot(page, "Quill")).toBe(scout);
+  await bots(page).filter({ hasText: "Quill" }).click();
+  await expect(page.getByRole("textbox", { name: "Message Quill" })).toHaveValue("");
+});

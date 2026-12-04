@@ -3,131 +3,168 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot, UpdateBot } from "@/api.gen";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
-import { Box, outlineButton, RowText, rowClass, solidButton } from "@/components/settings-ui";
-import { Switch } from "@/components/switch";
+import { Field } from "@/components/field";
+import { outlineButton, solidButton } from "@/components/settings-ui";
 import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
-import { ChoiceRow, efforts, models } from "@/modules/bots/components/choice-row";
+import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 import { useDraft } from "@/modules/bots/hooks/use-draft";
+import { saveDraft } from "@/utils/draft";
 
 const tabs = ["Profile", "Work", "Memory"];
 
-export function BotDrawer({ bot }: { bot: Bot }) {
+export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState(tabs[0]);
   const [confirming, setConfirming] = useState(false);
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
   const remove = useMutation({
     mutationFn: () => deleteBot(bot.id),
-    onSuccess: () => navigate("/"),
+    onSuccess: () => {
+      saveDraft(bot.id, "");
+      navigate("/");
+    },
   });
   const name = useDraft(bot.name, (text) => update.mutateAsync({ name: text }));
   const persona = useDraft(bot.persona, (text) => update.mutateAsync({ persona: text }));
   const error = update.error ?? remove.error;
+  const pinned = bot.pinnedAt != null;
 
   return (
     <aside
       aria-label="Bot"
-      className="flex w-105 max-w-[50vw] flex-none flex-col gap-4 overflow-y-auto border-l border-line bg-bg px-6 py-8"
+      className="flex w-105 max-w-[50vw] min-w-85 flex-none flex-col overflow-y-auto border-l border-line bg-bg"
     >
-      <CreatureCarousel
-        value={bot.look as CreatureLook}
-        onChange={(look) => update.mutate({ look })}
-        colour={colourOf(bot.look as CreatureLook, bot.colour)}
-        onColour={(colour: BotColour) => update.mutate({ colour })}
-      />
-      <div role="tablist" className="flex gap-1">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            id={`tab-${t}`}
-            aria-selected={t === tab}
-            aria-controls="tab-panel"
-            onClick={() => setTab(t)}
-            className={`rounded-full px-3.5 py-1.5 text-[13.5px] ${t === tab ? "bg-selected text-ink" : "text-muted hover:text-ink"}`}
+      <div className="flex items-center pt-4.5 pr-5 pl-6">
+        <span className="flex-1 text-[13px] text-label">
+          {update.isPending ? "Saving…" : "Saved"}
+        </span>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="flex size-8.5 items-center justify-center rounded-[10px] text-muted hover:bg-field hover:text-ink"
+        >
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
           >
-            {t}
-          </button>
-        ))}
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
       </div>
-      <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`}>
+      <div className="px-6 pb-4.5">
+        <CreatureCarousel
+          name={bot.name}
+          value={bot.look as CreatureLook}
+          onChange={(look) => update.mutate({ look })}
+          colour={colourOf(bot.look as CreatureLook, bot.colour)}
+          onColour={(colour: BotColour) => update.mutate({ colour })}
+        />
+      </div>
+      <div className="sticky top-0 z-10 border-b border-line bg-bg px-5 pb-3.5">
+        <div role="tablist" className="flex gap-0.5 rounded-xl border border-line bg-box p-[3px]">
+          {tabs.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={`tab-${t}`}
+              aria-selected={t === tab}
+              aria-controls="tab-panel"
+              onClick={() => setTab(t)}
+              className={`h-7.5 flex-1 rounded-[9px] text-[13px] ${t === tab ? "bg-chip text-ink" : "text-muted hover:text-ink"}`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        role="tabpanel"
+        id="tab-panel"
+        aria-labelledby={`tab-${tab}`}
+        className="flex flex-col gap-4.5 px-5 pt-4.5 pb-8"
+      >
         {tab === "Profile" ? (
-          <div className="flex flex-col gap-3">
-            <Box>
-              <div className={rowClass}>
-                <RowText title="Name" />
-                <TextField aria-label="Name" size="sm" width="w-48" {...name} />
+          <>
+            <Field label="Name">{(id) => <TextField id={id} {...name} />}</Field>
+            <Field label="Persona">
+              {(id) => (
+                <div className="flex flex-col rounded-[14px] border border-tile bg-box focus-within:border-segment">
+                  <TextArea
+                    id={id}
+                    variant="bare"
+                    rows={4}
+                    className="px-3.5 pt-3 pb-1 text-sm leading-[1.55]"
+                    {...persona}
+                  />
+                  <span className="px-3.5 pb-2.5 text-[11px] text-hint">
+                    The bot's job and voice. How the platform works is Reef's part.
+                  </span>
+                </div>
+              )}
+            </Field>
+            <BrainCard
+              model={bot.model}
+              effort={bot.effort}
+              onModel={(model) => update.mutate({ model })}
+              onEffort={(effort) => update.mutate({ effort })}
+            />
+            {confirming ? (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="min-w-0 flex-1 truncate text-sm">Delete {bot.name}?</span>
+                <button
+                  type="button"
+                  className={outlineButton}
+                  onClick={() => setConfirming(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={solidButton}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                >
+                  Delete
+                </button>
               </div>
-              <div className={`${rowClass} flex-col items-stretch`}>
-                <RowText title="Persona" detail="Its job and voice" />
-                <TextArea aria-label="Persona" rows={5} {...persona} />
+            ) : (
+              <div className="flex gap-2 pt-1">
+                {/* A toggle drawn as the design's pill: its label says what a click does. */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pinned}
+                  className={outlineButton}
+                  onClick={() => update.mutate({ pinned: !pinned })}
+                >
+                  {pinned ? "Unpin" : "Pin to sidebar"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete"
+                  className={outlineButton}
+                  onClick={() => setConfirming(true)}
+                >
+                  Delete bot
+                </button>
               </div>
-              <ChoiceRow
-                title="Model"
-                value={bot.model}
-                choices={models}
-                onChange={(model) => update.mutate({ model })}
-              />
-              <ChoiceRow
-                title="Effort"
-                value={bot.effort}
-                choices={efforts}
-                onChange={(effort) => update.mutate({ effort })}
-              />
-              <div className={rowClass}>
-                <RowText title="Pin" detail="Show it as a tile at the top" />
-                <Switch
-                  aria-label="Pin"
-                  checked={bot.pinnedAt != null}
-                  onChange={(pinned) => update.mutate({ pinned })}
-                />
-              </div>
-              <div className={rowClass}>
-                {confirming ? (
-                  <>
-                    <RowText
-                      title={`Delete ${bot.name}?`}
-                      detail="Its messages are gone for good"
-                    />
-                    <button
-                      type="button"
-                      className={outlineButton}
-                      onClick={() => setConfirming(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className={solidButton}
-                      disabled={remove.isPending}
-                      onClick={() => remove.mutate()}
-                    >
-                      Delete
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <RowText title="Delete" detail="Remove the bot and its messages" />
-                    <button
-                      type="button"
-                      className={`${outlineButton} text-danger`}
-                      onClick={() => setConfirming(true)}
-                    >
-                      Delete
-                    </button>
-                  </>
-                )}
-              </div>
-            </Box>
+            )}
             {error && (
               <p role="alert" className="text-sm text-danger">
                 {error.message}
               </p>
             )}
-          </div>
+          </>
         ) : (
           <p className="py-10 text-center text-sm text-muted">Coming soon</p>
         )}
