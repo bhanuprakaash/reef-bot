@@ -13,6 +13,7 @@ import { useDraft } from "@/modules/bots/hooks/use-draft";
 import { saveDraft } from "@/utils/draft";
 
 const tabs = ["Profile", "Work", "Memory"];
+const zones = Intl.supportedValuesOf("timeZone");
 
 export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const navigate = useNavigate();
@@ -118,6 +119,20 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
               onModel={(model) => update.mutate({ model })}
               onEffort={(effort) => update.mutate({ effort })}
             />
+            <Field label="Time zone">
+              {(id) => (
+                <select
+                  id={id}
+                  value={bot.timezone}
+                  onChange={(e) => update.mutate({ timezone: e.target.value })}
+                  className="h-11 w-full rounded-[14px] border border-tile bg-box px-3.5 text-[15px] text-ink outline-none focus:border-segment"
+                >
+                  {(zones.includes(bot.timezone) ? zones : [bot.timezone, ...zones]).map((zone) => (
+                    <option key={zone}>{zone}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
             {confirming ? (
               <div className="flex items-center gap-2 pt-1">
                 <span className="min-w-0 flex-1 truncate text-sm">Delete {bot.name}?</span>

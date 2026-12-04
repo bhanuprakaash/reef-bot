@@ -70,8 +70,8 @@ users other than the owner.
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
-    `look` and `colour` (atoll's creature names; the web owns their lists) and `pinned_at` (pin
-    order is pin time). The owner's name is the one `settings` row, `owner_name`.
+    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
+    `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
   - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
     delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
@@ -113,6 +113,12 @@ users other than the owner.
   deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
   effort, and the owner's name, in the transaction that claims it, so a change applies from the
   next run and a run never mixes old and new settings. Replaces a bot list fixed at start-up.
+- **Each bot has a time zone,** an IANA name, this Mac's by default: read in Go from the
+  `/etc/localtime` symlink (`time.Local` prints "Local"), "UTC" if that fails. A new bot gets it at
+  create; bots from before the column get it when the store opens. A `PATCH` accepts any name Go can
+  load, else a 400 that changes nothing. A run's claim reads it with the other settings. Why: a
+  bot's dates and its new-day rule follow the zone the owner set for it, not the Mac's. Replaces
+  nothing; no earlier slice had a zone.
 - **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
   `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
@@ -258,8 +264,10 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
-  - **So far** Profile has name, persona, model, effort, creature and colour, pin and delete; Work
-    and Memory say "Coming soon".
+  - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
+    delete; Work and Memory say "Coming soon".
+  - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
+    list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
   - **Model is a small segmented control,** like Effort, not the design's select: three choices fit,
     and the tests choose them as radios. Revisit when the model list grows.
   - **Pin is a pill, "Pin to sidebar", or "Unpin" when pinned,** next to "Delete bot". It is a

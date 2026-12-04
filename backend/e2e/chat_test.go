@@ -556,6 +556,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server) *reefd {
 	cmd.Env = append([]string{
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
+		"TZ=Asia/Tokyo",
 		"REEF_TOKEN=" + token,
 		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
 	}, fake.Env()...)

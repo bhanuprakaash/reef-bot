@@ -11,7 +11,8 @@ generated from it.
 	                               activity, newest first
 	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 	                               effort not in the lists
-	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above; 404 for no such bot
+	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
+	                               can't load; 404 for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
 	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
@@ -74,6 +75,7 @@ export interface Bot {
   effort: string; // low, medium or high
   look: string;
   colour: string;
+  timezone: string; // an IANA name; a new bot starts with this Mac's
   pinnedAt?: number /* int64 */; // unix ms, null when not pinned
   preview: string; // the text of the latest chat line, "" when none
   running: boolean;
@@ -101,6 +103,7 @@ export interface UpdateBot {
   effort?: string;
   look?: string;
   colour?: string;
+  timezone?: string;
   pinned?: boolean;
 }
 /**

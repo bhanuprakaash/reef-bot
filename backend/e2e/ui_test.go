@@ -54,6 +54,7 @@ func TestUI(t *testing.T) {
 		{"bots.16", nil},
 		{"bots.18", nil},
 		{"bots.19", nil},
+		{"bots.20", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {

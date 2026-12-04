@@ -95,8 +95,8 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 2 {
-			t.Errorf("user_version = %d, want 2", got)
+		if got := userVersion(t, s); got != 3 {
+			t.Errorf("user_version = %d, want 3", got)
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +109,17 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(2)
-		files["migrations/003_bad.sql"] = &fstest.MapFile{
+		files := migrations(3)
+		files["migrations/004_bad.sql"] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "003_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 003_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), "004_bad.sql") {
+			t.Fatalf("migrate error = %v, want one naming 004_bad.sql", err)
 		}
-		if got := userVersion(t, s); got != 2 {
-			t.Errorf("user_version = %d, want 2", got)
+		if got := userVersion(t, s); got != 3 {
+			t.Errorf("user_version = %d, want 3", got)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -161,15 +161,54 @@ func TestHome(t *testing.T) {
 			bots[i].ID, bots[i].LastActivity = 0, time.Time{}
 		}
 		want := []Bot{{
-			Name:    "Reef",
-			Persona: "You help the owner with whatever they ask, plainly and briefly.",
-			Model:   "sonnet",
-			Effort:  "medium",
-			Look:    "jellyfish",
-			Colour:  "orange",
+			Name:     "Reef",
+			Persona:  "You help the owner with whatever they ask, plainly and briefly.",
+			Model:    "sonnet",
+			Effort:   "medium",
+			Look:     "jellyfish",
+			Colour:   "orange",
+			Timezone: localZone(),
 		}}
 		if !slices.Equal(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)
+		}
+	})
+}
+
+func TestTimezone(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bots.20 a bot without a zone gets this Mac's when the store opens", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		s := open(t, home)
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE bots SET timezone = ''"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		bots, err := open(t, home).Bots(t.Context())
+		if err != nil || len(bots) != 1 || bots[0].Timezone != localZone() {
+			t.Fatalf("Bots = %+v, %v, want zone %q", bots, err, localZone())
+		}
+	})
+
+	t.Run("bots.20 a claim carries the bot's zone as last saved", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		zone := "Pacific/Auckland"
+		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+
+		c, err := s.Claim(t.Context(), bot)
+		if err != nil || c.Timezone != zone {
+			t.Fatalf("Claim zone = %q, %v, want %q", c.Timezone, err, zone)
 		}
 	})
 }

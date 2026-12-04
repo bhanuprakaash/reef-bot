@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"reefbot/api"
 	"reefbot/engine"
@@ -132,7 +133,7 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if req.Colour == "" {
 		req.Colour = "orange"
 	}
-	if err := validate(&req.Name, &req.Model, &req.Effort); err != nil {
+	if err := validate(&req.Name, &req.Model, &req.Effort, nil); err != nil {
 		return store.Bot{}, err
 	}
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req))
@@ -153,7 +154,7 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 // UpdateBot validates and applies the patch. ErrInvalid as for CreateBot, ErrNoBot for no such bot.
 // A run in progress keeps the settings it started with; the next one uses the new ones.
 func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (store.Bot, error) {
-	if err := validate(req.Name, req.Model, req.Effort); err != nil {
+	if err := validate(req.Name, req.Model, req.Effort, req.Timezone); err != nil {
 		return store.Bot{}, err
 	}
 	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
@@ -333,7 +334,7 @@ func systemPrompt(owner, persona string) string {
 }
 
 // validate checks the fields that are set (not nil).
-func validate(name, model, effort *string) error {
+func validate(name, model, effort, timezone *string) error {
 	switch {
 	case name != nil && strings.TrimSpace(*name) == "":
 		return fmt.Errorf("%w: name is blank", ErrInvalid)
@@ -341,8 +342,20 @@ func validate(name, model, effort *string) error {
 		return fmt.Errorf("%w: model %q is not one of %v", ErrInvalid, *model, _models)
 	case effort != nil && !slices.Contains(_efforts, *effort):
 		return fmt.Errorf("%w: effort %q is not one of %v", ErrInvalid, *effort, _efforts)
+	case timezone != nil && !validZone(*timezone):
+		return fmt.Errorf("%w: time zone %q is not an IANA name", ErrInvalid, *timezone)
 	}
 	return nil
+}
+
+// validZone is true for a zone name Go can load. LoadLocation reads "" as UTC and "Local" as this
+// process's zone, neither of which names a zone.
+func validZone(name string) bool {
+	if name == "" || name == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
 }
 
 // started records the run in progress and tells watchers.

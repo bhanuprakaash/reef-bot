@@ -111,7 +111,7 @@ func TestBots(t *testing.T) {
 
 		want := api.Bot{
 			ID: r.bot, Name: "Renamed", Persona: "Be brief.", Model: "haiku", Effort: "low",
-			Look: "octopus", Colour: "teal",
+			Look: "octopus", Colour: "teal", Timezone: "Asia/Tokyo",
 		}
 		check := func(when string, bots []api.Bot) {
 			t.Helper()
@@ -159,6 +159,45 @@ func TestBots(t *testing.T) {
 		if !strings.Contains(req.Model, "opus") || req.Output.Effort != "high" ||
 			!strings.Contains(string(req.System), "You are a pirate.") {
 			t.Fatalf("model %q, effort %q, system %s", req.Model, req.Output.Effort, req.System)
+		}
+	})
+
+	t.Run("bots.20 the time zone defaults to this Mac's, saves, and a bad one is a 400", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		fake := fakeapi.New(t)
+		r := start(t, home, fake)
+		made := r.as(r.create(t, "Scout"))
+		zones := func(r *reefd) string {
+			var got []string
+			for _, b := range r.bots(t) {
+				got = append(got, b.Timezone)
+			}
+			return strings.Join(got, ",")
+		}
+		if got := zones(r); got != "Asia/Tokyo,Asia/Tokyo" {
+			t.Fatalf("default zones %s, want the seeded and the new bot on Asia/Tokyo", got)
+		}
+
+		for _, body := range []string{`{"timezone":"Mars/Olympus"}`, `{"timezone":""}`, `{"timezone":"Local"}`} {
+			if res := r.patch(t, made.bot, body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("patch %s: %d", body, res.StatusCode)
+			}
+		}
+		if got := zones(r); got != "Asia/Tokyo,Asia/Tokyo" {
+			t.Fatalf("zones after bad patches %s", got)
+		}
+
+		if res := r.patch(t, made.bot, `{"timezone":"Pacific/Auckland"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		want := "Pacific/Auckland,Asia/Tokyo"
+		if got := zones(r); got != want {
+			t.Fatalf("zones %s, want %s", got, want)
+		}
+		r.quit(t)
+		if got := zones(start(t, home, fake)); got != want {
+			t.Fatalf("zones after the restart %s, want %s", got, want)
 		}
 	})
 

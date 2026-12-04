@@ -6,7 +6,8 @@
 //	                               activity, newest first
 //	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 //	                               effort not in the lists
-//	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above; 404 for no such bot
+//	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
+//	                               can't load; 404 for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 //	GET  /api/owner                Owner, with an empty name until it is set
 //	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
@@ -52,6 +53,7 @@ type Bot struct {
 	Effort       string `json:"effort"` // low, medium or high
 	Look         string `json:"look"`
 	Colour       string `json:"colour"`
+	Timezone     string `json:"timezone"` // an IANA name; a new bot starts with this Mac's
 	PinnedAt     *int64 `json:"pinnedAt"` // unix ms, null when not pinned
 	Preview      string `json:"preview"`  // the text of the latest chat line, "" when none
 	Running      bool   `json:"running"`
@@ -71,13 +73,14 @@ type CreateBot struct {
 // UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
 // unpins it.
 type UpdateBot struct {
-	Name    *string `json:"name,omitempty"`
-	Persona *string `json:"persona,omitempty"`
-	Model   *string `json:"model,omitempty"`
-	Effort  *string `json:"effort,omitempty"`
-	Look    *string `json:"look,omitempty"`
-	Colour  *string `json:"colour,omitempty"`
-	Pinned  *bool   `json:"pinned,omitempty"`
+	Name     *string `json:"name,omitempty"`
+	Persona  *string `json:"persona,omitempty"`
+	Model    *string `json:"model,omitempty"`
+	Effort   *string `json:"effort,omitempty"`
+	Look     *string `json:"look,omitempty"`
+	Colour   *string `json:"colour,omitempty"`
+	Timezone *string `json:"timezone,omitempty"`
+	Pinned   *bool   `json:"pinned,omitempty"`
 }
 
 // Owner is the owner's name.

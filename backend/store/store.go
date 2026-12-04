@@ -53,6 +53,7 @@ var (
 type Store struct {
 	db   *sql.DB
 	lock *os.File
+	zone string // this Mac's time zone, the default for a bot
 }
 
 // Bot is a bot as the sidebar lists it.
@@ -64,6 +65,7 @@ type Bot struct {
 	Effort       string
 	Look         string
 	Colour       string
+	Timezone     string    // an IANA name
 	PinnedAt     time.Time // zero when not pinned
 	Preview      string    // the text of the latest chat line, "" when none
 	Running      bool      // it has an open run
@@ -83,13 +85,14 @@ type NewBot struct {
 // BotPatch is a partial update: nil fields are left as they are. Pinned true pins the bot now
 // unless it is pinned already; false unpins it.
 type BotPatch struct {
-	Name    *string
-	Persona *string
-	Model   *string
-	Effort  *string
-	Look    *string
-	Colour  *string
-	Pinned  *bool
+	Name     *string
+	Persona  *string
+	Model    *string
+	Effort   *string
+	Look     *string
+	Colour   *string
+	Timezone *string
+	Pinned   *bool
 }
 
 // Event is an event a run took. Chat is the only source yet, so it is the message text.
@@ -103,10 +106,11 @@ type Claim struct {
 	RunID  int64
 	Events []Event // oldest first, never empty
 	// The bot's settings and the owner's name when the run started.
-	Persona string
-	Model   string
-	Effort  string
-	Owner   string
+	Persona  string
+	Model    string
+	Effort   string
+	Timezone string
+	Owner    string
 }
 
 // Meta is what a committed run cost.
@@ -168,8 +172,11 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		_ = lock.Close()
 		return nil, fmt.Errorf("open db: %w", err)
 	}
-	s := &Store{db: sql.OpenDB(conn), lock: lock}
+	s := &Store{db: sql.OpenDB(conn), lock: lock, zone: localZone()}
 	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	if err == nil {
+		err = backfillZones(ctx, s.db, s.zone)
+	}
 	if err == nil {
 		err = recoverRuns(ctx, s.db)
 	}
@@ -256,6 +263,14 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	return nil
 }
 
+// backfillZones gives every bot that has no time zone yet (those from before the column) zone.
+func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
+	if _, err := db.ExecContext(ctx, "UPDATE bots SET timezone = ? WHERE timezone = ''", zone); err != nil {
+		return fmt.Errorf("backfill time zones: %w", err)
+	}
+	return nil
+}
+
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed. Running it twice changes
 // nothing the second time.
@@ -291,8 +306,9 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot) (Bot, error) {
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO bots
-			(name, persona, model, effort, look, colour, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, nowMs())
+			(name, persona, model, effort, look, colour, timezone, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, nowMs())
 		if err != nil {
 			return fmt.Errorf("create bot: %w", err)
 		}
@@ -317,9 +333,10 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
+			timezone = COALESCE(?, timezone),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
-			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Pinned, nowMs(), id)
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, p.Pinned, nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
 		}
@@ -413,9 +430,9 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return nil
 		}
 		c.Events = events
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort,
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
@@ -521,7 +538,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 			       row_number() OVER (PARTITION BY bot_id ORDER BY at DESC, from_bot DESC) AS n
 			FROM lines
 		)
-		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.pinned_at,
+		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
 		       COALESCE(l.at, b.created_at)
@@ -538,7 +555,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var pinned sql.NullInt64
 		var activity int64
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&pinned, &b.Preview, &b.Running, &activity)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}
@@ -601,6 +618,19 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// localZone is this Mac's IANA zone name. time.Local prints "Local" unless TZ is set, so the name
+// comes from the /etc/localtime symlink; "UTC" when that fails.
+func localZone() string {
+	if name := time.Local.String(); name != "Local" {
+		return name
+	}
+	target, err := os.Readlink("/etc/localtime")
+	if _, name, ok := strings.Cut(target, "zoneinfo/"); err == nil && ok {
+		return name
+	}
+	return "UTC"
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
