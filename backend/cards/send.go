@@ -29,9 +29,10 @@ type Outcome struct {
 // run at all: Slack is Claude's connector and reefd holds no Slack sign-in. The outcome comes from
 // the call's own hook, never from what the model says: Slack's answer, or an error. A run that
 // ended after the call went through but before Slack answered is unsure; one that made no call, or
-// another, sent nothing and failed.
+// another, sent nothing and failed. A run that errored before either failed with that error as its
+// result, and the error comes back for the caller to log.
 func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessage, channel,
-	replyTo, text string) Outcome {
+	replyTo, text string) (Outcome, error) {
 	input, _ := json.Marshal(struct {
 		ChannelID string `json:"channel_id"`
 		Message   string `json:"message"`
@@ -63,15 +64,18 @@ func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessa
 			return protocol.HookResult{}
 		},
 	}
-	_, _ = engine.Run(ctx, eng, spec, func(engine.Update) {})
+	_, err := engine.Run(ctx, eng, spec, func(engine.Update) {})
 	switch {
 	case outcome != nil:
-		return *outcome
+		return *outcome, err
 	case allowed != "":
-		return Outcome{State: api.CardUnsure, Result: "the send run ended before Slack answered; check Slack"}
+		return Outcome{State: api.CardUnsure,
+			Result: "the send run ended before Slack answered; check Slack"}, err
+	case err != nil:
+		return Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}, err
 	}
 	return Outcome{State: api.CardFailed,
-		Result: "the send run tried a different channel or text, or made no call; nothing was sent"}
+		Result: "the send run tried a different channel or text, or made no call; nothing was sent"}, nil
 }
 
 // answered is the outcome a hook of the one call carries: done with what Slack said, or failed

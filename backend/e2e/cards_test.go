@@ -431,6 +431,20 @@ func TestCards(t *testing.T) {
 			}
 		})
 
+		t.Run("cards.16 a send run that errors fails the card with the error, and sends nothing", func(t *testing.T) {
+			before := len(d.posted())
+			c := newest(t, d.propose(t, sendCall(_ship)))
+			d.fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+			_, got := d.click(t, c.ID, `{"accept":true}`)
+			if got.State != api.CardFailed || !strings.HasPrefix(got.Result, "the send run failed: ") ||
+				strings.Contains(got.Result, "made no call") {
+				t.Errorf("card %+v, want failed with the run's error", got)
+			}
+			if sent := d.posted(); len(sent) != before {
+				t.Errorf("Slack was sent %v", sent)
+			}
+		})
+
 		t.Run("cards.6 a newer send to the same channel and thread replaces the older card, one to another thread does not", func(t *testing.T) {
 			const thread = "2026-12-01T09:00"
 			d.propose(t, sendCall(`{"channel":"eng","text":"first"}`))

@@ -298,7 +298,8 @@ users other than the owner.
     `slack_send_message` whose input equals the card's (`channel_id`, `message` with the edited text,
     `thread_ts` for a reply), once; anything else is refused. The outcome comes from that call's
     `PostToolUse` (done, with Slack's answer) or `PostToolUseFailure` (failed); a run that made the
-    call and no hook answered is unsure, one that made no allowed call failed. Why a model run at
+    call and no hook answered is unsure, one that made no allowed call failed (with the run's own
+    error as the result when it errored, which reefd logs). Why a model run at
     all: Slack is Claude's connector and reefd holds no Slack sign-in; the owner's click is the only
     authority, so the model can't change the text, channel or number of sends. The glossary's Card
     changes from "with no model call" to "with no model judgement".

@@ -307,7 +307,11 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if err != nil {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
 			}
-			return cards.Send(ctx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final)
+			out, err := cards.Send(ctx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final)
+			if err != nil {
+				wk.log.Warn("send run failed", "bot", botID, "card", c.ID, "err", err)
+			}
+			return out
 		},
 		DraftHash: func(id string) string { return wk.memory.DraftHash(botID, id) },
 		DropDraft: func(id string) { wk.memory.DropDraft(botID, id) },
