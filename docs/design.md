@@ -102,11 +102,12 @@ users other than the owner.
     SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
   - tygo is a `go.mod` tool; `check` generates into a temp dir and fails when a `.gen.ts` differs.
 - **The chat's live feed is two SSE events, `snapshot` and `text`, pulled from state.** A snapshot is
-  the whole chat (the last 40 messages and the run in progress with its reply so far), sent first and
-  after every change; `text` carries the next part of the streaming reply. A watcher re-reads the
-  state when woken, so a slow client gets fewer, larger frames, nothing queues, and the client
-  replaces its state on each snapshot with no reducer. A reconnect mid-run gets the reply so far in
-  its first snapshot and keeps streaming; a stopped or failed run's partial reply is never stored.
+  the whole chat (the last 40 messages, their notices and the run in progress with its reply so
+  far), sent first and after every change; `text` carries the next part of the streaming reply. A
+  watcher re-reads the state when woken, so a slow client gets fewer, larger frames, nothing
+  queues, and the client replaces its state on each snapshot with no reducer. A reconnect mid-run
+  gets the reply so far in its first snapshot and keeps streaming; a stopped or failed run's
+  partial reply is never stored.
   Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
   needed a slow-client policy and a client state machine that matched the server's.
 - **The sidebar is live through one stream, `GET /api/bots/stream`:** event `bots`, the whole bot
@@ -140,7 +141,15 @@ users other than the owner.
   memory; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
   hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
   others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
-- **Memory saves show as a notice** in the chat; the reply doesn't mention them.
+- **Memory saves show as a notice** in the chat; the reply doesn't mention them. Each save is a
+  stored row (`notices`: run, tool, file, time), written when the tool saves, not when the run
+  commits, so a notice shows while the run works, in a failed or stopped run, and after a reload or
+  restart. Only a call that wrote or removed a file counts: `remember`'s repeated line, a read and a
+  failed edit make none. The snapshot lists them next to the messages, each naming the owner
+  message its run answered, and the chat draws each as a quiet `✎ <file>` line after it. The row
+  has the file, not the saved text. Why: the chat is the record, and a save the owner saw should not vanish on a
+  reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
+  `✎ <file>: <text>`.
 
 ## Connections
 
