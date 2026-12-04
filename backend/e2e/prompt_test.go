@@ -17,15 +17,15 @@ import (
 )
 
 // _expected is every way a run's request still differs from the mock-up's, each with the slice that
-// closes it. The test fails on a difference not listed here, and on a listed one that is gone. A
+// closes it or why it stays. The test fails on a difference not listed here, and on a listed one that is gone. A
 // first message has no recent chat before it, so that part of the mock-up's prompt can't appear.
 var _expected = map[string]string{
 	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
 	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
-	"tools: mcp__slack__list_channels missing":      "slice 4",
-	"tools: mcp__slack__read_channel missing":       "slice 4",
-	"tools: mcp__slack__search missing":             "slice 4",
-	"tools: mcp__slack__send_message missing":       "slice 4",
+	"tools: mcp__slack__list_channels missing":      "replaced by the connector's tools",
+	"tools: mcp__slack__read_channel missing":       "replaced by the connector's tools",
+	"tools: mcp__slack__search missing":             "replaced by the connector's tools",
+	"tools: mcp__slack__send_message missing":       "replaced by the connector's tools",
 	"tools: mcp__timers__cancel_followup missing":   "slice 5",
 	"tools: mcp__timers__list_timers missing":       "slice 5",
 	"tools: mcp__timers__schedule_followup missing": "slice 5",
