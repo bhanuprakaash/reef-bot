@@ -47,6 +47,9 @@ type Reply struct {
 	Header map[string]string
 	// Tool, when set, answers with one tool_use block instead of text.
 	Tool *ToolUse
+	// Usage adds token counts to the reply's usage, e.g. {"cache_read_input_tokens": 41000}. The
+	// default is 1 input token.
+	Usage map[string]int
 }
 
 // ToolUse is a tool call the model makes.
@@ -179,11 +182,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model string) {
+	usage := map[string]any{"input_tokens": 1, "output_tokens": 1}
+	for k, v := range reply.Usage {
+		usage[k] = v
+	}
 	events := []map[string]any{
 		{"type": "message_start", "message": map[string]any{
 			"id": "msg_fake", "type": "message", "role": "assistant", "model": model,
-			"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
-			"usage": map[string]any{"input_tokens": 1, "output_tokens": 1},
+			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": usage,
 		}},
 		{"type": "content_block_start", "index": 0,
 			"content_block": map[string]any{"type": "text", "text": ""}},

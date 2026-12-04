@@ -45,6 +45,8 @@ type Spec struct {
 	SystemPrompt string
 	Model        string
 	Effort       string
+	// Resume is the session to continue; empty starts a new one.
+	Resume string
 	// Servers are the in-process MCP servers the engine serves. CallTool answers each tool call of
 	// theirs, on the goroutine that called Run, so it must not block for long.
 	Servers  []protocol.Server
@@ -57,6 +59,10 @@ type Result struct {
 	CostUSD  float64
 	Duration time.Duration
 	Turns    int
+	// SessionID is the model session the run ended in.
+	SessionID string
+	// Tokens is the input of the run's last model call, cache reads and writes included.
+	Tokens int
 }
 
 // APIError is a run that ended on an API error. Kind is the SDK's name for it ("rate_limit",
@@ -131,6 +137,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	var closeT, killT <-chan time.Time
 	done := ctx.Done()
 	var answer *protocol.Message
+	var tokens int
 	for lines != nil {
 		select {
 		case m, ok := <-lines:
@@ -140,6 +147,9 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 			case m.Method == protocol.MethodSDK:
 				for _, u := range updates(m.Params) {
 					on(u)
+				}
+				if n := callTokens(m.Params); n > 0 {
+					tokens = n
 				}
 			case m.Method == protocol.MethodCanUseTool || m.Method == protocol.MethodHook:
 				res, _ := json.Marshal(decide(m))
@@ -189,7 +199,9 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	if err := json.Unmarshal(answer.Result, &r); err != nil {
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
-	return outcome(r)
+	res, err := outcome(r)
+	res.SessionID, res.Tokens = r.SessionID, tokens
+	return res, err
 }
 
 // options holds what is the same for every run.
@@ -203,6 +215,7 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 	return protocol.RunOptions{
 		Model:        spec.Model,
 		Effort:       spec.Effort,
+		Resume:       spec.Resume,
 		Thinking:     protocol.Thinking{Type: "adaptive"},
 		SystemPrompt: spec.SystemPrompt,
 		Title:        "chat",
@@ -243,6 +256,11 @@ type sdkMessage struct {
 		} `json:"delta"`
 	} `json:"event"`
 	Message struct {
+		Usage struct {
+			Input         int `json:"input_tokens"`
+			CacheRead     int `json:"cache_read_input_tokens"`
+			CacheCreation int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
 		Content []struct {
 			Type  string          `json:"type"` // "tool_use"
 			Name  string          `json:"name"`
@@ -276,6 +294,18 @@ func updates(params json.RawMessage) []Update {
 		return us
 	}
 	return nil
+}
+
+// callTokens is the input of the model call an assistant SDK message came from, cache reads and
+// writes included; 0 for any other message.
+func callTokens(params json.RawMessage) int {
+	var p protocol.SDKParams
+	var m sdkMessage
+	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil || m.Type != "assistant" {
+		return 0
+	}
+	u := m.Message.Usage
+	return u.Input + u.CacheRead + u.CacheCreation
 }
 
 // decide answers an engine request: canUseTool is allowed for reefd's own tools and denied for
