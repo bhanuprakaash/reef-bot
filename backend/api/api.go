@@ -18,6 +18,13 @@
 //	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 //	                               pending comes back unchanged and nothing is done; 404
+//	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
+//	                               schedule that is none of the three, or a name the bot has
+//	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
+//	DELETE /api/bots/{bot}/timers/{timer} deletes a routine with its bookmarks, or cancels a
+//	                               follow-up -> 204; 404
+//	POST /api/bots/{bot}/timers/{timer}/run  Run now: one run of the routine at once, its next slot
+//	                               unchanged -> 202; 404
 //	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 //	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
 //	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
@@ -66,6 +73,9 @@ type Bot struct {
 	LastActivity int64  `json:"lastActivity"` // unix ms of the latest chat line, else of creation
 	// Connections are the connections the bot may use: "slack". A new bot has none.
 	Connections []string `json:"connections"`
+	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
+	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
+	LastBrief int64 `json:"lastBrief"`
 }
 
 // CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
@@ -126,6 +136,56 @@ type Message struct {
 	// RetryAt is set on a pending owner message that waits to run again after a rate limit or a
 	// server error: unix ms when it is tried.
 	RetryAt int64 `json:"retryAt,omitempty"`
+	// Brief is set on a bot message a routine or follow-up run left: its badge, status lines or
+	// error box. Text is "" when it couldn't run.
+	Brief *Brief `json:"brief,omitempty"`
+}
+
+// Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
+// time it was due, the status lines Reef adds at the top of the bubble (empty for an on-time, full
+// brief), or the error box of a run that couldn't run.
+type Brief struct {
+	Timer int64    `json:"timer"` // the routine or follow-up; the badge opens a routine in Work
+	Kind  string   `json:"kind"`  // TimerRoutine or TimerFollowup
+	Name  string   `json:"name"`
+	Due   int64    `json:"due"`             // unix ms of the slot it ran for
+	Lines []string `json:"lines"`           // "Late: due 8:30, your Mac was asleep.", the failed and half-read lines
+	Error string   `json:"error,omitempty"` // "Couldn't run: …", the whole text of the error box
+}
+
+// Timer kinds.
+const (
+	TimerRoutine  = "routine"  // the owner's schedule
+	TimerFollowup = "followup" // a one-off run the bot set for itself
+)
+
+// Timer is a routine, or a follow-up that hasn't run yet, as Work lists it.
+type Timer struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// Schedule is a routine's "daily HH:MM", "weekdays HH:MM" or "every Nm", in the bot's time
+	// zone; "" for a follow-up.
+	Schedule string `json:"schedule"`
+	Prompt   string `json:"prompt"`
+	Paused   bool   `json:"paused"`
+	Next     *int64 `json:"next"` // unix ms of its next run; null when paused
+}
+
+// NewRoutine makes a routine in Work. Schedule is as Timer's.
+type NewRoutine struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	Prompt   string `json:"prompt"`
+	Paused   bool   `json:"paused"`
+}
+
+// UpdateRoutine changes the fields that are set, at once, with no card.
+type UpdateRoutine struct {
+	Name     *string `json:"name,omitempty"`
+	Schedule *string `json:"schedule,omitempty"`
+	Prompt   *string `json:"prompt,omitempty"`
+	Paused   *bool   `json:"paused,omitempty"`
 }
 
 // Notice is one memory, progress or persona save: a quiet line after the owner message its run answered, in
@@ -138,12 +198,14 @@ type Notice struct {
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
-// after them, and the run in progress.
+// after them, the run in progress, and the bot's routines and follow-ups for Work.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
 	Cards    []Card    `json:"cards"`
 	Running  *Running  `json:"running"`
+	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
+	Timers []Timer `json:"timers"`
 }
 
 // Card kinds.
@@ -151,6 +213,10 @@ const (
 	CardSend    = "send"    // a Slack message: Send or Discard
 	CardMemory  = "memory"  // a me.md change: Approve or Discard
 	CardPersona = "persona" // a new persona after setup: Set or Discard
+	// CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
+	CardRoutine = "routine"
+	// CardFollowup is a follow-up the bot set after an outside read: Set or Discard.
+	CardFollowup = "followup"
 )
 
 // Card states. A card is pending until the owner answers it; answered while its action runs; then
@@ -184,6 +250,35 @@ type Card struct {
 	State   string `json:"state"`
 	Result  string `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
 	At      int64  `json:"at"`               // unix ms when it was proposed
+	// Routine is a routine card's change; Text is its instruction, which Edit first edits.
+	Routine *RoutineChange `json:"routine,omitempty"`
+	// Followup is a follow-up card's name and time; Text is its instruction.
+	Followup *FollowupChange `json:"followup,omitempty"`
+}
+
+// RoutineChange is what a routine card sets: the whole routine as the bot proposed it, and the
+// routine as it was then, null for a new one.
+type RoutineChange struct {
+	Name     string   `json:"name"`
+	Schedule string   `json:"schedule"`
+	Paused   bool     `json:"paused"`
+	Remove   bool     `json:"remove"`
+	RenameTo string   `json:"renameTo,omitempty"`
+	Old      *Routine `json:"old"`
+}
+
+// Routine is a routine's settings, as a routine card shows what it changes.
+type Routine struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	Prompt   string `json:"prompt"`
+	Paused   bool   `json:"paused"`
+}
+
+// FollowupChange is the follow-up a follow-up card sets.
+type FollowupChange struct {
+	Name string `json:"name"`
+	At   int64  `json:"at"` // unix ms when it runs
 }
 
 // AnswerCard is the owner's click. Accept sends, applies or sets the card (Text, when set, is the

@@ -1,0 +1,50 @@
+# Timer behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+## Routines firing
+
+- `timers.1` A routine fires at its slot in its bot's time zone: `daily HH:MM` every day, `weekdays HH:MM` Monday to Friday, `every Nm` every N minutes.
+- `timers.2` A slot fires once: a slot that comes due again, or a reefd restart, makes no second run; a run killed mid-way is retried and posts one brief.
+- `timers.3` Ready owner messages are claimed first, all together; a timer fire waits until none are ready; fires go one at a time, oldest first. `runs.kind` records which.
+- `timers.4` A timer run starts a new session with the 5-minute cache and is never resumed; the next chat message resumes the chat's own session.
+- `timers.5` A routine run never ends the chat's session: idle rollover counts chat runs only.
+- `timers.6` A paused routine doesn't fire; unpaused, it fires at its next slot after now, with no catch-up.
+- `timers.7` A routine run gets its bot's connections and no others.
+
+## Mac asleep
+
+- `timers.8` No backfill: a routine that missed several slots fires once, for the latest one.
+- `timers.9` A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief; the run's prompt has no late line.
+- `timers.10` A routine more than half its interval late is skipped to its next slot, with no run.
+- `timers.11` A follow-up missed while the Mac slept always fires, however late.
+- `timers.12` While anything is scheduled a bot checks at least every 10 s, by wall-clock time, so a clock jump fires what is due.
+
+## Follow-ups
+
+- `timers.13` `schedule_followup`, `list_timers` and `cancel_followup` have the mock-up's names, descriptions and result texts word for word, except where they say routines are the owner's alone: `list_timers`' "(read-only)", `cancel_followup`'s "Routines are the owner's settings; you can't change or cancel them" and its refusal now point to `set_routine`. Each is a listed prompt-diff gap.
+- `timers.14` A follow-up fires once at its time, then is done.
+- `timers.15` A retried run that sets the same follow-up finds the existing one; no second follow-up.
+- `timers.16` After an outside read, `schedule_followup` makes a follow-up card and schedules nothing until the owner sets it.
+- `timers.17` A new session's first message lists active follow-ups in `<timers>`, after `<cards>`, and the routine names too (the mock-up listed follow-ups only: a listed prompt-diff gap).
+- `timers.18` `cancel_followup` on a routine is refused and points to `set_routine`.
+
+## Routines from chat
+
+- `timers.19` `set_routine` makes a routine card and writes nothing; the card shows a new routine, old → new, paused, removed or renamed.
+- `timers.20` Set it writes the routine once, in the transaction that ends the card; a second click changes nothing.
+- `timers.21` Edit first writes the routine as edited.
+- `timers.22` An owner edit in Work to a routine with a pending card makes the card stale; Set it then writes nothing.
+- `timers.23` A retried run that proposes the same change finds the existing card; no second card.
+- `timers.24` A newer `set_routine` for the same routine replaces its older pending card.
+
+## Work tab
+
+- `timers.25` Work › Routines lists each routine with its schedule, next run and a pause switch.
+- `timers.26` + New routine opens the empty editor (Weekdays 9:00, the bot's time zone) and writes nothing until Create routine.
+- `timers.27` In the editor each field saves on change, like Profile; an invalid schedule is refused, shown, and saves nothing.
+- `timers.28` Run now starts one run of the routine at once and leaves its next slot unchanged.
+- `timers.29` Delete routine removes it; it never fires again.
+- `timers.30` Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.
+- `timers.31` A routine changed anywhere (card, Work, another tab) shows the change in every open tab.
