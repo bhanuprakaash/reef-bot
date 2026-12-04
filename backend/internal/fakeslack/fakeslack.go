@@ -26,21 +26,27 @@
 // can be tested.
 //
 // Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
-// a connector whose sign-in expired. Channels are listed in id order.
+// a connector whose sign-in expired. On macOS claude keeps that state in the login Keychain, in an
+// entry named for the config dir: SignIn clears it and the test's end removes it. Channels are listed
+// in id order.
 package fakeslack
 
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,6 +62,8 @@ const Name = "plugin:slack:slack"
 
 const (
 	_pageSize = 100 // messages in a channel read, the connector's default
+	// _keychainNotFound is the exit code of `security` for an entry that isn't there.
+	_keychainNotFound = 44
 )
 
 var (
@@ -195,6 +203,10 @@ func NewIn(t testing.TB, dir string, cfg Config) *Server {
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
+	if runtime.GOOS == "darwin" {
+		t.Logf("fakeslack: this config dir's Keychain service is %q", keychainService(dir))
+		t.Cleanup(func() { forgetKeychain(t, dir) })
+	}
 	if err := register(dir, s.URL()); err != nil {
 		t.Fatalf("fakeslack: %v", err)
 	}
@@ -215,6 +227,9 @@ func (s *Server) SignIn(t testing.TB) {
 		!errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("fakeslack: %v", err)
 	}
+	if runtime.GOOS == "darwin" {
+		forgetKeychain(t, s.dir)
+	}
 	path := filepath.Join(s.dir, ".credentials.json")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -233,6 +248,26 @@ func (s *Server) SignIn(t testing.TB) {
 	}
 	if err != nil {
 		t.Fatalf("fakeslack: %v", err)
+	}
+}
+
+// keychainService is the login Keychain entry claude keeps for a config dir on macOS: its
+// credentials and MCP OAuth state, under "Claude Code-credentials-" and the first 8 hex digits of the
+// SHA-256 of the path as claude is given it.
+func keychainService(dir string) string {
+	sum := sha256.Sum256([]byte(dir))
+	return "Claude Code-credentials-" + hex.EncodeToString(sum[:4])
+}
+
+// forgetKeychain deletes the one entry of dir's service. It never matches by pattern: the entry
+// without a suffix is the owner's own login.
+func forgetKeychain(t testing.TB, dir string) {
+	t.Helper()
+	service := keychainService(dir)
+	out, err := exec.Command("security", "delete-generic-password", "-s", service).CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != _keychainNotFound) {
+		t.Errorf("fakeslack: delete Keychain entry %q: %v: %s", service, err, out)
 	}
 }
 

@@ -588,7 +588,10 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     real connector pages by message count with its own cursor and writes its own result texts; the
     mock-up's fake paged by 16k characters with a `next_cursor` field. Replaces the mock-up's lists
     and shapes, which were only a guess at the connector. It has one tool the mock-up names in
-    neither list, `slack_pin_message`, so the "denied" path can be tested.
+    neither list, `slack_pin_message`, so the "denied" path can be tested. On macOS `claude` keeps a
+    config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
+    first 8 hex digits of the SHA-256 of the dir's path; the fake deletes that one entry when the
+    owner signs in again and when the test ends, so no test leaves one behind.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
