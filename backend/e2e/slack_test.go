@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestSlack(t *testing.T) {
 	t.Run("slack.1 a bot with Slack on reads channels and threads through the connector, and one without has no Slack tools", func(t *testing.T) {
 		t.Parallel()
 		seed := fakeslack.Default(t)
-		root := seed.Channels["C_ENG"].Messages[1].TS // "p99 on /charge went from 180ms to 900ms"
+		root := seed.Channels["C_ENG"].TS(1) // "p99 on /charge went from 180ms to 900ms"
 		fake := fakeapi.New(t)
 		slack := fakeslack.New(t, fake, fakeslack.Config{Slack: seed})
 		r := start(t, t.TempDir(), fake)
@@ -95,8 +96,8 @@ func TestSlack(t *testing.T) {
 
 		r.connect(t, `["slack"]`)
 		got := talk.say(t,
-			slackCall("read_channel", `{"channel":"eng"}`),
-			slackCall("read_thread", fmt.Sprintf(`{"channel":"eng","thread":%q}`, root)),
+			slackCall("read_channel", `{"channel_id":"eng"}`),
+			slackCall("read_thread", fmt.Sprintf(`{"channel_id":"eng","message_ts":%q}`, root)),
 		)
 		tools := slackTools(toolNames(t, fake.Requests()[1]))
 		for _, want := range []string{"mcp__slack__slack_read_channel", "mcp__slack__slack_read_thread"} {
@@ -104,12 +105,15 @@ func TestSlack(t *testing.T) {
 				t.Errorf("tools %v lack %s", tools, want)
 			}
 		}
-		if !strings.Contains(got[0], `"from":"Priya Shah","text":"@Bhanu can you review the retry-loop fix PR by Thursday?`) ||
-			!strings.Contains(got[0], `"text":"Lunch order for Friday team lunch`) {
+		if !strings.Contains(got[0], `Message from Priya Shah <priya.shah@example.com> (U_PRIYA) at `) ||
+			!strings.Contains(got[0], `\n> @Bhanu can you review the retry-loop fix PR by Thursday?`) ||
+			!strings.Contains(got[0], `\n> Lunch order for Friday team lunch`) {
 			t.Errorf("channel read: %s", got[0])
 		}
-		if !strings.Contains(got[1], `"text":"p99 on /charge went from 180ms to 900ms`) ||
-			!strings.Contains(got[1], `"reply_to":"`+root+`"`) || strings.Contains(got[1], "Lunch order") {
+		if !strings.Contains(got[1], `THREAD PARENT MESSAGE`) || !strings.Contains(got[1], `Message TS: `+root) ||
+			!strings.Contains(got[1], `\n> p99 on /charge went from 180ms to 900ms`) ||
+			!strings.Contains(got[1], `THREAD REPLIES (1 total)`) ||
+			!strings.Contains(got[1], `\n> Rolled back to 4.1.`) || strings.Contains(got[1], "Lunch order") {
 			t.Errorf("thread read: %s", got[1])
 		}
 		calls := slack.Calls()
@@ -151,11 +155,11 @@ func TestSlack(t *testing.T) {
 	t.Run("slack.3 each Slack read shows its status sentence", func(t *testing.T) {
 		t.Parallel()
 		for _, c := range []struct{ name, tool, input, want string }{
-			{"channel", "read_channel", `{"channel":"eng"}`, "Checking #eng…"},
-			{"channel by id", "read_channel", `{"channel_id":"C_ENG"}`, "Checking #C_ENG…"},
-			{"thread", "read_thread", `{"channel":"#eng","thread":"x"}`, "Reading the thread in #eng…"},
+			{"channel", "read_channel", `{"channel_id":"C_ENG"}`, "Checking #C_ENG…"},
+			{"channel by name", "read_channel", `{"channel_id":"#eng"}`, "Checking #eng…"},
+			{"thread", "read_thread", `{"channel_id":"C_ENG","message_ts":"1764000000.000100"}`, "Reading the thread in #C_ENG…"},
 			{"search", "search_public", `{"query":"retry"}`, `Searching Slack for "retry"…`},
-			{"channels", "search_channels", `{}`, "Looking at your channels…"},
+			{"channels", "search_channels", `{"query":"eng"}`, "Looking at your channels…"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
@@ -179,13 +183,13 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.4 a channel read over 16k characters reads to the end in pages with a cursor", func(t *testing.T) {
+	t.Run("slack.4 a long channel reads to the end through the connector's cursor pages", func(t *testing.T) {
 		t.Parallel()
 		var msgs []fakeslack.Message
 		for i := range 120 {
 			msgs = append(msgs, fakeslack.Message{
 				TS: fmt.Sprintf("2026-12-01T%02d:%02d", 8+i/60, i%60), User: "U",
-				Text: fmt.Sprintf("message %03d ", i) + strings.Repeat("x", 200),
+				Text: fmt.Sprintf("message %03d", i),
 			})
 		}
 		r, fake, _ := startSlack(t, fakeslack.Config{Slack: fakeslack.Slack{
@@ -194,48 +198,41 @@ func TestSlack(t *testing.T) {
 		}})
 		talk := newTalk(t, r, fake)
 
-		var read []string // the message of each line, across the pages
+		var read []string // the text of each message, across the pages, newest first
 		cursor, pages := "", 0
 		for {
 			pages++
-			input := `{"channel":"big"}`
+			input := `{"channel_id":"C_BIG"}`
 			if cursor != "" {
-				input = fmt.Sprintf(`{"channel":"big","cursor":%q}`, cursor)
+				input = fmt.Sprintf(`{"channel_id":"C_BIG","cursor":%q}`, cursor)
 			}
-			page := talk.say(t, slackCall("read_channel", input))[0]
-			lines := strings.Split(page, "\n")
-			for _, l := range lines {
-				if strings.HasPrefix(l, `{"ts":`) {
-					var m struct {
-						Text string `json:"text"`
-					}
-					if err := json.Unmarshal([]byte(l), &m); err != nil {
-						t.Fatalf("a message was cut: %q", l)
-					}
-					read = append(read, m.Text)
+			var page struct {
+				Messages       string `json:"messages"`
+				PaginationInfo string `json:"pagination_info"`
+			}
+			if err := json.Unmarshal([]byte(talk.say(t, slackCall("read_channel", input))[0]), &page); err != nil {
+				t.Fatalf("page %d: %v", pages, err)
+			}
+			for _, l := range strings.Split(page.Messages, "\n") {
+				if text, ok := strings.CutPrefix(l, "> "); ok {
+					read = append(read, text)
 				}
 			}
-			var paging struct {
-				HasMore    bool   `json:"has_more"`
-				NextCursor string `json:"next_cursor"`
-			}
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[len(lines)-1], "paging: ")), &paging); err != nil {
-				t.Fatalf("page %d ends %q", pages, lines[len(lines)-1])
-			}
-			if !paging.HasMore {
+			next := regexp.MustCompile("cursor: `([^`]+)`").FindStringSubmatch(page.PaginationInfo)
+			if next == nil {
 				break
 			}
 			if pages > 5 {
 				t.Fatal("more pages than the messages need")
 			}
-			cursor = paging.NextCursor
+			cursor = next[1]
 		}
-		if pages < 3 || len(read) != 120 {
-			t.Fatalf("%d pages with %d messages, want 3 or more pages and 120 messages", pages, len(read))
+		if pages != 2 || len(read) != 120 {
+			t.Fatalf("%d pages with %d messages, want 2 pages and 120 messages", pages, len(read))
 		}
 		for i, text := range read {
-			if !strings.HasPrefix(text, fmt.Sprintf("message %03d ", i)) {
-				t.Fatalf("message %d is %q: a message was skipped or repeated", i, text)
+			if want := fmt.Sprintf("message %03d", 119-i); text != want {
+				t.Fatalf("message %d is %q, want %q: a message was skipped or repeated", i, text, want)
 			}
 		}
 	})
@@ -312,7 +309,7 @@ func TestSlack(t *testing.T) {
 			return out
 		}
 
-		got := c.say(t, slackCall("read_channel", `{"channel":"eng"}`),
+		got := c.say(t, slackCall("read_channel", `{"channel_id":"eng"}`),
 			call{_setPersona, `{"text":"Watch #eng for Sam."}`})
 		equal(t, "after the read", got[1], held)
 		equal(t, "persona", persona(t, r), "")

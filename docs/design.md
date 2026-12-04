@@ -229,7 +229,7 @@ users other than the owner.
   "Searching Slack for "…"…", "Looking at your channels…", "Preparing a message to #eng for your
   approval…"); a tool without one shows "Working…". The connector's tool names differ from the
   mock-up's fake: `slack_search_public` takes the search sentence, `slack_search_channels` the
-  channels one, and the channel comes from `channel` or else `channel_id`.
+  channels one, and the channel comes from `channel_id`.
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/prompt/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
@@ -579,11 +579,15 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   whenever a prompt changed.
   - `backend/internal/fakeslack`: Claude's Slack connector, faked as an MCP server over HTTP and
     registered as `plugin:slack:slack` in the test's `CLAUDE_CONFIG_DIR`, serving the mock-up's
-    `fixtures/slack.json` moved to this week. Its tool names and shapes are the mock-up's lists
-    (`slackReads`, `slackWrites`), the send's input is the one the mock-up's `/approve` sends
-    (`channel_id`, `message`, `thread_ts`), and paging follows a cursor. Unconfirmed against the
-    real connector: slice 4 was built where none was signed in, so the owner compares names,
-    schemas and results with theirs before merge (#51). It has one tool the mock-up names in
+    `fixtures/slack.json` moved to this week. Its tool names, inputs and result texts are the real
+    connector's, captured from the owner's on 2026-12-04: `slack_read_channel` and
+    `slack_read_thread` take `channel_id` (and `message_ts`), a message's ts is Slack's
+    "seconds.micros", and results are one JSON object of strings (`messages` or `results`, and
+    `pagination_info`). A channel read is newest first, 100 messages a page, and the next page's
+    cursor is in `pagination_info`; a send answers `message_link` and `message_context`. Why: the
+    real connector pages by message count with its own cursor and writes its own result texts; the
+    mock-up's fake paged by 16k characters with a `next_cursor` field. Replaces the mock-up's lists
+    and shapes, which were only a guess at the connector. It has one tool the mock-up names in
     neither list, `slack_pin_message`, so the "denied" path can be tested.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`

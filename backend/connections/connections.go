@@ -4,7 +4,6 @@
 package connections
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -141,14 +140,13 @@ func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
 		return "", false
 	}
 	var in struct {
-		Channel   string `json:"channel"`
 		ChannelID string `json:"channel_id"`
 		Query     string `json:"query"`
 	}
 	_ = json.Unmarshal(input, &in)
 	channel := "a channel"
-	if ref := cmp.Or(in.Channel, in.ChannelID); ref != "" {
-		channel = "#" + strings.TrimPrefix(ref, "#")
+	if in.ChannelID != "" {
+		channel = "#" + strings.TrimPrefix(in.ChannelID, "#")
 	}
 	switch strings.TrimPrefix(name, "slack_") {
 	case "read_channel":

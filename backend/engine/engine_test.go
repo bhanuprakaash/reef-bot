@@ -90,9 +90,9 @@ func TestRun_hooks(t *testing.T) {
 	api := fakeapi.New(t)
 	slack := fakeslack.New(t, api, fakeslack.Config{})
 	for i, call := range []fakeapi.ToolUse{
-		{Name: "mcp__slack__slack_read_channel", Input: `{"channel":"eng"}`},
-		{Name: "mcp__slack__slack_read_thread", Input: `{"channel":"nowhere","thread":"x"}`},
-		{Name: "mcp__slack__slack_read_channel", Input: `{"channel":"releases"}`},
+		{Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`},
+		{Name: "mcp__slack__slack_read_thread", Input: `{"channel_id":"nowhere","message_ts":"1796115600.000100"}`},
+		{Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"releases"}`},
 	} {
 		call.ID = fmt.Sprintf("toolu_%d", i)
 		api.Queue(fakeapi.Reply{Tool: &call})

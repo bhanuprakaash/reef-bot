@@ -39,7 +39,7 @@ func TestServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var big []fakeslack.Message
-	for i := range 500 { // 500 messages of ~250 characters: over one page
+	for i := range 500 { // five pages
 		big = append(big, fakeslack.Message{TS: "2026-12-01T09:12", User: "U", Text: strings.Repeat("x", 100) + string(rune('a'+i%26))})
 	}
 	s := fakeslack.New(t, api, fakeslack.Config{Slack: fakeslack.Slack{
@@ -65,16 +65,29 @@ func TestServer(t *testing.T) {
 		}
 	})
 
-	t.Run("a read over 16k characters pages on line ends and records the call", func(t *testing.T) {
-		first := call(t, s, "slack_read_channel", `{"channel":"big"}`)
-		lines := strings.Split(first, "\n")
-		for _, l := range lines[:len(lines)-2] { // the paging text follows the last message
-			if !strings.HasPrefix(l, `{"ts":`) || !strings.HasSuffix(l, "}") {
-				t.Fatalf("a message was cut: %q", l)
-			}
+	t.Run("a read gives the newest 100 first with the next page's cursor, and records the call", func(t *testing.T) {
+		first := call(t, s, "slack_read_channel", `{"channel_id":"big"}`)
+		var page struct {
+			Messages       string `json:"messages"`
+			PaginationInfo string `json:"pagination_info"`
 		}
-		if !strings.Contains(first, `"has_more":true`) {
-			t.Fatalf("no more pages: %q", first[len(first)-200:])
+		if err := json.Unmarshal([]byte(first), &page); err != nil {
+			t.Fatalf("%v: %q", err, first)
+		}
+		if n := strings.Count(page.Messages, "Message TS: "); n != 100 {
+			t.Errorf("%d messages, want 100", n)
+		}
+		if !strings.HasPrefix(page.Messages, "Channel: #big (C_BIG)\n\n=== Message from Una <una@example.com> (U) at "+
+			"2026-12-01 09:12:00 UTC === \nMessage TS: 1796116320.000599\n> ") {
+			t.Errorf("page starts %q", page.Messages[:200])
+		}
+		if want := "There are more messages available. To view the next page, use cursor: `100`\n"; page.PaginationInfo != want {
+			t.Errorf("pagination_info %q, want %q", page.PaginationInfo, want)
+		}
+		last := call(t, s, "slack_read_channel", `{"channel_id":"big","cursor":"400"}`)
+		if !strings.Contains(last, `"pagination_info":"There are no more messages available.\n"`) ||
+			!strings.Contains(last, "Message TS: 1796116320.000100") {
+			t.Errorf("last page %q", last[len(last)-200:])
 		}
 		if got := s.Calls(); len(got) == 0 || got[0].Tool != "slack_read_channel" {
 			t.Fatalf("calls %+v", got)
@@ -100,8 +113,8 @@ func TestNewIn(t *testing.T) {
 	if err := s.Arrive("C_ONE", fakeslack.Message{TS: "2026-12-01T09:12", User: "U", Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
-	got := call(t, s, "slack_read_channel", `{"channel":"one"}`)
-	if !strings.Contains(got, `"from":"Una"`) || !strings.Contains(got, `"text":"hello"`) {
+	got := call(t, s, "slack_read_channel", `{"channel_id":"one"}`)
+	if !strings.Contains(got, "Message from Una <una@example.com> (U)") || !strings.Contains(got, `\n> hello`) {
 		t.Errorf("read %q", got)
 	}
 	if calls := s.Calls(); len(calls) != 1 || calls[0].Output != got {
@@ -129,4 +142,52 @@ func call(t *testing.T, s *fakeslack.Server, tool, args string) string {
 		t.Fatal(err)
 	}
 	return out.Result.Content[0].Text
+}
+
+func TestResults(t *testing.T) {
+	t.Parallel()
+	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+		Owner: "U_ME",
+		Users: map[string]string{"U_SAM": "Sam Lee", "U_ME": "Me"},
+		Channels: map[string]fakeslack.Channel{"C_ENG": {Name: "eng", Messages: []fakeslack.Message{
+			{TS: "2026-11-24T09:12", User: "U_SAM", Text: "deploy is out\nwatch p99"},
+			{TS: "2026-11-24T09:30", User: "U_ME", Text: "ack", Thread: "2026-11-24T09:12"},
+		}}},
+	}})
+	for _, tt := range []struct{ name, tool, give, want string }{
+		{"thread", "slack_read_thread", `{"channel_id":"C_ENG","message_ts":"1795512600.000101"}`,
+			`{"messages":"=== THREAD PARENT MESSAGE ===\nFrom: Sam Lee <sam.lee@example.com> (U_SAM)\n` +
+				`Time: 2026-11-24 09:12:00 UTC\nMessage TS: 1795511520.000100\n> deploy is out\n> watch p99\n\n` +
+				`=== THREAD REPLIES (1 total) ===\n\n--- Reply 1 of 1 ---\nFrom: Me <me@example.com> (U_ME)\n` +
+				`Time: 2026-11-24 09:30:00 UTC\nMessage TS: 1795512600.000101\n> ack\n\n",` +
+				`"pagination_info":"There are no more messages in this thread.\n"}`},
+		{"search", "slack_search_public", `{"query":"p99"}`,
+			`{"results":"# Search Results for: p99\n\n## Messages (1 results)\n### Result 1 of 1\n` +
+				`Channel: #eng (ID: C_ENG)\nFrom: Sam Lee <sam.lee@example.com> (U_SAM) \n` +
+				`Time: 2026-11-24 09:12:00 UTC\nMessage_ts: 1795511520.000100\n` +
+				`Permalink: [link](https://example.slack.com/archives/C_ENG/p1795511520000100)\n` +
+				`Text: \n> deploy is out\n> watch p99\n\n---\n\n",` +
+				`"pagination_info":"End of results - No more pages available.\n"}`},
+		{"no hits", "slack_search_public", `{"query":"nothing"}`,
+			`{"results":"# Search Results for: nothing\n\nNo results found.\n",` +
+				`"pagination_info":"End of results - No more pages available.\n"}`},
+		{"channels", "slack_search_channels", `{"query":"en"}`,
+			`{"results":"# Search Results for: en\n\n## Channels (1 results)\n1. #eng (C_ENG) - public_channel - Not Archived\n",` +
+				`"pagination_info":"End of results - No more pages available.\n"}`},
+		{"send", "slack_send_message", `{"channel_id":"C_ENG","message":"hi","thread_ts":"1795511520.000100"}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := call(t, s, tt.tool, tt.give)
+			if tt.want == "" { // the send's ts is the clock's
+				if !strings.HasPrefix(got, `{"message_link":"https://example.slack.com/archives/C_ENG/p`) ||
+					!strings.Contains(got, `"message_context":{"message_ts":"`) || !strings.HasSuffix(got, `.000102","channel_id":"C_ENG"}}`) {
+					t.Errorf("got %s", got)
+				}
+				return
+			}
+			if got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
 }

@@ -13,15 +13,17 @@
 // the same in any CLAUDE_CONFIG_DIR, for a test that runs the owner's own claude with no fake API.
 // Arrive adds a message while a test runs, as one that came in from someone else.
 //
-// Tools are named as the real connector's (slack_ prefix) and shaped as the mock-up's fake Slack
-// (reef-bot-mock src/tools.ts `slackServer`, `paged`, `show`; fixtures/slack.json): slack_read_channel
-// (channel, since, cursor: one JSON message per line, pages of 16k characters cut on line ends),
-// slack_read_thread (channel, thread: the root and its replies), slack_search_public (query),
-// slack_search_channels, and the connector's own writes, which a bot must never reach:
-// slack_send_message (channel_id, message, thread_ts: as the mock-up's `runSend` sends it) and
-// slack_add_reaction, and slack_pin_message, which the mock-up's lists name in neither the reads nor
-// the writes: a tool Reef has no word on. The names and shapes are the mock-up's and unconfirmed against the real
-// connector.
+// Tools are named and shaped as the real connector's, as captured from it on 2026-12-04: every
+// result is one text block holding a JSON object of strings. slack_read_channel (channel_id, oldest,
+// cursor: newest first, 100 messages a page, the next page's cursor in pagination_info),
+// slack_read_thread (channel_id, message_ts: the parent and its replies), slack_search_public and
+// slack_search_channels (query), and the connector's own writes, which a bot must never reach:
+// slack_send_message (channel_id, message, thread_ts: answers {message_link, message_context}) and
+// slack_add_reaction (channel_id, message_ts, emoji). A message's ts is Slack's "seconds.micros".
+// The fake also resolves a channel's name where the connector wants its id. Not captured, so
+// invented: the wording of a channel's cursor sentence and a thread's last one, add_reaction's
+// result, and slack_pin_message, a tool Reef has no word on, which is there so the "denied" path
+// can be tested.
 //
 // Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
 // a connector whose sign-in expired. Channels are listed in id order.
@@ -29,6 +31,7 @@ package fakeslack
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -51,7 +54,9 @@ import (
 // Name is the connector's name in .claude.json, as Claude Code names the real one.
 const Name = "plugin:slack:slack"
 
-const _pageChars = 16_000
+const (
+	_pageSize = 100 // messages in a channel read, the connector's default
+)
 
 var (
 	//go:embed testdata/slack.json
@@ -59,8 +64,6 @@ var (
 
 	_week      = 7 * 24 * time.Hour
 	_mention   = regexp.MustCompile(`<@(\w+)>`)
-	_digits    = regexp.MustCompile(`^\d+$`)
-	_zoned     = regexp.MustCompile(`(Z|[+-]\d\d:?\d\d)$`)
 	_tsLayouts = []string{"2006-01-02T15:04:05", "2006-01-02T15:04"}
 )
 
@@ -79,13 +82,28 @@ type Channel struct {
 	Messages []Message `json:"messages"`
 }
 
-// Message is one message; TS is UTC without a zone, "2026-11-24T09:12". Thread is the TS of the
-// thread's root when the message is a reply.
+// Message is one message; TS is UTC without a zone, "2026-11-24T09:12", and is served as Slack's
+// ts (see Channel.TS). Thread is the TS of the thread's root when the message is a reply.
 type Message struct {
 	TS     string `json:"ts"`
 	User   string `json:"user"`
 	Text   string `json:"text"`
 	Thread string `json:"thread,omitempty"`
+}
+
+// TS is the ts the connector serves for message i: Slack's "seconds.micros". The micros are the
+// message's place in the channel, so two messages in one second have two ts.
+func (c Channel) TS(i int) string {
+	t, _ := parseTS(c.Messages[i].TS)
+	return fmt.Sprintf("%d.%06d", t.Unix(), 100+i)
+}
+
+// root is the place of message i's thread root, i itself when it isn't a reply, or -1.
+func (c Channel) root(i int) int {
+	if c.Messages[i].Thread == "" {
+		return i
+	}
+	return slices.IndexFunc(c.Messages, func(m Message) bool { return m.TS == c.Messages[i].Thread && m.Thread == "" })
 }
 
 // Config is what a test chooses.
@@ -342,21 +360,25 @@ func (s *Server) mcp(w http.ResponseWriter, req rpc) {
 	writeJSON(w, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
 }
 
-// shown is one message as a read result shows it: the mock-up's `show`.
-type shown struct {
-	TS      string `json:"ts"`
-	From    string `json:"from"`
-	Text    string `json:"text"`
-	ReplyTo string `json:"reply_to,omitempty"`
-	ID      string `json:"id"` // the conversation: a thread's replies share their root's id
-	Link    string `json:"link"`
+// output is a tool result's JSON object: the text, then pagination_info.
+type output struct {
+	Messages       string `json:"messages,omitempty"`
+	Results        string `json:"results,omitempty"`
+	PaginationInfo string `json:"pagination_info"`
 }
 
-// found is a search hit: a shown message with its channel's name first.
-type found struct {
-	Channel string `json:"channel"`
-	shown
+// sent is slack_send_message's result.
+type sent struct {
+	Link    string      `json:"message_link"`
+	Context sentContext `json:"message_context"`
 }
+
+type sentContext struct {
+	TS        string `json:"message_ts"`
+	ChannelID string `json:"channel_id"`
+}
+
+const _endOfResults = "End of results - No more pages available.\n"
 
 func (s *Server) call(tool string, args json.RawMessage) (result map[string]any) {
 	s.mu.Lock()
@@ -370,49 +392,24 @@ func (s *Server) call(tool string, args json.RawMessage) (result map[string]any)
 		}
 	}()
 	var in struct {
-		Channel   string  `json:"channel"`
-		Since     string  `json:"since"`
-		Cursor    *string `json:"cursor"`
-		Thread    string  `json:"thread"`
-		Query     string  `json:"query"`
-		ChannelID string  `json:"channel_id"`
-		Message   string  `json:"message"`
-		ThreadTS  string  `json:"thread_ts"`
+		ChannelID string `json:"channel_id"`
+		MessageTS string `json:"message_ts"`
+		Oldest    string `json:"oldest"`
+		Cursor    string `json:"cursor"`
+		Query     string `json:"query"`
+		Message   string `json:"message"`
+		ThreadTS  string `json:"thread_ts"`
 	}
 	_ = json.Unmarshal(args, &in)
 	switch tool {
 	case "slack_search_channels":
-		type listed struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			Messages int    `json:"messages"`
-		}
-		var out []listed
-		for _, id := range s.readable() {
-			c := s.slack.Channels[id]
-			out = append(out, listed{id, c.Name, len(c.Messages)})
-		}
-		return text(out)
+		return s.searchChannels(in.Query)
 	case "slack_read_channel":
-		return s.readChannel(in.Channel, in.Since, in.Cursor)
+		return s.readChannel(in.ChannelID, in.Oldest, in.Cursor)
 	case "slack_read_thread":
-		return s.readThread(in.Channel, in.Thread, in.Cursor)
+		return s.readThread(in.ChannelID, in.MessageTS)
 	case "slack_search_public":
-		q := strings.ToLower(in.Query)
-		var out []found
-		for _, id := range s.readable() {
-			c := s.slack.Channels[id]
-			for _, m := range c.Messages {
-				if strings.Contains(strings.ToLower(m.Text), q) ||
-					strings.Contains(strings.ToLower(s.name(m.User)), q) {
-					out = append(out, found{c.Name, s.show(id, m)})
-				}
-			}
-		}
-		if len(out) == 0 {
-			return text("no messages match")
-		}
-		return text(out)
+		return s.searchPublic(in.Query)
 	case "slack_send_message":
 		return s.post(in.ChannelID, in.Message, in.ThreadTS)
 	case "slack_add_reaction", "slack_pin_message":
@@ -448,60 +445,161 @@ func (s *Server) channel(ref string) (string, Channel, map[string]any) {
 	return "", Channel{}, fail("execution_failed: channel_not_found: " + ref)
 }
 
-func (s *Server) readChannel(ref, since string, cursor *string) map[string]any {
-	var from time.Time
-	if since != "" {
-		t, ok := parseSince(since)
-		if !ok {
-			return fail(`can't read since "` + since + `": use an ISO date or datetime`)
-		}
-		from = t
-	}
-	id, c, errResult := s.channel(ref)
-	if errResult != nil {
-		return errResult
-	}
-	var lines []string
-	for _, m := range c.Messages {
-		if t, _ := parseTS(m.TS); !t.Before(from) {
-			lines = append(lines, line(s.show(id, m)))
-		}
-	}
-	return paged(orEmpty(lines), cursor)
-}
-
-func (s *Server) readThread(ref, thread string, cursor *string) map[string]any {
-	id, c, errResult := s.channel(ref)
-	if errResult != nil {
-		return errResult
-	}
-	var lines []string
-	for _, m := range c.Messages {
-		if (m.TS == thread && m.Thread == "") || m.Thread == thread {
-			lines = append(lines, line(s.show(id, m)))
-		}
-	}
-	if len(lines) == 0 {
-		return fail("execution_failed: thread_not_found: " + thread)
-	}
-	return paged(strings.Join(lines, "\n"), cursor)
-}
-
-// post is the connector's own send: the message lands in the channel as the owner's.
-func (s *Server) post(channel, body, thread string) map[string]any {
-	for id, c := range s.slack.Channels {
-		if id != channel && c.Name != strings.TrimPrefix(channel, "#") {
+func (s *Server) searchChannels(query string) map[string]any {
+	q := strings.ToLower(strings.TrimPrefix(query, "#"))
+	var b strings.Builder
+	n := 0
+	for _, id := range s.readable() {
+		c := s.slack.Channels[id]
+		if !strings.Contains(strings.ToLower(c.Name), q) {
 			continue
 		}
-		// To the second: two messages in one minute must not share a link.
-		ts := time.Now().UTC().Format("2006-01-02T15:04:05")
-		c.Messages = append(slices.Clone(c.Messages),
-			Message{TS: ts, User: s.slack.Owner, Text: body, Thread: thread})
-		s.slack.Channels[id] = c
-		return text(map[string]any{"ok": true, "channel": c.Name, "ts": ts, "sent_text": body,
-			"link": link(id, ts)})
+		kind := "public_channel"
+		if strings.HasPrefix(id, "D") {
+			kind = "im"
+		}
+		n++
+		fmt.Fprintf(&b, "%d. #%s (%s) - %s - Not Archived\n", n, c.Name, id, kind)
 	}
-	return fail("channel_not_found: " + channel)
+	return found(query, "Channels", n, b.String())
+}
+
+func (s *Server) searchPublic(query string) map[string]any {
+	q := strings.ToLower(query)
+	var hits []string
+	for _, id := range s.readable() {
+		c := s.slack.Channels[id]
+		for i, m := range c.Messages {
+			if !strings.Contains(strings.ToLower(m.Text), q) &&
+				!strings.Contains(strings.ToLower(s.name(m.User)), q) {
+				continue
+			}
+			hits = append(hits, fmt.Sprintf("Channel: #%s (ID: %s)\nFrom: %s \nTime: %s\nMessage_ts: %s\n"+
+				"Permalink: [link](%s)\nText: \n%s\n\n---\n\n",
+				c.Name, id, s.who(m.User), clock(m.TS), c.TS(i), link(id, c.TS(i)), s.quote(m.Text)))
+		}
+	}
+	var b strings.Builder
+	for i, h := range hits {
+		fmt.Fprintf(&b, "### Result %d of %d\n%s", i+1, len(hits), h)
+	}
+	return found(query, "Messages", len(hits), b.String())
+}
+
+// found is a search result: n hits under heading, or the connector's no-hits text.
+func found(query, heading string, n int, hits string) map[string]any {
+	body := "# Search Results for: " + query + "\n\n"
+	if n == 0 {
+		return text(output{Results: body + "No results found.\n", PaginationInfo: _endOfResults})
+	}
+	return text(output{
+		Results:        body + fmt.Sprintf("## %s (%d results)\n", heading, n) + hits,
+		PaginationInfo: _endOfResults,
+	})
+}
+
+func (s *Server) readChannel(ref, oldest, cursor string) map[string]any {
+	var from time.Time
+	if oldest != "" {
+		sec, _, _ := strings.Cut(oldest, ".")
+		n, err := strconv.ParseInt(sec, 10, 64)
+		if err != nil {
+			return fail(`invalid oldest "` + oldest + `": want a ts like 1764000000.000100`)
+		}
+		from = time.Unix(n, 0)
+	}
+	id, c, errResult := s.channel(ref)
+	if errResult != nil {
+		return errResult
+	}
+	var order []int // newest first
+	for i, m := range c.Messages {
+		if t, _ := parseTS(m.TS); !t.Before(from) {
+			order = append(order, i)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		ta, _ := parseTS(c.Messages[a].TS)
+		tb, _ := parseTS(c.Messages[b].TS)
+		return cmp.Or(tb.Compare(ta), b-a)
+	})
+	start := 0
+	if cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 || n > len(order) {
+			return fail(`invalid_cursor: "` + cursor + `"`)
+		}
+		start = n
+	}
+	end := min(len(order), start+_pageSize)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Channel: #%s (%s)\n\n", c.Name, id)
+	for _, i := range order[start:end] {
+		m := c.Messages[i]
+		fmt.Fprintf(&b, "=== Message from %s at %s === \nMessage TS: %s\n%s\n\n",
+			s.who(m.User), clock(m.TS), c.TS(i), s.quote(m.Text))
+	}
+	more := "There are no more messages available.\n"
+	if end < len(order) {
+		more = fmt.Sprintf("There are more messages available. To view the next page, use cursor: `%d`\n", end)
+	}
+	return text(output{Messages: b.String(), PaginationInfo: more})
+}
+
+func (s *Server) readThread(ref, ts string) map[string]any {
+	_, c, errResult := s.channel(ref)
+	if errResult != nil {
+		return errResult
+	}
+	at := -1
+	for i := range c.Messages {
+		if c.TS(i) == ts {
+			at = i
+		}
+	}
+	root := -1
+	if at >= 0 {
+		root = c.root(at)
+	}
+	if root < 0 {
+		return fail("execution_failed: thread_not_found: " + ts)
+	}
+	var replies []int
+	for i, m := range c.Messages {
+		if i != root && m.Thread == c.Messages[root].TS {
+			replies = append(replies, i)
+		}
+	}
+	var b strings.Builder
+	p := c.Messages[root]
+	fmt.Fprintf(&b, "=== THREAD PARENT MESSAGE ===\nFrom: %s\nTime: %s\nMessage TS: %s\n%s\n\n"+
+		"=== THREAD REPLIES (%d total) ===\n\n", s.who(p.User), clock(p.TS), c.TS(root), s.quote(p.Text), len(replies))
+	for k, i := range replies {
+		m := c.Messages[i]
+		fmt.Fprintf(&b, "--- Reply %d of %d ---\nFrom: %s\nTime: %s\nMessage TS: %s\n%s\n\n",
+			k+1, len(replies), s.who(m.User), clock(m.TS), c.TS(i), s.quote(m.Text))
+	}
+	return text(output{Messages: b.String(), PaginationInfo: "There are no more messages in this thread.\n"})
+}
+
+// post is the connector's own send: the message lands in the channel as the owner's. A thread_ts
+// that is the ts of a message here puts the message in that message's thread; any other is kept.
+func (s *Server) post(channel, body, thread string) map[string]any {
+	id, c, errResult := s.channel(channel)
+	if errResult != nil {
+		return errResult
+	}
+	for i := range c.Messages {
+		if root := c.root(i); c.TS(i) == thread && root >= 0 {
+			thread = c.Messages[root].TS
+		}
+	}
+	// To the second: two messages in one minute must not share a ts.
+	ts := time.Now().UTC().Format("2006-01-02T15:04:05")
+	c.Messages = append(slices.Clone(c.Messages), Message{TS: ts, User: s.slack.Owner, Text: body, Thread: thread})
+	s.slack.Channels[id] = c
+	served := c.TS(len(c.Messages) - 1)
+	return text(sent{Link: link(id, served), Context: sentContext{TS: served, ChannelID: id}})
 }
 
 func (s *Server) name(user string) string {
@@ -511,25 +609,28 @@ func (s *Server) name(user string) string {
 	return user
 }
 
-func (s *Server) show(channel string, m Message) shown {
-	root := m.Thread
-	if root == "" {
-		root = m.TS
-	}
-	return shown{
-		TS: m.TS, From: s.name(m.User), ReplyTo: m.Thread, ID: "slack:" + channel + ":" + root,
-		Text: _mention.ReplaceAllStringFunc(m.Text, func(mention string) string {
-			return "@" + s.name(_mention.FindStringSubmatch(mention)[1])
-		}),
-		Link: link(channel, m.TS),
-	}
+// who is a user as the connector writes one: "Sam Lee <sam.lee@example.com> (U_SAM)".
+func (s *Server) who(user string) string {
+	n := s.name(user)
+	return fmt.Sprintf("%s <%s@example.com> (%s)", n, strings.ToLower(strings.ReplaceAll(n, " ", ".")), user)
 }
 
-// link is shaped like real Slack links (epoch seconds and 6 digits), not like a date a model might
-// "fix".
-func link(channel, ts string) string {
+// quote is a message's text as a read shows it: mentions by name, every line after "> ".
+func (s *Server) quote(body string) string {
+	body = _mention.ReplaceAllStringFunc(body, func(mention string) string {
+		return "@" + s.name(_mention.FindStringSubmatch(mention)[1])
+	})
+	return "> " + strings.ReplaceAll(body, "\n", "\n> ")
+}
+
+func clock(ts string) string {
 	t, _ := parseTS(ts)
-	return "https://fake.slack/archives/" + channel + "/p" + strconv.FormatInt(t.Unix(), 10) + "000100"
+	return t.Format("2006-01-02 15:04:05") + " UTC"
+}
+
+// link is shaped like real Slack links: the ts without its dot.
+func link(channel, ts string) string {
+	return "https://example.slack.com/archives/" + channel + "/p" + strings.Replace(ts, ".", "", 1)
 }
 
 func parseTS(ts string) (time.Time, error) {
@@ -541,75 +642,11 @@ func parseTS(ts string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("timestamp %q: want 2026-11-24T09:12", ts)
 }
 
-// parseSince reads an ISO date or datetime; one without a zone is UTC, like the timestamps.
-func parseSince(since string) (time.Time, bool) {
-	if !strings.Contains(since, "T") {
-		t, err := time.Parse(time.DateOnly, since)
-		return t, err == nil
-	}
-	if _zoned.MatchString(since) {
-		t, err := time.Parse(time.RFC3339, since)
-		return t, err == nil
-	}
-	t, err := parseTS(since)
-	return t, err == nil
-}
-
-// paged is body as the result of a read: the mock-up's `paged`. One page, cut on a line end (a line
-// longer than a page is cut at the page size), then a paging line; a body that fits one page is
-// returned as it is. The cursor is a character offset as a string.
-func paged(body string, cursor *string) map[string]any {
-	chars := []rune(body)
-	start := 0
-	if cursor != nil {
-		n, err := strconv.Atoi(*cursor)
-		if err != nil || !_digits.MatchString(*cursor) || n > len(chars) || (n > 0 && n == len(chars)) {
-			return fail(`bad cursor "` + *cursor + `": use the next_cursor of the last page`)
-		}
-		start = n
-	}
-	end := min(len(chars), start+_pageChars)
-	if end < len(chars) {
-		for i := end - 1; i >= start; i-- {
-			if chars[i] == '\n' {
-				end = i + 1
-				break
-			}
-		}
-	}
-	page := string(chars[start:end])
-	if page == body {
-		return text(body)
-	}
-	var b strings.Builder
-	b.WriteString(page)
-	if !strings.HasSuffix(page, "\n") {
-		b.WriteString("\n")
-	}
-	if end < len(chars) {
-		b.WriteString("More follows: call this tool again with `cursor` set to next_cursor to read the rest.\n")
-		fmt.Fprintf(&b, `paging: {"has_more":true,"next_cursor":"%d","total_chars":%d}`, end, len(chars))
-	} else {
-		fmt.Fprintf(&b, `paging: {"has_more":false,"total_chars":%d}`, len(chars))
-	}
-	return text(b.String())
-}
-
-func orEmpty(lines []string) string {
-	if len(lines) == 0 {
-		return "[]"
-	}
-	return strings.Join(lines, "\n")
-}
-
-// line is v as one line of JSON, so a page cut on a line end never splits a message.
-func line(v any) string { return strings.TrimSuffix(encode(v, ""), "\n") }
-
-// text is a tool result: a string as it is, anything else as indented JSON.
+// text is a tool result: a string as it is, anything else as JSON.
 func text(v any) map[string]any {
 	body, ok := v.(string)
 	if !ok {
-		body = strings.TrimSuffix(encode(v, "  "), "\n")
+		body = strings.TrimSuffix(encode(v), "\n")
 	}
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": body}}}
 }
@@ -621,11 +658,10 @@ func fail(message string) map[string]any {
 }
 
 // encode writes v as JSON the way JavaScript does: no escaped <, > or &.
-func encode(v any, indent string) string {
+func encode(v any) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	enc.SetIndent("", indent)
 	_ = enc.Encode(v)
 	return b.String()
 }
@@ -641,20 +677,18 @@ type tool struct {
 	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
-const _cursor = `{"type":"string","description":"next_cursor from the previous page, to read the rest"}`
-
 var _tools = []tool{
-	{"slack_search_channels", "List the Slack channels and DMs you can read.",
-		json.RawMessage(`{"type":"object","properties":{}}`)},
-	{"slack_read_channel", "Read messages in a channel or DM, oldest first. `since` is an ISO date or datetime.",
-		json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +
-			`"description":"channel id or name, e.g. eng"},"since":{"type":"string"},` +
-			`"cursor":` + _cursor + `},"required":["channel"]}`)},
+	{"slack_search_channels", "Find channels and DMs by name.",
+		json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)},
+	{"slack_read_channel", "Read messages in a channel or DM, newest first, 100 to a page.",
+		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
+			`"oldest":{"type":"string","description":"ts; only messages from then on"},` +
+			`"cursor":{"type":"string","description":"from the previous page's pagination_info"}},` +
+			`"required":["channel_id"]}`)},
 	{"slack_read_thread", "Read a thread: its first message and the replies, oldest first.",
-		json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +
-			`"description":"channel id or name, e.g. eng"},"thread":{"type":"string",` +
-			`"description":"ts of the thread's first message"},"cursor":` + _cursor +
-			`},"required":["channel","thread"]}`)},
+		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
+			`"message_ts":{"type":"string","description":"ts of a message in the thread"}},` +
+			`"required":["channel_id","message_ts"]}`)},
 	{"slack_search_public", "Search all readable messages for a word or phrase.",
 		json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)},
 	{"slack_send_message", "Post a message to a channel, or a DM to a user.",
@@ -666,5 +700,6 @@ var _tools = []tool{
 			`"timestamp":{"type":"string"}},"required":["channel_id","timestamp"]}`)},
 	{"slack_add_reaction", "Add an emoji reaction to a message.",
 		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
-			`"timestamp":{"type":"string"},"name":{"type":"string"}},"required":["channel_id","timestamp","name"]}`)},
+			`"message_ts":{"type":"string"},"emoji":{"type":"string"}},` +
+			`"required":["channel_id","message_ts","emoji"]}`)},
 }

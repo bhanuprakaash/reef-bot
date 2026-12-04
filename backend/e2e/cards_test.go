@@ -245,7 +245,7 @@ func TestCards(t *testing.T) {
 		})
 
 		t.Run("cards.2 a reply goes into its thread", func(t *testing.T) {
-			const thread = "2026-12-01T09:00"
+			const thread = "1796115600.000100"
 			c := newest(t, d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"On it","reply_to":"`+thread+`"}`)))
 			d.heard(t, _tell, `[Update: Sam sent your message to Eng team (eng): "Shipping 4.2 today"]`)
 			out := `{"channel_id":"eng","message":"On it","thread_ts":"` + thread + `"}`
@@ -388,7 +388,7 @@ func TestCards(t *testing.T) {
 			d.fake.Queue(
 				use("toolu_1", "mcp__slack__slack_send_message", `{"channel_id":"random","message":"Shipping 4.2 today"}`),
 				use("toolu_2", "mcp__slack__slack_send_message", `{"channel_id":"eng","message":"Shipping 4.3 today"}`),
-				use("toolu_3", "mcp__slack__slack_add_reaction", `{"channel_id":"eng","timestamp":"1","name":"x"}`),
+				use("toolu_3", "mcp__slack__slack_add_reaction", `{"channel_id":"eng","message_ts":"1796115600.000100","emoji":"x"}`),
 				use("toolu_4", "mcp__slack__slack_send_message", _shipOut),
 				use("toolu_5", "mcp__slack__slack_send_message", _shipOut),
 				fakeapi.Reply{Text: "Sent."},
@@ -446,7 +446,7 @@ func TestCards(t *testing.T) {
 		})
 
 		t.Run("cards.6 a newer send to the same channel and thread replaces the older card, one to another thread does not", func(t *testing.T) {
-			const thread = "2026-12-01T09:00"
+			const thread = "1796115600.000100"
 			d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"first"}`))
 			snap := d.propose(t, sendCall(`{"channel":"#eng","to":"Eng team","text":"second"}`))
 			if got := tail(snap.Cards, 2); !slices.Equal(got, []string{api.CardReplaced, api.CardPending}) {
