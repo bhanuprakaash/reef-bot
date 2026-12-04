@@ -844,7 +844,8 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
 				return err
 			}
-			c.Cards, err = cards(ctx, tx, "WHERE c.bot_id = ? AND c.created_at >= ?",
+			c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
+				AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`,
 				botID, c.Messages[0].At.UnixMilli())
 			if err != nil {
 				return err

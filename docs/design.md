@@ -305,7 +305,10 @@ users other than the owner.
   - **Edit first:** the owner edits the text in the card and the edited text is what goes out or is
     written ("Edited and sent"); a blank edit is a 400.
   - **API:** `POST /api/bots/{bot}/cards/{card}` takes `{accept, text?}` and answers with the card as
-    it stands; the chat snapshot carries the cards (always a list), live in every open tab.
+    it stands; the chat snapshot carries the cards (always a list), live in every open tab: every
+    pending and answered card of the bot, and the ended ones from the window's messages on. Why: a
+    pending card that scrolled out of the last 40 lines could never be answered, yet `<cards>` and
+    the refusal still counted it. Replaces carrying only cards made since the window's first line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
     Slack (from slice 6, email) gets `set_persona` during setup as a card (later also
     `schedule_followup` and `start`); sends, `me.md` and persona changes are cards anyway. The flag is

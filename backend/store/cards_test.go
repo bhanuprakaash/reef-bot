@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -120,5 +121,38 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 		NewCard{Kind: "send", Key: "B", Channel: "eng", Text: "B"}, told)
 	if err != nil || existing || other.ID == c.ID {
 		t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
+	}
+}
+
+func TestChat_cardsOutlivingTheWindow(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	run := claimed(t, s, bot, "m1", "tell eng")
+	pending := proposed(t, s, run.RunID, "A")
+	ended := proposed(t, s, run.RunID, "B")
+	if err := s.Commit(t.Context(), run.RunID, "tell eng", "Cards.", Meta{}, Session{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.MoveCard(t.Context(), bot, ended.ID, "pending", "discarded", "", "", told); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 45 {
+		if err := s.AddMessage(t.Context(), bot, fmt.Sprintf("n%d", i), "more"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	chat, err := s.Chat(t.Context(), bot, 40)
+	if err != nil || len(chat.Messages) != 40 || chat.Messages[0].ID == "m1" {
+		t.Fatalf("Chat = %d messages, %v: want m1 scrolled out", len(chat.Messages), err)
+	}
+	if len(chat.Cards) != 1 || chat.Cards[0].ID != pending.ID {
+		t.Fatalf("cards = %+v, want only the pending card %d", chat.Cards, pending.ID)
+	}
+	if _, moved, err := s.MoveCard(t.Context(), bot, pending.ID, "pending", "answered", "", "", told); err != nil || !moved {
+		t.Fatalf("answering the scrolled-out card = %v, %v", moved, err)
+	}
+	if chat, err = s.Chat(t.Context(), bot, 40); err != nil || len(chat.Cards) != 1 {
+		t.Fatalf("an answered card left the snapshot: %+v, %v", chat.Cards, err)
 	}
 }
