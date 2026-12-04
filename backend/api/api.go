@@ -142,14 +142,15 @@ type Message struct {
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
-// time it was due, the status lines Reef adds at the top of the bubble (empty for an on-time, full
+// time it ran, the status lines Reef adds at the top of the bubble (empty for an on-time, full
 // brief), or the error box of a run that couldn't run.
 type Brief struct {
-	Timer int64    `json:"timer"` // the routine or follow-up; the badge opens a routine in Work
-	Kind  string   `json:"kind"`  // TimerRoutine or TimerFollowup
-	Name  string   `json:"name"`
-	Due   int64    `json:"due"`             // unix ms of the slot it ran for
-	Lines []string `json:"lines"`           // "Late: due 8:30, your Mac was asleep.", the failed and half-read lines
+	Timer int64  `json:"timer"` // the routine or follow-up; the badge opens a routine in Work
+	Kind  string `json:"kind"`  // TimerRoutine or TimerFollowup
+	Name  string `json:"name"`
+	Ran   int64  `json:"ran"` // unix ms when it fired, which the badge shows
+	// Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+	Lines []string `json:"lines"`
 	Error string   `json:"error,omitempty"` // "Couldn't run: …", the whole text of the error box
 }
 
@@ -265,6 +266,7 @@ type RoutineChange struct {
 	Remove   bool     `json:"remove"`
 	RenameTo string   `json:"renameTo,omitempty"`
 	Old      *Routine `json:"old"`
+	Next     *int64   `json:"next"` // unix ms of its first run if it were set now; null when paused or removed
 }
 
 // Routine is a routine's settings, as a routine card shows what it changes.

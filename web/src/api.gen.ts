@@ -178,15 +178,18 @@ export interface Message {
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
- * time it was due, the status lines Reef adds at the top of the bubble (empty for an on-time, full
+ * time it ran, the status lines Reef adds at the top of the bubble (empty for an on-time, full
  * brief), or the error box of a run that couldn't run.
  */
 export interface Brief {
   timer: number /* int64 */; // the routine or follow-up; the badge opens a routine in Work
   kind: string; // TimerRoutine or TimerFollowup
   name: string;
-  due: number /* int64 */; // unix ms of the slot it ran for
-  lines: string[]; // "Late: due 8:30, your Mac was asleep.", the failed and half-read lines
+  ran: number /* int64 */; // unix ms when it fired, which the badge shows
+  /**
+   * Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+   */
+  lines: string[];
   error?: string; // "Couldn't run: …", the whole text of the error box
 }
 /**
@@ -369,6 +372,7 @@ export interface RoutineChange {
   remove: boolean;
   renameTo?: string;
   old?: Routine;
+  next?: number /* int64 */; // unix ms of its first run if it were set now; null when paused or removed
 }
 /**
  * Routine is a routine's settings, as a routine card shows what it changes.
