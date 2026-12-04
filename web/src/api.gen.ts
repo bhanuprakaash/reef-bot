@@ -240,7 +240,7 @@ export interface UpdateRoutine {
  */
 export interface Notice {
   id: number /* int64 */;
-  after: string; // the ID of that message
+  after: string; // the ID of that message; "" or an id of no message shows at the end
   file: string; // the file saved: "people.md", "progress/p1.md"
   at: number /* int64 */; // unix ms
 }
@@ -340,7 +340,7 @@ export const CardUnsure = "unsure";
  */
 export interface Card {
   id: number /* int64 */;
-  after: string; // the ID of that message
+  after: string; // the ID of that message; "" or an id of no message shows at the end
   kind: string;
   channel?: string; // send: the channel or user id, as the bot gave it
   label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"

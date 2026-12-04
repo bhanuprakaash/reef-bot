@@ -193,7 +193,7 @@ type UpdateRoutine struct {
 // the order the saves were made. It is stored, so a reload shows it.
 type Notice struct {
 	ID    int64  `json:"id"`
-	After string `json:"after"` // the ID of that message
+	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md"
 	At    int64  `json:"at"`    // unix ms
 }
@@ -239,7 +239,7 @@ const (
 // its run answered, like a notice.
 type Card struct {
 	ID      int64  `json:"id"`
-	After   string `json:"after"` // the ID of that message
+	After   string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	Kind    string `json:"kind"`
 	Channel string `json:"channel,omitempty"` // send: the channel or user id, as the bot gave it
 	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
