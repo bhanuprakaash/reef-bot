@@ -64,6 +64,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
 - `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
 - `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
+- `sessions.9` After the persona changes, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
 
 ## Bots
 
@@ -88,3 +89,13 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.
+
+## Setup
+
+- `setup.1` A new bot's chat opens with the greeting and category chips, with no model call.
+- `setup.2` A chip sends its word as the owner's message.
+- `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
+- `setup.4` `set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.
+- `setup.5` Once the persona is set, the next run uses the normal prompt and has no `set_persona`.
+- `setup.6` A persona typed in Profile ends setup too.
+- `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.

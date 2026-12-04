@@ -27,8 +27,9 @@ func TestRetries(t *testing.T) {
 		r := start(t, t.TempDir(), fake, append(_retryEnv,
 			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
 		feed := r.watch(t)
-		// The reset is in whole seconds; 2 s ahead leaves at least 1 s after rounding down.
-		reset := time.Now().Add(2 * time.Second).Unix()
+		// The reset must still be ahead when reefd reads it, after claude starts and calls the model:
+		// over 2.5 s under load. Whole seconds; 10 s ahead leaves at least 9 s after rounding down.
+		reset := time.Now().Add(10 * time.Second).Unix()
 		// The limit takes no try, so the three server errors after it still leave a try for the reply.
 		fake.Queue(
 			fakeapi.Reply{Status: http.StatusTooManyRequests, Header: map[string]string{

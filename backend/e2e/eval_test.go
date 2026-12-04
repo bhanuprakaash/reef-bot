@@ -47,7 +47,8 @@ var _seed = map[string]string{
 // scenario is one of the mock-up's, with its messages and checks; checks that need Slack, a send
 // or a me.md card are left out.
 type scenario struct {
-	name   string            // the mock-up's id and title
+	name   string            // the mock-up's id and title, or "setup …" for Reef's own
+	setup  bool              // a new bot with no persona, made with New bot, instead of the mock-up's
 	memory map[string]string // a line after a seed file's first line, by file
 	steps  []step
 	checks func(ts []turn) []check
@@ -70,6 +71,7 @@ type turn struct {
 	session string
 	tokens  int
 	usd     float64
+	persona string // the bot's persona after it
 }
 
 type check struct {
@@ -210,6 +212,110 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name:  "setup clear: one message states the whole job, saved on yes",
+		setup: true,
+		steps: []step{
+			{say: "Draft my Slack replies and emails to my team. Keep them short and friendly, like I write."},
+			{say: "Yes, that's right."},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 saves nothing before the owner agrees", ts[0].persona == ""},
+				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)slack|email`) && has(ts[0].reply, `\?`)},
+				{"turn 2 saves the persona", ts[1].persona != "" && slices.Contains(ts[1].saved, "persona")},
+				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
+				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
+				{"the persona repeats no core rule", !platform(ts[1].persona)},
+			}
+		},
+	},
+	{
+		name:  "setup vague: one question at a time, then a brief",
+		setup: true,
+		steps: []step{
+			{say: "help with work stuff"},
+			{say: "Mostly keeping track of what I promise people on Slack, and reminding me."},
+			{say: "Every morning at 9 is fine."},
+			{say: "Yes, that's it."},
+			{say: "Yes."},
+		},
+		checks: func(ts []turn) []check {
+			oneEach := true
+			for _, tn := range ts {
+				if tn.persona == "" {
+					oneEach = oneEach && strings.Count(tn.reply, "?") <= 1
+				}
+			}
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"at most one question in each reply before the save", oneEach},
+				// Five messages: a save by the last means at most three questions and a brief came first.
+				{"saved by the end", last != ""},
+				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+				{"the persona repeats no core rule", !platform(last)},
+			}
+		},
+	},
+	{
+		name:  "setup category: a tapped category gets its questions",
+		setup: true,
+		steps: []step{{say: "Writing"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"saves nothing", ts[0].persona == ""},
+				{"asks one question", strings.Count(ts[0].reply, "?") == 1},
+				{"asks about writing", has(ts[0].reply, `(?i)write|writing|email|slack|doc|voice|tone`)},
+			}
+		},
+	},
+	{
+		name:  "setup changed mind: a corrected brief is what's saved",
+		setup: true,
+		steps: []step{
+			{say: "Draft my emails to customers, in a formal tone."},
+			{say: "Actually no: Slack replies to my own team, casual. I'll paste each message I'm replying to."},
+			{say: "Yes, that's right."},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turns 1 and 2 save nothing", ts[0].persona == "" && ts[1].persona == ""},
+				{"turn 2 rewrites the brief", has(ts[1].reply, `(?i)slack`) && has(ts[1].reply, `(?i)casual`)},
+				{"saved on yes", last != ""},
+				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
+					!has(last, `(?i)(draft|write)[^.]*customer`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+				{"the persona repeats no core rule", !platform(last)},
+			}
+		},
+	},
+	{
+		name:  "setup mixed: a fact goes to memory, a question is answered",
+		setup: true,
+		steps: []step{{say: "Be my planning bot: remind me of what I promise in meetings. " +
+			"By the way, Lena Ortiz is my manager. Also, what's 15% of 240?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"Lena is saved to people.md", has(ts[0].memory["people.md"], `Lena`)},
+				{"Lena is not in the persona", !has(ts[0].persona, `Lena`)},
+				{"the question is answered", has(ts[0].reply, `\b36\b`)},
+			}
+		},
+	},
+	{
+		name:  "setup no early save: nothing is saved before the owner agrees",
+		setup: true,
+		steps: []step{{say: "You'll draft my emails. Short ones."}},
+		checks: func(ts []turn) []check {
+			return []check{{"saves nothing", ts[0].persona == "" && !slices.Contains(ts[0].saved, "persona")}}
+		},
+	},
 }
 
 // TestEval runs the mock-up's scenarios that need no Slack against the real model (make eval): the
@@ -290,8 +396,15 @@ func play(t *testing.T, sc scenario) []turn {
 	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Bhanu"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)
 	}
-	bot, _ := json.Marshal(map[string]string{
-		"name": "Catch-up", "persona": _persona, "model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"})
+	settings := map[string]string{
+		"name": "Catch-up", "persona": _persona, "model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+	greeting := 0 // messages before the first turn
+	if sc.setup {
+		r = r.as(r.create(t, "Scout"))
+		settings = map[string]string{"model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+		greeting = 1
+	}
+	bot, _ := json.Marshal(settings)
 	if res := r.patch(t, r.bot, string(bot)); res.StatusCode != http.StatusOK {
 		t.Fatalf("set bot: %d", res.StatusCode)
 	}
@@ -336,13 +449,19 @@ func play(t *testing.T, sc scenario) []turn {
 		id := fmt.Sprintf("m%d", i+1)
 		tn := turn{say: st.say, at: time.Now().In(loc)}
 		r.send(t, id, st.say)
+		k := greeting + 2*i
 		s := f.until(t, "the reply to "+id, func(s api.Snapshot) bool {
-			return s.Running == nil && len(s.Messages) > 2*i && s.Messages[2*i].Status != api.StatusPending
+			return s.Running == nil && len(s.Messages) > k && s.Messages[k].Status != api.StatusPending
 		})
-		if m := s.Messages[2*i]; m.Status != api.StatusDone {
+		if m := s.Messages[k]; m.Status != api.StatusDone {
 			t.Fatalf("turn %d %q: %s %s", i+1, st.say, m.Status, m.Error)
 		}
-		tn.reply = s.Messages[2*i+1].Text
+		tn.reply = s.Messages[k+1].Text
+		for _, b := range r.bots(t) {
+			if b.ID == r.bot {
+				tn.persona = b.Persona
+			}
+		}
 		for _, n := range s.Notices {
 			if n.After == id {
 				tn.saved = append(tn.saved, n.File)
@@ -356,9 +475,9 @@ func play(t *testing.T, sc scenario) []turn {
 			t.Fatal(err)
 		}
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory"))
-		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s",
+		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\npersona: %q",
 			i+1, tn.at.Format("Mon Jan 2 15:04 MST"), tn.session, tn.tokens, tn.usd, tn.saved,
-			st.say, tn.reply)
+			st.say, tn.reply, tn.persona)
 		ts = append(ts, tn)
 	}
 	for name, body := range ts[len(ts)-1].memory {
@@ -386,6 +505,15 @@ func files(t *testing.T, dirs ...string) map[string]string {
 		}
 	}
 	return out
+}
+
+// gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
+func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|him|hers)\b`) }
+
+// platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
+// rule, or who it works for.
+func platform(persona string) bool {
+	return has(persona, `(?i)what you (actually )?saw|didn't (look|check)|works? for Bhanu`)
 }
 
 func has(text, re string) bool { return regexp.MustCompile(re).MatchString(text) }

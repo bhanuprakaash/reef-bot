@@ -2,6 +2,8 @@ package run
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -16,6 +18,8 @@ var _northAmerican = []string{
 }
 
 type plan struct {
+	system string // the system prompt
+	hash   string // its hash, which the session keeps
 	resume string
 	prompt string
 	date   string  // today in the bot's zone, YYYY-MM-DD
@@ -37,9 +41,12 @@ func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events s
 	if err != nil {
 		return plan{}, err
 	}
-	p := plan{date: now.In(loc).Format(time.DateOnly), seen: maps.Clone(snap.Hashes)}
+	system := systemPrompt(c.Owner, c.Persona)
+	sum := sha256.Sum256([]byte(system))
+	p := plan{system: system, hash: hex.EncodeToString(sum[:]),
+		date: now.In(loc).Format(time.DateOnly), seen: maps.Clone(snap.Hashes)}
 
-	if resumes(last, now, p.date) {
+	if resumes(last, now, p.date, p.hash) {
 		p.resume, p.prompt, p.spent = last.Session.ID, events, last.SpentUSD
 		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
 			p.prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
@@ -59,12 +66,14 @@ func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events s
 
 // resumes is the one rule for a run: it continues the bot's last session only when that run
 // committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was
-// under 40k tokens, and today in the bot's zone is the date it ran on. Otherwise a new session.
-func resumes(last store.Last, now time.Time, today string) bool {
+// under 40k tokens, today in the bot's zone is the date it ran on, and the system prompt is the
+// session's (claude keeps a resumed session's first one, tools included). Otherwise a new session.
+func resumes(last store.Last, now time.Time, today, system string) bool {
 	return last.Session.ID != "" &&
 		now.Sub(last.EndedAt) < 60*time.Minute &&
 		last.Session.Tokens < 40_000 &&
-		last.Session.Date == today
+		last.Session.Date == today &&
+		last.Session.System == system
 }
 
 func changedFiles(seen, now map[string]string) []string {

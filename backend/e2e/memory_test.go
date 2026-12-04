@@ -28,12 +28,15 @@ type talk struct {
 	fake *fakeapi.Server
 	feed *feed
 	n    int // exchanges so far, those the bot had when the test began to talk included
+	base int // messages besides those exchanges: a greeting
 }
 
 func newTalk(t *testing.T, r *reefd, fake *fakeapi.Server) *talk {
 	t.Helper()
 	f := r.watch(t)
-	return &talk{r: r, fake: fake, feed: f, n: len(f.until(t, "the first snapshot", first).Messages) / 2}
+	ms := f.until(t, "the first snapshot", first).Messages
+	n := len(ms) / 2
+	return &talk{r: r, fake: fake, feed: f, n: n, base: len(ms) - 2*n}
 }
 
 func (c *talk) say(t *testing.T, calls ...call) []string {
@@ -45,7 +48,7 @@ func (c *talk) say(t *testing.T, calls ...call) []string {
 	}
 	c.fake.Queue(fakeapi.Reply{Text: "Done."})
 	c.r.send(t, fmt.Sprintf("m%d", c.n), "go")
-	c.feed.until(t, "the run commits", committed(2*c.n))
+	c.feed.until(t, "the run commits", committed(c.base+2*c.n))
 	reqs := c.fake.Requests()
 	return toolResults(t, reqs[len(reqs)-1])
 }
@@ -316,8 +319,8 @@ func TestMemory(t *testing.T) {
 			}
 		}
 		close(release)
-		for _, f := range feeds {
-			f.until(t, "both runs commit", committed(2))
+		for i, f := range feeds {
+			f.until(t, "both runs commit", committed(2+i)) // the second has its greeting too
 		}
 		body := readFile(t, filepath.Join(home, "memory", "people.md"))
 		for _, line := range []string{": Tomas Ruiz leads infra\n", ": Dana Li is on call\n"} {

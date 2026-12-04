@@ -251,6 +251,21 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
 	})
 
+	t.Run("sessions.9 after the persona changes the next message starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+		if res := r.patch(t, r.bot, `{"persona":"Plan the owner's week."}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+	})
+
 	t.Run("sessions.5 after a failed run the next run starts a new session without its message", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

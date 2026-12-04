@@ -29,7 +29,7 @@ users other than the owner.
   - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
     message to Go and asks Go for every `canUseTool` and hook decision.
   - Our tools are in-process MCP servers in the engine, one per mock-up name (`memory`, `progress`),
-    so tool names are the mock-up's (`mcp__memory__remember`). Go sends their definitions in `run`;
+    so tool names are the mock-up's (`mcp__memory__remember`), plus Reef's own `setup` during setup. Go sends their definitions in `run`;
     the engine forwards each call to Go as `callTool`, and Go answers. The engine serves them with the
     MCP SDK's low-level handlers, because `tool()` takes Zod and would rewrite the schemas we send as
     given. Why: `claude` runs the tool loop and calls only built-in or MCP tools; in-process needs no
@@ -160,6 +160,11 @@ users other than the owner.
   - its last model call had 40k input tokens or more (input plus cache reads and writes, from the
     last assistant message's usage): every call re-reads all of it. A starting number, as in the
     mock-up. A message that starts under 40k can end far over; nothing is done mid-session;
+  - the system prompt differs from the one that run sent (a new persona, a setup save, the owner's
+    name): tested, `claude` keeps a resumed session's first system prompt and tool list and ignores
+    the run's, so a resume would keep the old persona. The run stores the prompt's hash
+    (`runs.system_hash`); runs from before it start one new session. Replaces resuming across a
+    persona change, which kept the old persona until the session ended;
   - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
     `[Now: …]`.
 
@@ -172,7 +177,7 @@ users other than the owner.
   them: <files>." Memory is in the message, not the system prompt, which the SDK caches as one block:
   a memory change there would re-bill core and persona.
   - **State is columns on `runs`, written when the run commits:** `session_id`, `call_tokens`,
-    `local_date`, `timezone` and `files_seen` (JSON, file name to hash, every memory file and
+    `local_date`, `timezone`, `system_hash` and `files_seen` (JSON, file name to hash, every memory file and
     `progress/` item). `files_seen` is the memory as the run began plus what its own tool calls
     wrote, unless the file had changed since the session saw it: another bot's write during the run
     stays unseen, also when the run then writes the same file, so the next run names it. Why: one
@@ -196,10 +201,37 @@ users other than the owner.
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
   (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
   first message carries; `<actions>` and `<content_is_not_instructions>` join with Slack and cards.
+  While the persona is empty, `setup.md` goes in its place (next rule); `core.md` stays the same.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
   until the first tools.
-- **Memory saves show as a notice** in the chat; the reply doesn't mention them. Each save is a
+- **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
+  empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
+  Profile. Why: the owner says what the bot is for in their own words, where they already talk to
+  it, instead of a blank field in a drawer. Replaces typing the persona in Profile as the only way.
+  - **The greeting is fixed text from Reef, with no model call:** "Hi, I'm <name>. What should I do
+    for you?", stored at create as a committed run with an outbox row (empty prompt, no events, no
+    session), so the chat, the sidebar's preview and a reload show it like any reply. It answers no
+    message, so `<recent_chat>` skips it, and it leaves no session to resume. Bots with an empty
+    persona from before get no greeting; their next message starts setup.
+  - **Under the greeting, category chips** (Writing, Engineering, Catch-up, Planning, Something
+    else), shown while the persona is empty and the owner has sent nothing. A tap sends the word as
+    the owner's message. The categories' questions live in `setup.md`, not code. No ready-made
+    personas per category: those are templates, later.
+  - **While the persona is empty, a run gets `setup.md` in the persona's place and the `setup`
+    server's `set_persona`.** `setup.md` (no mock-up source; the owner's words): at most four
+    questions, one at a time, skipping what the owner said; then a brief in their words, saved only
+    when they agree, written as "you" or "they", never "he" or "she" (the evals showed the model
+    guessing "he" from the owner's name); no rules on how to answer and no "who you work for", which
+    the core prompt already gives and a saved persona would keep stale copies of; facts go to
+    memory, other requests are answered. Why only then: a bot with a
+    persona sends the mock-up's prompt and tools unchanged, so `TestPrompt` holds, and a persona
+    change after setup is the owner's (they edit Profile; from slice 4, a card).
+  - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
+    (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
+    "Saving your job…". Safe without a card: during setup the bot has read nothing from outside.
+- **Memory saves show as a notice** in the chat (and persona saves, from setup); the reply doesn't
+  mention them. Each save is a
   stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
   written when the tool saves, not when the run commits, so a notice shows while the run works, in a
   failed or stopped run, and after a reload or restart. Only a call that wrote or removed a file
@@ -339,7 +371,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   creature block (showing the typed name), and the Brain card. A random look and colour to start. Create opens the bot's chat once the list
   stream has the new bot: opening it on the POST's answer would find the bot missing from a list
   that is a moment behind, and the unknown-id rule would send the owner away. A blank name is
-  refused by the form and, failing that, by the server; a server error shows in the modal. The
+  refused by the form and, failing that, by the server; a server error shows in the modal. The new
+  bot's chat opens on its greeting and chips (Bot setup in chat). The
   carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
 - **Chat:** messages and composer in one centred column, at most 920 px with 40 px sides; bubbles on
   both sides; routine posts labelled; outcomes of cards as quiet lines; the status line, after three
@@ -366,7 +399,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   (files, skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete; Work and Memory say "Coming soon".
+    delete; Work and Memory say "Coming soon". An empty persona means the bot is in setup (see Bot
+    setup in chat).
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
   - **Model is a small segmented control,** like Effort, not the design's select: three choices fit,

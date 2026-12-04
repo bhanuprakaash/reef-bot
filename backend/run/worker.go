@@ -152,7 +152,11 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if err := validate(&req.Name, &req.Model, &req.Effort, noTimezone); err != nil {
 		return store.Bot{}, err
 	}
-	b, err := wk.store.CreateBot(ctx, store.NewBot(req))
+	greeting := ""
+	if strings.TrimSpace(req.Persona) == "" {
+		greeting = Greeting(req.Name)
+	}
+	b, err := wk.store.CreateBot(ctx, store.NewBot(req), greeting)
 	if err != nil {
 		return store.Bot{}, err
 	}
@@ -302,9 +306,16 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var res engine.Result
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engine, engine.Spec{
-			Prompt: pl.prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model,
-			Effort: c.Effort, Resume: pl.resume, Servers: memory.Servers(),
+			Prompt: pl.prompt, SystemPrompt: pl.system, Model: c.Model,
+			Effort: c.Effort, Resume: pl.resume, Servers: servers(c),
 			CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
+				if p.Server == "setup" && p.Tool == "set_persona" {
+					res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
+					if saved {
+						wk.notice(ctx, b, c.RunID, p.Tool, "persona")
+					}
+					return res
+				}
 				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.seen)
 				if saved != "" {
 					wk.notice(ctx, b, c.RunID, p.Tool, saved)
@@ -331,7 +342,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
 			store.Meta{CostUSD: res.CostUSD - pl.spent, Duration: res.Duration, Turns: res.Turns},
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date,
-				Timezone: c.Timezone, Seen: pl.seen})
+				Timezone: c.Timezone, Seen: pl.seen, System: pl.hash})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -403,9 +414,22 @@ func newBot(wk *Worker, id int64) *bot {
 }
 
 // systemPrompt is the core prompt with the owner's name in every {owner}, the persona's included.
+// An empty persona is setup: setup.md goes in its place.
 func systemPrompt(owner, persona string) string {
+	if strings.TrimSpace(persona) == "" {
+		persona = _setup
+	}
 	fill := strings.NewReplacer("{owner}", owner).Replace
 	return strings.Replace(fill(_core), "{persona}", strings.TrimSpace(fill(persona)), 1)
+}
+
+// servers are the run's tools: memory and progress, and set_persona while the persona is empty.
+func servers(c store.Claim) []protocol.Server {
+	s := memory.Servers()
+	if strings.TrimSpace(c.Persona) == "" {
+		s = append(s, setupServer(c.Owner))
+	}
+	return s
 }
 
 // validate checks the fields that are set (not nil).
@@ -492,6 +516,7 @@ var _sentences = map[string]string{
 	"read_progress": "Opening a saved draft…",
 	"save_progress": "Saving a draft…",
 	"drop_progress": "Removing a draft…",
+	"set_persona":   "Saving your job…",
 }
 
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without

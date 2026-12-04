@@ -65,8 +65,9 @@ func TestBots(t *testing.T) {
 		b := r.as(scout.ID)
 		feed := b.watch(t)
 		b.send(t, "m1", "hello")
-		got := feed.until(t, "the new bot answers", committed(2))
+		got := feed.until(t, "the new bot answers", committed(3))
 		assertMessages(t, got.Messages, []api.Message{
+			{From: api.FromBot, Text: "Hi, I'm Scout. What should I do for you?"},
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Scout here."},
 		})
@@ -211,7 +212,7 @@ func TestBots(t *testing.T) {
 		gone := r.create(t, "Short-lived")
 		b := r.as(gone)
 		b.send(t, "m1", "hello")
-		b.watch(t).until(t, "the bot answers", committed(2))
+		b.watch(t).until(t, "the bot answers", committed(3)) // its greeting, the message, the reply
 
 		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), ""); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("delete: %d", res.StatusCode)
@@ -237,8 +238,9 @@ func TestBots(t *testing.T) {
 
 		// SQLite hands the freed id to the next bot, so a message left behind would show in its chat.
 		again := r.as(r.create(t, "Next"))
-		if got := again.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 0 {
-			t.Fatalf("a new bot starts with %+v", got.Messages)
+		if got := again.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 1 ||
+			got.Messages[0].From != api.FromBot {
+			t.Fatalf("a new bot starts with %+v, want its greeting alone", got.Messages)
 		}
 	})
 
@@ -310,9 +312,9 @@ func TestBots(t *testing.T) {
 		}
 		close(release)
 		var replies []string
-		for _, f := range feeds {
-			got := f.until(t, "both commit", committed(2))
-			replies = append(replies, got.Messages[1].Text)
+		for i, f := range feeds {
+			got := f.until(t, "both commit", committed(2+i)) // the second has its greeting too
+			replies = append(replies, got.Messages[len(got.Messages)-1].Text)
 		}
 		if got := strings.Join(replies, ","); got != "One.,Two." && got != "Two.,One." {
 			t.Fatalf("replies %s", got)
