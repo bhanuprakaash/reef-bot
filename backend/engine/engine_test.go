@@ -2,16 +2,21 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"reefbot/engine"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
+	"reefbot/protocol"
 )
 
 func TestRun(t *testing.T) {
@@ -75,6 +80,115 @@ func TestRun(t *testing.T) {
 			t.Fatalf("err %v, want the API's message", err)
 		}
 	})
+}
+
+// A tool's PostToolUse hook is answered before claude asks canUseTool for the next call, so a flag
+// set by the hook is set before anything the tool returned can act. An error result gives
+// PostToolUseFailure, not PostToolUse.
+func TestRun_hooks(t *testing.T) {
+	t.Parallel()
+	api := fakeapi.New(t)
+	slack := fakeslack.New(t, api, fakeslack.Config{})
+	for i, call := range []fakeapi.ToolUse{
+		{Name: "mcp__slack__slack_read_channel", Input: `{"channel":"eng"}`},
+		{Name: "mcp__slack__slack_read_thread", Input: `{"channel":"nowhere","thread":"x"}`},
+		{Name: "mcp__slack__slack_read_channel", Input: `{"channel":"releases"}`},
+	} {
+		call.ID = fmt.Sprintf("toolu_%d", i)
+		api.Queue(fakeapi.Reply{Tool: &call})
+	}
+	api.Queue(fakeapi.Reply{Text: "Read."})
+
+	var seen []string
+	_, err := engine.Run(context.Background(), config(t, api), engine.Spec{
+		Prompt: "read", Model: "sonnet",
+		MCPServers: map[string]json.RawMessage{
+			"slack": json.RawMessage(`{"type":"http","url":"` + slack.URL() + `","alwaysLoad":true}`),
+		},
+		Gate: func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
+			seen = append(seen, "can "+p.ToolName)
+			return protocol.CanUseToolResult{Behavior: "allow"}
+		},
+		Hooks: []protocol.HookMatcher{{Event: "PostToolUse", Matcher: "^mcp__slack__"}},
+		Hook: func(p protocol.HookParams) protocol.HookResult {
+			var in struct {
+				Tool string `json:"tool_name"`
+			}
+			_ = json.Unmarshal(p.Input, &in)
+			seen = append(seen, p.Event+" "+in.Tool)
+			return protocol.HookResult{}
+		},
+	}, func(engine.Update) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"can mcp__slack__slack_read_channel",
+		"PostToolUse mcp__slack__slack_read_channel",
+		"can mcp__slack__slack_read_thread", // an error result: no PostToolUse
+		"can mcp__slack__slack_read_channel",
+		"PostToolUse mcp__slack__slack_read_channel",
+	}
+	if !slices.Equal(seen, want) {
+		t.Fatalf("saw\n%s\nwant\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Connectors asks claude for the owner's MCP servers, spending no tokens: the fake API has nothing
+// queued, so a model call would fail the test.
+func TestConnectors(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		give fakeslack.Config
+		want string
+	}{
+		{"a connector that answers is connected", fakeslack.Config{}, "connected"},
+		{"a connector whose sign-in expired needs auth", fakeslack.Config{NeedsAuth: true}, "needs-auth"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			api := fakeapi.New(t)
+			slack := fakeslack.New(t, api, c.give)
+
+			got, err := engine.Connectors(context.Background(), config(t, api))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].Name != fakeslack.Name || got[0].Status != c.want ||
+				!strings.Contains(string(got[0].Config), slack.URL()) {
+				t.Fatalf("connectors %+v", got)
+			}
+		})
+	}
+}
+
+// A probe leaves no claude behind. The check finds claude while the probe runs, so its silence
+// after means something.
+func TestConnectors_leavesNothing(t *testing.T) {
+	t.Parallel()
+	api := fakeapi.New(t)
+	fakeslack.New(t, api, fakeslack.Config{})
+	cfg := config(t, api)
+
+	probed := make(chan error, 1)
+	go func() {
+		_, err := engine.Connectors(context.Background(), cfg)
+		probed <- err
+	}()
+	for len(processes(t, cfg.Claude)) == 0 {
+		select {
+		case err := <-probed:
+			t.Fatalf("the probe ended (%v) before the check found its claude", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := <-probed; err != nil {
+		t.Fatal(err)
+	}
+	if left := processes(t, cfg.Claude); len(left) != 0 {
+		t.Fatalf("claude left after the probe: %q", left)
+	}
 }
 
 // The Stop ladder's later steps, with stand-in engines that ignore interrupt. Each starts a child

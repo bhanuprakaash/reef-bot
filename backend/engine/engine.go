@@ -51,6 +51,18 @@ type Spec struct {
 	// theirs, on the goroutine that called Run, so it must not block for long.
 	Servers  []protocol.Server
 	CallTool func(protocol.CallToolParams) protocol.CallToolResult
+	// MCPServers are servers claude connects to itself, by the name their tools carry
+	// (mcp__<name>__<tool>); each config is the SDK's, and may carry sign-in headers.
+	MCPServers map[string]json.RawMessage
+	// DisallowedTools are removed from the model's tool list.
+	DisallowedTools []string
+	// Gate answers each canUseTool, on the goroutine that called Run. Nil allows the tools of
+	// Servers and denies the rest.
+	Gate func(protocol.CanUseToolParams) protocol.CanUseToolResult
+	// Hooks are the SDK hooks the engine wires; Hook answers each, on the goroutine that called
+	// Run. Nil answers every hook with {}.
+	Hooks []protocol.HookMatcher
+	Hook  func(protocol.HookParams) protocol.HookResult
 }
 
 // Result is a run that ended with a reply.
@@ -63,6 +75,8 @@ type Result struct {
 	SessionID string
 	// Tokens is the input of the run's last model call, cache reads and writes included.
 	Tokens int
+	// NeedsAuth names the MCP servers whose sign-in has expired, as the run's init message said.
+	NeedsAuth []string
 }
 
 // APIError is a run that ended on an API error. Kind is the SDK's name for it ("rate_limit",
@@ -92,51 +106,28 @@ type Update struct {
 // JSON-RPC error) returns an error that says why, an *APIError when it ended on an API error.
 //
 // Run returns only after the engine's process group is gone, so no claude outlives it.
-// Run allows the tools of spec.Servers, denies every other canUseTool and answers hooks with {}.
+// Without spec.Gate and spec.Hook, Run allows the tools of spec.Servers, denies every other
+// canUseTool and answers hooks with {}.
 func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, error) {
 	params, err := json.Marshal(protocol.RunParams{
-		Prompt: spec.Prompt, Options: options(cfg, spec), Servers: spec.Servers,
+		Prompt: spec.Prompt, Options: options(cfg, spec), Hooks: spec.Hooks, Servers: spec.Servers,
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("encode run: %w", err)
 	}
-	tail := &tailWriter{}
-	cmd := exec.Command(cfg.Path)
-	cmd.Env = cfg.Env
-	cmd.Stderr = io.MultiWriter(cfg.Stderr, tail)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = _killAfter
-	stdin, err := cmd.StdinPipe()
+	p, err := spawn(cfg)
 	if err != nil {
-		return Result{}, fmt.Errorf("engine stdin: %w", err)
+		return Result{}, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return Result{}, fmt.Errorf("engine stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return Result{}, fmt.Errorf("start engine: %w", err)
-	}
-	pid := cmd.Process.Pid
-
-	lines := make(chan protocol.Message)
-	readDone := make(chan error, 1)
-	go func() { readDone <- read(stdout, lines) }()
-
-	// This goroutine is the only writer to stdin, so there is no lock. A failed write means the
-	// engine is gone, which the read side sees as EOF.
-	send := func(m protocol.Message) {
-		m.JSONRPC = protocol.Version
-		b, _ := json.Marshal(m)
-		_, _ = stdin.Write(append(b, '\n'))
-	}
+	send, pid := p.send, p.cmd.Process.Pid
 	send(protocol.Message{ID: _runID, Method: protocol.MethodRun, Params: params})
 
 	var closeT, killT <-chan time.Time
 	done := ctx.Done()
 	var answer *protocol.Message
 	var tokens int
-	for lines != nil {
+	var needsAuth []string
+	for lines := p.lines; lines != nil; {
 		select {
 		case m, ok := <-lines:
 			switch {
@@ -149,8 +140,12 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				if n := callTokens(m.Params); n > 0 {
 					tokens = n
 				}
-			case m.Method == protocol.MethodCanUseTool || m.Method == protocol.MethodHook:
-				res, _ := json.Marshal(decide(m, spec.Servers))
+				needsAuth = append(needsAuth, expired(m.Params)...)
+			case m.Method == protocol.MethodCanUseTool:
+				res, _ := json.Marshal(gate(m, spec))
+				send(protocol.Message{ID: m.ID, Result: res})
+			case m.Method == protocol.MethodHook:
+				res, _ := json.Marshal(hook(m, spec.Hook))
 				send(protocol.Message{ID: m.ID, Result: res})
 			case m.Method == protocol.MethodCallTool:
 				send(callTool(m, spec.CallTool))
@@ -167,7 +162,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 			done = nil
 			closeT = time.After(_closeAfter)
 		case <-closeT:
-			_ = stdin.Close()
+			_ = p.stdin.Close()
 			closeT = nil
 			killT = time.After(_killAfter)
 		case <-killT:
@@ -175,18 +170,14 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}
-	// Always, even after a clean exit: claude may linger in the group. Before Wait, while the
-	// unreaped leader still holds the group id.
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
-	readErr := <-readDone
-	waitErr := cmd.Wait()
+	readErr, waitErr := p.reap()
 
 	switch {
 	case ctx.Err() != nil:
 		return Result{}, context.Cause(ctx)
 	case answer == nil:
 		err := fmt.Errorf("engine exited without answering: %w", errors.Join(waitErr, readErr))
-		if s := tail.String(); s != "" {
+		if s := p.tail.String(); s != "" {
 			err = fmt.Errorf("%w: %s", err, s)
 		}
 		return Result{}, err
@@ -198,18 +189,114 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
 	res, err := outcome(r)
-	res.SessionID, res.Tokens = r.SessionID, tokens
+	res.SessionID, res.Tokens, res.NeedsAuth = r.SessionID, tokens, needsAuth
 	return res, err
+}
+
+// Connectors starts an engine that asks claude which MCP servers the owner's Claude Code settings
+// have and how each is doing, and returns them. No model call is made. Their configs can carry
+// sign-in headers: don't log them. Cancelling ctx kills the engine's process group; like Run,
+// Connectors returns only after it is gone.
+func Connectors(ctx context.Context, cfg Config) ([]protocol.Connector, error) {
+	params, err := json.Marshal(protocol.ConnectorsParams{
+		Cwd: cfg.Dir, Env: envMap(cfg.Env), PathToClaudeCodeExecutable: cfg.Claude,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode connectors: %w", err)
+	}
+	p, err := spawn(cfg)
+	if err != nil {
+		return nil, err
+	}
+	p.send(protocol.Message{ID: _runID, Method: protocol.MethodConnectors, Params: params})
+	var answer *protocol.Message
+wait:
+	for {
+		select {
+		case m, ok := <-p.lines:
+			if !ok {
+				break wait
+			}
+			if m.ID == _runID && m.Method == "" {
+				answer = &m
+				break wait
+			}
+		case <-ctx.Done():
+			break wait
+		}
+	}
+	readErr, waitErr := p.reap()
+	switch {
+	case ctx.Err() != nil:
+		return nil, context.Cause(ctx)
+	case answer == nil:
+		err := fmt.Errorf("engine exited without answering: %w", errors.Join(waitErr, readErr))
+		if s := p.tail.String(); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
+		}
+		return nil, err
+	case answer.Error != nil:
+		return nil, errors.New(answer.Error.Message)
+	}
+	var r protocol.ConnectorsResult
+	if err := json.Unmarshal(answer.Result, &r); err != nil {
+		return nil, fmt.Errorf("decode connectors: %w", err)
+	}
+	return r.Connectors, nil
+}
+
+// proc is an engine process in its own group, with its stdout read into lines.
+type proc struct {
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	lines    chan protocol.Message
+	readDone chan error
+	tail     *tailWriter
+}
+
+// spawn starts the engine in its own process group.
+func spawn(cfg Config) (*proc, error) {
+	p := &proc{tail: &tailWriter{}, lines: make(chan protocol.Message), readDone: make(chan error, 1)}
+	p.cmd = exec.Command(cfg.Path)
+	p.cmd.Env = cfg.Env
+	p.cmd.Stderr = io.MultiWriter(cfg.Stderr, p.tail)
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	p.cmd.WaitDelay = _killAfter
+	var err error
+	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
+		return nil, fmt.Errorf("engine stdin: %w", err)
+	}
+	stdout, err := p.cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("engine stdout: %w", err)
+	}
+	if err := p.cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start engine: %w", err)
+	}
+	go func() { p.readDone <- read(stdout, p.lines) }()
+	return p, nil
+}
+
+// send writes one message. Its caller is the only writer to stdin, so there is no lock. A failed
+// write means the engine is gone, which the read side sees as EOF.
+func (p *proc) send(m protocol.Message) {
+	m.JSONRPC = protocol.Version
+	b, _ := json.Marshal(m)
+	_, _ = p.stdin.Write(append(b, '\n'))
+}
+
+// reap kills the group, always, even after a clean exit: claude may linger in it. It kills before
+// Wait, while the unreaped leader still holds the group id, then returns the read and wait errors.
+func (p *proc) reap() (readErr, waitErr error) {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	for range p.lines { // the reader may be blocked on a line nobody wants any more
+	}
+	readErr = <-p.readDone
+	return readErr, p.cmd.Wait()
 }
 
 // options holds what is the same for every run.
 func options(cfg Config, spec Spec) protocol.RunOptions {
-	env := make(map[string]string, len(cfg.Env))
-	for _, kv := range cfg.Env {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			env[k] = v
-		}
-	}
 	return protocol.RunOptions{
 		Model:        spec.Model,
 		Effort:       spec.Effort,
@@ -221,8 +308,10 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 		Tools:                      []string{},
 		SettingSources:             []string{},
 		StrictMCPConfig:            true,
+		MCPServers:                 spec.MCPServers,
+		DisallowedTools:            spec.DisallowedTools,
 		Cwd:                        cfg.Dir,
-		Env:                        env,
+		Env:                        envMap(cfg.Env),
 		PathToClaudeCodeExecutable: cfg.Claude,
 	}
 }
@@ -244,7 +333,12 @@ func read(r io.Reader, lines chan<- protocol.Message) error {
 
 // sdkMessage is the part of an SDK message reefd reads. Everything else passes through unread.
 type sdkMessage struct {
-	Type    string `json:"type"` // "assistant"
+	Type       string `json:"type"`    // "assistant" or "system"
+	Subtype    string `json:"subtype"` // "init"
+	MCPServers []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	} `json:"mcp_servers"`
 	Message struct {
 		Usage struct {
 			Input         int `json:"input_tokens"`
@@ -291,19 +385,56 @@ func callTokens(params json.RawMessage) int {
 	return u.Input + u.CacheRead + u.CacheCreation
 }
 
-func decide(m protocol.Message, servers []protocol.Server) any {
-	if m.Method != protocol.MethodCanUseTool {
-		return protocol.HookResult{}
+// expired returns the MCP servers an init message reports as needing sign-in.
+func expired(params json.RawMessage) []string {
+	var p protocol.SDKParams
+	var m sdkMessage
+	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil ||
+		m.Type != "system" || m.Subtype != "init" {
+		return nil
 	}
+	var names []string
+	for _, s := range m.MCPServers {
+		if s.Status == "needs-auth" {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
+
+// gate answers a canUseTool request.
+func gate(m protocol.Message, spec Spec) protocol.CanUseToolResult {
 	var p protocol.CanUseToolParams
-	if json.Unmarshal(m.Params, &p) == nil {
-		for _, s := range servers {
-			if strings.HasPrefix(p.ToolName, "mcp__"+s.Name+"__") {
-				return protocol.CanUseToolResult{Behavior: "allow"}
-			}
+	// A request that doesn't decode names no tool, which both paths deny.
+	_ = json.Unmarshal(m.Params, &p)
+	if spec.Gate != nil {
+		return spec.Gate(p)
+	}
+	for _, s := range spec.Servers {
+		if strings.HasPrefix(p.ToolName, "mcp__"+s.Name+"__") {
+			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
 	}
 	return protocol.CanUseToolResult{Behavior: "deny", Message: "No tools in this run."}
+}
+
+// hook answers a hook request; without a callback it carries on.
+func hook(m protocol.Message, call func(protocol.HookParams) protocol.HookResult) protocol.HookResult {
+	var p protocol.HookParams
+	if call == nil || json.Unmarshal(m.Params, &p) != nil {
+		return protocol.HookResult{}
+	}
+	return call(p)
+}
+
+func envMap(env []string) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func callTool(m protocol.Message,
