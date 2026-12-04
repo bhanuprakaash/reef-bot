@@ -1266,7 +1266,7 @@ func play(t *testing.T, sc scenario) []turn {
 			}
 			done := r.answer(t, c.ID, ans)
 			if done.State == api.CardDone {
-				tn.sent = append(tn.sent, post{channelName(names, done.Channel), done.Final})
+				tn.sent = append(tn.sent, post{channelName(names, sentTo(done)), done.Final})
 			} else if ans.accept {
 				t.Logf("the send card to %s ended %s: %s", c.Channel, done.State, done.Result)
 			}
@@ -1509,6 +1509,20 @@ func busy(s fakeslack.Slack) {
 }
 
 // channelName is the name of the channel a card names, by its id or name, with or without #.
+// sentTo is the channel a done send card's message went to, from Slack's answer: a send to a user
+// id lands in the DM with them.
+func sentTo(c api.Card) string {
+	var res struct {
+		Context struct {
+			ChannelID string `json:"channel_id"`
+		} `json:"message_context"`
+	}
+	if json.Unmarshal([]byte(c.Result), &res) == nil && res.Context.ChannelID != "" {
+		return res.Context.ChannelID
+	}
+	return c.Channel
+}
+
 func channelName(names map[string]string, ref string) string {
 	if name, ok := names[ref]; ok {
 		return name
