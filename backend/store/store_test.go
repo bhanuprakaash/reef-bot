@@ -463,7 +463,7 @@ func TestChat_notices(t *testing.T) {
 	if err := s.AddNotice(ctx, c.RunID, "save_progress", "progress/p1.md"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}); err != nil {
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
 		t.Fatal(err)
 	}
 
