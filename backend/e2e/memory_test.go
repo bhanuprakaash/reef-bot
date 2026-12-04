@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/internal/fakeapi"
 )
 
@@ -335,6 +337,56 @@ func TestMemory(t *testing.T) {
 		got = newTalk(t, again.as(r.bot), fake).say(t, readMemory("loops.md"))
 		if !strings.Contains(got[0], ": Reply to Dana\n") {
 			t.Errorf("loops.md after the restart %q", got[0])
+		}
+	})
+
+	t.Run("memory.9 each save shows as a notice in the chat, also after a reload", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		release := make(chan struct{})
+		tools := []call{
+			remember("people.md", "Tomas Ruiz leads infra"),
+			remember("people.md", "Tomas Ruiz leads infra"),
+			{"mcp__memory__edit_memory", `{"file":"people.md","old":"leads infra","new":"leads platform"}`},
+			readMemory("people.md"),
+			{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`},
+			{"mcp__progress__drop_progress", `{"id":"p1"}`},
+		}
+		for i, tc := range tools {
+			fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprint("toolu_", i), Name: tc.name, Input: tc.input}})
+		}
+		fake.Queue(fakeapi.Reply{Text: "Noted.", Pause: release})
+		files := func(s api.Snapshot) []string {
+			var got []string
+			for _, n := range s.Notices {
+				got = append(got, n.After+" "+n.File)
+			}
+			return got
+		}
+		want := []string{"m1 people.md", "m1 people.md", "m1 progress/p1.md", "m1 progress/p1.md"}
+
+		feed := r.watch(t)
+		r.send(t, "m1", "go")
+		during := feed.until(t, "four notices while the run works", func(s api.Snapshot) bool {
+			return s.Running != nil && len(s.Notices) == len(want)
+		})
+		if got := files(during); !slices.Equal(got, want) {
+			t.Errorf("notices during the run %q, want %q", got, want)
+		}
+		if got := files(r.watch(t).until(t, "the first snapshot", first)); !slices.Equal(got, want) {
+			t.Errorf("notices on a reconnect during the run %q, want %q", got, want)
+		}
+
+		close(release)
+		done := feed.until(t, "the run commits", committed(2))
+		if got := files(done); !slices.Equal(got, want) {
+			t.Errorf("notices after the run %q, want %q", got, want)
+		}
+		r.quit(t)
+		again := start(t, home, fake)
+		if got := files(again.watch(t).until(t, "the first snapshot", first)); !slices.Equal(got, want) {
+			t.Errorf("notices after a restart %q, want %q", got, want)
 		}
 	})
 

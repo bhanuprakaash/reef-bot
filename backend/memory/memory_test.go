@@ -12,7 +12,7 @@ import (
 )
 
 func call(m *memory.Memory, bot int64, server, tool, input string) string {
-	res := m.Call(bot, "UTC", protocol.CallToolParams{Server: server, Tool: tool, Input: json.RawMessage(input)})
+	res, _ := m.Call(bot, "UTC", protocol.CallToolParams{Server: server, Tool: tool, Input: json.RawMessage(input)})
 	return res.Content[0].Text
 }
 

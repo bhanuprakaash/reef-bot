@@ -95,8 +95,8 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 4 {
-			t.Errorf("user_version = %d, want 4", got)
+		if got := userVersion(t, s); got != 5 {
+			t.Errorf("user_version = %d, want 5", got)
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +109,17 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(4)
-		files["migrations/005_bad.sql"] = &fstest.MapFile{
+		files := migrations(5)
+		files["migrations/006_bad.sql"] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "005_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 005_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), "006_bad.sql") {
+			t.Fatalf("migrate error = %v, want one naming 006_bad.sql", err)
 		}
-		if got := userVersion(t, s); got != 4 {
-			t.Errorf("user_version = %d, want 4", got)
+		if got := userVersion(t, s); got != 5 {
+			t.Errorf("user_version = %d, want 5", got)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -422,6 +422,52 @@ func TestChat_orderMidRun(t *testing.T) {
 	want := []line{{"m1", "done", false}, {"r1", "", true}, {"m2", "pending", false}}
 	if !slices.Equal(lines, want) {
 		t.Errorf("Chat = %v, want %v", lines, want)
+	}
+}
+
+func TestChat_notices(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
+		t.Fatal(err)
+	}
+	cut, err := s.Claim(ctx, bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddNotice(ctx, cut.RunID, "remember", "people.md"); err != nil {
+		t.Fatal(err)
+	}
+	// Put back to wait: the run's events lose their run, and its notice keeps its place.
+	if err := s.Defer(ctx, cut.RunID, Wait{Until: time.Now().Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(ctx, bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond) // m2 is after the run started
+	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddNotice(ctx, c.RunID, "save_progress", "progress/p1.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}); err != nil {
+		t.Fatal(err)
+	}
+
+	chat, err := s.Chat(ctx, bot, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range chat.Notices {
+		got = append(got, n.After+" "+n.File)
+	}
+	if want := []string{"m1 people.md", "m1 progress/p1.md"}; !slices.Equal(got, want) {
+		t.Errorf("notices = %q, want %q", got, want)
 	}
 }
 

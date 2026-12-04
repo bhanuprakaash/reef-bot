@@ -61,28 +61,31 @@ func New(home string) *Memory {
 }
 
 // Call runs one tool call of the bot's run. zone is the bot's time zone; a failure the model can
-// act on is the result's text with IsError set.
-func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams) protocol.CallToolResult {
+// act on is the result's text with IsError set. saved is the file the call wrote or removed, as the
+// chat names it ("people.md", "progress/p1.md"), and "" when it changed nothing.
+func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return fail(err.Error())
+		return fail(err.Error()), ""
 	}
 	switch p.Server + "." + p.Tool {
 	case "memory.remember":
-		return m.remember(botID, zone, p.Input)
+		res = m.remember(botID, zone, p.Input, &saved)
 	case "memory.edit_memory":
-		return m.edit(botID, p.Input)
+		res = m.edit(botID, p.Input, &saved)
 	case "memory.read_memory":
-		return m.read(botID, p.Input)
+		res = m.read(botID, p.Input)
 	case "progress.save_progress":
-		return m.save(botID, p.Input)
+		res = m.save(botID, p.Input, &saved)
 	case "progress.read_progress":
-		return m.readProgress(botID, p.Input)
+		res = m.readProgress(botID, p.Input)
 	case "progress.drop_progress":
-		return m.drop(botID, p.Input)
+		res = m.drop(botID, p.Input, &saved)
+	default:
+		res = fail(fmt.Sprintf("no tool %s.%s", p.Server, p.Tool))
 	}
-	return fail(fmt.Sprintf("no tool %s.%s", p.Server, p.Tool))
+	return res, saved
 }
 
 // Index lists the bot's memory files and progress items, each with its first line, sorted by name.
@@ -143,7 +146,7 @@ func (m *Memory) Retire(botID int64, at time.Time) error {
 	return nil
 }
 
-func (m *Memory) remember(botID int64, zone string, in json.RawMessage) protocol.CallToolResult {
+func (m *Memory) remember(botID int64, zone string, in json.RawMessage, saved *string) protocol.CallToolResult {
 	var a struct {
 		File string `json:"file"`
 		Line string `json:"line"`
@@ -175,11 +178,12 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage) protocol
 		if err := write(path, body+entry+"\n"); err != nil {
 			return fail(err.Error())
 		}
+		*saved = base
 	}
 	return text("saved to " + base + "." + _unseen)
 }
 
-func (m *Memory) edit(botID int64, in json.RawMessage) protocol.CallToolResult {
+func (m *Memory) edit(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
 	var a struct {
 		File string `json:"file"`
 		Old  string `json:"old"`
@@ -210,6 +214,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage) protocol.CallToolResult {
 	if err := write(path, body); err != nil {
 		return fail(err.Error())
 	}
+	*saved = base
 	return text("updated " + base + "." + _unseen)
 }
 
@@ -246,7 +251,7 @@ func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
 	return paged(body, a.Cursor)
 }
 
-func (m *Memory) save(botID int64, in json.RawMessage) protocol.CallToolResult {
+func (m *Memory) save(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
 	var a struct {
 		About string `json:"about"`
 		Text  string `json:"text"`
@@ -276,6 +281,7 @@ func (m *Memory) save(botID int64, in json.RawMessage) protocol.CallToolResult {
 	if err := write(path, body); err != nil {
 		return fail(err.Error())
 	}
+	*saved = "progress/" + key + ".md"
 	return text("saved as " + key)
 }
 
@@ -301,7 +307,7 @@ func (m *Memory) readProgress(botID int64, in json.RawMessage) protocol.CallTool
 	return paged(body, a.Cursor)
 }
 
-func (m *Memory) drop(botID int64, in json.RawMessage) protocol.CallToolResult {
+func (m *Memory) drop(botID int64, in json.RawMessage, saved *string) protocol.CallToolResult {
 	var a struct {
 		ID string `json:"id"`
 	}
@@ -319,6 +325,7 @@ func (m *Memory) drop(botID int64, in json.RawMessage) protocol.CallToolResult {
 	case err != nil:
 		return fail(err.Error())
 	}
+	*saved = "progress/" + strings.TrimSuffix(a.ID, ".md") + ".md"
 	return text("dropped " + a.ID)
 }
 

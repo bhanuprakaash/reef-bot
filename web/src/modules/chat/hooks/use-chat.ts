@@ -3,7 +3,7 @@ import { EventSnapshot, EventText, type Snapshot, type Text } from "@/api.gen";
 import { streamUrl } from "@/lib/api-client";
 
 export function useChat(botId: number): Snapshot {
-  const [chat, setChat] = useState<Snapshot>({ messages: [] });
+  const [chat, setChat] = useState<Snapshot>({ messages: [], notices: [] });
 
   useEffect(() => {
     const events = new EventSource(streamUrl(botId));

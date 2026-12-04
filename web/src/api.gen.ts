@@ -149,10 +149,22 @@ export interface Message {
   retryAt?: number /* int64 */;
 }
 /**
- * Snapshot is the chat's whole state: the last 40 messages, oldest first, and the run in progress.
+ * Notice is one memory or progress save: a quiet line after the owner message its run answered, in
+ * the order the saves were made. It is stored, so a reload shows it.
+ */
+export interface Notice {
+  id: number /* int64 */;
+  after: string; // the ID of that message
+  file: string; // the file saved: "people.md", "progress/p1.md"
+  at: number /* int64 */; // unix ms
+}
+/**
+ * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices after them,
+ * and the run in progress.
  */
 export interface Snapshot {
   messages: Message[];
+  notices: Notice[];
   running?: Running;
 }
 /**

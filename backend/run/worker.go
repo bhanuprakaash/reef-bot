@@ -296,7 +296,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		Prompt: prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model, Effort: c.Effort,
 		Servers: memory.Servers(),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
-			return wk.memory.Call(b.id, c.Timezone, p)
+			res, saved := wk.memory.Call(b.id, c.Timezone, p)
+			if saved != "" {
+				wk.notice(ctx, b, c.RunID, p.Tool, saved)
+			}
+			return res
 		},
 	}, func(u engine.Update) { b.update(c.RunID, u) })
 
@@ -317,6 +321,16 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// notice records a save at the moment the tool made it and tells watchers. The file is already
+// saved, so a store error is logged, not told to the model.
+func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file string) {
+	if err := wk.store.AddNotice(context.WithoutCancel(ctx), runID, tool, file); err != nil {
+		wk.log.Warn("notice not stored", "bot", b.id, "run", runID, "err", err)
+		return
+	}
+	b.changed()
 }
 
 // end ends a run whose engine failed with runErr. A rate limit waits for its reset, and a server

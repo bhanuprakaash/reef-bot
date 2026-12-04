@@ -139,7 +139,10 @@ func (wk *Worker) WatchBots(ctx context.Context, emit func(Frame) error) error {
 // snapshot builds what a watcher sees. The store says whether a run is open; the reply so far is
 // added only when it belongs to that run.
 func snapshot(c store.Chat, runID int64, draft, status string) api.Snapshot {
-	s := api.Snapshot{Messages: make([]api.Message, 0, len(c.Messages))}
+	s := api.Snapshot{
+		Messages: make([]api.Message, 0, len(c.Messages)),
+		Notices:  make([]api.Notice, 0, len(c.Notices)),
+	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
 		if m.FromBot {
@@ -152,6 +155,9 @@ func snapshot(c store.Chat, runID int64, draft, status string) api.Snapshot {
 			msg.RetryAt = m.RetryAt.UnixMilli()
 		}
 		s.Messages = append(s.Messages, msg)
+	}
+	for _, n := range c.Notices {
+		s.Notices = append(s.Notices, api.Notice{ID: n.ID, After: n.After, File: n.File, At: n.At.UnixMilli()})
 	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}

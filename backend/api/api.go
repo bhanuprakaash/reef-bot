@@ -118,9 +118,20 @@ type Message struct {
 	RetryAt int64 `json:"retryAt,omitempty"`
 }
 
-// Snapshot is the chat's whole state: the last 40 messages, oldest first, and the run in progress.
+// Notice is one memory or progress save: a quiet line after the owner message its run answered, in
+// the order the saves were made. It is stored, so a reload shows it.
+type Notice struct {
+	ID    int64  `json:"id"`
+	After string `json:"after"` // the ID of that message
+	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md"
+	At    int64  `json:"at"`    // unix ms
+}
+
+// Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices after them,
+// and the run in progress.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
+	Notices  []Notice  `json:"notices"`
 	Running  *Running  `json:"running"`
 }
 

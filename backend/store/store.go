@@ -143,9 +143,19 @@ type Message struct {
 	RetryAt time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, and its open run (0 when none).
+// Notice is a memory or progress save, shown after the owner message its run answered.
+type Notice struct {
+	ID    int64
+	After string // the ID of that message
+	File  string // as the chat names it: "people.md", "progress/p1.md"
+	At    time.Time
+}
+
+// Chat is a bot's recent messages, oldest first, the notices after them, and its open run (0 when
+// none).
 type Chat struct {
 	Messages []Message
+	Notices  []Notice
 	OpenRun  int64
 }
 
@@ -366,9 +376,14 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 	return b, err
 }
 
-// DeleteBot removes the bot with its outbox, events and runs. ErrNoBot when there is none.
+// DeleteBot removes the bot with its outbox, events, notices and runs. ErrNoBot when there is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's notices: %w", err)
+		}
 		for _, table := range []string{"outbox", "events", "runs"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
 				return fmt.Errorf("delete bot's %s: %w", table, err)
@@ -527,7 +542,18 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	})
 }
 
-// Chat returns the bot's last limit messages and its open run.
+// AddNotice records that the run's tool saved file.
+func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO notices (run_id, tool, file, created_at) VALUES (?, ?, ?, ?)",
+		runID, tool, file, nowMs())
+	if err != nil {
+		return fmt.Errorf("add notice: %w", err)
+	}
+	return nil
+}
+
+// Chat returns the bot's last limit messages, the notices that follow them, and its open run.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -570,6 +596,11 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			return fmt.Errorf("list messages: %w", err)
 		}
 		_ = rows.Close()
+		if len(c.Messages) > 0 {
+			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
+		}
 		err = tx.QueryRowContext(ctx,
 			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL", botID).Scan(&c.OpenRun)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -578,6 +609,35 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		return nil
 	})
 	return c, err
+}
+
+// notices reads the bot's notices made since since, each after the owner message that was the
+// bot's latest when its run started: the message the run's reply sorts after, even when the run
+// was put back to wait or cut off, which leaves its events without a run.
+func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Notice, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT n.id, e.source_id, n.file, n.created_at
+		FROM notices n JOIN runs r ON r.id = n.run_id
+		JOIN events e ON e.id = (SELECT max(id) FROM events
+		                         WHERE bot_id = r.bot_id AND created_at <= r.started_at)
+		WHERE r.bot_id = ? AND n.created_at >= ? ORDER BY n.id`, botID, since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("list notices: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Notice
+	for rows.Next() {
+		var n Notice
+		var at int64
+		if err := rows.Scan(&n.ID, &n.After, &n.File, &at); err != nil {
+			return nil, fmt.Errorf("scan notice: %w", err)
+		}
+		n.At = time.UnixMilli(at)
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list notices: %w", err)
+	}
+	return out, nil
 }
 
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
