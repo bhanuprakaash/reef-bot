@@ -15,7 +15,8 @@
 //
 // Tools are named and shaped as the real connector's, as captured from it on 2026-12-04: every
 // result is one text block holding a JSON object of strings. slack_read_channel (channel_id, oldest,
-// cursor: newest first, 100 messages a page, the next page's cursor in pagination_info),
+// limit, cursor: newest first, 100 messages a page by default, the next page's cursor in
+// pagination_info),
 // slack_read_thread (channel_id, message_ts: the parent and its replies), slack_search_public and
 // slack_search_channels (query), and the connector's own writes, which a bot must never reach:
 // slack_send_message (channel_id, message, thread_ts: answers {message_link, message_context}) and
@@ -23,7 +24,7 @@
 // The fake also resolves a channel's name where the connector wants its id. Not captured, so
 // invented: the wording of a channel's cursor sentence and a thread's last one, add_reaction's
 // result, and slack_pin_message, a tool Reef has no word on, which is there so the "denied" path
-// can be tested.
+// can be tested. A channel in slack_search_channels has no creator or date: the fixture has none.
 //
 // Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
 // a connector whose sign-in expired. On macOS claude keeps that state in the login Keychain, in an
@@ -61,7 +62,7 @@ import (
 const Name = "plugin:slack:slack"
 
 const (
-	_pageSize = 100 // messages in a channel read, the connector's default
+	_pageSize = 100 // most messages in a channel read, and its default
 	// _keychainNotFound is the exit code of `security` for an entry that isn't there.
 	_keychainNotFound = 44
 )
@@ -430,6 +431,7 @@ func (s *Server) call(tool string, args json.RawMessage) (result map[string]any)
 		ChannelID string `json:"channel_id"`
 		MessageTS string `json:"message_ts"`
 		Oldest    string `json:"oldest"`
+		Limit     int    `json:"limit"`
 		Cursor    string `json:"cursor"`
 		Query     string `json:"query"`
 		Message   string `json:"message"`
@@ -440,7 +442,7 @@ func (s *Server) call(tool string, args json.RawMessage) (result map[string]any)
 	case "slack_search_channels":
 		return s.searchChannels(in.Query)
 	case "slack_read_channel":
-		return s.readChannel(in.ChannelID, in.Oldest, in.Cursor)
+		return s.readChannel(in.ChannelID, in.Oldest, in.Cursor, in.Limit)
 	case "slack_read_thread":
 		return s.readThread(in.ChannelID, in.MessageTS)
 	case "slack_search_public":
@@ -533,7 +535,7 @@ func found(query, heading string, n int, hits string) map[string]any {
 	})
 }
 
-func (s *Server) readChannel(ref, oldest, cursor string) map[string]any {
+func (s *Server) readChannel(ref, oldest, cursor string, limit int) map[string]any {
 	var from time.Time
 	if oldest != "" {
 		sec, _, _ := strings.Cut(oldest, ".")
@@ -566,7 +568,10 @@ func (s *Server) readChannel(ref, oldest, cursor string) map[string]any {
 		}
 		start = n
 	}
-	end := min(len(order), start+_pageSize)
+	if limit < 1 || limit > _pageSize {
+		limit = _pageSize
+	}
+	end := min(len(order), start+limit)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Channel: #%s (%s)\n\n", c.Name, id)
 	for _, i := range order[start:end] {
@@ -718,6 +723,7 @@ var _tools = []tool{
 	{"slack_read_channel", "Read messages in a channel or DM, newest first, 100 to a page.",
 		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
 			`"oldest":{"type":"string","description":"ts; only messages from then on"},` +
+			`"limit":{"type":"integer","description":"1-100, default 100"},` +
 			`"cursor":{"type":"string","description":"from the previous page's pagination_info"}},` +
 			`"required":["channel_id"]}`)},
 	{"slack_read_thread", "Read a thread: its first message and the replies, oldest first.",

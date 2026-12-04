@@ -93,6 +93,13 @@ func TestServer(t *testing.T) {
 			t.Fatalf("calls %+v", got)
 		}
 	})
+
+	t.Run("limit sets the page size", func(t *testing.T) {
+		got := call(t, s, "slack_read_channel", `{"channel_id":"big","limit":3}`)
+		if n := strings.Count(got, "Message TS: "); n != 3 || !strings.Contains(got, "use cursor: `3`") {
+			t.Errorf("%d messages, want 3 and cursor 3: %s", n, got[len(got)-120:])
+		}
+	})
 }
 
 func TestNewIn(t *testing.T) {
