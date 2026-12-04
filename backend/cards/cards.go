@@ -1,6 +1,7 @@
 // Package cards is what a bot proposes and the owner clicks: an action that runs only on the
-// click, with no model judgement. A send, a me.md change and a persona change are the kinds so
-// far (own.go has the last two). The bot's call is turned into a
+// click, with no model judgement. A send, a me.md change, a persona change, a routine and a
+// follow-up are the kinds so far (own.go has the middle two, timers.go the last two). The bot's
+// call is turned into a
 // card by the gate and never runs; Answer does what the click says. How a card ended reaches the bot
 // as an `[Update: …]` line with the owner's next message. Nothing here knows memory or the
 // run: what a click does outside the store is the caller's Effects.

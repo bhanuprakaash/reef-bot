@@ -220,8 +220,13 @@ func apiCard(c store.Card) api.Card {
 		ID: c.ID, After: c.After, Kind: c.Kind, Channel: c.Channel, Label: c.Label,
 		ReplyTo: c.ReplyTo, Text: c.Text, Final: c.Final, State: c.State, Result: c.Result, At: c.At.UnixMilli(),
 	}
-	if c.Kind == api.CardMemory {
+	switch c.Kind {
+	case api.CardMemory:
 		card.File, card.Old = cards.MemoryFile, cards.MemoryOf(c, "").Old
+	case api.CardRoutine:
+		card.Routine = cards.RoutineOf(c)
+	case api.CardFollowup:
+		card.Followup = cards.FollowupOf(c)
 	}
 	return card
 }

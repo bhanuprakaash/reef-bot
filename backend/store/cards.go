@@ -182,6 +182,32 @@ func move(ctx context.Context, tx *sql.Tx, c Card, to, final, result string,
 	return c, nil
 }
 
+// endCard ends the bot's answered card as write says, in the same transaction as write's changes:
+// its new state and result. A card that is not answered is returned as it is and write is not run.
+func (s *Store) endCard(ctx context.Context, botID, id int64, told Told,
+	write func(tx *sql.Tx) (to, result string, err error)) (c Card, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		found, err := cards(ctx, tx, "WHERE c.bot_id = ? AND c.id = ?", botID, id)
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNoCard
+		}
+		c = found[0]
+		if c.State != "answered" {
+			return nil
+		}
+		to, result, err := write(tx)
+		if err != nil {
+			return err
+		}
+		c, err = move(ctx, tx, c, to, "", result, told)
+		return err
+	})
+	return c, err
+}
+
 // PendingCards returns the bot's pending cards, oldest first.
 func (s *Store) PendingCards(ctx context.Context, botID int64) ([]Card, error) {
 	return s.cards(ctx, "WHERE c.bot_id = ? AND c.state = 'pending'", botID)

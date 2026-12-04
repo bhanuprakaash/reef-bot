@@ -41,11 +41,11 @@ type toolset struct {
 	described []byte
 }
 
-// tools returns the tools of the claimed run: memory and progress, set_persona, the connectors of
-// the bot's connections, a send card tool for a bot with Slack, and in a timer run notify_owner. A
+// tools returns the tools of the claimed run: memory and progress, set_persona, the timer tools, the
+// connectors of the bot's connections, a send card tool for a bot with Slack, and in a timer run notify_owner. A
 // routine that can't start gets an error that says why.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
-	t := toolset{servers: memoryServers(c)}
+	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
 		if err := wk.startable(ctx, c); err != nil {
 			return toolset{}, err
@@ -116,7 +116,8 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 const _slackTools = "^mcp__" + connections.Slack + "__"
 
 // gate answers canUseTool: Slack's tools as the connections package says, a send becomes a card,
-// so does a change of me.md or of the persona, our other tools allowed, anything else denied.
+// so does a change of me.md or of the persona and every set_routine, our other tools allowed,
+// anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -149,8 +150,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 }
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
-// remember or edit_memory on me.md, and set_persona once the persona is set or after Slack was
-// read. ok is false for any other call.
+// remember or edit_memory on me.md, set_persona once the persona is set or after Slack was read,
+// every set_routine, and schedule_followup after Slack was read. ok is false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
@@ -160,6 +161,12 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		res, ok, err = wk.memoryCard(ctx, b, c, p)
 	case _setPersona:
 		res, ok, err = wk.personaCard(ctx, b, c, p, outside)
+	case timers.SetRoutine:
+		res, ok, err = wk.routineCard(ctx, b, c, p)
+	case timers.ScheduleFollowup:
+		if outside {
+			res, ok, err = wk.followupCard(ctx, c, p)
+		}
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -225,6 +232,29 @@ func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
+func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
+	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now())
+	switch {
+	case err != nil:
+		return deny("could not read your routines"), true, err
+	case why != "":
+		return deny(why), true, nil
+	}
+	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop)
+	return res, true, err
+}
+
+func (wk *Worker) followupCard(ctx context.Context, c store.Claim,
+	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	f, why := timers.ParseFollowup(p.Input, c.Timezone, time.Now())
+	if why != "" {
+		return deny(why), true, nil
+	}
+	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner, f)
+	return res, true, err
+}
+
 func deny(message string) protocol.CanUseToolResult {
 	return protocol.CanUseToolResult{Behavior: "deny", Message: message}
 }
@@ -235,6 +265,16 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 	return func(p protocol.CallToolParams) protocol.CallToolResult {
 		if p.Server == briefs.Server {
 			return staged.Call(c.Owner, p)
+		}
+		if p.Server == timers.Server {
+			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now())
+			if err != nil {
+				wk.log.Warn("timer tool failed", "bot", b.id, "run", c.RunID, "tool", p.Tool, "err", err)
+			}
+			if p.Tool != "list_timers" {
+				b.nudge()
+			}
+			return res
 		}
 		if p.Server == "setup" && p.Tool == "set_persona" {
 			res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
@@ -483,6 +523,11 @@ var _sentences = map[string]string{
 	"save_progress": "Saving a draft…",
 	"drop_progress": "Removing a draft…",
 	"set_persona":   "Saving your job…",
+	// The mock-up's, and set_routine's in the voice of send_message's.
+	"schedule_followup": "Setting a follow-up…",
+	"list_timers":       "Checking your routines and follow-ups…",
+	"cancel_followup":   "Cancelling a follow-up…",
+	"set_routine":       "Preparing a routine for your approval…",
 }
 
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
@@ -505,9 +550,14 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 }
 
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
-// Slack, how to link a message, then the bot's pending cards.
-func (wk *Worker) known(ctx context.Context, botID int64, owner string, slack bool) (string, error) {
+// Slack, how to link a message, then the bot's pending cards, then its routines and follow-ups.
+func (wk *Worker) known(ctx context.Context, botID int64, owner, zone string,
+	slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	ts, err := wk.store.Timers(ctx, botID)
 	if err != nil {
 		return "", err
 	}
@@ -522,7 +572,7 @@ func (wk *Worker) known(ctx context.Context, botID int64, owner string, slack bo
 			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
 		}
 	}
-	return links + cards.Block(owner, pending), nil
+	return links + cards.Block(owner, pending) + timers.Block(ts, zone), nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The
@@ -560,6 +610,8 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 				return wk.applyMemory(botID, c, final)
 			case api.CardPersona:
 				return wk.applyPersona(ctx, botID, c, final)
+			case api.CardRoutine, api.CardFollowup:
+				return wk.applyTimer(ctx, b, c, final)
 			}
 			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
 			if err != nil {
@@ -601,6 +653,24 @@ func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Out
 		return cards.Outcome{State: api.CardFailed, Result: "me.md could not be written"}
 	}
 	return cards.Outcome{State: api.CardDone}
+}
+
+// applyTimer writes the routine or follow-up the owner approved, ending the card in the same
+// transaction.
+func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
+	var out cards.Outcome
+	var err error
+	if c.Kind == api.CardRoutine {
+		out, err = cards.SetRoutine(ctx, wk.store, c, final, time.Now())
+	} else {
+		out, err = cards.SetFollowup(ctx, wk.store, c)
+	}
+	if err != nil {
+		wk.log.Warn("timer not set", "bot", b.id, "card", c.ID, "err", err)
+		return cards.Outcome{State: api.CardFailed, Result: "the " + c.Kind + " could not be saved"}
+	}
+	b.nudge()
+	return out
 }
 
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was

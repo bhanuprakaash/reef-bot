@@ -410,7 +410,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	tools, err := wk.tools(runCtx, c)
 	if err == nil {
 		_, slack := tools.mcp[connections.Slack]
-		known, err = wk.known(runCtx, b.id, c.Owner, slack)
+		known, err = wk.known(runCtx, b.id, c.Owner, c.Timezone, slack)
 		known += tools.blocks
 	}
 	if err == nil {

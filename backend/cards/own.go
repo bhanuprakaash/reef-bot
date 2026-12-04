@@ -138,8 +138,11 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// describedOwn is how a memory or persona card stands, in the mock-up's words where it has them.
+// describedOwn is how a memory, persona, routine or follow-up card stands, in the mock-up's words where it has them.
 func describedOwn(owner string, c store.Card) string {
+	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
+		return describedTimer(owner, c)
+	}
 	if c.Kind == api.CardPersona {
 		switch c.State {
 		case api.CardDone:
@@ -178,8 +181,11 @@ func describedOwn(owner string, c store.Card) string {
 	return fmt.Sprintf("%s clicked Approve on your change to %s; it is being written now", owner, MemoryFile)
 }
 
-// whatOwn is what a pending memory or persona card would do, for the `<cards>` block.
+// whatOwn is what a pending memory, persona, routine or follow-up card would do, for the `<cards>` block.
 func whatOwn(c store.Card) string {
+	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
+		return whatTimer(c)
+	}
 	if c.Kind == api.CardPersona {
 		return "change the persona to"
 	}

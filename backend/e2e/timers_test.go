@@ -138,7 +138,7 @@ func column(t *testing.T, home, query string) []string {
 	return out
 }
 
-// addFollowup stores a follow-up straight in the database: the tools that set one come later.
+// addFollowup stores a follow-up straight in the database, at a time a test chooses.
 func addFollowup(t *testing.T, home string, bot int64, name, prompt string, next time.Time) int64 {
 	t.Helper()
 	res, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, next_run_at,
@@ -623,10 +623,10 @@ func TestTimerTools(t *testing.T) {
 	reqs := s.fake.Requests()
 
 	t.Run("timers.7 a routine run gets its bot's connections and no others", func(t *testing.T) {
-		if got, want := servers(reqs[0]), []string{"memory", "owner", "progress", "setup"}; !slices.Equal(got, want) {
+		if got, want := servers(reqs[0]), []string{"memory", "owner", "progress", "routines", "setup", "timers"}; !slices.Equal(got, want) {
 			t.Errorf("the follow-up of a bot with no connections has tools of %v, want %v", got, want)
 		}
-		if got, want := servers(reqs[1]), []string{"memory", "owner", "progress", "send", "setup", "slack"}; !slices.Equal(got, want) {
+		if got, want := servers(reqs[1]), []string{"memory", "owner", "progress", "routines", "send", "setup", "slack", "timers"}; !slices.Equal(got, want) {
 			t.Errorf("the routine of a bot with Slack has tools of %v, want %v", got, want)
 		}
 	})
