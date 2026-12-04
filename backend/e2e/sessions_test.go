@@ -227,6 +227,13 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "second", over), 2, "second")
 		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+
+		// A run's size is its last model call: a first call over 40k and a last one under it resumes.
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
+			ID: "toolu_big", Name: "mcp__memory__read_memory", Input: `{"file":"loops.md"}`,
+		}, Usage: over.Usage})
+		resumed(t, c.ask(t, "fifth", fakeapi.Reply{Text: "Five."}), 3, "fifth")
+		resumed(t, c.ask(t, "sixth", fakeapi.Reply{Text: "Six."}), 4, "sixth")
 	})
 
 	t.Run("sessions.4 a message on a new local date in the bot's zone starts a new session", func(t *testing.T) {
@@ -335,8 +342,8 @@ func TestSessions(t *testing.T) {
 
 	t.Run("sessions.8 a resumed run names a memory file changed since its session saw it, another bot's write included", func(t *testing.T) {
 		t.Parallel()
-		fake := fakeapi.New(t)
-		r := start(t, t.TempDir(), fake)
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
 		other := newChat(t, r.as(r.create(t, "Second")), fake)
 		c := newChat(t, r, fake)
 
@@ -355,5 +362,14 @@ func TestSessions(t *testing.T) {
 			ID: "toolu_own", Name: "mcp__memory__remember", Input: `{"file":"loops.md","line":"Reply to Dana"}`}})
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
+
+		// A progress item the owner added by hand counts too.
+		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress", "p1.md"),
+			"# Draft DM to Dana\nHi\n")
+		resumed(t, c.ask(t, "fifth", fakeapi.Reply{Text: "Five."}), 5,
+			"<known>\nChanged since you last saw them: progress/p1.md. This copy replaces the earlier one; "+
+				"read a changed file again before relying on what you read before:\n"+
+				_starterKnown+"\n<progress>\nUnfinished work, one item each (read one with read_progress "+
+				"before acting on it):\n- p1: Draft DM to Dana\n</progress>\n</known>\n\nfifth")
 	})
 }
