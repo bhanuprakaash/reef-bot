@@ -46,9 +46,10 @@ type Plan struct {
 
 // Build plans the run that claimed events (the owner's messages, joined) at now. tools says which
 // tools the run has (their definitions and the connections wired): claude keeps a resumed session's
-// first tool list, so the session is resumed only by a run with the same tools.
+// first tool list, so the session is resumed only by a run with the same tools. known is the index
+// blocks the features add to <known> after memory's, each with its leading newline.
 func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64, c store.Claim,
-	events string, tools []byte, now time.Time) (Plan, error) {
+	events, known string, tools []byte, now time.Time) (Plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return Plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
@@ -71,7 +72,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
 			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
 				". This copy replaces the earlier one; read a changed file again before relying " +
-				"on what you read before:\n" + snap.Known + "\n</known>\n\n" + events
+				"on what you read before:\n" + snap.Known + known + "\n</known>\n\n" + events
 		}
 		return p, nil
 	}
@@ -79,7 +80,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
-	p.Prompt = "<known>\n" + snap.Known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
+	p.Prompt = "<known>\n" + snap.Known + known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
 		"[Now: " + stamp(now, loc) + "]\n" + events
 	return p, nil
 }

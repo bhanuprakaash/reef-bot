@@ -8,12 +8,14 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"reefbot/api"
+	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/engine"
 	"reefbot/memory"
@@ -33,7 +35,7 @@ type toolset struct {
 }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona while the persona
-// is empty, and the connectors of the bot's connections.
+// is empty, the connectors of the bot's connections, and a send card tool for a bot with Slack.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: memoryServers(c)}
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
@@ -41,6 +43,9 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		return toolset{}, err
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
+	if _, ok := t.mcp[connections.Slack]; ok {
+		t.servers = append(t.servers, cards.Servers()...)
+	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
 		Connections []string          `json:"connections"`
@@ -57,16 +62,29 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
-		Gate:     gate(t.servers),
+		Gate:     wk.gate(ctx, b, c, t.servers),
 		CallTool: wk.callTool(ctx, b, c, pl),
 	}
 }
 
-// gate answers canUseTool: Slack's tools as the connections package says, our own tools allowed,
-// anything else denied.
-func gate(servers []protocol.Server) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+// gate answers canUseTool: Slack's tools as the connections package says, a send becomes a card,
+// our other tools allowed, anything else denied.
+func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim,
+	servers []protocol.Server) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p); ok {
+			return res
+		}
+		if p.ToolName == cards.SendTool {
+			res, err := cards.Propose(context.WithoutCancel(ctx), wk.store, c.RunID, c.Owner, p,
+				func(text string) cards.Draft {
+					id, hash := wk.memory.DraftFor(b.id, text)
+					return cards.Draft{ID: id, Hash: hash}
+				})
+			if err != nil {
+				wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
+			}
+			b.changed()
 			return res
 		}
 		for _, s := range servers {
@@ -157,9 +175,58 @@ func sentence(tool string, input json.RawMessage) string {
 	if line, ok := connections.Sentence(tool, input); ok {
 		return line
 	}
+	if line, ok := cards.Sentence(tool, input); ok {
+		return line
+	}
 	_, name, _ := strings.Cut(tool, ".")
 	if s, ok := _sentences[name]; ok {
 		return s
 	}
 	return "Working…"
+}
+
+// known is the index blocks that join memory's in <known>: the bot's pending cards.
+func (wk *Worker) known(ctx context.Context, botID int64, owner string) (string, error) {
+	pending, err := wk.store.PendingCards(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	return cards.Block(owner, pending), nil
+}
+
+// AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
+// none of its own: a click that began must end, whether or not the page that made it stays.
+// ErrInvalid for an edit with no text, ErrNoCard for no such card.
+func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return api.Card{}, err
+	}
+	wk.mu.Lock()
+	parent := wk.ctx
+	wk.mu.Unlock()
+	if parent == nil {
+		return api.Card{}, fmt.Errorf("%w: reefd is not running bots", ErrInvalid)
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	c, err := cards.Answer(ctx, wk.store, botID, id, req, cards.Effects{
+		Act: func(ctx context.Context, c store.Card, final string) cards.Outcome {
+			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
+			if err != nil {
+				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
+			}
+			return cards.Send(ctx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final)
+		},
+		DraftHash: func(id string) string { return wk.memory.DraftHash(botID, id) },
+		DropDraft: func(id string) { wk.memory.DropDraft(botID, id) },
+		Changed:   b.changed,
+	})
+	switch {
+	case errors.Is(err, cards.ErrBlank):
+		return api.Card{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	case err != nil:
+		return api.Card{}, err
+	}
+	return apiCard(c), nil
 }

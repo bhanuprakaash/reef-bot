@@ -1,0 +1,155 @@
+// Package cards is what a bot proposes and the owner clicks: an action that runs only on the
+// click, with no model judgement. A send is the one kind so far. The bot's call is turned into a
+// card by the gate and never runs; Answer does what the click says. How a card ended reaches the bot
+// as an `[Update: …]` line with the owner's next message. Nothing here knows memory or the
+// run: what a click does outside the store is the caller's Effects.
+package cards
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"reefbot/api"
+	"reefbot/protocol"
+	"reefbot/store"
+)
+
+// SendServer is the in-process server of the bot's send tool, and SendTool the tool as the model
+// calls it. Slack's own send is hidden from the model.
+const (
+	SendServer = "send"
+	SendTool   = "mcp__send__send_message"
+)
+
+// Servers is the tools a bot with Slack on gets for cards: the mock-up's `send_message`, word for
+// word. Its schema stays literal JSON so its key order reaches the model unchanged.
+func Servers() []protocol.Server {
+	return []protocol.Server{{Name: SendServer, Tools: []protocol.Tool{{
+		Name: "send_message",
+		Description: `Post a message as the owner, when they ask you to send it. It shows them an ` +
+			`approval card and returns "not sent yet": the message goes out when they click Send, ` +
+			`after your turn. Don't retry, and don't say it was sent.`,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +
+			`"description":"a channel id, or a user id to DM them, as a read result shows it"},` +
+			`"text":{"type":"string"},"reply_to":{"description":` +
+			`"ts of the message to reply to in a thread","type":"string"}},` +
+			`"required":["channel","text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}}}}
+}
+
+// Sentence is the status line for a call of a card tool ("send.send_message"), the mock-up's
+// words; ok is false for any other tool.
+func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
+	if tool != SendServer+".send_message" {
+		return "", false
+	}
+	var in struct {
+		Channel string `json:"channel"`
+	}
+	_ = json.Unmarshal(input, &in)
+	channel := "a channel"
+	if in.Channel != "" {
+		channel = "#" + strings.TrimPrefix(in.Channel, "#")
+	}
+	return "Preparing a message to " + channel + " for your approval…", true
+}
+
+// Draft is the saved progress item a proposed text came from, as it was when the card was made;
+// the zero Draft says there is none.
+type Draft struct {
+	ID   string
+	Hash string
+}
+
+// Propose turns the bot's call of a card tool into a card and answers it: the call never runs, and
+// the model is told the card waits. The call is the retry's own when a run before it, cut off, took
+// the same owner message and proposed the same send: then no second card is made, and the model is
+// told how the first stands. Proposing a send also replaces the bot's older pending send to the
+// same channel and thread. When the card can't be stored the answer says so and err says why.
+func Propose(ctx context.Context, st *store.Store, run int64, owner string,
+	p protocol.CanUseToolParams, draftOf func(text string) Draft) (protocol.CanUseToolResult, error) {
+	var in struct {
+		Channel string `json:"channel"`
+		Text    string `json:"text"`
+		ReplyTo string `json:"reply_to"`
+	}
+	if err := json.Unmarshal(p.Input, &in); err != nil || in.Channel == "" || in.Text == "" {
+		return deny("channel and text are required"), nil
+	}
+	draft := draftOf(in.Text)
+	key, _ := json.Marshal([]string{api.CardSend, in.Channel, in.ReplyTo, in.Text})
+	sum := sha256.Sum256(key)
+	c, existing, err := st.AddCard(ctx, run, store.NewCard{
+		Kind: api.CardSend, Key: hex.EncodeToString(sum[:]), Channel: in.Channel, ReplyTo: in.ReplyTo,
+		Text: in.Text, DraftID: draft.ID, DraftHash: draft.Hash, Replaces: true,
+	}, Told(owner))
+	switch {
+	case err != nil:
+		return deny("Not sent: the card could not be made. Tell " + owner + "."), err
+	case existing && c.State != api.CardPending:
+		return deny("This message was already proposed: " + described(owner, c) +
+			". Don't propose it again."), nil
+	}
+	return deny("Not sent yet. A card with this message is waiting for " + owner +
+		"'s answer, and it goes out when they click Send. Don't retry."), nil
+}
+
+// Block is the `<cards>` block of a session's first message, with its leading newline: the pending
+// cards, so the bot doesn't propose them again. "" when there are none.
+func Block(owner string, pending []store.Card) string {
+	if len(pending) == 0 {
+		return ""
+	}
+	lines := make([]string, len(pending))
+	for i, c := range pending {
+		lines[i] = fmt.Sprintf("- card waiting for %s's answer since %s: send to %s: \"%s\"",
+			owner, c.At.UTC().Format("2006-01-02"), c.Channel, clip(c.Text, 80))
+	}
+	return "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
+		strings.Join(lines, "\n") + "\n</cards>"
+}
+
+// Told words how a card ended as the line the bot is told it by, which rides the owner's next
+// message.
+func Told(owner string) store.Told {
+	return func(c store.Card) string { return "[Update: " + described(owner, c) + "]" }
+}
+
+// described is how a card stands, in the mock-up's words, for a card that is no longer pending.
+func described(owner string, c store.Card) string {
+	switch c.State {
+	case api.CardDone:
+		if c.Final != c.Text {
+			return fmt.Sprintf(`%s edited and sent your message to %s: "%s"`, owner, c.Channel, c.Final)
+		}
+		return fmt.Sprintf(`%s sent your message to %s: "%s"`, owner, c.Channel, c.Text)
+	case api.CardFailed:
+		return fmt.Sprintf("the send to %s didn't go: %s", c.Channel, c.Result)
+	case api.CardDiscarded:
+		return fmt.Sprintf("%s discarded the message to %s", owner, c.Channel)
+	case api.CardStale:
+		return fmt.Sprintf("the card for %s was stale (its draft changed), nothing sent", c.Channel)
+	case api.CardReplaced:
+		return fmt.Sprintf("the card for %s was replaced by a newer one", c.Channel)
+	case api.CardUnsure:
+		return fmt.Sprintf("the send to %s may have gone out; check Slack", c.Channel)
+	}
+	return fmt.Sprintf("%s clicked Send on the message to %s; it is going out now", owner, c.Channel)
+}
+
+// clip is s cut to n characters with "..." after it when it was longer.
+func clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n]) + "..."
+}
+
+func deny(message string) protocol.CanUseToolResult {
+	return protocol.CanUseToolResult{Behavior: "deny", Message: message}
+}

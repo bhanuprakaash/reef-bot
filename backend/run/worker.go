@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/engine"
 	"reefbot/memory"
@@ -31,6 +32,8 @@ var (
 	ErrInvalid = errors.New("invalid request")
 	// ErrNoBot is returned for a bot id that doesn't exist.
 	ErrNoBot = store.ErrNoBot
+	// ErrNoCard is returned for a card id that is not the bot's.
+	ErrNoCard = store.ErrNoCard
 
 	// errStopped is the cause of a run the owner stopped; its text is the events' error.
 	errStopped = errors.New("stopped")
@@ -89,10 +92,14 @@ type bot struct {
 	subs    map[chan struct{}]struct{}
 }
 
-// New loads the bots. The store has already recovered runs a previous reefd left open. A run that
-// ends in a server error runs again after each of waits, then fails.
+// New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
+// cards it left answered as unsure. A run that ends in a server error runs again after each of
+// waits, then fails.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	mem *memory.Memory, log *slog.Logger) (*Worker, error) {
+	if err := cards.Recover(ctx, st); err != nil {
+		return nil, err
+	}
 	bots, err := st.Bots(ctx)
 	if err != nil {
 		return nil, err
@@ -306,17 +313,17 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, stop)
 	defer b.ended() // after the store write below, so watchers see the run end and its outcome together
 
-	texts := make([]string, len(c.Events))
-	for i, e := range c.Events {
-		texts[i] = e.Text
-	}
-	events := strings.Join(texts, "\n\n")
+	events := eventsText(c.Events)
 	var pl prompt.Plan
 	var res engine.Result
+	var known string
 	tools, err := wk.tools(runCtx, c)
 	if err == nil {
-		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, tools.described,
-			time.Now())
+		known, err = wk.known(runCtx, b.id, c.Owner)
+	}
+	if err == nil {
+		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
+			tools.described, time.Now())
 	}
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools),
@@ -346,6 +353,23 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// eventsText is what the run's events say to the model: the updates, one to a line, then the
+// owner's messages, a blank line between each, as the mock-up writes them.
+func eventsText(events []store.Event) string {
+	var updates, messages []string
+	for _, e := range events {
+		if e.Source == "card" {
+			updates = append(updates, e.Text)
+		} else {
+			messages = append(messages, e.Text)
+		}
+	}
+	if len(updates) == 0 {
+		return strings.Join(messages, "\n\n")
+	}
+	return strings.Join(updates, "\n") + "\n\n" + strings.Join(messages, "\n\n")
 }
 
 // notice: the file is already saved, so a store error is logged, not told to the model.

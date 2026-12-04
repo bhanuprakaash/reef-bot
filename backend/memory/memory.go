@@ -164,6 +164,60 @@ func (m *Memory) Retire(botID int64, at time.Time) error {
 	return nil
 }
 
+// DraftFor finds the bot's progress item whose text the message contains (whitespace aside), the
+// first by id, and returns its id and hash; both are "" when no item matches.
+func (m *Memory) DraftFor(botID int64, message string) (id, hash string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids, err := m.progressIDs(botID)
+	if err != nil {
+		m.log.Warn("list progress", "bot", botID, "err", err)
+		return "", ""
+	}
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	for _, id := range ids {
+		path, _ := m.item(botID, id)
+		body, err := readFile(path)
+		if err != nil {
+			continue
+		}
+		_, text, _ := strings.Cut(body, "\n")
+		if text = norm(text); text != "" && strings.Contains(norm(message), text) {
+			return id, digest([]byte(body))
+		}
+	}
+	return "", ""
+}
+
+// DraftHash is the hash of the bot's progress item as it is now, "" when it is gone.
+func (m *Memory) DraftHash(botID int64, id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path, ok := m.item(botID, id)
+	if !ok {
+		return ""
+	}
+	h, err := sum(path)
+	if err != nil {
+		m.log.Warn("read progress", "bot", botID, "item", id, "err", err)
+	}
+	return h
+}
+
+// DropDraft removes the bot's progress item, the draft of a message that was sent or discarded.
+// The next run's session is told the file is gone, as for any change it did not make.
+func (m *Memory) DropDraft(botID int64, id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path, ok := m.item(botID, id)
+	if !ok {
+		return
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		m.log.Warn("drop progress", "bot", botID, "item", id, "err", err)
+	}
+}
+
 func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	c *change) protocol.CallToolResult {
 	var a struct {

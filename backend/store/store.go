@@ -5,6 +5,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -100,10 +101,12 @@ type BotPatch struct {
 	Connections *[]string
 }
 
-// Event is an event a run took. Chat is the only source yet, so it is the message text.
+// Event is an event a run took. Text is the owner's message, or for a card event the line that
+// tells the bot how the card ended.
 type Event struct {
-	ID   int64
-	Text string
+	ID     int64
+	Source string // "chat" or "card"
+	Text   string
 }
 
 // Claim is a run that just started over every ready event of its bot.
@@ -186,11 +189,12 @@ type Notice struct {
 	At    time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, the notices after them, and its open run (0 when
-// none).
+// Chat is a bot's recent messages, oldest first, the notices and cards after them, and its open
+// run (0 when none).
 type Chat struct {
 	Messages []Message
 	Notices  []Notice
+	Cards    []Card
 	OpenRun  int64
 }
 
@@ -336,7 +340,9 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL WHERE attempts < ?
+		// A card's end is told with the next message, however many runs were cut off.
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
+			WHERE (attempts < ? OR source = 'card')
 			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
@@ -436,8 +442,8 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 	return b, err
 }
 
-// DeleteBot removes the bot with its outbox, events, notices and runs. ErrNoBot when there is
-// none.
+// DeleteBot removes the bot with its cards, outbox, events, notices and runs. ErrNoBot when there
+// is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
@@ -445,7 +451,7 @@ func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 		if err != nil {
 			return fmt.Errorf("delete bot's notices: %w", err)
 		}
-		for _, table := range []string{"outbox", "events", "runs"} {
+		for _, table := range []string{"cards", "outbox", "events", "runs"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
 				return fmt.Errorf("delete bot's %s: %w", table, err)
 			}
@@ -498,7 +504,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text', not_before FROM events
+		rows, err := tx.QueryContext(ctx, `SELECT id, source, payload->>'text', not_before FROM events
 			WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -509,7 +515,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		for rows.Next() {
 			var e Event
 			var notBefore sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.Text, &notBefore); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if notBefore.Int64 > now {
@@ -524,12 +530,17 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		_ = rows.Close()
-		if len(events) == 0 {
+		// How cards ended wait for an owner message and start no run alone.
+		if !slices.ContainsFunc(events, func(e Event) bool { return e.Source == "chat" }) {
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
 			return nil
 		}
+		// The updates go before the messages, as the mock-up's do.
+		slices.SortStableFunc(events, func(a, b Event) int {
+			return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat"
+		})
 		c.Events = events
 		var connections string
 		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections,
@@ -647,10 +658,19 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
-// Fail ends the run with reason; its events read as failed and are never retried.
+// Fail ends the run with reason; its events read as failed and are never retried. The card events
+// it took go back to pending: the bot has not heard them.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		return endRun(ctx, tx, runID, &reason)
+		if err := endRun(ctx, tx, runID, &reason); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			"UPDATE events SET run_id = NULL WHERE run_id = ? AND source = 'card'", runID)
+		if err != nil {
+			return fmt.Errorf("requeue card events: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -672,11 +692,11 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 }
 
 // AddNotice records that the run's tool saved file. The run must still hold its events: the notice
-// belongs after the newest of them.
+// belongs after the newest of its messages.
 func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
 		(run_id, after_event, tool, file, created_at)
-		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ?), ?, ?, ?)`,
+		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source = 'chat'), ?, ?, ?)`,
 		runID, runID, tool, file, nowMs())
 	if err != nil {
 		return fmt.Errorf("add notice: %w", err)
@@ -684,7 +704,8 @@ func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) e
 	return nil
 }
 
-// Chat returns the bot's last limit messages, the notices that follow them, and its open run.
+// Chat returns the bot's last limit messages, the notices and cards that follow them, and its open
+// run.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -697,10 +718,11 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			       r.error AS error, e.created_at AS at,
 			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
 			       e.id AS seq
-			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
+			FROM events e LEFT JOIN runs r ON r.id = e.run_id
+			WHERE e.bot_id = ? AND e.source = 'chat'
 			UNION ALL
 			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL,
-			       COALESCE((SELECT max(id) FROM events WHERE run_id = o.run_id), 0)
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = o.run_id AND source = 'chat'), 0)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
 		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
@@ -729,6 +751,11 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		_ = rows.Close()
 		if len(c.Messages) > 0 {
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
+			c.Cards, err = cards(ctx, tx, "WHERE c.bot_id = ? AND c.created_at >= ?",
+				botID, c.Messages[0].At.UnixMilli())
+			if err != nil {
 				return err
 			}
 		}
@@ -772,9 +799,11 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
 func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 	rows, err := tx.QueryContext(ctx, `WITH lines AS (
-			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq FROM events
+			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq
+			FROM events WHERE source = 'chat'
 			UNION ALL SELECT bot_id, reply, created_at, 1,
-			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id), 0) FROM outbox
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id
+			                 AND source = 'chat'), 0) FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC) AS n

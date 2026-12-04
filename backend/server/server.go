@@ -32,6 +32,7 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("PUT /api/owner", s.setOwner)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
+	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
@@ -147,6 +148,23 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// answerCard decodes api.AnswerCard -> 200 with the card as it ended, which is unchanged when it was
+// not pending; run.ErrInvalid -> 400, run.ErrNoBot or run.ErrNoCard -> 404.
+func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
+	var req api.AnswerCard
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("card"), 10, 64)
+	card, err := s.wk.AnswerCard(botID(r), id, req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, card)
+}
+
 // stop decodes api.StopRequest -> 204, also when the run already ended.
 func (s *server) stop(w http.ResponseWriter, r *http.Request) {
 	var req api.StopRequest
@@ -207,12 +225,13 @@ func botID(r *http.Request) int64 {
 	return id
 }
 
-// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot a 404, anything else a 500.
+// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot and run.ErrNoCard a 404, anything else a
+// 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
-	case errors.Is(err, run.ErrNoBot):
+	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard):
 		writeError(w, http.StatusNotFound, err)
 	default:
 		writeError(w, http.StatusInternalServerError, err)

@@ -156,6 +156,7 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 	s := api.Snapshot{
 		Messages: make([]api.Message, 0, len(c.Messages)),
 		Notices:  make([]api.Notice, 0, len(c.Notices)),
+		Cards:    make([]api.Card, 0, len(c.Cards)),
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
@@ -174,6 +175,9 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 		s.Notices = append(s.Notices,
 			api.Notice{ID: n.ID, After: n.After, File: n.File, At: n.At.UnixMilli()})
 	}
+	for _, card := range c.Cards {
+		s.Cards = append(s.Cards, apiCard(card))
+	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}
 		if runID == c.OpenRun {
@@ -181,4 +185,12 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 		}
 	}
 	return s
+}
+
+// apiCard is c as the web app sees it.
+func apiCard(c store.Card) api.Card {
+	return api.Card{
+		ID: c.ID, After: c.After, Kind: c.Kind, Channel: c.Channel, ReplyTo: c.ReplyTo, Text: c.Text,
+		Final: c.Final, State: c.State, Result: c.Result, At: c.At.UnixMilli(),
+	}
 }

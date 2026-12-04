@@ -1,0 +1,229 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+)
+
+// _cardColumns are the columns every card read selects, in scan order; the fourth is the source id
+// of the card's after_event, the owner message the chat shows it after.
+const _cardColumns = `c.id, c.bot_id, c.run_id, e.source_id, c.kind, c.key, c.channel, c.reply_to, c.text,
+	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
+	c.created_at`
+
+// ErrNoCard is returned for a card id that is not the bot's.
+var ErrNoCard = errors.New("no such card")
+
+// Card is an action waiting for the owner's click, or what became of it.
+type Card struct {
+	ID        int64
+	Bot       int64
+	Run       int64 // the run that proposed it
+	After     string
+	Kind      string
+	Key       string
+	Channel   string
+	ReplyTo   string
+	Text      string
+	Final     string // what the click used; "" before one
+	Input     json.RawMessage
+	DraftID   string // the progress item the text came from, "" when none
+	DraftHash string // its hash when the card was proposed
+	State     string
+	Result    string
+	At        time.Time
+}
+
+// NewCard is a card a run proposes.
+type NewCard struct {
+	Kind    string
+	Key     string // a retried run proposes the same key
+	Channel string
+	ReplyTo string
+	Text    string
+	Input   json.RawMessage // what the kind needs besides these; nil is {}
+	// DraftID and DraftHash say which saved progress item the text came from, when one did.
+	DraftID   string
+	DraftHash string
+	// Replaces ends the bot's older pending cards of this kind to the same channel and thread as
+	// replaced.
+	Replaces bool
+}
+
+// Told words how a card ended, for the event the bot is told it by; c has its new state.
+type Told func(c Card) string
+
+// AddCard stores a pending card for the run unless the run already has it: a card of the same
+// kind and key whose after_event the run took, which a retried run finds again. existing is that
+// card, in its state now, and nothing is stored. Otherwise the bot's older pending cards that n
+// replaces end as replaced, each telling the bot by told, in the same transaction. The run must
+// still hold its events.
+func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
+	told Told) (c Card, existing bool, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var bot int64
+		err := tx.QueryRowContext(ctx, "SELECT bot_id FROM runs WHERE id = ?", runID).Scan(&bot)
+		if err != nil {
+			return fmt.Errorf("find run: %w", err)
+		}
+		found, err := cards(ctx, tx, `WHERE c.bot_id = ? AND c.kind = ? AND c.key = ?
+			AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`, bot, n.Kind, n.Key, runID)
+		if err != nil {
+			return err
+		}
+		if len(found) > 0 {
+			c, existing = found[0], true
+			return nil
+		}
+		if n.Replaces {
+			old, err := cards(ctx, tx, `WHERE c.bot_id = ? AND c.kind = ? AND c.state = 'pending'
+				AND ltrim(c.channel, '#') = ltrim(?, '#') AND c.reply_to = ?`,
+				bot, n.Kind, n.Channel, n.ReplyTo)
+			if err != nil {
+				return err
+			}
+			for _, o := range old {
+				if _, err := move(ctx, tx, o, "replaced", "", "", told); err != nil {
+					return err
+				}
+			}
+		}
+		input := n.Input
+		if input == nil {
+			input = json.RawMessage("{}")
+		}
+		now := nowMs()
+		res, err := tx.ExecContext(ctx, `INSERT INTO cards (bot_id, run_id, after_event, kind, key,
+			channel, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
+			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source = 'chat'),
+			?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+			bot, runID, runID, n.Kind, n.Key, n.Channel, n.ReplyTo, n.Text, string(input),
+			n.DraftID, n.DraftHash, now, now)
+		if err != nil {
+			return fmt.Errorf("add card: %w", err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("add card: %w", err)
+		}
+		made, err := cards(ctx, tx, "WHERE c.id = ?", id)
+		if err != nil {
+			return err
+		}
+		c = made[0]
+		return nil
+	})
+	return c, existing, err
+}
+
+// MoveCard changes the bot's card from state from to state to, and returns it. moved is false,
+// with the card as it is, when it was not in from: a second click finds it already answered. final
+// and result are kept when "". A card that is no longer answered tells the bot by told, in the
+// same transaction, as an event that rides its next message and starts no run. ErrNoCard when the
+// bot has no such card.
+func (s *Store) MoveCard(ctx context.Context, botID, id int64, from, to, final, result string,
+	told Told) (c Card, moved bool, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		found, err := cards(ctx, tx, "WHERE c.bot_id = ? AND c.id = ?", botID, id)
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNoCard
+		}
+		c = found[0]
+		if c.State != from {
+			return nil
+		}
+		c, err = move(ctx, tx, c, to, final, result, told)
+		moved = true
+		return err
+	})
+	return c, moved, err
+}
+
+// move updates the card's state; to anything but "answered" also stores the event that tells the
+// bot.
+func move(ctx context.Context, tx *sql.Tx, c Card, to, final, result string,
+	told Told) (Card, error) {
+	_, err := tx.ExecContext(ctx, `UPDATE cards SET state = ?, final = COALESCE(NULLIF(?, ''), final),
+		result = COALESCE(NULLIF(?, ''), result), updated_at = ? WHERE id = ?`,
+		to, final, result, nowMs(), c.ID)
+	if err != nil {
+		return Card{}, fmt.Errorf("move card: %w", err)
+	}
+	c.State, c.Final, c.Result = to, cmp.Or(final, c.Final), cmp.Or(result, c.Result)
+	if to == "answered" {
+		return c, nil
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO events (bot_id, source, source_id, payload, created_at)
+		SELECT bot_id, 'card', ?, json_object('text', ?), ? FROM cards WHERE id = ?`,
+		"c"+strconv.FormatInt(c.ID, 10), told(c), nowMs(), c.ID)
+	if err != nil {
+		return Card{}, fmt.Errorf("tell the bot of card: %w", err)
+	}
+	return c, nil
+}
+
+// PendingCards returns the bot's pending cards, oldest first.
+func (s *Store) PendingCards(ctx context.Context, botID int64) ([]Card, error) {
+	return s.cards(ctx, "WHERE c.bot_id = ? AND c.state = 'pending'", botID)
+}
+
+// AnsweredCards returns every card a click began and nothing finished, in every bot.
+func (s *Store) AnsweredCards(ctx context.Context) ([]Card, error) {
+	return s.cards(ctx, "WHERE c.state = 'answered'")
+}
+
+func (s *Store) cards(ctx context.Context, where string, args ...any) (out []Card, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		out, err = cards(ctx, tx, where, args...)
+		return err
+	})
+	return out, err
+}
+
+// cards reads the cards where selects, oldest first.
+func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+_cardColumns+
+		" FROM cards c JOIN events e ON e.id = c.after_event "+where+" ORDER BY c.id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("list cards: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Card
+	for rows.Next() {
+		var c Card
+		var input string
+		var at int64
+		err := rows.Scan(&c.ID, &c.Bot, &c.Run, &c.After, &c.Kind, &c.Key, &c.Channel, &c.ReplyTo, &c.Text,
+			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at)
+		if err != nil {
+			return nil, fmt.Errorf("scan card: %w", err)
+		}
+		c.Input, c.At = json.RawMessage(input), time.UnixMilli(at)
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list cards: %w", err)
+	}
+	return out, nil
+}
+
+// Card returns the bot's card. ErrNoCard when it has none by this id.
+func (s *Store) Card(ctx context.Context, botID, id int64) (Card, error) {
+	found, err := s.cards(ctx, "WHERE c.bot_id = ? AND c.id = ?", botID, id)
+	switch {
+	case err != nil:
+		return Card{}, err
+	case len(found) == 0:
+		return Card{}, ErrNoCard
+	}
+	return found[0], nil
+}

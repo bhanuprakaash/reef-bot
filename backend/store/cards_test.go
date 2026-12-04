@@ -1,0 +1,124 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+// claimed stores a message, claims it and returns the run.
+func claimed(t *testing.T, s *Store, bot int64, id, text string) Claim {
+	t.Helper()
+	if err := s.AddMessage(t.Context(), bot, id, text); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(t.Context(), bot)
+	if err != nil || c.RunID == 0 {
+		t.Fatalf("Claim = %+v, %v", c, err)
+	}
+	return c
+}
+
+func told(c Card) string { return c.State + " " + c.Text }
+
+// proposed makes a pending send card of the run.
+func proposed(t *testing.T, s *Store, run int64, text string) Card {
+	t.Helper()
+	c, existing, err := s.AddCard(t.Context(), run,
+		NewCard{Kind: "send", Key: text, Channel: "eng", Text: text}, told)
+	if err != nil || existing {
+		t.Fatalf("AddCard = %+v, %v, %v", c, existing, err)
+	}
+	return c
+}
+
+func TestCards_eventsRideTheNextMessage(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	run := claimed(t, s, bot, "m1", "tell eng")
+	c := proposed(t, s, run.RunID, "A")
+	if err := s.Commit(t.Context(), run.RunID, "tell eng", "Card's up.", Meta{}, Session{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "discarded", "", "", told); err != nil || !moved {
+		t.Fatalf("MoveCard = %v, %v", moved, err)
+	}
+
+	if got, err := s.Claim(t.Context(), bot); err != nil || got.RunID != 0 {
+		t.Fatalf("a card's end alone claimed %+v, %v", got, err)
+	}
+	chat, err := s.Chat(t.Context(), bot, 40)
+	if err != nil || len(chat.Messages) != 2 || len(chat.Cards) != 1 || chat.Cards[0].After != "m1" {
+		t.Fatalf("Chat = %+v, %v: the card's event is no message, and the card follows m1", chat, err)
+	}
+	if bots, err := s.Bots(t.Context()); err != nil || bots[0].Preview != "Card's up." {
+		t.Fatalf("preview %q, %v", bots[0].Preview, err)
+	}
+
+	if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Claim(t.Context(), bot)
+	if err != nil || len(got.Events) != 2 || got.Events[0].Source != "card" ||
+		got.Events[0].Text != "discarded A" || got.Events[1].Text != "and?" {
+		t.Fatalf("Claim = %+v, %v, want the update, then the message", got, err)
+	}
+	// A run that fails gives the update back: the bot has not heard it.
+	if err := s.Fail(t.Context(), got.RunID, "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMessage(t.Context(), bot, "m3", "again"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Claim(t.Context(), bot)
+	if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
+		t.Fatalf("Claim after a failed run = %+v, %v", got, err)
+	}
+}
+
+func TestCards_clickOnce(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	c := proposed(t, s, claimed(t, s, bot, "m1", "tell eng").RunID, "A")
+
+	first, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "A!", "", told)
+	if err != nil || !moved || first.State != "answered" || first.Final != "A!" {
+		t.Fatalf("first click = %+v, %v, %v", first, moved, err)
+	}
+	second, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "B", "", told)
+	if err != nil || moved || second.State != "answered" || second.Final != "A!" {
+		t.Fatalf("second click = %+v, %v, %v: want the card as it is", second, moved, err)
+	}
+	if _, _, err := s.MoveCard(t.Context(), bot+1, c.ID, "pending", "discarded", "", "", told); !errors.Is(err, ErrNoCard) {
+		t.Fatalf("another bot's click = %v, want ErrNoCard", err)
+	}
+	if answered, err := s.AnsweredCards(t.Context()); err != nil || len(answered) != 1 || answered[0].Bot != bot {
+		t.Fatalf("AnsweredCards = %+v, %v", answered, err)
+	}
+}
+
+func TestCards_retryFindsItsCard(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	run := claimed(t, s, bot, "m1", "tell eng")
+	c := proposed(t, s, run.RunID, "A")
+	wait := Wait{Until: time.Now(), Reason: "server_error", ServerError: true}
+	if err := s.Defer(t.Context(), run.RunID, wait); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := s.Claim(t.Context(), bot)
+	if err != nil || retry.RunID == run.RunID {
+		t.Fatalf("Claim = %+v, %v", retry, err)
+	}
+
+	same, existing, err := s.AddCard(t.Context(), retry.RunID,
+		NewCard{Kind: "send", Key: "A", Channel: "eng", Text: "A"}, told)
+	if err != nil || !existing || same.ID != c.ID {
+		t.Fatalf("the retry's AddCard = %+v, %v, %v, want card %d", same, existing, err, c.ID)
+	}
+	other, existing, err := s.AddCard(t.Context(), retry.RunID,
+		NewCard{Kind: "send", Key: "B", Channel: "eng", Text: "B"}, told)
+	if err != nil || existing || other.ID == c.ID {
+		t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
+	}
+}
