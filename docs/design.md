@@ -488,6 +488,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
 - **A routine card follows the card rules:** a retried run finds its own card; a newer `set_routine`
   for the same routine replaces the older pending card; a card whose routine changed since it was
   proposed (an edit in Work, another tab, another card) is stale at the click and writes nothing.
+  Stale is checked in the transaction that writes: the routine's schedule, instruction and paused
+  flag against the old routine the card stored to show, so no digest is kept. A card for a new
+  routine whose name now exists is stale too.
   The card's title is "New routine", "Change routine", "Pause routine" or "Remove routine", then
   the name; a rename strikes the old name. After Set it the card says "Routine set: Morning brief,
   weekdays 8:30" (", paused" when paused) or "Routine removed: Morning brief". A remove card has
@@ -496,13 +499,17 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
   they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
   "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has no `skills`
-  until slice 7. A follow-up is keyed like a card (its name, time and instruction, and an event
-  shared with the run that set it), so a retried run finds it and sets none twice. After an outside
+  until slice 7. A follow-up is keyed by its name and time, so a retried run finds the one it set
+  and sets none twice; it gets the same "set f3 for …" answer. Why not the instruction too: a retry
+  rewords it, and the first one stands. `list_timers` lists routines by name, then follow-ups
+  soonest first, as Work does; a paused routine says ", paused" in place of its next run (the
+  mock-up hid paused routines). After an outside
   read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click.
   The prompt-diff gaps are listed in `TestPrompt`.
-- **`<timers>` joins `<known>` after `<cards>`:** the active follow-ups, as the mock-up lists them,
-  then the routine names and schedules. The mock-up listed follow-ups only; a listed prompt-diff
-  gap.
+- **`<timers>` joins `<known>` after `<cards>`:** "Routines (change with set_routine):" with each
+  routine's id, name and schedule, then the active follow-ups as the mock-up lists them. Ids are
+  `r<id>` and `f<id>`. The mock-up listed follow-ups only; `TestPrompt`'s bot has no timers, so the
+  block is empty there and no gap is listed for it.
 - **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
   once") and Cancel: the owner's own action, no card. Coding jobs stays "Coming soon".
 - **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
