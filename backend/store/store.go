@@ -101,10 +101,14 @@ type Event struct {
 	Text string
 }
 
-// Claim is a run that just started over every pending event of its bot.
+// Claim is a run that just started over every ready event of its bot.
 type Claim struct {
 	RunID  int64
 	Events []Event // oldest first, never empty
+	// Tries is the most runs any of the events has had, this one included.
+	Tries int
+	// Next is when an event that is waiting becomes ready, set only when none is ready now.
+	Next time.Time
 	// The bot's settings and the owner's name when the run started.
 	Persona  string
 	Model    string
@@ -120,6 +124,13 @@ type Meta struct {
 	Turns    int
 }
 
+// Wait puts a run's events back to pending until Until. Uncounted gives back the try the run took.
+type Wait struct {
+	Until     time.Time
+	Reason    string // the run's error
+	Uncounted bool
+}
+
 // Message is one line of the chat: an owner's event or a bot's outbox row.
 type Message struct {
 	ID      string // owner: the source id; bot: "r<run id>"
@@ -128,6 +139,8 @@ type Message struct {
 	Status  string // owner only: pending, running, done or failed
 	Error   string
 	At      time.Time
+	// RetryAt is when a pending message that is waiting to run again is tried; zero otherwise.
+	RetryAt time.Time
 }
 
 // Chat is a bot's recent messages, oldest first, and its open run (0 when none).
@@ -403,22 +416,31 @@ func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) er
 	return nil
 }
 
-// Claim starts a run over every pending event of the bot. It returns a zero Claim when none is
-// pending.
+// Claim starts a run over every ready event of the bot: pending, and not waiting for its
+// not_before. It returns a zero Claim, with Next set when an event is waiting, when none is ready.
 func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text' FROM events
+		now := nowMs()
+		rows, err := tx.QueryContext(ctx, `SELECT id, payload->>'text', not_before FROM events
 			WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 		var events []Event
+		var next int64
 		for rows.Next() {
 			var e Event
-			if err := rows.Scan(&e.ID, &e.Text); err != nil {
+			var notBefore sql.NullInt64
+			if err := rows.Scan(&e.ID, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
+			}
+			if notBefore.Int64 > now {
+				if next == 0 || notBefore.Int64 < next {
+					next = notBefore.Int64
+				}
+				continue
 			}
 			events = append(events, e)
 		}
@@ -427,6 +449,9 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		}
 		_ = rows.Close()
 		if len(events) == 0 {
+			if next != 0 {
+				c.Next = time.UnixMilli(next)
+			}
 			return nil
 		}
 		c.Events = events
@@ -437,7 +462,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("read settings: %w", err)
 		}
 		res, err := tx.ExecContext(ctx,
-			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, nowMs())
+			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, now)
 		if err != nil {
 			return fmt.Errorf("start run: %w", err)
 		}
@@ -446,9 +471,14 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("start run: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = ?, attempts = attempts + 1
-			WHERE bot_id = ? AND run_id IS NULL`, runID, botID)
+			WHERE bot_id = ? AND run_id IS NULL AND COALESCE(not_before, 0) <= ?`, runID, botID, now)
 		if err != nil {
 			return fmt.Errorf("take events: %w", err)
+		}
+		err = tx.QueryRowContext(ctx,
+			"SELECT max(attempts) FROM events WHERE run_id = ?", runID).Scan(&c.Tries)
+		if err != nil {
+			return fmt.Errorf("count tries: %w", err)
 		}
 		c.RunID = runID
 		return nil
@@ -481,24 +511,42 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	})
 }
 
+// Defer ends the run without a reply and puts its events back to pending, to be claimed again at
+// w.Until. ErrRunEnded when it already ended.
+func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
+			attempts = attempts - ? WHERE run_id = ?`, w.Until.UnixMilli(), w.Uncounted, runID)
+		if err != nil {
+			return fmt.Errorf("requeue events: %w", err)
+		}
+		return nil
+	})
+}
+
 // Chat returns the bot's last limit messages and its open run.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		// Messages sort by event id. A reply takes the id of the last event of its run, so it sorts
 		// right after what it answered and before any message sent while the run worked.
-		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at FROM (
+		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at, retry_at FROM (
 			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
 			       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
 			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
-			       r.error AS error, e.created_at AS at, e.id AS seq
+			       r.error AS error, e.created_at AS at,
+			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
+			       e.id AS seq
 			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
 			UNION ALL
-			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at,
+			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL,
 			       (SELECT max(id) FROM events WHERE run_id = o.run_id)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
-		) ORDER BY seq, from_bot`, botID, botID, limit)
+		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
 		if err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}
@@ -507,11 +555,15 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			var m Message
 			var runErr sql.NullString
 			var at int64
-			if err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at); err != nil {
+			var retryAt sql.NullInt64
+			if err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt); err != nil {
 				return fmt.Errorf("scan message: %w", err)
 			}
 			m.Error = runErr.String
 			m.At = time.UnixMilli(at)
+			if retryAt.Valid {
+				m.RetryAt = time.UnixMilli(retryAt.Int64)
+			}
 			c.Messages = append(c.Messages, m)
 		}
 		if err := rows.Err(); err != nil {

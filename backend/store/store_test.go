@@ -95,8 +95,8 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 3 {
-			t.Errorf("user_version = %d, want 3", got)
+		if got := userVersion(t, s); got != 4 {
+			t.Errorf("user_version = %d, want 4", got)
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +109,17 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(3)
-		files["migrations/004_bad.sql"] = &fstest.MapFile{
+		files := migrations(4)
+		files["migrations/005_bad.sql"] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "004_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 004_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), "005_bad.sql") {
+			t.Fatalf("migrate error = %v, want one naming 005_bad.sql", err)
 		}
-		if got := userVersion(t, s); got != 3 {
-			t.Errorf("user_version = %d, want 3", got)
+		if got := userVersion(t, s); got != 4 {
+			t.Errorf("user_version = %d, want 4", got)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -137,13 +137,13 @@ func TestHome(t *testing.T) {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
 
-		for n := 2; n <= 6; n++ {
+		for n := 2; n <= 8; n++ {
 			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
 			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
 				t.Fatal(err)
 			}
 		}
-		want := []string{"v3.db", "v4.db", "v5.db"}
+		want := []string{"v5.db", "v6.db", "v7.db"}
 		if got := backupVersions(t, home); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)
 		}
@@ -280,6 +280,51 @@ func TestFail(t *testing.T) {
 	}
 	if err := s.Fail(ctx, c.RunID, "again"); !errors.Is(err, ErrRunEnded) {
 		t.Errorf("second Fail error = %v, want ErrRunEnded", err)
+	}
+}
+
+func TestDefer(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	for _, m := range []string{"m1", "m2"} {
+		if err := s.AddMessage(ctx, bot, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := s.Claim(ctx, bot)
+	if err != nil || first.Tries != 1 {
+		t.Fatalf("Claim = %+v, %v, want 1 try", first, err)
+	}
+	until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	if err := s.Defer(ctx, first.RunID, Wait{Until: until, Reason: "rate_limit", Uncounted: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Defer(ctx, first.RunID, Wait{Until: until}); !errors.Is(err, ErrRunEnded) {
+		t.Errorf("second Defer error = %v, want ErrRunEnded", err)
+	}
+
+	if c, err := s.Claim(ctx, bot); err != nil || c.RunID != 0 || !c.Next.Equal(until) {
+		t.Errorf("Claim while waiting = %+v, %v, want nothing and Next %s", c, err, until)
+	}
+	chat, err := s.Chat(ctx, bot, 10)
+	if err != nil || chat.OpenRun != 0 || len(chat.Messages) != 2 ||
+		chat.Messages[0].Status != "pending" || !chat.Messages[0].RetryAt.Equal(until) {
+		t.Errorf("Chat = %+v, %v, want two pending messages, waiting until %s", chat, err, until)
+	}
+
+	// A message sent meanwhile is ready; a counted wait that is over keeps its try.
+	if err := s.AddMessage(ctx, bot, "m3", "m3"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 2} {
+		c, err := s.Claim(ctx, bot)
+		if err != nil || len(c.Events) != 1 || c.Events[0].Text != "m3" || c.Tries != want {
+			t.Fatalf("Claim = %+v, %v, want m3 alone on try %d", c, err, want)
+		}
+		if err := s.Defer(ctx, c.RunID, Wait{Until: time.Now().Add(-time.Second)}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
