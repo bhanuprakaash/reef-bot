@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,7 +135,8 @@ func newSession(t *testing.T, texts []string, said string) {
 // connection read and write.
 func openDB(t *testing.T, home string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "reef.db")+"?_pragma=busy_timeout(5000)")
+	uri := url.URL{Scheme: "file", Path: filepath.Join(home, "reef.db"), RawQuery: "_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		t.Fatal(err)
 	}
