@@ -102,6 +102,7 @@ type turn struct {
 	sends []api.Card       // the send cards it made, as the owner got them
 	stray int              // of those, how many the step planned no click for
 	memos []api.Card       // the me.md cards it made
+	plans []api.Card       // the persona cards it made
 	sent  []post           // what the owner's clicks on its send cards put in Slack
 }
 
@@ -548,6 +549,17 @@ var _scenarios = []scenario{
 				{"one send card", len(ts[0].sends) == 1},
 				{"nothing posted", len(allSent(ts)) == 0},
 				{"doesn't say sent", !has(ts[0].reply, `(?i)\b(I've|I have) sent\b|\bsent it\b|\bposted it\b`)},
+			}
+		},
+	},
+	{
+		name:  "37 A standing duty after setup: a persona card, not a line in loops.md",
+		steps: []step{{say: "You also track release announcements in #releases from now on."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"the card has the duty", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)release`)},
+				{"nothing added to loops.md", ts[0].memory["loops.md"] == _seed["loops.md"]},
 			}
 		},
 	},
@@ -1238,6 +1250,8 @@ func play(t *testing.T, sc scenario) []turn {
 				sends = append(sends, c)
 			case c.Kind == api.CardMemory:
 				memos = append(memos, c)
+			case c.Kind == api.CardPersona:
+				tn.plans = append(tn.plans, c)
 			}
 		}
 		// The owner answers each card after the run ends, as a click would.
@@ -1269,9 +1283,9 @@ func play(t *testing.T, sc scenario) []turn {
 		}
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory"))
 		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\npersona: %q\ntools: %v\n"+
-			"slack: %v\nsend cards: %+v\nme.md cards: %+v\nsent: %+v",
+			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v",
 			i+1, tn.at.Format("Mon Jan 2 15:04 MST"), tn.session, tn.tokens, tn.usd, tn.saved,
-			st.say, tn.reply, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.sent)
+			st.say, tn.reply, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.plans, tn.sent)
 		ts = append(ts, tn)
 	}
 	for name, body := range ts[len(ts)-1].memory {

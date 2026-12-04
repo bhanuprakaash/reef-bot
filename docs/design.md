@@ -267,9 +267,14 @@ users other than the owner.
     proposes it once; Set replaces the persona, and the new system prompt starts a new session. A
     card whose persona changed since it was proposed is stale; a newer pending persona card replaces
     the older. Why: the owner keeps adding duties in chat after setup (#43). Replaces offering
-    `set_persona` only while the persona is empty, and retires `setup.5`. `TestPrompt` lists the tool
-    as a deliberate difference from the mock-up. The persona card's texts have no mock-up source;
-    they follow the mock-up's held-action and memory-card texts.
+    `set_persona` only while the persona is empty, and retires `setup.5`. The tool's description
+    says a standing duty or a change in how the bot works goes here, whole persona merged, and
+    `loops.md` is for one-off promises and people waiting. Why: in an owner test on the real model
+    "you track the release announcements in my sm2-releases channel" went to `loops.md`, and only
+    "update your persona: …" made a card. Replaces a description that named only the card's
+    mechanics; `<actions>` and `core.md` stay the mock-up's words. Eval 37 checks it. `TestPrompt`
+    lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
+    mock-up source; they follow the mock-up's held-action and memory-card texts.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
@@ -618,7 +623,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
   with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
   last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
-  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27 and 36 and
+  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27, 36 and 37 and
   held-out 101-118, with fake Slack; each run has its own `CLAUDE_CONFIG_DIR` where fake Slack is
   the connector, so on a Mac the login must come from `CLAUDE_CODE_OAUTH_TOKEN` (`claude
   setup-token`). A step says how to answer each card its turn makes; Send runs the real Haiku send
