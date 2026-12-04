@@ -42,6 +42,8 @@ type Plan struct {
 	Date   string  // today in the bot's zone, YYYY-MM-DD
 	Spent  float64 // what the resumed session cost before this run; claude reports its total
 	Seen   map[string]string
+	// Outside is true when the session this run resumes has read Slack: it starts the run's flag.
+	Outside bool
 }
 
 // Build plans the run that claimed events (the owner's messages, joined) at now. tools says which
@@ -69,6 +71,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 
 	if resumes(last, now, p.Date, p.Hash) {
 		p.Resume, p.Prompt, p.Spent = last.Session.ID, events, last.SpentUSD
+		p.Outside = last.Session.Outside
 		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
 			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
 				". This copy replaces the earlier one; read a changed file again before relying " +

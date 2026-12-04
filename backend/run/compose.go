@@ -57,26 +57,33 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	return t, nil
 }
 
-// spec is the engine's spec for the planned run.
-func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan,
-	t toolset) engine.Spec {
+// spec is the engine's spec for the planned run. outside is the run's flag that its session has
+// read Slack: the hook sets it and the gate reads it, one after the other, as the engine reads its
+// messages, and the run reads it once the engine is done.
+func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
+	outside *bool) engine.Spec {
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
-		Gate:     wk.gate(ctx, b, c, t.servers),
+		Gate:     wk.gate(ctx, b, c, t.servers, outside),
 		CallTool: wk.callTool(ctx, b, c, pl),
+		Hooks:    []protocol.HookMatcher{{Event: "PostToolUse", Matcher: "^mcp__" + connections.Slack + "__"}},
+		Hook: func(protocol.HookParams) protocol.HookResult {
+			*outside = true // a Slack call that failed fires PostToolUseFailure, not this
+			return protocol.HookResult{}
+		},
 	}
 }
 
 // gate answers canUseTool: Slack's tools as the connections package says, a send becomes a card,
 // so does a change of me.md or of the persona, our other tools allowed, anything else denied.
-func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim,
-	servers []protocol.Server) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
+	outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p); ok {
 			return res
 		}
-		if res, ok := wk.ownCard(ctx, b, c, p); ok {
+		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
 			b.changed()
 			return res
 		}
@@ -102,17 +109,17 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim,
 }
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
-// remember or edit_memory on me.md, and set_persona once the persona is set. ok is false for any
-// other call.
-func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (res protocol.CanUseToolResult, ok bool) {
+// remember or edit_memory on me.md, and set_persona once the persona is set or after Slack was
+// read. ok is false for any other call.
+func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
+	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
 	var err error
 	switch p.ToolName {
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
 		res, ok, err = wk.memoryCard(ctx, b, c, p)
 	case _setPersona:
-		res, ok, err = wk.personaCard(ctx, b, c, p)
+		res, ok, err = wk.personaCard(ctx, b, c, p, outside)
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -152,12 +159,13 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 }
 
 func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, outside bool) (protocol.CanUseToolResult, bool, error) {
 	persona, err := wk.store.Persona(ctx, b.id)
 	if err != nil {
 		return deny("could not save your persona"), true, err
 	}
-	if strings.TrimSpace(persona) == "" {
+	setup := strings.TrimSpace(persona) == ""
+	if setup && !outside {
 		return protocol.CanUseToolResult{}, false, nil
 	}
 	var in struct {
@@ -170,7 +178,7 @@ func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
 	if text == "" {
 		return deny("could not save your persona"), true, nil
 	}
-	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona)
+	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, setup)
 	return res, true, err
 }
 

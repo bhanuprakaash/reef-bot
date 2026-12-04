@@ -68,19 +68,26 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 }
 
 // ProposePersona turns the bot's new whole persona into a card and answers the call. current is
-// the persona now: the card is stale if it has changed by the click. A newer persona card replaces
+// the persona now: the card is stale if it has changed by the click. setup is true when the call
+// is one during setup that waits only because the run read Slack. A newer persona card replaces
 // the older pending one.
-func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text,
-	current string) (protocol.CanUseToolResult, error) {
+func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
+	setup bool) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(current)})
+	held := "Not set yet. A card with this persona is waiting for " + owner + "'s answer, and it is " +
+		"set when they click Set. Don't retry, and don't say it is set."
+	if setup {
+		held = "Not set yet. This run has read Slack or email, so a card with this persona is " +
+			"waiting for " + owner + "'s answer, and it is set when they click Set. Don't retry, " +
+			"and don't say it is set."
+	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", text), Text: text, Input: input,
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this persona; don't propose it again.",
 		waiting:  "This persona is already waiting for " + owner + "'s answer.",
-		held: "Not set yet. A card with this persona is waiting for " + owner + "'s answer, and it " +
-			"is set when they click Set. Don't retry, and don't say it is set.",
+		held:     held,
 	})
 }
 

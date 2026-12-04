@@ -317,6 +317,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
+	outside := false // the session has read Slack
 	tools, err := wk.tools(runCtx, c)
 	if err == nil {
 		known, err = wk.known(runCtx, b.id, c.Owner)
@@ -324,9 +325,10 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
 			tools.described, time.Now())
+		outside = pl.Outside
 	}
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools),
+		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools, &outside),
 			func(u engine.Update) { b.update(c.RunID, u) })
 	}
 
@@ -347,7 +349,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		err = wk.store.Commit(write, c.RunID, events, reply(res),
 			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
-				Timezone: c.Timezone, Seen: pl.Seen, System: pl.Hash})
+				Timezone: c.Timezone, Seen: pl.Seen, System: pl.Hash, Outside: outside})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands

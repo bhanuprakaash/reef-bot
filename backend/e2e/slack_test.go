@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -272,6 +273,52 @@ func TestSlack(t *testing.T) {
 		resumed(t, c.ask(t, "four", fakeapi.Reply{Text: "4."}), 2, "four")
 		r.connect(t, `[]`)
 		newSession(t, c.ask(t, "five", fakeapi.Reply{Text: "5."}), "five")
+	})
+
+	t.Run("slack.7 after a session reads Slack, set_persona during setup is a card, also in a later resumed run", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		fakeslack.New(t, fake, fakeslack.Config{})
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r = r.as(r.create(t, "Scout"))
+		r.connect(t, `["slack"]`)
+		c := newTalk(t, r, fake)
+		held := "Not set yet. This run has read Slack or email, so a card with this persona is waiting " +
+			"for Sam's answer, and it is set when they click Set. Don't retry, and don't say it is set."
+		states := func() []string {
+			var out []string
+			for _, card := range c.feed.until(t, "the chat", first).Cards {
+				out = append(out, card.Kind+" "+card.State)
+			}
+			return out
+		}
+
+		got := c.say(t, slackCall("read_channel", `{"channel":"eng"}`),
+			call{_setPersona, `{"text":"Watch #eng for Sam."}`})
+		equal(t, "after the read", got[1], held)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
+
+		// The next run reads nothing, but it resumes the session that did.
+		got = c.say(t, call{_setPersona, `{"text":"Watch #eng and #ops for Sam."}`})
+		reqs := fake.Requests()
+		resumed(t, userTexts(t, reqs[len(reqs)-1]), 2, "go")
+		equal(t, "in the resumed run", got[0], held)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
+
+		// A new session has read nothing yet.
+		ageLastRun(t, home, 2*time.Hour)
+		got = c.say(t, call{_setPersona, `{"text":"Watch #eng closely."}`})
+		equal(t, "in a new session", got[0], "Saved.")
+		equal(t, "persona", persona(t, r), "Watch #eng closely.")
 	})
 
 	t.Run("slack.8 a new bot has no connections, and Slack turns on and off", func(t *testing.T) {

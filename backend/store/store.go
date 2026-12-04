@@ -143,6 +143,7 @@ type Session struct {
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, as the session last saw it
 	System   string            // the hash of the system prompt its runs sent
+	Outside  bool              // the session has read outside content
 }
 
 // Last is a bot's last ended run, as the next run reads it. Session.ID is empty when there is none
@@ -604,8 +605,9 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
-			local_date = ?, timezone = ?, files_seen = ?, system_hash = ? WHERE id = ?`,
-			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, runID)
+			local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, sess.Outside,
+			runID)
 		if err != nil {
 			return fmt.Errorf("record session: %w", err)
 		}
@@ -628,12 +630,12 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var seen string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
 		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
-		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''),
+		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(outside, 0),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, botID).
 		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.Session.System, &l.SpentUSD)
+			&l.Session.System, &l.Session.Outside, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
