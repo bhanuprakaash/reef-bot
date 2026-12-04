@@ -1,6 +1,10 @@
-// Package run turns each bot's pending events into runs and runs into outbox rows, and streams each
-// bot's chat to watchers. One worker per bot; the store is the record, this package holds only what is
-// live (the run in progress and its reply so far).
+// Package run keeps each bot live and turns its pending events into runs. It owns the live bots
+// (one goroutine each, started on create and stopped on delete), the run loop (claim, engine, then
+// commit, fail, or defer with a retry wait), Stop, the live state (run in progress, status
+// sentence, versions) and the streams that read it, and passing each tool call to the package that
+// owns the tool. Other packages reach a bot by storing an event and waking it, not by adding code
+// here: HTTP is server's, prompt text and sessions are prompt's, and tools are their own packages.
+// The store is the record; this package holds only what is live.
 package run
 
 import (
