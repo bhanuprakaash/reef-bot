@@ -10,9 +10,12 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// retryEnv makes claude give up on the first API error, so reefd's waits are the only retries, and
-// shortens them to 100 ms, 200 ms and 300 ms.
-var retryEnv = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=100ms,200ms,300ms"}
+// _retryEnv makes claude give up on the first API error, so reefd's waits are the only retries, and
+// shortens them to _retryWaits.
+var (
+	_retryEnv   = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,600ms,900ms"}
+	_retryWaits = []time.Duration{300 * time.Millisecond, 600 * time.Millisecond, 900 * time.Millisecond}
+)
 
 func TestRetries(t *testing.T) {
 	t.Parallel()
@@ -21,7 +24,7 @@ func TestRetries(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		// claude reports a reset time only to a subscription login, so this one has a token and no key.
-		r := start(t, t.TempDir(), fake, append(retryEnv,
+		r := start(t, t.TempDir(), fake, append(_retryEnv,
 			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
 		feed := r.watch(t)
 		// The reset is in whole seconds; 2 s ahead leaves at least 1 s after rounding down.
@@ -67,7 +70,7 @@ func TestRetries(t *testing.T) {
 			fakeapi.Reply{Status: http.StatusInternalServerError},
 			fakeapi.Reply{Text: "Back."},
 		)
-		r := start(t, t.TempDir(), fake, retryEnv...)
+		r := start(t, t.TempDir(), fake, _retryEnv...)
 		feed := r.watch(t)
 
 		r.send(t, "m1", "hello")
@@ -76,6 +79,15 @@ func TestRetries(t *testing.T) {
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Back."},
 		})
+		times := fake.RequestTimes()
+		if len(times) != 4 {
+			t.Fatalf("%d model calls, want 4", len(times))
+		}
+		for i, wait := range _retryWaits {
+			if gap := times[i+1].Sub(times[i]); gap < wait {
+				t.Errorf("call %d came %s after call %d, want at least %s", i+2, gap, i+1, wait)
+			}
+		}
 	})
 
 	t.Run("chat.24 a server error after the last wait fails with one line", func(t *testing.T) {
@@ -87,7 +99,7 @@ func TestRetries(t *testing.T) {
 			fakeapi.Reply{Status: http.StatusInternalServerError},
 			fakeapi.Reply{Status: http.StatusInternalServerError},
 		)
-		r := start(t, t.TempDir(), fake, retryEnv...)
+		r := start(t, t.TempDir(), fake, _retryEnv...)
 		feed := r.watch(t)
 
 		r.send(t, "m1", "hello")

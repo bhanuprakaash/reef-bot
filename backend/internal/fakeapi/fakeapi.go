@@ -7,6 +7,7 @@
 //	…
 //	api.Prompts()                           // []string{"hello"}: what each model call was asked
 //	api.Requests()                          // the body of each model call
+//	api.RequestTimes()                      // when each model call arrived
 //
 // Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the next queued
 // reply. Every request is recorded. Any other request (Env also proxies claude's off-host calls
@@ -26,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const _firstDelta = 2 // index of the first content_block_delta among a reply's events
@@ -76,6 +78,7 @@ type request struct {
 	method string
 	path   string
 	body   []byte
+	at     time.Time
 }
 
 type message struct {
@@ -132,6 +135,19 @@ func (s *Server) Requests() []json.RawMessage {
 	return bodies
 }
 
+// RequestTimes returns when each model call arrived, in order.
+func (s *Server) RequestTimes() []time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var times []time.Time
+	for _, r := range s.log {
+		if isModelCall(r.method, r.path) {
+			times = append(times, r.at)
+		}
+	}
+	return times
+}
+
 // Prompts returns the prompt of each model call so far, in order: the text of its last user message.
 func (s *Server) Prompts() []string {
 	var prompts []string
@@ -155,7 +171,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body})
+	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body, at: time.Now()})
 	id := fmt.Sprintf("msg_fake_%d", len(s.log))
 	var reply Reply
 	queued := len(s.queue) > 0

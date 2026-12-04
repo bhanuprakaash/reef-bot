@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -258,6 +259,37 @@ func TestBots(t *testing.T) {
 		}
 		if left := processes(t, r.bin); len(left) != 0 {
 			t.Fatalf("left after delete: %q", left)
+		}
+	})
+
+	t.Run("bots.21 a delete that fails leaves the bot listed and working, and its message runs again", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		// A file where the deleted folder should be, so moving the bot's memory aside fails.
+		writeFile(t, filepath.Join(home, "deleted"), "in the way")
+		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
+		r := start(t, home, fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		feed.until(t, "the reply streams", streaming)
+
+		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
+		if res.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("delete: %d, want 500", res.StatusCode)
+		}
+		got := feed.until(t, "the message runs again", committed(2))
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
+			{From: api.FromBot, Text: "Back."},
+		})
+		if got := names(r.bots(t)); got != "Reef" {
+			t.Errorf("bots %s, want Reef", got)
+		}
+		fake.Queue(fakeapi.Reply{Text: "Still here."})
+		r.send(t, "m2", "again")
+		got = feed.until(t, "a new message gets its reply", committed(4))
+		if reply := got.Messages[3].Text; reply != "Still here." {
+			t.Errorf("reply %q, want %q", reply, "Still here.")
 		}
 	})
 

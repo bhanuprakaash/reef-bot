@@ -88,7 +88,7 @@ test("chat.22 Enter sends, Shift+Enter adds a line, Send needs text, Stop while 
   await expect(stop).toBeHidden();
 });
 
-test("chat.23 a waiting message says when it is tried again, then the reply comes", async ({
+test("chat.26 a waiting message says when it is tried again, then the reply comes", async ({
   page,
 }) => {
   await open(page);

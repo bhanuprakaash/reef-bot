@@ -364,4 +364,41 @@ func TestSessions(t *testing.T) {
 				_starterKnown+"\n<progress>\nUnfinished work, one item each (read one with read_progress "+
 				"before acting on it):\n- p1: Draft DM to Dana\n</progress>\n</known>\n\nfifth")
 	})
+
+	t.Run("sessions.8 a resumed run still names a file another bot wrote during the run that wrote it too", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		other := newChat(t, r.as(r.create(t, "Second")), fake)
+		c := newChat(t, r, fake)
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+
+		// The bot's run holds its tool call until the second bot has written people.md, then writes
+		// the same file.
+		release := make(chan struct{})
+		write := func(id, line string) fakeapi.Reply {
+			save := remember("people.md", line)
+			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: save.name, Input: save.input}}
+		}
+		held := write("toolu_own", "Dana Li is on call")
+		held.Pause = release
+		fake.Queue(held, write("toolu_other", "Tomas Ruiz leads infra"), fakeapi.Reply{Text: "Noted."},
+			fakeapi.Reply{Text: "Done."})
+		c.sent++
+		c.msgs += 2
+		r.send(t, fmt.Sprintf("m%d", c.sent), "note this")
+		for end := time.Now().Add(15 * time.Second); len(fake.Requests()) < 2; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the bot's run made no model call")
+			}
+		}
+		other.send(t, "note this too")
+		close(release)
+		c.feed.until(t, "the bot's run commits", committed(c.msgs))
+
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
+			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
+				"read a changed file again before relying on what you read before:\n"+
+				_starterKnown+"\n</known>\n\nthird")
+	})
 }

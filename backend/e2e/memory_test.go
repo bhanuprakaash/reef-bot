@@ -256,8 +256,9 @@ func TestMemory(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
+		c := newTalk(t, r, fake)
 
-		got := newTalk(t, r, fake).say(t,
+		got := c.say(t,
 			call{"mcp__progress__save_progress", `{"about":"Draft DM  to Sam:\non-call","text":" Hi Sam "}`},
 			call{"mcp__progress__save_progress", `{"about":"Finish the report","text":"Half done"}`},
 			call{"mcp__progress__save_progress", `{"about":"Draft DM to Sam","text":"Hi Sam, the schedule is attached","id":"p1"}`},
@@ -279,6 +280,17 @@ func TestMemory(t *testing.T) {
 		entries, err := os.ReadDir(dir)
 		if err != nil || len(entries) != 1 || entries[0].Name() != "p1.md" {
 			t.Fatalf("progress folder %v, %v", entries, err)
+		}
+
+		// The next new session's first message lists what is left.
+		ageLastRun(t, home, 61*time.Minute)
+		c.say(t)
+		reqs := fake.Requests()
+		texts := userTexts(t, reqs[len(reqs)-1])
+		list := "<progress>\nUnfinished work, one item each (read one with read_progress before " +
+			"acting on it):\n- p1: Draft DM to Sam\n</progress>"
+		if len(texts) != 1 || !strings.Contains(texts[0], list) {
+			t.Errorf("a new session's first message %q, want it to hold %q", texts, list)
 		}
 	})
 
