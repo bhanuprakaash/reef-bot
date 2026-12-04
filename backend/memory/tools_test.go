@@ -14,7 +14,7 @@ import (
 // description word for word except the sentence about me.md becoming a card.
 func TestServers_MockUp(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../run/testdata/mockup-request.json")
+	raw, err := os.ReadFile("../prompt/testdata/mockup-request.json")
 	if err != nil {
 		t.Fatal(err)
 	}
