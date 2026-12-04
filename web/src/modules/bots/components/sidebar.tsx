@@ -119,7 +119,7 @@ export function Sidebar({
           ))}
         </div>
       </div>
-      <div className="flex flex-none items-center gap-2.5 border-t border-line px-1.5 pt-2">
+      <div className="flex flex-none items-center gap-2.5 border-t border-line px-1.5 py-2">
         <span
           aria-hidden="true"
           className="flex size-8 flex-none items-center justify-center rounded-full bg-selected text-xs text-muted"
