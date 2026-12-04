@@ -54,19 +54,30 @@ users other than the owner.
     one call of a tool in `run`'s `servers`: `{server, tool, input}` in, an MCP result out.
   - `interrupt` (Go notification): the engine calls `q.interrupt()`.
   - `connectors` (Go's request): `query()` up to init, then `mcpServerStatus()`; no tokens spent.
-    Configs carry sign-in headers: kept in memory, never logged.
+    Configs carry sign-in headers: kept in memory, never logged. A run's connectors go in its options'
+    `mcpServers` beside the engine's own servers, sent on `initialize`: passed on the command line,
+    `claude` warned that the form is going away.
   - Why: replies replace separate `answer` and `run_end` messages; the options and connector probe
     are what the mock-up passes to `query()`.
 - **Repo layout:** `backend/` (Go module `reefbot`, `cmd/reefd`), `engine/` (Bun), `web/` (Vite +
   React), `desktop/` (Tauri), `e2e/` (Playwright). One root Makefile. Go 1.27.
   - Backend packages: `store` (the SQLite record), `run`, `server` (HTTP and SSE), `prompt` (system
     prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
-    process), `api` and `protocol` (the wire types), `internal/fakeapi` (the test fake).
+    process), `api` and `protocol` (the wire types), `cards`, `connections`, `internal/fakeapi` and
+    `internal/fakeslack` (the test fakes).
+  - **Each feature is a plain Go package** (`cards`, `connections`; later `timers`, `briefs`,
+    `skills`, `jobs`). Feature packages import `store`, `engine` and `protocol`, never each other;
+    what a click does outside the store is passed in by the caller (`cards.Effects`). `store` owns
+    every SQL statement.
   - **`run` keeps each bot live and turns its pending events into runs.** It owns the live bots, the
     run loop, Stop, live state and the streams that read it, and passes each tool call to the package
     that owns the tool. Other packages reach a bot by storing an event and waking it, not by adding
     code to `run`. Why: `run` grew with every slice because it was the one place that knew a bot;
     this stops that. Replaces `run` holding the HTTP handlers and prompt building.
+  - **`run/compose.go` is the one file in `run` that knows the features:** the tools of a run, the
+    `<known>` blocks, the gate (`canUseTool`), the `PostToolUse` hook, the status sentences, and the
+    dispatch of each tool call to its package. Why: the gate order and the `<known>` order stay
+    readable in one place, and no registry hides them (#43). `worker.go` keeps no feature logic.
   - Why `go.mod` in `backend/`: atoll's root module picked up Go files in `web/node_modules`.
 - **Bun for every JS package**, Biome for their lint and format. One install, one lockfile format,
   one fast tool for the 60 s `check`. Playwright still runs on Node under `bunx`. Replaces atoll's
@@ -113,9 +124,13 @@ users other than the owner.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
     `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
     two tools; `save_progress` without an `id` still makes a new item.
-  - **`me.md` is written like any file until cards exist**, which add the owner's approval. Safe
-    until then: no outside content reaches a bot. The tool descriptions leave out the mock-up's
-    sentence about proposing `me.md` changes until then, a gap `TestPrompt` lists.
+  - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
+    with the mock-up's "Proposed, not written yet…" text, and Approve writes it under the mutex. An
+    edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal
+    change (spaces aside) already pending, or already discarded, is refused with the mock-up's text.
+    The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
+    owner's own file, and from slice 4 a bot reads Slack. Replaces writing `me.md` like any file
+    until cards existed, and the `TestPrompt` gap for the sentence.
   - **A tool that fails tells the model the file's name only** ("could not save people.md"); the
     full error, with its path, goes to reefd's log. Why: the error text holds a path under `~/.reef`,
     and nothing from there goes to the model but the memory itself. A file name's suffix is `.md`
@@ -172,7 +187,10 @@ users other than the owner.
     name): tested, `claude` keeps a resumed session's first system prompt and tool list and ignores
     the run's, so a resume would keep the old persona. The run stores the prompt's hash
     (`runs.system_hash`); runs from before it start one new session. Replaces resuming across a
-    persona change, which kept the old persona until the session ended;
+    persona change, which kept the old persona until the session ended. The hash covers the tools
+    too: SHA-256 of the system prompt, a NUL byte, then our tool definitions and the sorted names of
+    the connectors the run gets, so a bot that gains or loses Slack starts a new session (#43; every
+    bot started one new session after the upgrade);
   - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
     `[Now: …]`.
 
@@ -202,13 +220,18 @@ users other than the owner.
   #eng"), after three soft dots in the bot's colour. Live only. Before the first tool call only the
   dots show. Each tool's sentence is the mock-up's, word for word, and arrives with the tool
   (memory and progress: "Checking your notes…", "Updating your notes…", "Opening a saved draft…",
-  "Saving a draft…", "Removing a draft…"); a tool without one shows "Working…".
+  "Saving a draft…", "Removing a draft…"; Slack: "Checking #eng…", "Reading the thread in #eng…",
+  "Searching Slack for "…"…", "Looking at your channels…", "Preparing a message to #eng for your
+  approval…"); a tool without one shows "Working…". The connector's tool names differ from the
+  mock-up's fake: `slack_search_public` takes the search sentence, `slack_search_channels` the
+  channels one, and the channel comes from `channel` or else `channel_id`.
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/prompt/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
   (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
-  first message carries; `<actions>` and `<content_is_not_instructions>` join with Slack and cards.
+  first message carries; `<actions>` and `<content_is_not_instructions>` joined with Slack and cards
+  (slice 4), word for word: `core.md` is now the mock-up's but for `<known>`, which is in the message.
   While the persona is empty, `setup.md` goes in its place (next rule); `core.md` stays the same.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
@@ -232,12 +255,65 @@ users other than the owner.
     when they agree, written as "you" or "they", never "he" or "she" (the evals showed the model
     guessing "he" from the owner's name); no rules on how to answer and no "who you work for", which
     the core prompt already gives and a saved persona would keep stale copies of; facts go to
-    memory, other requests are answered. Why only then: a bot with a
-    persona sends the mock-up's prompt and tools unchanged, so `TestPrompt` holds, and a persona
-    change after setup is the owner's (they edit Profile; from slice 4, a card).
+    memory, other requests are answered.
+  - **`set_persona` stays in every run for the bot's whole life.** During setup it saves at once,
+    unless the session has read Slack (an outside read): then it is a persona card. After setup
+    every call is a persona card: the bot merges what the owner asked into the whole persona and
+    proposes it once; Set replaces the persona, and the new system prompt starts a new session. A
+    card whose persona changed since it was proposed is stale; a newer pending persona card replaces
+    the older. Why: the owner keeps adding duties in chat after setup (#43). Replaces offering
+    `set_persona` only while the persona is empty, and retires `setup.5`. `TestPrompt` lists the tool
+    as a deliberate difference from the mock-up. The persona card's texts have no mock-up source;
+    they follow the mock-up's held-action and memory-card texts.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
-    "Saving your job…". Safe without a card: during setup the bot has read nothing from outside.
+    "Saving your job…".
+- **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
+  first): kind (`send`, `memory`, `persona`; later `followup`, `start`, `push`), the retry key, the
+  proposing run and the owner message it follows, text, input, state, final text, result, times.
+  - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
+    ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
+    model goes on and replies in the same run; the chat is not blocked.
+  - **States:** pending → answered → done, failed or stale; pending → discarded or replaced. A click
+    is `UPDATE … SET state='answered' WHERE state='pending'`, committed before the action, so a
+    second click does nothing. At start-up an `answered` card becomes `unsure` ("May have been
+    sent — check Slack") and is never acted on again: a send that may have gone out is cheaper than
+    a duplicate. A click's action runs on reefd's context, not the request's, so a closed page
+    doesn't cut it off.
+  - **A retried run finds its own card:** by kind, key and an owner message shared with the proposing
+    run, not by `tool_use_id`, which changes on a retry. The key is a send's channel, thread and
+    text, or a memory or persona change's old and new text, spaces aside. The retry is told how the
+    card stands. Closes the open line "a retried run repeats tool side effects" for cards.
+  - **A card ends only by a click, by a newer card** (a send to the same channel and thread, or a
+    persona change) **that replaces it, or as stale** when what it was made from changed (the saved
+    draft a send's text came from, `me.md`'s `old` text, the persona). No reply in chat resolves a
+    card and none expires. A sent or discarded card's draft is removed.
+  - **An ended card stores a `card` event in the same transaction.** It rides the next owner message
+    as an `[Update: …]` line (the mock-up's words), first and then a blank line, and starts no run by
+    itself; the chat, the sidebar preview and the outbox count only chat events. Replaces the
+    mock-up's `told` flag.
+  - **`<cards>` lists the pending cards** in a new session's first message, inside `<known>` after
+    the progress index, in the mock-up's words, so the bot doesn't propose one again.
+  - **Send is a narrow Haiku run:** only the Slack connector, no resume, and `canUseTool` allows one
+    `slack_send_message` whose input equals the card's (`channel_id`, `message` with the edited text,
+    `thread_ts` for a reply), once; anything else is refused. The outcome comes from that call's
+    `PostToolUse` (done, with Slack's answer) or `PostToolUseFailure` (failed); a run that made the
+    call and no hook answered is unsure, one that made no allowed call failed. Why a model run at
+    all: Slack is Claude's connector and reefd holds no Slack sign-in; the owner's click is the only
+    authority, so the model can't change the text, channel or number of sends. The glossary's Card
+    changes from "with no model call" to "with no model judgement".
+  - **Edit first:** the owner edits the text in the card and the edited text is what goes out or is
+    written ("Edited and sent"); a blank edit is a 400.
+  - **API:** `POST /api/bots/{bot}/cards/{card}` takes `{accept, text?}` and answers with the card as
+    it stands; the chat snapshot carries the cards (always a list), live in every open tab.
+  - **After an outside read, actions the bot could take alone wait for a card.** A session that read
+    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also
+    `schedule_followup` and `start`); sends, `me.md` and persona changes are cards anyway. The flag is
+    set by the `PostToolUse` hook on a Slack result that isn't an error (an error fires
+    `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on resume; a
+    new session starts clear. Replaces the mock-up's per-run flag, which let a resumed session act on
+    Slack text read a run earlier. A run that read Slack and then failed or was stopped records no
+    flag, which is safe: a run that didn't commit is never resumed.
 - **Memory saves show as a notice** in the chat (and persona saves, from setup); the reply doesn't
   mention them. Each save is a
   stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
@@ -256,6 +332,25 @@ users other than the owner.
   tools), sign-in state. Tokens in the macOS keychain. Each bot picks which it can use.
 - **Slack borrowed** (Claude's Slack connector). **Gmail provided** (our Google app; read is a
   restricted scope, so in test mode sign-ins last 7 days).
+- **reefd finds the owner's connectors by asking `claude`** (the engine's `connectors` request:
+  `query()` with a prompt that never comes, then `mcpServerStatus()` until none is pending, at most
+  5 s; no model call, no tokens). Slack is the connector named `slack` or ending in `:slack`
+  (`plugin:slack:slack` on the owner's Mac), any case; if several, the first connected, else the
+  first. Its status maps to connected, needs-auth, failed (failed, pending or disabled) or missing
+  (none, or one with no config). The probe runs at first need and is cached until the owner clicks
+  Check again (`POST /api/connections/refresh`); a probe that fails fails the run that needed it and
+  isn't cached. Why: Go holds no Slack token; the sign-in stays Claude Code's.
+- **`bots.connections` lists what each bot may use** (migration 008, sorted, each once; only
+  `slack` so far, anything else is a 400). A new bot has none; the owner turns Slack on in Profile,
+  and first run's catch-up bot has it.
+- **A run of a bot with Slack on gets the connector unless it is missing**, with `alwaysLoad` so its
+  tools are in the prompt, sent on `initialize`. The run's own init message is the truth: a connector
+  whose sign-in expired adds the mock-up's line to the reply ("Slack's sign-in expired: sign in
+  again in Claude Code (/mcp)."). The cached status only feeds `GET /api/connections`.
+- **Reads only:** the mock-up's `slackReads` are allowed, its `slackWrites` are hidden from the model,
+  and any other Slack tool is denied ("Slack is read-only in this test."). The model sends only
+  through our `send_message`, which makes a card; Slack's own send is called only by a Send click's
+  run. Pages of a long channel follow the connector's cursor.
 
 ## Coding
 
@@ -344,7 +439,8 @@ users other than the owner.
   `http://127.0.0.1:*/*`: reefd's port is chosen at each launch, and Tauri's URL patterns accept a
   wildcard port (tested against `tauri-utils`). Replaces having no capability, when nothing in the
   page called Tauri.
-- **Open:** a retried run repeats tool side effects (the mock-up's retry gap).
+- **Open:** a retried run repeats tool side effects (the mock-up's retry gap), except a card, which
+  the retry finds (Cards).
 
 ## Layout
 
@@ -398,12 +494,21 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   message, the box cleared and given back on an error, and a plain error line. No attachments: a
   message has no images yet. Why: the owner wanted atoll's composer; one input line with text
   buttons was hard to write in. Replaces that line.
-- **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
-  resolves a card.
+- **Cards** are rounded boxes in the chat, after the owner message whose run proposed them: what the
+  bot wants ("Reef wants to send a message to `eng`", "in a thread" for a reply), the text, and the
+  pills Send, Approve or Set (primary), Edit and Discard. Edit turns the text into a box; the primary
+  pill then sends the edit. An ended card keeps its text (the final one when edited) and shows one
+  quiet line in place of the pills, in the mock-up's words: "Sent", "Edited and sent", "Saved",
+  "Edited and saved", "Discarded", "Stale — redraft?", "Replaced", "Not done — …", "May have been
+  sent — check Slack". A persona card uses the memory card's words, and an unsure memory or persona
+  card says what to check ("May have been saved — check me.md"); neither has a mock-up source. Only
+  a click ends a card (#43); replying in chat doesn't. Replaces "Replying in chat also resolves a
+  card".
 - **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
   button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
   one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
-  connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
+  connections and coding jobs it can use (a Slack switch with the connector's status under it), pin,
+  delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
@@ -426,10 +531,15 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
-  offer the import, connect Slack, make a first bot from a catch-up template. Only the name step
-  exists so far; the layout shows it, with no sidebar, while `GET /api/owner` gives an empty name,
-  and the step dots count the steps that exist. The name is typed, never read from macOS.
-  It can't be edited until Settings; the sidebar's bottom only shows it.
+  offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist: the
+  name; Connect Slack (the connector's status, how to sign in through Claude Code's `/mcp`, Check
+  again, and Continue whatever the status); Your first bot, whose Create sends the name with
+  `POST /api/first-run`. That one transaction sets the owner's name, deletes the seeded Reef and
+  makes "Catch-up" with the mock-up's catch-up persona and Slack on; it is a 409 once a name is set.
+  Why the name is saved last: until Create the app stays in first run, so a reload can't leave a
+  named owner with no first bot. The layout shows first run, with no sidebar, while `GET /api/owner`
+  gives an empty name, and the step dots count the steps that exist. The name is typed, never read
+  from macOS. It can't be edited until Settings; the sidebar's bottom only shows it.
 
 ## Verification
 
@@ -437,8 +547,15 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   Anthropic API, driven over HTTP and SSE; a few Playwright flows per feature. Unit and property tests
   only for fiddly rules. Why: end-to-end tests are hard to fool.
 - **The model is faked at the API, scripted per test; no recordings.** Why: atoll's recordings broke
-  whenever a prompt changed. Fake Slack copies Claude's real connector (captured in slice 4: names
-  and shapes only, no message text).
+  whenever a prompt changed.
+  - `backend/internal/fakeslack`: Claude's Slack connector, faked as an MCP server over HTTP and
+    registered as `plugin:slack:slack` in the test's `CLAUDE_CONFIG_DIR`, serving the mock-up's
+    `fixtures/slack.json` moved to this week. Its tool names and shapes are the mock-up's lists
+    (`slackReads`, `slackWrites`), the send's input is the one the mock-up's `/approve` sends
+    (`channel_id`, `message`, `thread_ts`), and paging follows a cursor. Unconfirmed against the
+    real connector: slice 4 was built where none was signed in, so the owner compares names,
+    schemas and results with theirs before merge (#51). It has one tool the mock-up names in
+    neither list, `slack_pin_message`, so the "denied" path can be tested.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
@@ -465,8 +582,12 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
   with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
   last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
-  isn't ported: read the transcripts the runs log. Only scenarios that need no Slack so far; the rest
-  come with Slack. Replaces having no runner.
+  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27 and 36 and
+  held-out 101-118, with fake Slack; each run has its own `CLAUDE_CONFIG_DIR` where fake Slack is
+  the connector, so on a Mac the login must come from `CLAUDE_CODE_OAUTH_TOKEN` (`claude
+  setup-token`). A step says how to answer each card its turn makes; Send runs the real Haiku send
+  run. Not ported yet: skills (28-31, 119-121, slice 7), jobs (32-35, 122-129, slice 8), and 24-25
+  (a grown memory). Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
   no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.
