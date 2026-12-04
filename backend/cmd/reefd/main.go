@@ -118,7 +118,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, w.Handler(), http.FileServerFS(ui)),
+		Handler:           guard(token, bound, w.Handler(), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -182,10 +182,22 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 	return engine.Config{Path: path, Claude: claude, Dir: dir, Env: env, Stderr: stderr}, nil
 }
 
+// app serves the built web app: the file at the path, else index.html, so a reload on a route of the
+// app (/bots/3) opens the app.
+func app(ui fs.FS) http.Handler {
+	files := http.FileServerFS(ui)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := fs.Stat(ui, strings.TrimPrefix(r.URL.Path, "/")); err != nil {
+			r.URL.Path = "/"
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
 // guard is the whole of auth, in order:
 //
 //	Host not 127.0.0.1:port or localhost:port -> 403 (DNS rebinding)
-//	a POST whose Origin host differs from Host -> 403
+//	a request other than GET or HEAD whose Origin host differs from Host -> 403
 //	GET /?token=T: constant-time compare; match -> cookie _cookie=T (HttpOnly, SameSite=Strict,
 //	  Path=/), 302 /; mismatch -> 401, no cookie
 //	/api/*: cookie must equal token, else 401
@@ -201,7 +213,7 @@ func guard(token string, port int, api, ui http.Handler) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if o := r.Header.Get("Origin"); o != "" {
 				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
 					http.Error(w, "forbidden origin", http.StatusForbidden)

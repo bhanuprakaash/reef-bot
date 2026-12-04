@@ -15,8 +15,8 @@ const (
 
 // Frame is one SSE message. The zero Frame is a keepalive.
 type Frame struct {
-	Event string // api.EventSnapshot or api.EventText
-	Data  any    // api.Snapshot or api.Text
+	Event string // api.EventSnapshot, api.EventText or api.EventBots
+	Data  any    // api.Snapshot, api.Text or []api.Bot
 }
 
 // Watch sends the bot's chat to emit until ctx is done or emit fails: a snapshot first, a new
@@ -26,9 +26,9 @@ type Frame struct {
 // Each watcher pulls the latest state when woken, so a slow one gets fewer, larger frames instead of
 // a queue, and one that reconnects gets the reply so far in its first snapshot.
 func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error) error {
-	b, ok := wk.bots[botID]
-	if !ok {
-		return ErrNoBot
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
 	}
 	ch := make(chan struct{}, 1)
 	ch <- struct{}{} // the first pass sends the snapshot
@@ -50,6 +50,8 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-b.gone:
+			return nil
 		case <-ping.C:
 			if err := emit(Frame{}); err != nil {
 				return err
@@ -63,7 +65,7 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		b.mu.Unlock()
 		if version != seen {
 			// version is read before the store, so a change after this read bumps it again: no gap.
-			c, err := wk.store.Chat(ctx, b.ID, _history)
+			c, err := wk.store.Chat(ctx, b.id, _history)
 			if err != nil {
 				return err
 			}
@@ -83,6 +85,54 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 			}
 			sent = len(draft)
 		}
+	}
+}
+
+// WatchBots sends the bot list to emit until ctx is done or emit fails: first, then again after any
+// change in any bot or in the set of bots, as Watch does for one chat. Streaming text is not a
+// change: the list shows only stored lines.
+func (wk *Worker) WatchBots(ctx context.Context, emit func(Frame) error) error {
+	ch := make(chan struct{}, 1)
+	ch <- struct{}{} // the first pass sends the list
+	wk.listMu.Lock()
+	wk.listSubs[ch] = struct{}{}
+	wk.listMu.Unlock()
+	defer func() {
+		wk.listMu.Lock()
+		delete(wk.listSubs, ch)
+		wk.listMu.Unlock()
+	}()
+
+	seen := int64(-1)
+	ping := time.NewTicker(_ping)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ping.C:
+			if err := emit(Frame{}); err != nil {
+				return err
+			}
+			continue
+		case <-ch:
+		}
+		ping.Reset(_ping)
+		wk.listMu.Lock()
+		version := wk.listVersion
+		wk.listMu.Unlock()
+		if version == seen {
+			continue
+		}
+		// version is read before the store, so a change after this read bumps it again: no gap.
+		bots, err := wk.apiBots(ctx)
+		if err != nil {
+			return err
+		}
+		if err := emit(Frame{Event: api.EventBots, Data: bots}); err != nil {
+			return err
+		}
+		seen = version
 	}
 }
 

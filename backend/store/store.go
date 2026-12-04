@@ -45,6 +45,8 @@ var (
 	ErrLocked = errors.New("another reefd is using this home")
 	// ErrRunEnded is returned when committing or failing a run that already ended.
 	ErrRunEnded = errors.New("run already ended")
+	// ErrNoBot is returned for a bot id that doesn't exist.
+	ErrNoBot = errors.New("no such bot")
 )
 
 // Store is an open home.
@@ -53,13 +55,41 @@ type Store struct {
 	lock *os.File
 }
 
-// Bot is a bot's settings.
+// Bot is a bot as the sidebar lists it.
 type Bot struct {
-	ID      int64
+	ID           int64
+	Name         string
+	Persona      string
+	Model        string
+	Effort       string
+	Look         string
+	Colour       string
+	PinnedAt     time.Time // zero when not pinned
+	Preview      string    // the text of the latest chat line, "" when none
+	Running      bool      // it has an open run
+	LastActivity time.Time // the latest chat line's time, else the bot's creation
+}
+
+// NewBot is what CreateBot stores.
+type NewBot struct {
 	Name    string
 	Persona string
 	Model   string
 	Effort  string
+	Look    string
+	Colour  string
+}
+
+// BotPatch is a partial update: nil fields are left as they are. Pinned true pins the bot now
+// unless it is pinned already; false unpins it.
+type BotPatch struct {
+	Name    *string
+	Persona *string
+	Model   *string
+	Effort  *string
+	Look    *string
+	Colour  *string
+	Pinned  *bool
 }
 
 // Event is an event a run took. Chat is the only source yet, so it is the message text.
@@ -72,6 +102,11 @@ type Event struct {
 type Claim struct {
 	RunID  int64
 	Events []Event // oldest first, never empty
+	// The bot's settings and the owner's name when the run started.
+	Persona string
+	Model   string
+	Effort  string
+	Owner   string
 }
 
 // Meta is what a committed run cost.
@@ -151,7 +186,8 @@ func (s *Store) Close() error {
 }
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
-// transaction that also sets user_version. before runs ahead of each one.
+// transaction that also sets user_version. before runs ahead of each one, except on a fresh
+// database, which has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -161,6 +197,7 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return fmt.Errorf("read user_version: %w", err)
 	}
+	fresh := current == 0
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -181,8 +218,10 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		if err := before(current); err != nil {
-			return fmt.Errorf("before %s: %w", name, err)
+		if !fresh {
+			if err := before(current); err != nil {
+				return fmt.Errorf("before %s: %w", name, err)
+			}
 		}
 		if err := apply(ctx, db, n, string(body)); err != nil {
 			return fmt.Errorf("apply %s: %w", name, err)
@@ -193,11 +232,8 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 }
 
 // backup copies the database at version v into home/backups before a migration and keeps the
-// newest _keepBackup. Version 0 (a fresh home) has nothing to copy.
+// newest _keepBackup.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
-	if v == 0 {
-		return nil
-	}
 	dir := filepath.Join(home, _backupDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
@@ -239,26 +275,104 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 	})
 }
 
-// Bots returns every bot, oldest first.
+// Bots returns every bot: pinned ones first in pin order, then the rest by latest activity,
+// newest first. This is the one place the sidebar's order is decided.
 func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, name, persona, model, effort FROM bots ORDER BY id")
-	if err != nil {
-		return nil, fmt.Errorf("list bots: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
 	var bots []Bot
-	for rows.Next() {
-		var b Bot
-		if err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort); err != nil {
-			return nil, fmt.Errorf("scan bot: %w", err)
+	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		bots, err = listBots(ctx, tx, 0)
+		return err
+	})
+	return bots, err
+}
+
+// CreateBot stores a new bot and returns it.
+func (s *Store) CreateBot(ctx context.Context, n NewBot) (Bot, error) {
+	var b Bot
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO bots
+			(name, persona, model, effort, look, colour, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, nowMs())
+		if err != nil {
+			return fmt.Errorf("create bot: %w", err)
 		}
-		bots = append(bots, b)
+		id, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("create bot: %w", err)
+		}
+		bots, err := listBots(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		b = bots[0]
+		return nil
+	})
+	return b, err
+}
+
+// UpdateBot applies the patch and returns the bot. ErrNoBot when there is none.
+func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error) {
+	var b Bot
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE bots SET
+			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
+			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
+			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
+			WHERE id = ?`,
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Pinned, nowMs(), id)
+		if err != nil {
+			return fmt.Errorf("update bot: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(ErrNoBot, err)
+		}
+		bots, err := listBots(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		b = bots[0]
+		return nil
+	})
+	return b, err
+}
+
+// DeleteBot removes the bot with its outbox, events and runs. ErrNoBot when there is none.
+func (s *Store) DeleteBot(ctx context.Context, id int64) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for _, table := range []string{"outbox", "events", "runs"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
+				return fmt.Errorf("delete bot's %s: %w", table, err)
+			}
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
+		if err != nil {
+			return fmt.Errorf("delete bot: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(ErrNoBot, err)
+		}
+		return nil
+	})
+}
+
+// OwnerName returns the owner's name, "" until it is set.
+func (s *Store) OwnerName(ctx context.Context) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'owner_name'").Scan(&name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read owner name: %w", err)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list bots: %w", err)
+	return name, nil
+}
+
+// SetOwnerName sets the owner's name.
+func (s *Store) SetOwnerName(ctx context.Context, name string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name)
+	if err != nil {
+		return fmt.Errorf("set owner name: %w", err)
 	}
-	return bots, nil
+	return nil
 }
 
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
@@ -298,6 +412,13 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		if len(events) == 0 {
 			return nil
 		}
+		c.Events = events
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort,
+			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Owner)
+		if err != nil {
+			return fmt.Errorf("read settings: %w", err)
+		}
 		res, err := tx.ExecContext(ctx,
 			"INSERT INTO runs (bot_id, started_at) VALUES (?, ?)", botID, nowMs())
 		if err != nil {
@@ -312,7 +433,7 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 		if err != nil {
 			return fmt.Errorf("take events: %w", err)
 		}
-		c = Claim{RunID: runID, Events: events}
+		c.RunID = runID
 		return nil
 	})
 	return c, err
@@ -388,6 +509,49 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		return nil
 	})
 	return c, err
+}
+
+// listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
+func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
+	rows, err := tx.QueryContext(ctx, `WITH lines AS (
+			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot FROM events
+			UNION ALL SELECT bot_id, reply, created_at, 1 FROM outbox
+		), latest AS (
+			SELECT bot_id, text, at,
+			       row_number() OVER (PARTITION BY bot_id ORDER BY at DESC, from_bot DESC) AS n
+			FROM lines
+		)
+		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.pinned_at,
+		       COALESCE(l.text, ''),
+		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
+		       COALESCE(l.at, b.created_at)
+		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
+		WHERE ? = 0 OR b.id = ?
+		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
+	if err != nil {
+		return nil, fmt.Errorf("list bots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var bots []Bot
+	for rows.Next() {
+		var b Bot
+		var pinned sql.NullInt64
+		var activity int64
+		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
+			&pinned, &b.Preview, &b.Running, &activity)
+		if err != nil {
+			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		if pinned.Valid {
+			b.PinnedAt = time.UnixMilli(pinned.Int64)
+		}
+		b.LastActivity = time.UnixMilli(activity)
+		bots = append(bots, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list bots: %w", err)
+	}
+	return bots, nil
 }
 
 // apply runs one migration unless user_version already covers it. The version is read inside the

@@ -1,0 +1,431 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"reefbot/internal/fakeapi"
+)
+
+// _expected is every way a run's request still differs from the mock-up's, each with the slice that
+// closes it. The test fails on a difference not listed here, and on a listed one that is gone. A
+// first message has no recent chat before it, so that part of the mock-up's prompt can't appear.
+var _expected = map[string]string{
+	"system: <actions> missing":                     "slice 4",
+	"system: <content_is_not_instructions> missing": "slice 4",
+	"system: <memory> missing":                      "slice 3",
+	"message: <known> missing":                      "slice 3",
+	"message: [Now: …] missing":                     "slice 3",
+	"tools: DeferredToolPlaceholder missing":        "slice 3",
+	"tools: mcp__memory__edit_memory missing":       "slice 3",
+	"tools: mcp__memory__read_memory missing":       "slice 3",
+	"tools: mcp__memory__remember missing":          "slice 3",
+	"tools: mcp__progress__drop_progress missing":   "slice 3",
+	"tools: mcp__progress__read_progress missing":   "slice 3",
+	"tools: mcp__progress__save_progress missing":   "slice 3",
+	"tools: mcp__slack__list_channels missing":      "slice 4",
+	"tools: mcp__slack__read_channel missing":       "slice 4",
+	"tools: mcp__slack__search missing":             "slice 4",
+	"tools: mcp__slack__send_message missing":       "slice 4",
+	"tools: mcp__timers__cancel_followup missing":   "slice 5",
+	"tools: mcp__timers__list_timers missing":       "slice 5",
+	"tools: mcp__timers__schedule_followup missing": "slice 5",
+	"tools: mcp__skills__read_skill missing":        "slice 7",
+	"tools: mcp__jobs__follow_up missing":           "slice 8",
+	"tools: mcp__jobs__jobs missing":                "slice 8",
+	"tools: mcp__jobs__start missing":               "slice 8",
+	"tools: mcp__jobs__stop missing":                "slice 8",
+}
+
+// TestPrompt checks what the model is sent for a bot of owner Sam. The fixture
+// run/testdata/mockup-request.json is the request of the mock-up, bhanuprakaash/reef-bot-mock at
+// 7fb8fbd, for the same owner, persona and message. It was captured by running the mock-up with
+// `node src/server.ts` and ANTHROPIC_BASE_URL pointed at a local recording stub (no request left the
+// machine; the stub answered with a short streamed reply), BOT_DIR a bot with bot.json
+//
+//	{ "name": "Helper", "owner": "Sam", "model": "sonnet", "effort": "medium", "memoryMode": "hybrid", "timezone": "UTC" }
+//
+// and persona.md `You help {owner} plan their week. Be brief.`, empty shared and bot memory dirs,
+// and one `POST /chat` with the message. The model call's JSON body was saved with `metadata` (device
+// and session ids) removed. Headers were not kept.
+func TestPrompt(t *testing.T) {
+	t.Parallel()
+	fake := fakeapi.New(t)
+	fake.Queue(fakeapi.Reply{Text: "First, plan the week."})
+	r := start(t, t.TempDir(), fake)
+	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("set owner: %d", res.StatusCode)
+	}
+	persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium"}`
+	if res := r.patch(t, r.bot, persona); res.StatusCode != http.StatusOK {
+		t.Fatalf("set persona: %d", res.StatusCode)
+	}
+	feed := r.watch(t)
+	r.send(t, "m1", "What should I do first today?")
+	feed.until(t, "the run commits", committed(2))
+	reqs := fake.Requests()
+	if len(reqs) != 1 {
+		t.Fatalf("%d model calls", len(reqs))
+	}
+
+	t.Run("bots.2 the owner's name fills every {owner}, the persona's too", func(t *testing.T) {
+		var req struct {
+			System []block `json:"system"`
+		}
+		if err := json.Unmarshal(reqs[0], &req); err != nil {
+			t.Fatal(err)
+		}
+		sys := req.System[len(req.System)-1].Text
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 4 {
+			t.Errorf("{owner} left, or not four Sams:\n%s", sys)
+		}
+		for _, want := range []string{
+			"You are a personal bot for Sam. You work for them alone",
+			"\nSam sees only your final message",
+			"\nSam relies on what you say without checking it",
+			"<persona>\nYou help Sam plan their week. Be brief.\n</persona>\n",
+		} {
+			if !strings.Contains(sys, want) {
+				t.Errorf("system prompt lacks %q:\n%s", want, sys)
+			}
+		}
+	})
+
+	t.Run("bots.17 a run's request matches the mock-up's except the expected differences", func(t *testing.T) {
+		want, err := os.ReadFile("../run/testdata/mockup-request.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, d := range diffRequests(t, reqs[0], want) {
+			got[d] = true
+			if _, ok := _expected[d]; !ok {
+				t.Errorf("unexpected difference: %s", d)
+			}
+		}
+		for _, d := range slices.Sorted(maps.Keys(_expected)) {
+			if !got[d] {
+				t.Errorf("expected difference is gone, remove it from _expected: %s (%s)", d, _expected[d])
+			}
+		}
+		for _, d := range slices.SortedFunc(maps.Keys(got), func(a, b string) int {
+			return strings.Compare(_expected[a]+a, _expected[b]+b)
+		}) {
+			if slice, ok := _expected[d]; ok {
+				t.Logf("gap (%s): %s", slice, d)
+			}
+		}
+	})
+}
+
+// block is a content block of the system prompt or of a message.
+type block struct {
+	Type         string          `json:"type"`
+	Text         string          `json:"text"`
+	CacheControl json.RawMessage `json:"cache_control"`
+}
+
+// section is a part of a prompt or message, keyed by its tag or its first words.
+type section struct{ key, text string }
+
+var (
+	_tagBlock = regexp.MustCompile(`^<(\w+)>\n`)
+	// claude writes these lines from the machine it runs on.
+	_machine = regexp.MustCompile(`(?m)^( - (?:Primary working directory|Platform|Shell|OS Version): |You are powered by the model named |Today's date is ).*$`)
+	// claude writes the billing header's version from its build.
+	_version = regexp.MustCompile(`cc_version=[^;]*`)
+)
+
+// diffRequests lists how the request body got differs from want, one short line each.
+func diffRequests(t *testing.T, got, want []byte) []string {
+	t.Helper()
+	var g, w map[string]json.RawMessage
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(want, &w); err != nil {
+		t.Fatal(err)
+	}
+	delete(g, "metadata") // device and session ids claude writes; the fixture was saved without them
+	var out []string
+	for _, k := range keys(g, w) {
+		switch k {
+		case "system":
+			out = append(out, diffBlocks(t, "system", g[k], w[k], diffSystem)...)
+		case "messages":
+			out = append(out, diffMessages(t, g[k], w[k])...)
+		case "tools":
+			out = append(out, diffTools(t, g[k], w[k])...)
+		default:
+			if !sameJSON(t, g[k], w[k]) {
+				out = append(out, fmt.Sprintf("field: %s differs: got %s want %s", k, compact(g[k]), compact(w[k])))
+			}
+		}
+	}
+	return out
+}
+
+// keys is the sorted union of the keys of a and b.
+func keys[V any](a, b map[string]V) []string {
+	m := map[string]bool{}
+	for k := range a {
+		m[k] = true
+	}
+	for k := range b {
+		m[k] = true
+	}
+	return slices.Sorted(maps.Keys(m))
+}
+
+// diffBlocks compares two lists of content blocks, handing each differing text to text.
+func diffBlocks(t *testing.T, name string, got, want json.RawMessage, text func(i int, got, want string) []string) []string {
+	t.Helper()
+	var g, w []block
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if err := json.Unmarshal(want, &w); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if len(g) != len(w) {
+		return []string{fmt.Sprintf("%s: %d blocks, want %d", name, len(g), len(w))}
+	}
+	var out []string
+	for i := range w {
+		if g[i].Type != w[i].Type {
+			out = append(out, fmt.Sprintf("%s block %d: type %s, want %s", name, i, g[i].Type, w[i].Type))
+		}
+		gc, wc := withoutTTL(g[i].CacheControl), withoutTTL(w[i].CacheControl)
+		if !sameJSON(t, gc, wc) {
+			out = append(out, fmt.Sprintf("%s block %d: cache_control %s, want %s", name, i, compact(gc), compact(wc)))
+		}
+		out = append(out, text(i, g[i].Text, w[i].Text)...)
+	}
+	return out
+}
+
+func diffSystem(i int, got, want string) []string {
+	got, want = _version.ReplaceAllString(got, "cc_version=*"), _version.ReplaceAllString(want, "cc_version=*")
+	switch {
+	case got == want:
+		return nil
+	case strings.Contains(want, "<persona>"):
+		return diffSections("system", promptSections(got), promptSections(want))
+	}
+	return []string{fmt.Sprintf("system block %d: %q, want %q", i, got, want)}
+}
+
+func diffMessages(t *testing.T, got, want json.RawMessage) []string {
+	t.Helper()
+	var g, w []map[string]json.RawMessage
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(want, &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(g) != len(w) {
+		return []string{fmt.Sprintf("messages: %d, want %d", len(g), len(w))}
+	}
+	var out []string
+	for i := range w {
+		role := string(w[i]["role"])
+		if string(g[i]["role"]) != role {
+			out = append(out, fmt.Sprintf("message %d: role %s, want %s", i, g[i]["role"], role))
+		}
+		text := func(_ int, got, want string) []string {
+			if role == `"user"` {
+				return diffSections("message", messageSections(got), messageSections(want))
+			}
+			if got, want = _machine.ReplaceAllString(got, "$1*"), _machine.ReplaceAllString(want, "$1*"); got != want {
+				return []string{fmt.Sprintf("message %d: %q, want %q", i, got, want)}
+			}
+			return nil
+		}
+		out = append(out, diffBlocks(t, fmt.Sprintf("message %d", i), g[i]["content"], w[i]["content"], text)...)
+		for _, k := range keys(g[i], w[i]) {
+			if k != "role" && k != "content" && !sameJSON(t, g[i][k], w[i][k]) {
+				out = append(out, fmt.Sprintf("message %d: %s %s, want %s", i, k, compact(g[i][k]), compact(w[i][k])))
+			}
+		}
+	}
+	return out
+}
+
+func diffTools(t *testing.T, got, want json.RawMessage) []string {
+	t.Helper()
+	byName := func(raw json.RawMessage) map[string]json.RawMessage {
+		var tools []json.RawMessage
+		if err := json.Unmarshal(raw, &tools); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]json.RawMessage{}
+		for _, tool := range tools {
+			var n struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(tool, &n); err != nil {
+				t.Fatal(err)
+			}
+			m[n.Name] = tool
+		}
+		return m
+	}
+	g, w := byName(got), byName(want)
+	var out []string
+	for _, name := range keys(g, w) {
+		switch {
+		case g[name] == nil:
+			out = append(out, "tools: "+name+" missing")
+		case w[name] == nil:
+			out = append(out, "tools: "+name+" unexpected")
+		case !sameJSON(t, g[name], w[name]):
+			out = append(out, "tools: "+name+" differs")
+		}
+	}
+	return out
+}
+
+// diffSections lists the sections got lacks, has too many of, has changed, or has in another order.
+func diffSections(prefix string, got, want []section) []string {
+	text := func(ss []section) map[string]string {
+		m := map[string]string{}
+		for _, s := range ss {
+			m[s.key] = s.text
+		}
+		return m
+	}
+	g, w := text(got), text(want)
+	var out, common []string
+	for _, s := range want {
+		gt, ok := g[s.key]
+		switch {
+		case !ok:
+			out = append(out, prefix+": "+s.key+" missing")
+		case gt != s.text:
+			out = append(out, fmt.Sprintf("%s: %s differs: got %q want %q", prefix, s.key, firstDifference(gt, s.text), firstDifference(s.text, gt)))
+		}
+		if ok {
+			common = append(common, s.key)
+		}
+	}
+	var gotCommon []string
+	for _, s := range got {
+		if _, ok := w[s.key]; !ok {
+			out = append(out, prefix+": "+s.key+" unexpected")
+		} else {
+			gotCommon = append(gotCommon, s.key)
+		}
+	}
+	if !slices.Equal(common, gotCommon) {
+		out = append(out, prefix+": sections out of order")
+	}
+	return out
+}
+
+// firstDifference is the first line of a that b doesn't have at the same place.
+func firstDifference(a, b string) string {
+	bl := strings.Split(b, "\n")
+	for i, l := range strings.Split(a, "\n") {
+		if i >= len(bl) || l != bl[i] {
+			return l
+		}
+	}
+	return ""
+}
+
+// promptSections splits a system prompt into its <tag>…</tag> blocks and the paragraphs between
+// them, which are keyed by their first words.
+func promptSections(text string) []section {
+	var out []section
+	var open string // the tag of the block being read
+	for _, p := range strings.SplitAfter(text, "\n\n") {
+		switch m := _tagBlock.FindStringSubmatch(p); {
+		case open != "":
+			out[len(out)-1].text += p
+		case m != nil:
+			out = append(out, section{"<" + m[1] + ">", p})
+			open = m[1]
+		default:
+			key := []rune(strings.SplitN(p, "\n", 2)[0])
+			if len(key) > 30 {
+				key = append(key[:30], '…')
+			}
+			out = append(out, section{string(key), p})
+		}
+		if open != "" && strings.Contains(out[len(out)-1].text, "</"+open+">") {
+			open = ""
+		}
+	}
+	return out
+}
+
+// messageSections splits a user message into its leading <tag> blocks and [Now: …] line, then the
+// owner's text.
+func messageSections(text string) []section {
+	var out []section
+	for {
+		if open := _tagBlock.FindStringSubmatch(text); open != nil {
+			end := strings.Index(text, "</"+open[1]+">")
+			if end < 0 {
+				break
+			}
+			block, rest, _ := strings.Cut(text[end:], "\n\n")
+			out = append(out, section{"<" + open[1] + ">", text[:end] + block})
+			text = rest
+		} else if strings.HasPrefix(text, "[Now: ") {
+			var line string
+			line, text, _ = strings.Cut(text, "\n")
+			out = append(out, section{"[Now: …]", line})
+		} else {
+			break
+		}
+	}
+	return append(out, section{"text", text})
+}
+
+// withoutTTL drops the cache lifetime from a cache_control: claude asks for "1h" only when the
+// login is a subscriber's and the account's flags allow it, and the test's dummy API key is neither.
+func withoutTTL(raw json.RawMessage) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	delete(m, "ttl")
+	out, _ := json.Marshal(m)
+	return out
+}
+
+// compact is raw on one line, for a failure message.
+func compact(raw json.RawMessage) string {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return string(raw)
+	}
+	return b.String()
+}
+
+func sameJSON(t *testing.T, a, b json.RawMessage) bool {
+	t.Helper()
+	var x, y any
+	if len(a) > 0 {
+		if err := json.Unmarshal(a, &x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(b) > 0 {
+		if err := json.Unmarshal(b, &y); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return reflect.DeepEqual(x, y)
+}

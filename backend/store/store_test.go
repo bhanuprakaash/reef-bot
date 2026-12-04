@@ -95,8 +95,8 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 1 {
-			t.Errorf("user_version = %d, want 1", got)
+		if got := userVersion(t, s); got != 2 {
+			t.Errorf("user_version = %d, want 2", got)
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +109,17 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(1)
-		files["migrations/002_bad.sql"] = &fstest.MapFile{
+		files := migrations(2)
+		files["migrations/003_bad.sql"] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "002_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 002_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), "003_bad.sql") {
+			t.Fatalf("migrate error = %v, want one naming 003_bad.sql", err)
 		}
-		if got := userVersion(t, s); got != 1 {
-			t.Errorf("user_version = %d, want 1", got)
+		if got := userVersion(t, s); got != 2 {
+			t.Errorf("user_version = %d, want 2", got)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -158,13 +158,15 @@ func TestHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range bots {
-			bots[i].ID = 0
+			bots[i].ID, bots[i].LastActivity = 0, time.Time{}
 		}
 		want := []Bot{{
 			Name:    "Reef",
 			Persona: "You help the owner with whatever they ask, plainly and briefly.",
 			Model:   "sonnet",
 			Effort:  "medium",
+			Look:    "jellyfish",
+			Colour:  "orange",
 		}}
 		if !slices.Equal(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)

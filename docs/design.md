@@ -69,7 +69,14 @@ users other than the owner.
   - Recovery at start-up ends each open run as `interrupted` and puts its events back to pending,
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
-    `persona.md`, which made routines exist twice.
+    `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
+    `look` and `colour` (atoll's creature names; the web owns their lists) and `pinned_at` (pin
+    order is pin time). The owner's name is the one `settings` row, `owner_name`.
+  - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
+    gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
+    delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
+    Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
+    nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
     card changes in the same transaction as events and outbox.
   - Driver `modernc.org/sqlite`: pure Go, so no cgo in the Tauri sidecar build.
@@ -93,11 +100,31 @@ users other than the owner.
   its first snapshot and keeps streaming; a stopped or failed run's partial reply is never stored.
   Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
   needed a slow-client policy and a client state machine that matched the server's.
+- **The sidebar is live through one stream, `GET /api/bots/stream`:** event `bots`, the whole bot
+  list (preview, running, last activity), sent first and after any change in any bot: a message
+  stored, a run starting or ending, a bot created, changed or deleted; not on reply text, which the
+  list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
+  Why: the owner talks to several bots at once; a stream is instant and sends nothing when idle.
+  Replaces atoll's 2 s poll, and the feed being per bot only.
+- **The server decides the sidebar's order** (the store's `Bots` query): pinned bots in pin order,
+  then the rest by last activity, newest first. The browser only filters by name. Why: one place for
+  the rule, so every stream client agrees. Replaces slice 1's fixed id order.
+- **Bots are live in the worker:** a map under a mutex. Creating a bot starts its goroutine at once;
+  deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
+  effort, and the owner's name, in the transaction that claims it, so a change applies from the
+  next run and a run never mixes old and new settings. Replaces a bot list fixed at start-up.
+- **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
+  `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
   #eng"), after three soft dots in the bot's colour. Live only. Until a bot has tools, only the
   dots show.
-- **Until a bot has tools, its system prompt is its persona only.** The core prompt arrives with
-  the first tools: its tool and memory sections would point at tools a run doesn't have yet.
+- **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
+  role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
+  (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
+  the persona's too. `<memory>`, `<known>`, `[Now: …]` and recent chat join with sessions and
+  memory; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
+  hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
+  others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them.
 
 ## Connections
@@ -125,6 +152,8 @@ users other than the owner.
   database, recovers (running events back to pending, jobs to `interrupted`, answered cards to "may
   have been sent"), binds port 0, prints `{"ready":true,"port":N}`. Tauri opens
   `http://127.0.0.1:N/?token=…`; Go swaps the token for an HttpOnly cookie (SSE can't send headers).
+  Any request but GET and HEAD whose `Origin` isn't reefd's own gets 403. Replaces checking POST
+  only, now that PATCH, PUT and DELETE exist.
 - **Engines run in their own process group, and kill that group when stdin closes.** Why, tested:
   killing only the engine left `claude` running and spending tokens. Replaces aborting `query()` on
   stdin EOF, which took about 2 s: after a reefd crash, long enough for the restarted reefd to start
@@ -149,6 +178,9 @@ users other than the owner.
   then read EOF and kill their groups.
 - **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
   when Tauri's pipe closes.
+- **reefd serves `index.html` for any path that is no file** (the app routes with the browser
+  history, so a reload on `/bots/3` must open the app). `/api` and the token swap are unchanged.
+  Replaces plain file serving, which answered a reload of `/bots/3` with 404.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
 - **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
@@ -160,8 +192,30 @@ users other than the owner.
 
 Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat app's shape.
 
-- **Sidebar:** pinned bots as large creature tiles, other bots as rows with a preview; search and New
-  bot on top; the owner and Settings at the bottom.
+- **Atoll's UI files are copied as they are** (`creature`, `creature-shape`, `settings-ui`,
+  `text-field`, `button`, `segmented`, `field`, `switch`, tokens and Geist in `index.css`), changed
+  only where Reef differs (numeric bot ids, `still`, no naming hints). Why: they are designed and
+  tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
+
+- **Sidebar:** pinned bots as large creature tiles (two a row), other bots as rows with a preview;
+  search and New bot on top; the owner and Settings at the bottom. It lists the bots as the stream
+  sends them: the server decides the order, the browser only filters by name. A running bot shows
+  as a working creature and three dots.
+- **Only the open bot's creature animates:** `Creature` takes `still`, which draws it with no bob,
+  sway, blink or work motion (atoll's small creature moves through CSS); tiles and rows pass it, the
+  header island and the drawer don't. Why: a list of moving creatures is busy and costs frames; the
+  open bot is where the owner looks.
+- **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
+  props; the owner's name comes through TanStack Query. The open bot is the URL (`/bots/:id`; `/`
+  redirects to the first bot, and a `/bots/:id` the list doesn't have goes to `/`). With no bots the
+  page is a calm empty state with a New bot button. The drawer's open state is not in the URL.
+- **New bot** opens a modal (a native `<dialog>`: Escape, focus and the backdrop come with it) in
+  atoll's form shape: name, the creature carousel (arrows, look dots, colour dots; a random look and
+  colour to start), model and effort as grouped rows. Create opens the bot's chat once the list
+  stream has the new bot: opening it on the POST's answer would find the bot missing from a list
+  that is a moment behind, and the unknown-id rule would send the owner away. A blank name is
+  refused by the form and, failing that, by the server; a server error shows in the modal. The
+  carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
 - **Chat:** bubbles on both sides; routine posts labelled; outcomes of cards as quiet lines; the status
   line; Send or Stop. A header island shows only the bot's creature and name.
 - **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
@@ -170,10 +224,22 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   arrows and small colour dots on top; tabs Profile (name, persona, model, effort, time zone, which
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
   (files, skills). Fields are grouped rows, not bare inputs.
+  - **So far** Profile has name, persona, model, effort, creature and colour, pin and delete; Work
+    and Memory say "Coming soon". The persona is typed here: the New bot modal leaves it empty.
+  - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
+    save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
+    what was typed until the list stream catches up to it, so an update of the list never overwrites
+    typing. The switch and choices follow the stream, not the click, so they lag by a round trip. A
+    text field sends one save at a time, each after the last settles: a blur right after the timer
+    would otherwise put two `PATCH`es in flight that can land in the wrong order.
+  - **Delete** asks inside its own row (Cancel, Delete), then goes to `/`.
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
-- **First run:** check `claude` is installed and signed in, create `~/.reef`, offer the import,
-  connect Slack, make a first bot from a catch-up template.
+- **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
+  offer the import, connect Slack, make a first bot from a catch-up template. Only the name step
+  exists so far; the layout shows it, with no sidebar, while `GET /api/owner` gives an empty name,
+  and the step dots count the steps that exist. The name is typed, never read from macOS.
+  It can't be edited until Settings; the sidebar's bottom only shows it.
 
 ## Verification
 
@@ -195,6 +261,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
     browser has seen what it checks, not after a fixed sleep.
+- **The prompt diff proves the prompt is the mock-up's:** `backend/run/testdata/mockup-request.json`
+  is the mock-up's model request for one owner, persona and message, captured once against a local
+  recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
+  fails on any difference not on its expected list; each expected gap names the slice that closes
+  it, and a gap that closes must leave the list. Only what `claude` writes from the machine, its
+  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored.
+  `go test -v -run TestPrompt ./e2e` prints the gaps.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
@@ -256,4 +329,4 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
-- **Database backup before each migration**, last 3 kept.
+- **Database backup before each migration**, last 3 kept. A fresh home has nothing to back up.

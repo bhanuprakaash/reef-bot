@@ -38,3 +38,23 @@ its reason. Model judgement lives with the evals, not here.
 
 - `chat.20` A run cut off by a `reefd` crash runs again on the next start, giving one reply, not two.
 - `chat.21` A message cut off by a crash for the third time fails without a model call.
+
+## Bots
+
+- `bots.1` A home with no owner name opens on the first-run name step; saving it opens the app; later starts skip it.
+- `bots.2` The owner's name fills `{owner}` in every bot's prompt.
+- `bots.3` New bot opens a modal with a random creature and colour, model `sonnet`, effort `medium`.
+- `bots.4` Create with a name makes the bot and opens its chat, and the bot answers a message with no restart; with no name it is refused and makes nothing.
+- `bots.5` A model or effort not in the list is a 400 and changes nothing.
+- `bots.6` A Profile change saves with no Save button and survives a reload and a restart.
+- `bots.7` The next run uses the bot's current persona, model and effort.
+- `bots.8` Pin moves a bot to the tiles, in pin order; unpin moves it back to the rows.
+- `bots.9` Rows are ordered newest activity first.
+- `bots.10` Search filters the sidebar by bot name.
+- `bots.11` Delete asks to confirm; after it, the bot and its messages are gone, also after a restart.
+- `bots.12` Deleting a bot with a working run stops the run first; no engine or `claude` from it is left.
+- `bots.13` A reply to a bot that is not open updates its sidebar line and running state with no reload.
+- `bots.14` Two bots can run at the same time.
+- `bots.15` Clicking the header island opens and closes the drawer.
+- `bots.16` The drawer's Work and Memory tabs show "Coming soon".
+- `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.

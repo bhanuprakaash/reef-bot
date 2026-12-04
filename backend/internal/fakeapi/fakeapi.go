@@ -6,6 +6,7 @@
 //	cmd.Env = append(cmd.Env, api.Env()...) // point reefd (and so claude) at it
 //	…
 //	api.Prompts()                           // []string{"hello"}: what each model call was asked
+//	api.Requests()                          // the body of each model call
 //
 // Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the next queued
 // reply. Every request is recorded. Any other request (Env also proxies claude's off-host calls
@@ -103,19 +104,27 @@ func (s *Server) Queue(r ...Reply) {
 	s.queue = append(s.queue, r...)
 }
 
-// Prompts returns the prompt of each model call so far, in order: the text of its last user message.
-func (s *Server) Prompts() []string {
+// Requests returns the body of each model call so far, in order.
+func (s *Server) Requests() []json.RawMessage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var prompts []string
+	var bodies []json.RawMessage
 	for _, r := range s.log {
-		if !isModelCall(r.method, r.path) {
-			continue
+		if isModelCall(r.method, r.path) {
+			bodies = append(bodies, r.body)
 		}
+	}
+	return bodies
+}
+
+// Prompts returns the prompt of each model call so far, in order: the text of its last user message.
+func (s *Server) Prompts() []string {
+	var prompts []string
+	for _, body := range s.Requests() {
 		var req struct {
 			Messages []message `json:"messages"`
 		}
-		if err := json.Unmarshal(r.body, &req); err != nil {
+		if err := json.Unmarshal(body, &req); err != nil {
 			s.t.Errorf("fakeapi: decode request body: %v", err)
 			continue
 		}

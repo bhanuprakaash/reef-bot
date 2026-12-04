@@ -7,6 +7,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Bot:** one job, one persona, one chat that never ends.
 - **Core prompt:** Reef's instructions, the same for every bot.
 - **Persona:** the owner's words for a bot: its job and voice, nothing else.
+- **Creature:** how a bot looks: a sea animal (its `look`) in one of nine colours (its `colour`).
+  Only the open bot's creature moves.
 - **Memory:** what a bot keeps between runs, as files the owner can read and edit. `me.md` and
   `people.md` are shared by every bot; the rest is the bot's own.
 - **Skill:** the owner's own way of doing a task, which a bot reads before doing it.

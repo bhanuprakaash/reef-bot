@@ -7,14 +7,24 @@ Package api is the HTTP and SSE contract between reefd and the web app. web/src/
 generated from it.
 
 	GET  /?token=…                 swaps the launch token for the session cookie, 302 to /
-	GET  /api/bots                 []Bot
+	GET  /api/bots                 []Bot: pinned bots first in pin order, then the rest by latest
+	                               activity, newest first
+	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
+	                               effort not in the lists
+	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above; 404 for no such bot
+	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
+	GET  /api/owner                Owner, with an empty name until it is set
+	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
+	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
+	                               a message stored, a run starting or ending, a bot created,
+	                               updated or deleted; ": ping" every 15 s
 	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change and
 	                               `text` while a reply streams; ": ping" every 15 s
 
-A snapshot is the whole chat state, so a client replaces its state on each one; reconnecting is
-just a new snapshot.
+A snapshot is the whole chat state and a `bots` event is the whole list, so a client replaces its
+state on each one; reconnecting is just a new first event.
 */
 
 /**
@@ -25,6 +35,10 @@ export const EventSnapshot = "snapshot";
  * SSE event names.
  */
 export const EventText = "text";
+/**
+ * SSE event names.
+ */
+export const EventBots = "bots";
 /**
  * Message statuses. Only the owner's messages have one.
  */
@@ -54,6 +68,45 @@ export const FromBot = "bot";
  */
 export interface Bot {
   id: number /* int64 */;
+  name: string;
+  persona: string;
+  model: string; // sonnet, opus or haiku
+  effort: string; // low, medium or high
+  look: string;
+  colour: string;
+  pinnedAt?: number /* int64 */; // unix ms, null when not pinned
+  preview: string; // the text of the latest chat line, "" when none
+  running: boolean;
+  lastActivity: number /* int64 */; // unix ms of the latest chat line, else of creation
+}
+/**
+ * CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
+ */
+export interface CreateBot {
+  name: string;
+  persona: string;
+  model: string;
+  effort: string;
+  look: string;
+  colour: string;
+}
+/**
+ * UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
+ * unpins it.
+ */
+export interface UpdateBot {
+  name?: string;
+  persona?: string;
+  model?: string;
+  effort?: string;
+  look?: string;
+  colour?: string;
+  pinned?: boolean;
+}
+/**
+ * Owner is the owner's name.
+ */
+export interface Owner {
   name: string;
 }
 /**
