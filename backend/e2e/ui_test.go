@@ -37,6 +37,13 @@ func TestUI(t *testing.T) {
 			return append([]fakeapi.Reply{{Tool: &send}, {Text: "Card's up."}}, more...)
 		}
 	}
+	// A routine flow's model script: the run tells the owner one thing through notify_owner, then
+	// its final text is held until the flow lets it go on.
+	brief := func(release chan struct{}) []fakeapi.Reply {
+		notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
+			Input: `{"text":"Sam is waiting on the on-call swap.","items":[]}`}
+		return []fakeapi.Reply{{Tool: &notify}, {Text: "Done.", Pause: release}}
+	}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -60,6 +67,10 @@ func TestUI(t *testing.T) {
 		},
 		"slack.8": func(*testing.T, *fakeslack.Server) {},
 		"slack.9": func(*testing.T, *fakeslack.Server) {},
+		// Routines read Slack, so a flow that runs one has it connected.
+		"timers.28": func(*testing.T, *fakeslack.Server) {},
+		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
+		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "slack.9": true}
@@ -113,6 +124,18 @@ func TestUI(t *testing.T) {
 		{"cards.11", proposal()},
 		{"slack.8", nil},
 		{"slack.9", nil},
+		{"timers.19", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
+				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+		}},
+		{"timers.25", nil},
+		{"timers.26", nil},
+		{"timers.27", nil},
+		{"timers.28", brief},
+		{"timers.29", nil},
+		{"briefs.4", brief},
+		{"briefs.6", brief},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
