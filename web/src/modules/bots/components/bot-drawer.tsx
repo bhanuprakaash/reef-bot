@@ -5,6 +5,8 @@ import type { Bot, UpdateBot } from "@/api.gen";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
 import { Field } from "@/components/field";
 import { outlineButton, solidButton } from "@/components/settings-ui";
+import { SlackStatus } from "@/components/slack-status";
+import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
@@ -31,6 +33,7 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const persona = useDraft(bot.persona, (text) => update.mutateAsync({ persona: text }));
   const error = update.error ?? remove.error;
   const pinned = bot.pinnedAt != null;
+  const slack = bot.connections.includes("slack");
 
   return (
     <aside
@@ -131,6 +134,28 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
                     <option key={zone}>{zone}</option>
                   ))}
                 </select>
+              )}
+            </Field>
+            <Field label="Connections">
+              {(id) => (
+                <div className="flex flex-col gap-1.5 rounded-[14px] border border-tile bg-box px-3.5 py-3">
+                  <div className="flex items-center justify-between text-[15px]">
+                    Slack
+                    <Switch
+                      id={id}
+                      aria-label="Slack"
+                      checked={slack}
+                      onChange={(on) =>
+                        update.mutate({
+                          connections: on
+                            ? [...bot.connections, "slack"]
+                            : bot.connections.filter((c) => c !== "slack"),
+                        })
+                      }
+                    />
+                  </div>
+                  <SlackStatus className="text-[12.5px] text-muted" />
+                </div>
               )}
             </Field>
             {confirming ? (

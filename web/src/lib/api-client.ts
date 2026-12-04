@@ -1,6 +1,9 @@
 import type {
+  AnswerCard,
   Error as ApiError,
   Bot,
+  Card,
+  Connection,
   CreateBot,
   Owner,
   SendRequest,
@@ -25,8 +28,16 @@ export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();
 }
 
-export async function setOwner(req: Owner): Promise<void> {
-  await request("PUT", "/api/owner", req);
+export async function firstRun(req: Owner): Promise<Bot> {
+  return (await request("POST", "/api/first-run", req)).json();
+}
+
+export async function getConnections(): Promise<Connection[]> {
+  return (await request("GET", "/api/connections")).json();
+}
+
+export async function refreshConnections(): Promise<Connection[]> {
+  return (await request("POST", "/api/connections/refresh")).json();
 }
 
 export async function createBot(req: CreateBot): Promise<Bot> {
@@ -47,6 +58,10 @@ export async function sendMessage(botId: number, req: SendRequest): Promise<void
 
 export async function stopRun(botId: number, req: StopRequest): Promise<void> {
   await request("POST", `/api/bots/${botId}/stop`, req);
+}
+
+export async function answerCard(botId: number, cardId: number, req: AnswerCard): Promise<Card> {
+  return (await request("POST", `/api/bots/${botId}/cards/${cardId}`, req)).json();
 }
 
 export const streamUrl = (botId: number): string => `/api/bots/${botId}/stream`;
