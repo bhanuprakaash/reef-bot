@@ -16,6 +16,13 @@ generated from it.
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
 	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
+	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
+	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
+	                               409 Error once the name is set
+	GET  /api/connections          []Connection, probed on the first call, then as last probed
+	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
+	                               pending comes back unchanged and nothing is done; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
 	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
@@ -76,6 +83,10 @@ export interface Bot {
   preview: string; // the text of the latest chat line, "" when none
   running: boolean;
   lastActivity: number /* int64 */; // unix ms of the latest chat line, else of creation
+  /**
+   * Connections are the connections the bot may use: "slack". A new bot has none.
+   */
+  connections: string[];
 }
 /**
  * CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
@@ -101,6 +112,10 @@ export interface UpdateBot {
   colour?: string;
   timezone?: string;
   pinned?: boolean;
+  /**
+   * Connections replaces the bot's connections; each must be one Reef knows ("slack").
+   */
+  connections?: string[];
 }
 /**
  * Owner is the owner's name.
@@ -155,14 +170,137 @@ export interface Notice {
   at: number /* int64 */; // unix ms
 }
 /**
- * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices after them,
- * and the run in progress.
+ * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
+ * after them, and the run in progress.
  */
 export interface Snapshot {
   messages: Message[];
   notices: Notice[];
+  cards: Card[];
   running?: Running;
 }
+/**
+ * Card kinds.
+ */
+export const CardSend = "send"; // a Slack message: Send or Discard
+/**
+ * Card kinds.
+ */
+export const CardMemory = "memory"; // a me.md change: Approve or Discard
+/**
+ * Card kinds.
+ */
+export const CardPersona = "persona"; // a new persona after setup: Set or Discard
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardPending = "pending";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardAnswered = "answered";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardDone = "done";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardFailed = "failed";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardStale = "stale";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardDiscarded = "discarded";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardReplaced = "replaced";
+/**
+ * Card states. A card is pending until the owner answers it; answered while its action runs; then
+ * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
+ * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
+ * have been sent ("May have been sent — check Slack") and is never acted on again.
+ */
+export const CardUnsure = "unsure";
+/**
+ * Card is an action waiting for, or done by, the owner's click. It shows after the owner message
+ * its run answered, like a notice.
+ */
+export interface Card {
+  id: number /* int64 */;
+  after: string; // the ID of that message
+  kind: string;
+  channel?: string; // send: the channel or user id, as the bot gave it
+  replyTo?: string; // send: the thread's ts, when a reply
+  file?: string; // memory: "me.md"
+  old?: string; // memory: the text an edit replaces; "" adds a line
+  text: string; // as the bot proposed it
+  final?: string; // what was sent or applied, when the owner edited it
+  state: string;
+  result?: string; // why it failed or went stale, or what Slack answered
+  at: number /* int64 */; // unix ms when it was proposed
+}
+/**
+ * AnswerCard is the owner's click. Accept sends, applies or sets the card (Text, when set, is the
+ * owner's edit and is what goes out); otherwise the card is discarded.
+ */
+export interface AnswerCard {
+  accept: boolean;
+  text?: string;
+}
+/**
+ * Connection is one of the owner's connections as Reef sees it. Slack is borrowed: Claude Code's
+ * own Slack connector.
+ */
+export interface Connection {
+  name: string; // "slack"
+  /**
+   * Status is "connected"; "needs-auth" (sign in again in Claude Code, /mcp); "failed"; or
+   * "missing", when Claude Code has no such connector.
+   */
+  status: string;
+}
+/**
+ * Connection statuses.
+ */
+export const ConnectionConnected = "connected";
+/**
+ * Connection statuses.
+ */
+export const ConnectionNeedsAuth = "needs-auth";
+/**
+ * Connection statuses.
+ */
+export const ConnectionFailed = "failed";
+/**
+ * Connection statuses.
+ */
+export const ConnectionMissing = "missing";
 /**
  * Running is the run in progress. Its reply shows only once committed, as a Message.
  * The web shows three soft dots in the bot's colour, then Status when set.
