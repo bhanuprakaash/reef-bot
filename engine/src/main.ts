@@ -98,7 +98,8 @@ function options(p: RunParams): Options {
         toolUseID,
       } satisfies CanUseToolParams) as Promise<PermissionResult>,
     hooks: hooks(p.hooks ?? []),
-    mcpServers: servers(p.servers ?? []),
+    mcpServers: { ...(p.options as Options).mcpServers, ...servers(p.servers ?? []) },
+    mcpServersDelivery: "initialize",
   };
 }
 
