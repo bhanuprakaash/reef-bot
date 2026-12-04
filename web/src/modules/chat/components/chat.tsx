@@ -42,7 +42,7 @@ export function Chat({
       {cards
         .filter((c) => match(c.after))
         .map((c) => (
-          <Card key={c.id} botId={botId} botName={botName} card={c} />
+          <Card key={c.id} botId={botId} botName={botName} zone={zone} card={c} />
         ))}
     </>
   );
