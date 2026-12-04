@@ -3,6 +3,7 @@ import { NavLink } from "react-router";
 import type { Bot } from "@/api.gen";
 import { Wave } from "@/components/wave";
 import { BotCreature } from "@/modules/bots/components/bot-creature";
+import { readSeen } from "@/utils/seen";
 
 const initials = (name: string) =>
   name
@@ -35,16 +36,34 @@ function Icon({ d }: { d: string }) {
   );
 }
 
+// A brief or a failed routine run landed since the owner last had the bot's chat open.
+function Unread({ bot, className }: { bot: Bot; className: string }) {
+  return (
+    bot.lastBrief > readSeen(bot.id) && (
+      <span
+        role="img"
+        aria-label="Unread"
+        className={`size-2 flex-none rounded-full bg-accent ${className}`}
+      />
+    )
+  );
+}
+
 function Tile({ bot }: { bot: Bot }) {
   return (
     <NavLink
       to={`/bots/${bot.id}`}
       className={(state) =>
-        `flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 pt-2.5 pb-2 ${link(state)}`
+        `relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 pt-2.5 pb-2 ${link(state)}`
       }
     >
-      <BotCreature bot={bot} size={64} still />
-      <span className="w-full truncate text-center text-[13px]">{bot.name}</span>
+      {({ isActive }) => (
+        <>
+          <BotCreature bot={bot} size={64} still />
+          <span className="w-full truncate text-center text-[13px]">{bot.name}</span>
+          {!isActive && <Unread bot={bot} className="absolute top-2 right-2" />}
+        </>
+      )}
     </NavLink>
   );
 }
@@ -55,14 +74,19 @@ function Row({ bot }: { bot: Bot }) {
       to={`/bots/${bot.id}`}
       className={(state) => `flex items-center gap-3 rounded-xl p-2 ${link(state)}`}
     >
-      <BotCreature bot={bot} size={40} still />
-      <span className="min-w-0 flex-1 leading-[1.35]">
-        <span className="block truncate text-sm">{bot.name}</span>
-        <span className="flex items-center gap-1.5 text-[13px] text-muted">
-          <span className="min-w-0 truncate">{bot.preview || "No messages yet"}</span>
-          {bot.running && <Wave />}
-        </span>
-      </span>
+      {({ isActive }) => (
+        <>
+          <BotCreature bot={bot} size={40} still />
+          <span className="min-w-0 flex-1 leading-[1.35]">
+            <span className="block truncate text-sm">{bot.name}</span>
+            <span className="flex items-center gap-1.5 text-[13px] text-muted">
+              <span className="min-w-0 truncate">{bot.preview || "No messages yet"}</span>
+              {bot.running && <Wave />}
+            </span>
+          </span>
+          {!isActive && <Unread bot={bot} className="mr-1" />}
+        </>
+      )}
     </NavLink>
   );
 }

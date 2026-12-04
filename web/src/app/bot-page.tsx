@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Bot } from "@/api.gen";
 import { colourOf, colourVars } from "@/components/creature";
 import { BotDrawer } from "@/modules/bots/components/bot-drawer";
 import { BotHeader } from "@/modules/bots/components/bot-header";
 import { Chat } from "@/modules/chat/components/chat";
 import { useChat } from "@/modules/chat/hooks/use-chat";
+import { saveSeen } from "@/utils/seen";
 
 // The drawer stays open when the owner opens another bot; everything else is per bot.
 export function BotPage({ bot }: { bot: Bot }) {
@@ -24,6 +25,8 @@ function BotView({
   const chat = useChat(bot.id);
   const [tab, setTab] = useState("Profile");
   const [routine, setRoutine] = useState<number | "new">();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a brief that lands while the chat is open is seen too
+  useEffect(() => saveSeen(bot.id, Date.now()), [bot.id, bot.lastBrief]);
   return (
     <>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
