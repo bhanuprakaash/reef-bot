@@ -14,11 +14,11 @@ function Arrow({ label, d, onClick }: { label: string; d: string; onClick: () =>
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex size-9 items-center justify-center rounded-full border border-outline text-muted hover:bg-tile hover:text-ink"
+      className="flex size-8 items-center justify-center rounded-full border border-outline text-ink hover:bg-tile"
     >
       <svg
-        width="16"
-        height="16"
+        width="14"
+        height="14"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -34,11 +34,13 @@ function Arrow({ label, d, onClick }: { label: string; d: string; onClick: () =>
 }
 
 export function CreatureCarousel({
+  name,
   value,
   onChange,
   colour,
   onColour,
 }: {
+  name: string;
   value: CreatureLook;
   onChange: (look: CreatureLook) => void;
   colour: BotColour;
@@ -51,21 +53,19 @@ export function CreatureCarousel({
   const step = (by: number) =>
     onChange(creatureLooks[(i + by + creatureLooks.length) % creatureLooks.length].look);
   return (
-    <div className="flex flex-col items-center gap-3 py-2">
-      <div className="flex w-full max-w-80 items-center justify-between">
+    <div className="flex flex-col items-center gap-2.5">
+      <div className="flex items-center gap-5.5">
         <Arrow label="Previous look" d="M15 6l-6 6 6 6" onClick={() => step(-1)} />
-        <Creature look={value} colour={colour} size={104} />
+        <Creature look={value} colour={colour} size={120} />
         <Arrow label="Next look" d="M9 6l6 6-6 6" onClick={() => step(1)} />
       </div>
-      <span className="text-[13px] text-muted">{creatureLooks[i].name}</span>
+      <span className="min-h-8 max-w-full truncate text-xl tracking-[-0.01em]">{name}</span>
       <Segmented
         label="Creature"
         value={value}
         onChange={(look) => onChange(look as CreatureLook)}
-        className="flex gap-1.5"
-        choiceClass={(on) =>
-          `h-1.5 rounded-full transition-[width] ${on ? "w-5 bg-ink" : "w-1.5 bg-segment hover:bg-muted"}`
-        }
+        className="flex gap-[5px]"
+        choiceClass={(on) => `size-1.5 rounded-full ${on ? "bg-ink" : "bg-segment hover:bg-muted"}`}
         choices={creatureLooks.map(({ look, name }) => ({
           value: look,
           label: name,
@@ -76,9 +76,9 @@ export function CreatureCarousel({
         label="Colour"
         value={colour}
         onChange={(c) => onColour(c as BotColour)}
-        className="flex gap-2 pt-1"
+        className="mt-1 flex gap-[9px]"
         choiceClass={(on) =>
-          `size-[18px] rounded-full ${on ? "ring-2 ring-ink ring-offset-2 ring-offset-bg" : ""}`
+          `size-3.5 rounded-full ${on ? "ring-[1.5px] ring-ink ring-offset-2 ring-offset-bg" : ""}`
         }
         choices={botColours.map((c) => ({
           value: c,

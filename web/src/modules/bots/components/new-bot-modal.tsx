@@ -5,10 +5,10 @@ import type { Bot } from "@/api.gen";
 import { Button } from "@/components/button";
 import { botColours, creatureLooks } from "@/components/creature";
 import { Field } from "@/components/field";
-import { Box, outlineButton } from "@/components/settings-ui";
+import { outlineButton } from "@/components/settings-ui";
 import { TextField } from "@/components/text-field";
 import { createBot } from "@/lib/api-client";
-import { ChoiceRow, efforts, models } from "@/modules/bots/components/choice-row";
+import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 
 function pick<T>(items: readonly T[]): T {
@@ -61,11 +61,14 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
             />
           )}
         </Field>
-        <CreatureCarousel value={look} onChange={setLook} colour={colour} onColour={setColour} />
-        <Box>
-          <ChoiceRow title="Model" value={model} choices={models} onChange={setModel} />
-          <ChoiceRow title="Effort" value={effort} choices={efforts} onChange={setEffort} />
-        </Box>
+        <CreatureCarousel
+          name={name}
+          value={look}
+          onChange={setLook}
+          colour={colour}
+          onColour={setColour}
+        />
+        <BrainCard model={model} effort={effort} onModel={setModel} onEffort={setEffort} />
         {create.isError && (
           <p role="alert" className="text-sm text-danger">
             {create.error.message}
