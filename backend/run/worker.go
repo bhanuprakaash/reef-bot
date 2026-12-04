@@ -149,7 +149,8 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	if req.Colour == "" {
 		req.Colour = "orange"
 	}
-	if err := validate(&req.Name, &req.Model, &req.Effort, nil); err != nil {
+	var noTimezone *string // a new bot gets this Mac's
+	if err := validate(&req.Name, &req.Model, &req.Effort, noTimezone); err != nil {
 		return store.Bot{}, err
 	}
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req))
@@ -181,8 +182,8 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
-// moves its memory aside, then removes it and its messages. The cancelled run writes nothing to the
-// store.
+// moves its memory aside, then removes it and its messages. The run it stopped puts its messages
+// back to pending, so a delete that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	wk.mu.Lock()
 	b, ok := wk.bots[id]
@@ -191,21 +192,28 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		return ErrNoBot
 	}
 	delete(wk.bots, id)
-	close(b.gone)
 	cancel, done := b.cancel, b.done
 	wk.mu.Unlock()
 	if cancel != nil {
 		cancel(errDeleted)
 		<-done
 	}
-	if err := wk.memory.Retire(id, time.Now()); err != nil {
+	err := wk.memory.Retire(id, time.Now())
+	if err == nil {
+		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
+	}
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	if err != nil {
+		wk.bots[id] = b
+		if wk.ctx != nil {
+			wk.start(b)
+		}
 		return err
 	}
-	err := wk.store.DeleteBot(context.WithoutCancel(ctx), id)
-	if err == nil {
-		wk.listChanged()
-	}
-	return err
+	close(b.gone)
+	wk.listChanged()
+	return nil
 }
 
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.
@@ -277,8 +285,9 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 }
 
 // run does one claimed run and ends it in the store: committed with the reply, failed with why
-// ('stopped' for Stop), or deferred (see end). When ctx (reefd, or the bot's deletion) is done and the owner didn't stop
-// the run, it writes nothing and leaves the run open. The error is a failed store write.
+// ('stopped' for Stop), or deferred (see end). When reefd's ctx is done and the owner didn't stop
+// the run, it writes nothing and leaves the run open. A run cut off by the bot's deletion is
+// deferred at once. The error is a failed store write.
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -310,6 +319,10 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	switch {
 	case errors.Is(context.Cause(runCtx), errStopped):
 		return nil // Stop already ended it in the store
+	case errors.Is(context.Cause(ctx), errDeleted):
+		// The delete may still fail, and then the bot works on with this message.
+		err = wk.store.Defer(write, c.RunID,
+			store.Wait{Until: time.Now(), Reason: errDeleted.Error()})
 	case ctx.Err() != nil:
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
@@ -318,8 +331,8 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	default:
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
 			store.Meta{CostUSD: res.CostUSD - pl.spent, Duration: res.Duration, Turns: res.Turns},
-			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date, Timezone: c.Timezone,
-				Seen: pl.seen})
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date,
+				Timezone: c.Timezone, Seen: pl.seen})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -347,11 +360,10 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			if !until.After(now) {
 				until = now.Add(_resetFallback)
 			}
-			// A rate limit is not the run's fault, so the try it took is given back.
-			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason, Uncounted: true})
-		case slices.Contains(_serverErrors, apiErr.Kind) && c.Tries <= len(wk.waits):
-			return wk.store.Defer(ctx, c.RunID,
-				store.Wait{Until: now.Add(wk.waits[c.Tries-1]), Reason: reason})
+			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
+			return wk.store.Defer(ctx, c.RunID, store.Wait{
+				Until: now.Add(wk.waits[c.Waits]), Reason: reason, ServerError: true})
 		case slices.Contains(_serverErrors, apiErr.Kind):
 			reason = _outageLine
 		}

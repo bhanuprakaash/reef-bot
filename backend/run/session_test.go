@@ -3,7 +3,43 @@ package run
 import (
 	"testing"
 	"time"
+
+	"reefbot/store"
 )
+
+func TestResumes(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
+	committed := func(ended time.Duration, tokens int, date string) store.Last {
+		return store.Last{
+			Session: store.Session{ID: "s1", Tokens: tokens, Date: date},
+			EndedAt: now.Add(-ended),
+		}
+	}
+	tests := []struct {
+		name string
+		give store.Last
+		want bool
+	}{
+		{"just under 60 minutes", committed(59*time.Minute+59*time.Second, 1, "2026-12-04"), true},
+		{"60 minutes", committed(60*time.Minute, 1, "2026-12-04"), false},
+		{"over 60 minutes", committed(61*time.Minute, 1, "2026-12-04"), false},
+		{"just under 40k tokens", committed(time.Minute, 39_999, "2026-12-04"), true},
+		{"40k tokens", committed(time.Minute, 40_000, "2026-12-04"), false},
+		{"same date", committed(time.Minute, 1, "2026-12-04"), true},
+		{"another date in the same zone", committed(time.Minute, 1, "2026-12-03"), false},
+		{"no last run", store.Last{}, false},
+		{"last run failed", store.Last{EndedAt: now.Add(-time.Minute)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resumes(tt.give, now, "2026-12-04"); got != tt.want {
+				t.Errorf("resumes = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 // TestStamp holds [Now: …] to what the mock-up's Intl.DateTimeFormat writes for the same instant
 // (Node, en-US): UTC, North American abbreviations, else GMT and the offset.

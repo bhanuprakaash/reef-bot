@@ -157,7 +157,8 @@ func snapshot(c store.Chat, runID int64, draft, status string) api.Snapshot {
 		s.Messages = append(s.Messages, msg)
 	}
 	for _, n := range c.Notices {
-		s.Notices = append(s.Notices, api.Notice{ID: n.ID, After: n.After, File: n.File, At: n.At.UnixMilli()})
+		s.Notices = append(s.Notices,
+			api.Notice{ID: n.ID, After: n.After, File: n.File, At: n.At.UnixMilli()})
 	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}

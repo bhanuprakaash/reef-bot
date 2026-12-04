@@ -48,6 +48,8 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.23` A rate-limited run waits until the reset, isn't counted as a try, and runs again.
 - `chat.24` A server error runs again after each wait, then fails with one line.
 - `chat.25` Any other API error fails like Stop, with the error shown, and isn't retried.
+- `chat.26` A waiting message says when it is tried again.
+- `chat.27` Server-error waits and crash recoveries are counted apart: neither uses up the other's tries.
 
 ## Sessions
 
@@ -58,7 +60,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.5` After a failed or stopped run, the next run starts a new session without the stopped message.
 - `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
 - `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
-- `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts.
+- `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
 
 ## Bots
 
@@ -82,3 +84,4 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.18` The drawer's Close button closes it.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
+- `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.

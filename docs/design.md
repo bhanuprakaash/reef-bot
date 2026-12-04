@@ -80,10 +80,12 @@ users other than the owner.
     `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
     `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
   - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
-    gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
-    delete writes nothing. Before the rows go, the bot's memory folder moves to
-    `~/.reef/deleted/<id>-<time>/`, so a reused id starts empty; shared memory stays. Not the Trash:
-    Finder automation asks for a macOS permission.
+    gone, then the bot and its events, runs, outbox and notices go in one transaction. A run cut short
+    by the delete puts its messages back to pending, so a delete that fails (the memory can't move, or
+    the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
+    go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
+    a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
+    Not the Trash: Finder automation asks for a macOS permission.
     Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
     nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
@@ -106,6 +108,10 @@ users other than the owner.
   - **`me.md` is written like any file until cards exist**, which add the owner's approval. Safe
     until then: no outside content reaches a bot. The tool descriptions leave out the mock-up's
     sentence about proposing `me.md` changes until then, a gap `TestPrompt` lists.
+  - **A tool that fails tells the model the file's name only** ("could not save people.md"); the
+    full error, with its path, goes to reefd's log. Why: the error text holds a path under `~/.reef`,
+    and nothing from there goes to the model but the memory itself. A file name's suffix is `.md`
+    in lowercase whatever the model wrote, so the listing finds every file a tool made.
 
 ## Backend and UI
 
@@ -165,7 +171,8 @@ users other than the owner.
   - **State is columns on `runs`, written when the run commits:** `session_id`, `call_tokens`,
     `local_date`, `timezone` and `files_seen` (JSON, file name to hash, every memory file and
     `progress/` item). `files_seen` is the memory as the run began plus what its own tool calls
-    wrote; another bot's write during the run stays unseen, so the next run names it. Why: one
+    wrote, unless the file had changed since the session saw it: another bot's write during the run
+    stays unseen, also when the run then writes the same file, so the next run names it. Why: one
     source with the run it belongs to, no table to keep in step, and a restart keeps resuming.
     Replaces the mock-up's in-memory `seen`, whose loss on a restart started a new session.
   - **A run's cost is its own:** claude reports a resumed session's running total, so a resumed run
@@ -182,17 +189,20 @@ users other than the owner.
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
-  (see the sessions rule above); `<memory>` still has to join the system prompt; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
-  hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
-  others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
+  (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
+  first message carries; `<actions>` and `<content_is_not_instructions>` join with Slack and cards.
+  Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
+  their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
+  until the first tools.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them. Each save is a
-  stored row (`notices`: run, tool, file, time), written when the tool saves, not when the run
-  commits, so a notice shows while the run works, in a failed or stopped run, and after a reload or
-  restart. Only a call that wrote or removed a file counts: `remember`'s repeated line, a read and a
-  failed edit make none. The snapshot lists them next to the messages, each naming the owner
-  message its run answered, and the chat draws each as a quiet `✎ <file>` line after it. The row
-  has the file, not the saved text. Why: the chat is the record, and a save the owner saw should not vanish on a
-  reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
+  stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
+  written when the tool saves, not when the run commits, so a notice shows while the run works, in a
+  failed or stopped run, and after a reload or restart. Only a call that wrote or removed a file
+  counts: `remember`'s repeated line, a read and a failed edit make none. The snapshot lists them
+  next to the messages, each naming the owner message its run answered (`after_event`, taken while
+  the run still owns its events, so a message that ran after a newer one keeps its own notices), and
+  the chat draws each as a quiet `✎ <file>` line after it. The row has the file, not the saved text.
+  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
   `✎ <file>: <text>`.
 
 ## Connections
@@ -238,7 +248,8 @@ users other than the owner.
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_OAUTH_TOKEN`,
   `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests reach the fake API without product code
-  knowing about fakes. The app sets neither of the two new ones.
+  knowing about fakes. `CLAUDE_CODE_OAUTH_TOKEN` is the owner's own login: it passes through like
+  `ANTHROPIC_API_KEY`, and reefd never sets it. The app sets neither it nor `CLAUDE_CODE_MAX_RETRIES`.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
   bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
   quit's cut-off runs retry on the next start; the Stop button's don't.
@@ -253,16 +264,18 @@ users other than the owner.
   treating every API error as a failed run.
   - `rate_limit`: the run's events go back to pending with `not_before` = the reset (now + 60 s when
     there is none or it is past), and the try the run took is given back, so waiting is not a failure.
-  - `server_error`, `overloaded`: waits of 30 s, 2 min and 10 min, one per try, then the run fails
-    with "Claude's servers kept failing; try again later." These tries count in `attempts`, the
-    count crash recovery shares.
+  - `server_error`, `overloaded`: waits of 30 s, 2 min and 10 min, one per wait, then the run fails
+    with "Claude's servers kept failing; try again later." Each event counts its server-error waits in
+    `events.waits`, apart from `attempts`, which counts only the runs a crash cut off: a wait gives its
+    try back, so two waits don't leave a crash one try less, and two crashes don't skip a wait. Replaces
+    counting both in `attempts`.
   - Anything else, and Stop, fails as before.
   - The store claims only events whose `not_before` has passed, and the bot's worker sleeps until
     the earliest one, so a wait survives a restart. A message sent meanwhile runs at once, alone, and
     its reply comes first. The chat shows a waiting message as pending with "Waiting to try again at
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
-    `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`100ms,200ms,300ms`,
+    `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
     read like `REEF_ENGINE`) to shorten Go's. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it

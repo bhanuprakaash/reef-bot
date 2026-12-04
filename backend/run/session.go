@@ -19,7 +19,7 @@ type plan struct {
 	resume string
 	prompt string
 	date   string  // today in the bot's zone, YYYY-MM-DD
-	spent  float64 // what the resumed session cost before this run; claude reports its running total
+	spent  float64 // what the resumed session cost before this run; claude reports its total
 	seen   map[string]string
 }
 
@@ -40,11 +40,11 @@ func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events s
 	p := plan{date: now.In(loc).Format(time.DateOnly), seen: maps.Clone(snap.Hashes)}
 
 	if resumes(last, now, p.date) {
-		p.resume, p.prompt, p.spent = last.ID, events, last.SpentUSD
-		if changed := changedFiles(last.Seen, snap.Hashes); len(changed) > 0 {
+		p.resume, p.prompt, p.spent = last.Session.ID, events, last.SpentUSD
+		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
 			p.prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
-				". This copy replaces the earlier one; read a changed file again before relying on what " +
-				"you read before:\n" + snap.Known + "\n</known>\n\n" + events
+				". This copy replaces the earlier one; read a changed file again before relying " +
+				"on what you read before:\n" + snap.Known + "\n</known>\n\n" + events
 		}
 		return p, nil
 	}
@@ -61,10 +61,10 @@ func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events s
 // committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was
 // under 40k tokens, and today in the bot's zone is the date it ran on. Otherwise a new session.
 func resumes(last store.Last, now time.Time, today string) bool {
-	return last.ID != "" &&
+	return last.Session.ID != "" &&
 		now.Sub(last.EndedAt) < 60*time.Minute &&
-		last.Tokens < 40_000 &&
-		last.Date == today
+		last.Session.Tokens < 40_000 &&
+		last.Session.Date == today
 }
 
 func changedFiles(seen, now map[string]string) []string {
@@ -108,7 +108,8 @@ func zoneName(t time.Time) string {
 	switch {
 	case abbr == "UTC":
 		return "UTC"
-	case strings.HasPrefix(t.Location().String(), "America/") && slices.Contains(_northAmerican, abbr),
+	case strings.HasPrefix(t.Location().String(), "America/") &&
+		slices.Contains(_northAmerican, abbr),
 		t.Location().String() == "Pacific/Honolulu":
 		return abbr
 	case offset == 0:
