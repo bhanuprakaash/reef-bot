@@ -16,6 +16,7 @@ export function BotPage({ bot }: { bot: Bot }) {
           botId={bot.id}
           botName={bot.name}
           colour={colourVars[colourOf(bot.look, bot.colour)]}
+          setup={bot.persona.trim() === ""}
         />
       </section>
       {drawer && <BotDrawer key={bot.id} bot={bot} onClose={() => setDrawer(false)} />}

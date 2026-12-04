@@ -9,17 +9,23 @@ const column = "mx-auto w-full max-w-230 px-10";
 const bubble =
   "whitespace-pre-wrap rounded-[20px] px-[18px] text-[15px] leading-[1.6] [overflow-wrap:anywhere]";
 const botBubble = `${bubble} max-w-155 self-start bg-composer py-3`;
+// A new bot's setup offers these under its greeting; setup.md asks what fits each.
+const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 export function Chat({
   botId,
   botName,
   colour,
+  setup,
 }: {
   botId: number;
   botName: string;
   colour: string;
+  setup: boolean;
 }) {
   const { messages, notices, running } = useChat(botId);
+  const chips =
+    setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (
     <>
       <div
@@ -70,7 +76,7 @@ export function Chat({
         </div>
       </div>
       <div className={`${column} flex-none pb-5`}>
-        <Composer botId={botId} botName={botName} runId={running?.runId} />
+        <Composer botId={botId} botName={botName} runId={running?.runId} chips={chips} />
       </div>
     </>
   );

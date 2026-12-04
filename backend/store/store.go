@@ -134,6 +134,7 @@ type Session struct {
 	Date     string // YYYY-MM-DD in Timezone
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, as the session last saw it
+	System   string            // the hash of the system prompt its runs sent
 }
 
 // Last is a bot's last ended run, as the next run reads it. Session.ID is empty when there is none
@@ -355,20 +356,34 @@ func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
 	return bots, err
 }
 
-// CreateBot stores a new bot and returns it.
-func (s *Store) CreateBot(ctx context.Context, n NewBot) (Bot, error) {
+// CreateBot stores a new bot and returns it. A greeting, unless "", is the bot's first message: a
+// committed run with no events, no session and an empty prompt.
+func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, error) {
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		now := nowMs()
 		res, err := tx.ExecContext(ctx, `INSERT INTO bots
 			(name, persona, model, effort, look, colour, timezone, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, nowMs())
+			n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
 		if err != nil {
 			return fmt.Errorf("create bot: %w", err)
 		}
 		id, err := res.LastInsertId()
 		if err != nil {
 			return fmt.Errorf("create bot: %w", err)
+		}
+		if greeting != "" {
+			_, err = tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at)
+				VALUES (?, ?, ?)`, id, now, now)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `INSERT INTO outbox
+					(bot_id, run_id, prompt, reply, meta, created_at)
+					VALUES (?, last_insert_rowid(), '', ?, '{}', ?)`, id, greeting, now)
+			}
+			if err != nil {
+				return fmt.Errorf("store greeting: %w", err)
+			}
 		}
 		bots, err := listBots(ctx, tx, id)
 		if err != nil {
@@ -548,8 +563,8 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
-			local_date = ?, timezone = ?, files_seen = ? WHERE id = ?`,
-			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), runID)
+			local_date = ?, timezone = ?, files_seen = ?, system_hash = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, runID)
 		if err != nil {
 			return fmt.Errorf("record session: %w", err)
 		}
@@ -572,12 +587,12 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var seen string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
 		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
-		COALESCE(files_seen, '{}'),
+		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, botID).
 		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.SpentUSD)
+			&l.Session.System, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
@@ -591,10 +606,11 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	return l, nil
 }
 
-// Exchanges returns the bot's last n exchanges, oldest first.
+// Exchanges returns the bot's last n exchanges, oldest first. The greeting answers no message, so
+// it is none.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT prompt, reply FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT ?", botID, n)
+	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply FROM outbox
+		WHERE bot_id = ? AND prompt != '' ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
 		return nil, fmt.Errorf("list exchanges: %w", err)
 	}
@@ -667,7 +683,7 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			FROM events e LEFT JOIN runs r ON r.id = e.run_id WHERE e.bot_id = ?
 			UNION ALL
 			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL,
-			       (SELECT max(id) FROM events WHERE run_id = o.run_id)
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = o.run_id), 0)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
 		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)

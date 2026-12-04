@@ -12,7 +12,7 @@ func TestResumes(t *testing.T) {
 	now := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
 	committed := func(ended time.Duration, tokens int, date string) store.Last {
 		return store.Last{
-			Session: store.Session{ID: "s1", Tokens: tokens, Date: date},
+			Session: store.Session{ID: "s1", Tokens: tokens, Date: date, System: "p1"},
 			EndedAt: now.Add(-ended),
 		}
 	}
@@ -29,12 +29,14 @@ func TestResumes(t *testing.T) {
 		{"same date", committed(time.Minute, 1, "2026-12-04"), true},
 		{"another date in the same zone", committed(time.Minute, 1, "2026-12-03"), false},
 		{"no last run", store.Last{}, false},
+		{"another system prompt", store.Last{Session: store.Session{ID: "s1", Tokens: 1,
+			Date: "2026-12-04", System: "p0"}, EndedAt: now.Add(-time.Minute)}, false},
 		{"last run failed", store.Last{EndedAt: now.Add(-time.Minute)}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := resumes(tt.give, now, "2026-12-04"); got != tt.want {
+			if got := resumes(tt.give, now, "2026-12-04", "p1"); got != tt.want {
 				t.Errorf("resumes = %v, want %v", got, tt.want)
 			}
 		})

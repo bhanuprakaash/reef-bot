@@ -145,7 +145,7 @@ export interface Message {
   retryAt?: number /* int64 */;
 }
 /**
- * Notice is one memory or progress save: a quiet line after the owner message its run answered, in
+ * Notice is one memory, progress or persona save: a quiet line after the owner message its run answered, in
  * the order the saves were made. It is stored, so a reload shows it.
  */
 export interface Notice {

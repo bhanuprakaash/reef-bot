@@ -71,6 +71,10 @@ func TestUI(t *testing.T) {
 		{"bots.18", nil},
 		{"bots.19", nil},
 		{"bots.20", nil},
+		{"setup.1", nil},
+		{"setup.2", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		}},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {

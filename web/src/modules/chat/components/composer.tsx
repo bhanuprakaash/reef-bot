@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { outlineButton } from "@/components/settings-ui";
 import { TextArea } from "@/components/text-field";
 import { sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
@@ -34,10 +35,12 @@ export function Composer({
   botId,
   botName,
   runId,
+  chips,
 }: {
   botId: number;
   botName: string;
   runId?: number;
+  chips: string[];
 }) {
   const [text, setText] = useState(() => readDraft(botId));
   const [sending, setSending] = useState(false);
@@ -65,12 +68,16 @@ export function Composer({
     if (!canSend) return;
     const body = text.trim();
     setText("");
+    await send(body, () => setText((now) => [body, now].filter(Boolean).join("\n")));
+  }
+
+  async function send(body: string, giveBack?: () => void) {
     setProblem("");
     setSending(true);
     try {
       await sendMessage(botId, { id: crypto.randomUUID(), text: body });
     } catch (err) {
-      setText((now) => [body, now].filter(Boolean).join("\n"));
+      giveBack?.();
       setProblem(String(err));
     } finally {
       setSending(false);
@@ -87,6 +94,21 @@ export function Composer({
 
   return (
     <div className="flex flex-col gap-2">
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {chips.map((c) => (
+            <button
+              key={c}
+              type="button"
+              disabled={sending}
+              onClick={() => send(c)}
+              className={outlineButton}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={submit}
         className="flex min-h-14 items-end gap-2.5 rounded-[28px] border border-composer-line bg-composer py-2 pr-2 pl-4.5"
