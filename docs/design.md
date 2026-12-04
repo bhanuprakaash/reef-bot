@@ -186,6 +186,15 @@ users other than the owner.
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
   `make app`.
 - **Logs:** `~/.reef/logs/reefd.log`, with each engine's stderr.
+- **No title bar:** the window uses macOS's overlay title bar, hides the title and draws the
+  traffic lights inside the sidebar's top row, on the app's own dark colour (atoll's window setup).
+  Why: the grey title bar sat above a black app. Replaces the default title bar.
+- **The window drags by the header and the sidebar's top row** (`data-tauri-drag-region`), the
+  only places with no title bar left to drag by. The drag needs a capability,
+  `capabilities/drag.json` (start dragging, and double-click to zoom), for reefd's page. Its URL is
+  `http://127.0.0.1:*/*`: reefd's port is chosen at each launch, and Tauri's URL patterns accept a
+  wildcard port (tested against `tauri-utils`). Replaces having no capability, when nothing in the
+  page called Tauri.
 - **Open:** a retried run repeats tool side effects (the mock-up's retry gap).
 
 ## Layout
@@ -197,10 +206,17 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   only where Reef differs (numeric bot ids, `still`, no naming hints). Why: they are designed and
   tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
 
-- **Sidebar:** pinned bots as large creature tiles (two a row), other bots as rows with a preview;
-  search and New bot on top; the owner and Settings at the bottom. It lists the bots as the stream
+- **Sidebar:** 300 px. Pinned bots as creature tiles, three a row, other bots as rows with a
+  preview; search and New bot as two round buttons on top; the owner and Settings at the bottom (the
+  gear does nothing until Settings exists). Search is the field itself, drawn as a round button
+  until it has focus or text, then widened: no open state to keep, and typing into it works at once.
+  Replaces two tiles a row, which made wide tiles, and an always-open search field. It lists the bots as the stream
   sends them: the server decides the order, the browser only filters by name. A running bot shows
   as a working creature and three dots.
+- **Each look is centred in its box:** a creature's view box is centred on the bounds of its still
+  idle drawing, worked out once per look from the drawing's own path. Why: the shapes sit up to 3
+  units off the middle of their 64-unit box, so at small sizes a look sat high or to one side in the
+  island, rows and tiles. Replaces the fixed `0 0 64 64` box. Sizes are not equalised; only centred.
 - **Only the open bot's creature animates:** `Creature` takes `still`, which draws it with no bob,
   sway, blink or work motion (atoll's small creature moves through CSS); tiles and rows pass it, the
   header island and the drawer don't. Why: a list of moving creatures is busy and costs frames; the
@@ -210,29 +226,49 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   redirects to the first bot, and a `/bots/:id` the list doesn't have goes to `/`). With no bots the
   page is a calm empty state with a New bot button. The drawer's open state is not in the URL.
 - **New bot** opens a modal (a native `<dialog>`: Escape, focus and the backdrop come with it) in
-  atoll's form shape: name, the creature carousel (arrows, look dots, colour dots; a random look and
-  colour to start), model and effort as grouped rows. Create opens the bot's chat once the list
+  atoll's form shape, with the drawer's controls: the Name field with its label above, the same
+  creature block (showing the typed name), and the Brain card. A random look and colour to start. Create opens the bot's chat once the list
   stream has the new bot: opening it on the POST's answer would find the bot missing from a list
   that is a moment behind, and the unknown-id rule would send the owner away. A blank name is
   refused by the form and, failing that, by the server; a server error shows in the modal. The
   carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
-- **Chat:** bubbles on both sides; routine posts labelled; outcomes of cards as quiet lines; the status
-  line; Send or Stop. A header island shows only the bot's creature and name.
+- **Chat:** messages and composer in one centred column, at most 920 px with 40 px sides; bubbles on
+  both sides; routine posts labelled; outcomes of cards as quiet lines; the status line, after three
+  dots in the bot's colour. Replaces a column the full width of the window and a running label under
+  each waiting message.
+- **Header:** 64 px, the window's own colour. The island (the bot's creature and name) sits in the
+  middle of the chat column; a round panel button sits at the right. Both open and close the drawer.
+  Under it a short fade, as in atoll. Replaces a left-aligned island and no panel button.
+- **Composer: atoll's, ported.** A text area that grows to 194 px; Enter sends, Shift+Enter adds a
+  line (and continues a markdown list), Enter inside an open ``` fence adds a line, and typing with
+  an input method never sends. Placeholder "Message" and the bot's name, "Working…" during a run.
+  Round icon buttons: Send (off while the box is empty) and, during a run, Stop beside it. The draft
+  is kept per bot in local storage (`reef.draft.<id>`). Reef's own send path stays: a client id per
+  message, the box cleared and given back on an error, and a plain error line. No attachments: a
+  message has no images yet. Why: the owner wanted atoll's composer; one input line with text
+  buttons was hard to write in. Replaces that line.
 - **Cards** are rounded boxes in the chat with a primary and a secondary pill. Replying in chat also
   resolves a card.
-- **Bot drawer**, docked on the right, at most 420 px, saves as you change it: a large creature with
-  arrows and small colour dots on top; tabs Profile (name, persona, model, effort, time zone, which
+- **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
+  button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
+  one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
   connections and coding jobs it can use, pin, delete), Work (routines, follow-ups, jobs), Memory
-  (files, skills). Fields are grouped rows, not bare inputs.
+  (files, skills). Each field has its label above it; Model and Effort share one Brain card.
+  Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, creature and colour, pin and delete; Work
-    and Memory say "Coming soon". The persona is typed here: the New bot modal leaves it empty.
+    and Memory say "Coming soon".
+  - **Model is a small segmented control,** like Effort, not the design's select: three choices fit,
+    and the tests choose them as radios. Revisit when the model list grows.
+  - **Pin is a pill, "Pin to sidebar", or "Unpin" when pinned,** next to "Delete bot". It is a
+    switch to assistive tech (`role="switch"`). Replaces a Pin switch at the bottom of the tab,
+    which the owner couldn't find. The persona is typed here: the New bot modal leaves it empty.
   - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
     save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
     what was typed until the list stream catches up to it, so an update of the list never overwrites
     typing. The switch and choices follow the stream, not the click, so they lag by a round trip. A
     text field sends one save at a time, each after the last settles: a blur right after the timer
     would otherwise put two `PATCH`es in flight that can land in the wrong order.
-  - **Delete** asks inside its own row (Cancel, Delete), then goes to `/`.
+  - **Delete** asks in place of the two pills (Cancel, Delete), then goes to `/`.
 - **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
   Connections, Coding agent, Shared memory, Usage.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
