@@ -174,16 +174,37 @@ users other than the owner.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
   for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
-  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests
-  reach the fake API without product code knowing about fakes.
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests reach the fake API without product code
+  knowing about fakes. The app sets neither of the two new ones.
 - **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
   bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
   quit's cut-off runs retry on the next start; the Stop button's don't.
 - **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
   (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
   then read EOF and kill their groups.
-- **Crashes:** a failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits
-  when Tauri's pipe closes.
+- **Crashes:** a run that fails on a rate limit or a server error waits and runs again (next point);
+  any other failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits when
+  Tauri's pipe closes.
+- **Retries: rate limits and server errors wait and run again.** The engine reports the last
+  assistant message's `error` and, from a rejected `rate_limit_event`, the reset time. Replaces
+  treating every API error as a failed run.
+  - `rate_limit`: the run's events go back to pending with `not_before` = the reset (now + 60 s when
+    there is none or it is past), and the try the run took is given back, so waiting is not a failure.
+  - `server_error`, `overloaded`: waits of 30 s, 2 min and 10 min, one per try, then the run fails
+    with "Claude's servers kept failing; try again later." These tries count in `attempts`, the
+    count crash recovery shares.
+  - Anything else, and Stop, fails as before.
+  - The store claims only events whose `not_before` has passed, and the bot's worker sleeps until
+    the earliest one, so a wait survives a restart. A message sent meanwhile runs at once, alone, and
+    its reply comes first. The chat shows a waiting message as pending with "Waiting to try again at
+    <time>"; it has no run, so Stop does nothing to it.
+  - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
+    `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`100ms,200ms,300ms`,
+    read like `REEF_ENGINE`) to shorten Go's. `claude` reports a reset time only to an OAuth login, so
+    a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
+  - Why: a limit or an outage ends by itself; failing the message would make the owner type it
+    again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.
 - **reefd serves `index.html` for any path that is no file** (the app routes with the browser
   history, so a reload on `/bots/3` must open the app). `/api` and the token swap are unchanged.
   Replaces plain file serving, which answered a reload of `/bots/3` with 404.
