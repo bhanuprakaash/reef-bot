@@ -3,18 +3,27 @@
 import {
   type HookCallbackMatcher,
   type HookEvent,
+  type McpSdkServerConfigWithInstance,
   type Options,
   type PermissionResult,
   type Query,
   query,
   type SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolParams,
   type CanUseToolParams,
   type HookMatcher,
   type HookParams,
   type HookResult,
   type Message,
+  MethodCallTool,
   MethodCanUseTool,
   MethodHook,
   MethodInterrupt,
@@ -23,6 +32,7 @@ import {
   type RunParams,
   type RunResult,
   type SDKParams,
+  type Server,
   Version,
 } from "./protocol.gen";
 
@@ -88,7 +98,39 @@ function options(p: RunParams): Options {
         toolUseID,
       } satisfies CanUseToolParams) as Promise<PermissionResult>,
     hooks: hooks(p.hooks ?? []),
+    mcpServers: servers(p.servers ?? []),
   };
+}
+
+// servers serves reefd's tools in-process. The low-level handlers send each inputSchema as given:
+// the SDK's tool() takes Zod and would rewrite it.
+function servers(ss: Server[]): Options["mcpServers"] {
+  const out: Record<string, McpSdkServerConfigWithInstance> = {};
+  for (const s of ss) {
+    const instance = new McpServer(
+      { name: s.name, version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: s.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema as { type: "object" },
+        _meta: { "anthropic/alwaysLoad": true },
+      })),
+    }));
+    instance.server.setRequestHandler(
+      CallToolRequestSchema,
+      async (r) =>
+        (await ask(MethodCallTool, {
+          server: s.name,
+          tool: r.params.name,
+          input: r.params.arguments ?? {},
+        } satisfies CallToolParams)) as CallToolResult,
+    );
+    out[s.name] = { type: "sdk", name: s.name, instance };
+  }
+  return out;
 }
 
 // hooks wires each matcher to one callback that asks reefd.

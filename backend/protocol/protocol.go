@@ -22,6 +22,7 @@ const (
 	MethodCanUseTool = "canUseTool"
 	MethodHook       = "hook"
 	MethodInterrupt  = "interrupt"
+	MethodCallTool   = "callTool"
 )
 
 // Message is every line on the wire. A request has Method and ID, a notification Method only, a
@@ -47,6 +48,40 @@ type RunParams struct {
 	Prompt  string        `json:"prompt"`
 	Options RunOptions    `json:"options"`
 	Hooks   []HookMatcher `json:"hooks,omitempty"`
+	// Servers are in-process MCP servers the engine serves; each tool call is asked as `callTool`.
+	Servers []Server `json:"servers,omitempty"`
+}
+
+// Server is one in-process MCP server: its tools are mcp__<Name>__<tool>.
+type Server struct {
+	Name  string `json:"name"`
+	Tools []Tool `json:"tools"`
+}
+
+// Tool is an MCP tool definition. InputSchema is JSON Schema, sent to the model as given.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// CallToolParams are the params of `callTool`.
+type CallToolParams struct {
+	Server string          `json:"server"`
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input"`
+}
+
+// CallToolResult is MCP's tool result.
+type CallToolResult struct {
+	Content []TextContent `json:"content"`
+	IsError bool          `json:"isError,omitempty"`
+}
+
+// TextContent is a text block of a tool result.
+type TextContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 // RunOptions is the typed subset of the SDK's query() options that Reef passes. Field names are the
