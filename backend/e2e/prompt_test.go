@@ -39,7 +39,7 @@ var _expected = map[string]string{
 }
 
 // TestPrompt checks what the model is sent for a bot of owner Sam. The fixture
-// run/testdata/mockup-request.json is the request of the mock-up, bhanuprakaash/reef-bot-mock at
+// prompt/testdata/mockup-request.json is the request of the mock-up, bhanuprakaash/reef-bot-mock at
 // 7fb8fbd, for the same owner, persona and message. It was captured by running the mock-up with
 // `node src/server.ts` and ANTHROPIC_BASE_URL pointed at a local recording stub (no request left the
 // machine; the stub answered with a short streamed reply), BOT_DIR a bot with bot.json
@@ -94,7 +94,7 @@ func TestPrompt(t *testing.T) {
 	})
 
 	t.Run("bots.17 a run's request matches the mock-up's except the expected differences", func(t *testing.T) {
-		want, err := os.ReadFile("../run/testdata/mockup-request.json")
+		want, err := os.ReadFile("../prompt/testdata/mockup-request.json")
 		if err != nil {
 			t.Fatal(err)
 		}

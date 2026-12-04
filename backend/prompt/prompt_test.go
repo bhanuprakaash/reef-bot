@@ -1,4 +1,4 @@
-package run
+package prompt
 
 import (
 	"testing"

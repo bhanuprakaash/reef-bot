@@ -755,11 +755,12 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
 func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 	rows, err := tx.QueryContext(ctx, `WITH lines AS (
-			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot FROM events
-			UNION ALL SELECT bot_id, reply, created_at, 1 FROM outbox
+			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq FROM events
+			UNION ALL SELECT bot_id, reply, created_at, 1,
+			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id), 0) FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
-			       row_number() OVER (PARTITION BY bot_id ORDER BY at DESC, from_bot DESC) AS n
+			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC) AS n
 			FROM lines
 		)
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,

@@ -1,11 +1,14 @@
-// Package run turns each bot's pending events into runs and runs into outbox rows, and streams each
-// bot's chat to watchers. One worker per bot; the store is the record, this package holds only what is
-// live (the run in progress and its reply so far).
+// Package run keeps each bot live and turns its pending events into runs. It owns the live bots
+// (one goroutine each, started on create and stopped on delete), the run loop (claim, engine, then
+// commit, fail, or defer with a retry wait), Stop, the live state (run in progress, status
+// sentence, versions) and the streams that read it, and passing each tool call to the package that
+// owns the tool. Other packages reach a bot by storing an event and waking it, not by adding code
+// here: HTTP is server's, prompt text and sessions are prompt's, and tools are their own packages.
+// The store is the record; this package holds only what is live.
 package run
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +21,7 @@ import (
 	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/memory"
+	"reefbot/prompt"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -32,10 +36,6 @@ var (
 	errStopped = errors.New("stopped")
 	// errDeleted is the cause of a bot's goroutine and run cancelled by its deletion.
 	errDeleted = errors.New("deleted")
-
-	// _core is the core prompt: the same for every bot, with {owner} and {persona} to fill.
-	//go:embed core.md
-	_core string
 
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
@@ -301,13 +301,13 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	for i, e := range c.Events {
 		texts[i] = e.Text
 	}
-	prompt := strings.Join(texts, "\n\n")
-	pl, err := wk.plan(runCtx, b.id, c, prompt, time.Now())
+	events := strings.Join(texts, "\n\n")
+	pl, err := prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, time.Now())
 	var res engine.Result
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engine, engine.Spec{
-			Prompt: pl.prompt, SystemPrompt: pl.system, Model: c.Model,
-			Effort: c.Effort, Resume: pl.resume, Servers: servers(c),
+			Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model,
+			Effort: c.Effort, Resume: pl.Resume, Servers: servers(c),
 			CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 				if p.Server == "setup" && p.Tool == "set_persona" {
 					res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
@@ -316,7 +316,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 					}
 					return res
 				}
-				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.seen)
+				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
 				if saved != "" {
 					wk.notice(ctx, b, c.RunID, p.Tool, saved)
 				}
@@ -339,10 +339,10 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:
-		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
-			store.Meta{CostUSD: res.CostUSD - pl.spent, Duration: res.Duration, Turns: res.Turns},
-			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date,
-				Timezone: c.Timezone, Seen: pl.seen, System: pl.hash})
+		err = wk.store.Commit(write, c.RunID, events, res.Reply,
+			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
+				Timezone: c.Timezone, Seen: pl.Seen, System: pl.Hash})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -411,16 +411,6 @@ func newBot(wk *Worker, id int64) *bot {
 		id: id, wk: wk, wake: make(chan struct{}, 1), gone: make(chan struct{}),
 		subs: map[chan struct{}]struct{}{},
 	}
-}
-
-// systemPrompt is the core prompt with the owner's name in every {owner}, the persona's included.
-// An empty persona is setup: setup.md goes in its place.
-func systemPrompt(owner, persona string) string {
-	if strings.TrimSpace(persona) == "" {
-		persona = _setup
-	}
-	fill := strings.NewReplacer("{owner}", owner).Replace
-	return strings.Replace(fill(_core), "{persona}", strings.TrimSpace(fill(persona)), 1)
 }
 
 // servers are the run's tools: memory and progress, and set_persona while the persona is empty.

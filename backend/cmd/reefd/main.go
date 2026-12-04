@@ -31,6 +31,7 @@ import (
 	"reefbot/engine"
 	"reefbot/memory"
 	"reefbot/run"
+	"reefbot/server"
 	"reefbot/store"
 )
 
@@ -126,7 +127,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, w.Handler(), app(ui)),
+		Handler:           guard(token, bound, server.Handler(w, st), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -1,8 +1,11 @@
-package run
+// Package prompt builds what a run sends the model: the system prompt, the first message of a new
+// session, and the rule for when a run resumes the last session.
+package prompt
 
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"maps"
@@ -10,56 +13,71 @@ import (
 	"strings"
 	"time"
 
+	"reefbot/memory"
 	"reefbot/store"
+)
+
+var (
+	// _core is the core prompt: the same for every bot, with {owner} and {persona} to fill.
+	//
+	//go:embed core.md
+	_core string
+
+	// _setup goes in the persona's place while a bot's persona is empty, with {owner} to fill.
+	//
+	//go:embed setup.md
+	_setup string
 )
 
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
 }
 
-type plan struct {
-	system string // the system prompt
-	hash   string // its hash, which the session keeps
-	resume string
-	prompt string
-	date   string  // today in the bot's zone, YYYY-MM-DD
-	spent  float64 // what the resumed session cost before this run; claude reports its total
-	seen   map[string]string
+// Plan is what one run sends the model.
+type Plan struct {
+	System string // the system prompt
+	Hash   string // its hash, which the session keeps
+	Resume string
+	Prompt string
+	Date   string  // today in the bot's zone, YYYY-MM-DD
+	Spent  float64 // what the resumed session cost before this run; claude reports its total
+	Seen   map[string]string
 }
 
-func (wk *Worker) plan(ctx context.Context, botID int64, c store.Claim, events string,
-	now time.Time) (plan, error) {
+// Build plans the run that claimed events (the owner's messages, joined) at now.
+func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64, c store.Claim,
+	events string, now time.Time) (Plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
-		return plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
+		return Plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
 	}
-	last, err := wk.store.LastRun(ctx, botID)
+	last, err := st.LastRun(ctx, botID)
 	if err != nil {
-		return plan{}, err
+		return Plan{}, err
 	}
-	snap, err := wk.memory.Snapshot(botID)
+	snap, err := mem.Snapshot(botID)
 	if err != nil {
-		return plan{}, err
+		return Plan{}, err
 	}
 	system := systemPrompt(c.Owner, c.Persona)
 	sum := sha256.Sum256([]byte(system))
-	p := plan{system: system, hash: hex.EncodeToString(sum[:]),
-		date: now.In(loc).Format(time.DateOnly), seen: maps.Clone(snap.Hashes)}
+	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
+		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
 
-	if resumes(last, now, p.date, p.hash) {
-		p.resume, p.prompt, p.spent = last.Session.ID, events, last.SpentUSD
+	if resumes(last, now, p.Date, p.Hash) {
+		p.Resume, p.Prompt, p.Spent = last.Session.ID, events, last.SpentUSD
 		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
-			p.prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
+			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
 				". This copy replaces the earlier one; read a changed file again before relying " +
 				"on what you read before:\n" + snap.Known + "\n</known>\n\n" + events
 		}
 		return p, nil
 	}
-	exchanges, err := wk.store.Exchanges(ctx, botID, 5)
+	exchanges, err := st.Exchanges(ctx, botID, 5)
 	if err != nil {
-		return plan{}, err
+		return Plan{}, err
 	}
-	p.prompt = "<known>\n" + snap.Known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
+	p.Prompt = "<known>\n" + snap.Known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
 		"[Now: " + stamp(now, loc) + "]\n" + events
 	return p, nil
 }
@@ -132,4 +150,14 @@ func zoneName(t time.Time) string {
 		return fmt.Sprintf("GMT%s%d", sign, offset/3600)
 	}
 	return fmt.Sprintf("GMT%s%d:%02d", sign, offset/3600, offset%3600/60)
+}
+
+// systemPrompt is the core prompt with the owner's name in every {owner}, the persona's included.
+// An empty persona is setup: setup.md goes in its place.
+func systemPrompt(owner, persona string) string {
+	if strings.TrimSpace(persona) == "" {
+		persona = _setup
+	}
+	fill := strings.NewReplacer("{owner}", owner).Replace
+	return strings.Replace(fill(_core), "{persona}", strings.TrimSpace(fill(persona)), 1)
 }

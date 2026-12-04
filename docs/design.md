@@ -59,6 +59,14 @@ users other than the owner.
     are what the mock-up passes to `query()`.
 - **Repo layout:** `backend/` (Go module `reefbot`, `cmd/reefd`), `engine/` (Bun), `web/` (Vite +
   React), `desktop/` (Tauri), `e2e/` (Playwright). One root Makefile. Go 1.27.
+  - Backend packages: `store` (the SQLite record), `run`, `server` (HTTP and SSE), `prompt` (system
+    prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
+    process), `api` and `protocol` (the wire types), `internal/fakeapi` (the test fake).
+  - **`run` keeps each bot live and turns its pending events into runs.** It owns the live bots, the
+    run loop, Stop, live state and the streams that read it, and passes each tool call to the package
+    that owns the tool. Other packages reach a bot by storing an event and waking it, not by adding
+    code to `run`. Why: `run` grew with every slice because it was the one place that knew a bot;
+    this stops that. Replaces `run` holding the HTTP handlers and prompt building.
   - Why `go.mod` in `backend/`: atoll's root module picked up Go files in `web/node_modules`.
 - **Bun for every JS package**, Biome for their lint and format. One install, one lockfile format,
   one fast tool for the 60 s `check`. Playwright still runs on Node under `bunx`. Replaces atoll's
@@ -197,7 +205,7 @@ users other than the owner.
   "Saving a draft…", "Removing a draft…"); a tool without one shows "Working…".
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
-  (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
+  (`backend/prompt/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
   (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
   first message carries; `<actions>` and `<content_is_not_instructions>` join with Slack and cards.
@@ -443,7 +451,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
     browser has seen what it checks, not after a fixed sleep.
-- **The prompt diff proves the prompt is the mock-up's:** `backend/run/testdata/mockup-request.json`
+- **The prompt diff proves the prompt is the mock-up's:** `backend/prompt/testdata/mockup-request.json`
   is the mock-up's model request for one owner, persona and message, captured once against a local
   recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
   fails on any difference not on its expected list; each expected gap names the slice that closes

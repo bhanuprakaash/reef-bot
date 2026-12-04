@@ -1,0 +1,208 @@
+// Package server is reefd's HTTP and SSE side: it decodes a request, calls the worker or the
+// store, and writes the answer. The routes and bodies are package api's.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"reefbot/api"
+	"reefbot/run"
+	"reefbot/store"
+)
+
+type server struct {
+	wk    *run.Worker
+	store *store.Store
+}
+
+// Handler serves /api (see package api for the routes). Auth is reefd's: it wraps this handler.
+func Handler(wk *run.Worker, st *store.Store) http.Handler {
+	s := &server{wk: wk, store: st}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/bots", s.listBots)
+	mux.HandleFunc("POST /api/bots", s.createBot)
+	mux.HandleFunc("PATCH /api/bots/{bot}", s.updateBot)
+	mux.HandleFunc("DELETE /api/bots/{bot}", s.deleteBot)
+	mux.HandleFunc("GET /api/owner", s.owner)
+	mux.HandleFunc("PUT /api/owner", s.setOwner)
+	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
+	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
+	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
+	mux.HandleFunc("GET /api/bots/stream", s.streamBots)
+	return mux
+}
+
+func (s *server) listBots(w http.ResponseWriter, r *http.Request) {
+	bots, err := s.wk.Bots(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, bots)
+}
+
+// createBot decodes api.CreateBot -> 201 with the bot.
+func (s *server) createBot(w http.ResponseWriter, r *http.Request) {
+	var req api.CreateBot
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	b, err := s.wk.CreateBot(r.Context(), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, run.APIBot(b))
+}
+
+// updateBot decodes api.UpdateBot -> 200 with the bot.
+func (s *server) updateBot(w http.ResponseWriter, r *http.Request) {
+	var req api.UpdateBot
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	b, err := s.wk.UpdateBot(r.Context(), botID(r), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run.APIBot(b))
+}
+
+func (s *server) deleteBot(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.DeleteBot(r.Context(), botID(r)); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) owner(w http.ResponseWriter, r *http.Request) {
+	name, err := s.store.OwnerName(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.Owner{Name: name})
+}
+
+// setOwner decodes api.Owner -> 204; a blank name is a 400.
+func (s *server) setOwner(w http.ResponseWriter, r *http.Request) {
+	var req api.Owner
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		fail(w, fmt.Errorf("%w: name is blank", run.ErrInvalid))
+		return
+	}
+	if err := s.store.SetOwnerName(r.Context(), req.Name); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// send decodes api.SendRequest; run.ErrInvalid -> 400, run.ErrNoBot -> 404, ok (new or repeat) -> 202.
+func (s *server) send(w http.ResponseWriter, r *http.Request) {
+	var req api.SendRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if err := s.wk.Send(r.Context(), botID(r), req.ID, req.Text); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// stop decodes api.StopRequest -> 204, also when the run already ended.
+func (s *server) stop(w http.ResponseWriter, r *http.Request) {
+	var req api.StopRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if err := s.wk.Stop(r.Context(), botID(r), req.RunID); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// stream writes Watch's frames as SSE.
+func (s *server) stream(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.Watch(r.Context(), botID(r), sse(w)); errors.Is(err, run.ErrNoBot) {
+		fail(w, err)
+	}
+}
+
+// streamBots writes WatchBots' frames as SSE.
+func (s *server) streamBots(w http.ResponseWriter, r *http.Request) {
+	_ = s.wk.WatchBots(r.Context(), sse(w))
+}
+
+// sse returns the emit that writes a frame as an event stream: `event: <name>\ndata: <json>\n\n`,
+// ": ping\n\n" for the zero Frame, flushing after each. The request context ends with the client or
+// with reefd (http.Server.BaseContext), so Shutdown doesn't wait on open streams.
+//
+// The headers are set with each frame, not before the first: a stream for an unknown bot sends no
+// frame and answers a JSON 404.
+func sse(w http.ResponseWriter) func(run.Frame) error {
+	rc := http.NewResponseController(w)
+	return func(f run.Frame) error {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		if f.Event == "" {
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return err
+			}
+			return rc.Flush()
+		}
+		data, err := json.Marshal(f.Data)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, data); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+}
+
+// botID is the {bot} path value; one that isn't a number matches no bot.
+func botID(r *http.Request) int64 {
+	id, _ := strconv.ParseInt(r.PathValue("bot"), 10, 64)
+	return id
+}
+
+// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot a 404, anything else a 500.
+func fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, run.ErrInvalid):
+		writeError(w, http.StatusBadRequest, err)
+	case errors.Is(err, run.ErrNoBot):
+		writeError(w, http.StatusNotFound, err)
+	default:
+		writeError(w, http.StatusInternalServerError, err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, api.Error{Error: err.Error()})
+}

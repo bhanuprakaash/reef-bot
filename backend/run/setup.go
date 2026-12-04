@@ -2,18 +2,12 @@ package run
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"strings"
 
 	"reefbot/api"
 	"reefbot/protocol"
 )
-
-// _setup goes in the persona's place while a bot's persona is empty, with {owner} to fill.
-//
-//go:embed setup.md
-var _setup string
 
 // Greeting is a new bot's first message, written by Reef with no model call.
 func Greeting(name string) string {
