@@ -28,7 +28,13 @@ users other than the owner.
     HTTP + SSE API for React.
   - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
     message to Go and asks Go for every `canUseTool` and hook decision.
-  - Our tools live in Go as an MCP server over local HTTP (`mcpServers: { reef: { type: "http" } }`).
+  - Our tools are in-process MCP servers in the engine, one per mock-up name (`memory`, `progress`),
+    so tool names are the mock-up's (`mcp__memory__remember`). Go sends their definitions in `run`;
+    the engine forwards each call to Go as `callTool`, and Go answers. The engine serves them with the
+    MCP SDK's low-level handlers, because `tool()` takes Zod and would rewrite the schemas we send as
+    given. Why: `claude` runs the tool loop and calls only built-in or MCP tools; in-process needs no
+    listener or token, and an engine serves one run, so Go knows the bot. Replaces an MCP server in Go
+    over local HTTP.
   - Go spawns the engine and talks over stdin/stdout, one message per line.
   - Why: Go for the product (atoll's code and tests carry over); the SDK for Claude (the mock-up's
     behaviour was tested on it, and it has no Go version). Tested 2026-12-02: works end to end.
@@ -44,7 +50,8 @@ users other than the owner.
     after `interrupt`); a JSON-RPC error only when no result came. An API error is a result with
     `is_error`, so Go fails the run on `is_error` as well as on a non-`success` subtype.
   - `sdk` (engine notification): each SDK message, raw. Go decodes only the types it uses.
-  - `canUseTool`, `hook` (engine requests): Go answers with the same id.
+  - `canUseTool`, `hook`, `callTool` (engine requests): Go answers with the same id. `callTool` is
+    one call of a tool in `run`'s `servers`: `{server, tool, input}` in, an MCP result out.
   - `interrupt` (Go notification): the engine calls `q.interrupt()`.
   - `connectors` (Go's request): `query()` up to init, then `mcpServerStatus()`; no tokens spent.
     Configs carry sign-in headers: kept in memory, never logged.
@@ -74,7 +81,9 @@ users other than the owner.
     `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
   - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs and outbox go in one transaction. A run cut short by the
-    delete writes nothing. Memory folders join the delete when memory arrives (moved to the Trash).
+    delete writes nothing. Before the rows go, the bot's memory folder moves to
+    `~/.reef/deleted/<id>-<time>/`, so a reused id starts empty; shared memory stays. Not the Trash:
+    Finder automation asks for a macOS permission.
     Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
     nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a

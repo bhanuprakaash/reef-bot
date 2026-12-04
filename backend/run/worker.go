@@ -101,7 +101,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk := &Worker{
 		store: st, engine: eng, waits: waits, memory: mem, log: log,
-		bots: make(map[int64]*bot, len(bots)),
+		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {
