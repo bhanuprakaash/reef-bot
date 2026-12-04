@@ -1,0 +1,359 @@
+package e2e
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+)
+
+// _starterKnown is the inside of <known> for a bot whose memory has only its starter files.
+const _starterKnown = "<file name=\"me.md\">\n# Me: who the owner is and how they like things\n</file>\n" +
+	"Memory files (read with read_memory):\n" +
+	"- done.md: Done: closed loops and how they closed\n" +
+	"- loops.md: Loops: open promises and people waiting\n" +
+	"- people.md: People: who's who and how to reach them"
+
+// chat is one bot's chat in a sessions test. ask sends a message, has the scripted model reply, and
+// returns the user messages of the model call it made, oldest first: a resumed session's request
+// carries the earlier turns, a new session's holds one message.
+type chat struct {
+	r    *reefd
+	fake *fakeapi.Server
+	feed *feed
+	sent int // messages sent
+	msgs int // messages the chat holds: the owner's and the bot's
+}
+
+func newChat(t *testing.T, r *reefd, fake *fakeapi.Server) *chat {
+	t.Helper()
+	f := r.watch(t)
+	msgs := len(f.until(t, "the first snapshot", first).Messages)
+	return &chat{r: r, fake: fake, feed: f, sent: msgs / 2, msgs: msgs}
+}
+
+func (c *chat) ask(t *testing.T, text string, reply fakeapi.Reply) []string {
+	t.Helper()
+	c.fake.Queue(reply)
+	return c.send(t, text)
+}
+
+// send sends text and waits for the reply to what the fake has queued.
+func (c *chat) send(t *testing.T, text string) []string {
+	t.Helper()
+	c.sent++
+	c.msgs += 2
+	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
+	c.feed.until(t, "the run commits", committed(c.msgs))
+	reqs := c.fake.Requests()
+	return userTexts(t, reqs[len(reqs)-1])
+}
+
+// lose sends text and has the scripted model fail it, then waits for it to show failed.
+func (c *chat) lose(t *testing.T, text string) {
+	t.Helper()
+	c.fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+	c.sent++
+	c.msgs++
+	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
+	c.feed.until(t, "the run fails", func(s api.Snapshot) bool {
+		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Status == api.StatusFailed
+	})
+}
+
+// cut sends text, stops the run while its reply streams, and waits for it to end.
+func (c *chat) cut(t *testing.T, text string) {
+	t.Helper()
+	c.fake.Queue(fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})})
+	c.sent++
+	c.msgs++
+	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
+	c.r.stop(t, c.feed.until(t, "the reply streams", streaming).Running.RunID)
+	c.feed.until(t, "the run ends", func(s api.Snapshot) bool {
+		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Error == "stopped"
+	})
+}
+
+// userTexts is the text of each user message of a model request that has any, tool results aside.
+func userTexts(t *testing.T, req json.RawMessage) []string {
+	t.Helper()
+	var body struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range body.Messages {
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if m.Role != "user" || json.Unmarshal(m.Content, &blocks) != nil {
+			continue
+		}
+		var text string
+		for _, b := range blocks {
+			if b.Type == "text" {
+				text += b.Text
+			}
+		}
+		if text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// resumed fails unless texts is a resumed session's n-th message: the earlier turns, then said as it is.
+func resumed(t *testing.T, texts []string, n int, said string) {
+	t.Helper()
+	if len(texts) != n || texts[n-1] != said {
+		t.Errorf("want a resumed session's message %d %q, got %d messages: %q", n, said, len(texts), texts)
+	}
+}
+
+// newSession fails unless texts is a new session's one message, <known> first and said last.
+func newSession(t *testing.T, texts []string, said string) {
+	t.Helper()
+	if len(texts) != 1 || !strings.HasPrefix(texts[0], "<known>\n") || !strings.HasSuffix(texts[0], "\n"+said) {
+		t.Errorf("want a new session whose message ends %q, got %d messages: %q", said, len(texts), texts)
+	}
+}
+
+// openDB opens the home's database beside reefd, which keeps it open: SQLite lets a second
+// connection read and write.
+func openDB(t *testing.T, home string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "reef.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// ageLastRun makes the bot's last ended run end d earlier, as if the owner had waited.
+func ageLastRun(t *testing.T, home string, d time.Duration) {
+	t.Helper()
+	res, err := openDB(t, home).Exec(`UPDATE runs SET ended_at = ended_at - ?
+		WHERE id = (SELECT max(id) FROM runs WHERE ended_at IS NOT NULL)`, d.Milliseconds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("aged %d runs, want 1", n)
+	}
+}
+
+// TestSessionCost: claude reports a resumed session's running total, and a run records only its own.
+func TestSessionCost(t *testing.T) {
+	t.Parallel()
+	fake, home := fakeapi.New(t), t.TempDir()
+	c := newChat(t, start(t, home, fake), fake)
+	same := fakeapi.Reply{Text: "Ok.", Usage: map[string]int{"input_tokens": 5_000}}
+	for _, text := range []string{"one", "two", "three"} {
+		c.ask(t, text, same)
+	}
+
+	db := openDB(t, home)
+	rows, err := db.Query("SELECT meta->>'usd' FROM outbox ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var usd []float64
+	for rows.Next() {
+		var v float64
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		usd = append(usd, v)
+	}
+	if len(usd) != 3 || usd[0] <= 0 || math.Abs(usd[1]-usd[0]) > 1e-9 || math.Abs(usd[2]-usd[0]) > 1e-9 {
+		t.Errorf("each run's cost should be the same, got %v", usd)
+	}
+}
+
+func TestSessions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sessions.1 a message within 60 minutes of the last, after a small run, resumes the session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
+	})
+
+	t.Run("sessions.2 a message over 60 minutes after the last starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		c := newChat(t, start(t, home, fake), fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		ageLastRun(t, home, 59*time.Minute)
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+		ageLastRun(t, home, 61*time.Minute)
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+	})
+
+	t.Run("sessions.3 after a run whose last model call was over 40k tokens the next message starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+		// Input, cache reads and cache writes all count: 1 + 20000 + 19998 is 39999.
+		under := fakeapi.Reply{Text: "One.", Usage: map[string]int{
+			"cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 19_998}}
+		over := fakeapi.Reply{Text: "Two.", Usage: map[string]int{
+			"input_tokens": 1_000, "cache_read_input_tokens": 39_500, "cache_creation_input_tokens": 600}}
+
+		newSession(t, c.ask(t, "first", under), "first")
+		resumed(t, c.ask(t, "second", over), 2, "second")
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+	})
+
+	t.Run("sessions.4 a message on a new local date in the bot's zone starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		c := newChat(t, r, fake)
+		// These zones are 25 hours apart, so at any moment their local dates differ.
+		setZone := func(zone string) {
+			if res := r.patch(t, r.bot, fmt.Sprintf(`{"timezone":%q}`, zone)); res.StatusCode != http.StatusOK {
+				t.Fatalf("set zone %s: %d", zone, res.StatusCode)
+			}
+		}
+		setZone("Pacific/Pago_Pago")
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+		setZone("Pacific/Kiritimati")
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+	})
+
+	t.Run("sessions.5 after a failed run the next run starts a new session without its message", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		c.lose(t, "lost words")
+		texts := c.ask(t, "third", fakeapi.Reply{Text: "Three."})
+		newSession(t, texts, "third")
+		if strings.Contains(texts[0], "lost words") {
+			t.Errorf("the failed message is in the new session: %q", texts[0])
+		}
+	})
+
+	t.Run("sessions.5 after a stopped run the next run starts a new session without its message", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		c.cut(t, "stopped words")
+		texts := c.ask(t, "third", fakeapi.Reply{Text: "Three."})
+		newSession(t, texts, "third")
+		if strings.Contains(texts[0], "stopped words") {
+			t.Errorf("the stopped message is in the new session: %q", texts[0])
+		}
+	})
+
+	t.Run("sessions.6 after a reefd restart the next message resumes the session", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		newSession(t, newChat(t, r, fake).ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		r.quit(t)
+
+		c := newChat(t, start(t, home, fake), fake)
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+	})
+
+	t.Run("sessions.7 a new session's first message is <known>, the last 5 exchanges and [Now: …], then the message", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		if res := r.patch(t, r.bot, `{"timezone":"Asia/Kolkata"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("set zone: %d", res.StatusCode)
+		}
+		writeFile(t, filepath.Join(home, "memory", "me.md"),
+			"# Me: who the owner is and how they like things\n- 2026-12-01: Likes short answers\n")
+		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress", "p1.md"),
+			"# Draft DM to Dana: on-call schedule\nHi Dana\n")
+		c := newChat(t, r, fake)
+
+		// Six exchanges: the new session after the wait recalls the last five.
+		for i := 1; i <= 6; i++ {
+			c.ask(t, fmt.Sprintf("q%d", i), fakeapi.Reply{Text: fmt.Sprintf("a%d", i)})
+		}
+		ageLastRun(t, home, 61*time.Minute)
+		kolkata, _ := time.LoadLocation("Asia/Kolkata")
+		const layout = "Mon, Jan 2, 2006, 15:04"
+		before := time.Now().In(kolkata).Format(layout)
+		texts := c.ask(t, "q7", fakeapi.Reply{Text: "a7"})
+		after := time.Now().In(kolkata).Format(layout)
+
+		want := func(clock string) string {
+			return "<known>\n<file name=\"me.md\">\n# Me: who the owner is and how they like things\n" +
+				"- 2026-12-01: Likes short answers\n</file>\n" +
+				"Memory files (read with read_memory):\n" +
+				"- done.md: Done: closed loops and how they closed\n" +
+				"- loops.md: Loops: open promises and people waiting\n" +
+				"- people.md: People: who's who and how to reach them\n" +
+				"<progress>\nUnfinished work, one item each (read one with read_progress before acting on it):\n" +
+				"- p1: Draft DM to Dana: on-call schedule\n</progress>\n</known>\n\n" +
+				"<recent_chat>\nThe last messages of this chat:\n\n" +
+				"Sam: q2\nYou: a2\n\nSam: q3\nYou: a3\n\nSam: q4\nYou: a4\n\nSam: q5\nYou: a5\n\nSam: q6\nYou: a6\n" +
+				"</recent_chat>\n\n[Now: " + clock + " GMT+5:30 (Asia/Kolkata)]\nq7"
+		}
+		if len(texts) != 1 || (texts[0] != want(before) && texts[0] != want(after)) {
+			t.Errorf("first message of the new session:\n%q\nwant:\n%q", texts, want(before))
+		}
+	})
+
+	t.Run("sessions.8 a resumed run names a memory file changed since its session saw it, another bot's write included", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		other := newChat(t, r.as(r.create(t, "Second")), fake)
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
+			ID: "toolu_other", Name: "mcp__memory__remember", Input: `{"file":"people.md","line":"Tomas Ruiz leads infra"}`}})
+		other.ask(t, "note this", fakeapi.Reply{Text: "Noted."})
+
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
+			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
+				"read a changed file again before relying on what you read before:\n"+
+				_starterKnown+"\n</known>\n\nsecond")
+
+		// The bot's own write is in its session already, and people.md was named once.
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
+			ID: "toolu_own", Name: "mcp__memory__remember", Input: `{"file":"loops.md","line":"Reply to Dana"}`}})
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
+	})
+}

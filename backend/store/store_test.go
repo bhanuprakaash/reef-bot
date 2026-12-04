@@ -95,8 +95,12 @@ func TestHome(t *testing.T) {
 		}
 
 		s := open(t, home)
-		if got := userVersion(t, s); got != 5 {
-			t.Errorf("user_version = %d, want 5", got)
+		files, err := _migrations.ReadDir("migrations")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := userVersion(t, s); got != len(files) {
+			t.Errorf("user_version = %d, want %d", got, len(files))
 		}
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
@@ -109,17 +113,19 @@ func TestHome(t *testing.T) {
 	t.Run("home.3 a failed migration leaves the database as it was", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
-		files := migrations(5)
-		files["migrations/006_bad.sql"] = &fstest.MapFile{
+		current := userVersion(t, s)
+		bad := fmt.Sprintf("%03d_bad.sql", current+1)
+		files := migrations(current)
+		files["migrations/"+bad] = &fstest.MapFile{
 			Data: []byte("CREATE TABLE half (x INTEGER); NOT SQL;"),
 		}
 
 		err := migrate(t.Context(), s.db, files, func(int) error { return nil })
-		if err == nil || !strings.Contains(err.Error(), "006_bad.sql") {
-			t.Fatalf("migrate error = %v, want one naming 006_bad.sql", err)
+		if err == nil || !strings.Contains(err.Error(), bad) {
+			t.Fatalf("migrate error = %v, want one naming %s", err, bad)
 		}
-		if got := userVersion(t, s); got != 5 {
-			t.Errorf("user_version = %d, want 5", got)
+		if got := userVersion(t, s); got != current {
+			t.Errorf("user_version = %d, want %d", got, current)
 		}
 		var n int
 		err = s.db.QueryRowContext(t.Context(),
@@ -137,13 +143,16 @@ func TestHome(t *testing.T) {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
 
-		for n := 2; n <= 8; n++ {
+		current := userVersion(t, s)
+		for n := 2; n <= current+4; n++ {
 			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
 			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
 				t.Fatal(err)
 			}
 		}
-		want := []string{"v5.db", "v6.db", "v7.db"}
+		want := []string{
+			fmt.Sprintf("v%d.db", current+1), fmt.Sprintf("v%d.db", current+2), fmt.Sprintf("v%d.db", current+3),
+		}
 		if got := backupVersions(t, home); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)
 		}
@@ -239,7 +248,7 @@ func TestClaim(t *testing.T) {
 	}
 
 	meta := Meta{CostUSD: 0.5, Duration: 1500 * time.Millisecond, Turns: 2}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta); err != nil {
+	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta, Session{}); err != nil {
 		t.Fatal(err)
 	}
 	var stored string
@@ -247,7 +256,7 @@ func TestClaim(t *testing.T) {
 	if want := `{"usd":0.5,"ms":1500,"turns":2}`; err != nil || stored != want {
 		t.Errorf("meta = %q, %v, want %q", stored, err, want)
 	}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta); !errors.Is(err, ErrRunEnded) {
+	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta, Session{}); !errors.Is(err, ErrRunEnded) {
 		t.Errorf("second Commit error = %v, want ErrRunEnded", err)
 	}
 	if again, err := s.Claim(ctx, bot); err != nil || again.RunID != 0 || len(again.Events) != 0 {
@@ -403,7 +412,7 @@ func TestChat_orderMidRun(t *testing.T) {
 	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}); err != nil {
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -499,7 +508,7 @@ func TestCommit_together(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := s.Commit(t.Context(), c.RunID, "hi", "Hello.", Meta{}); err == nil {
+		if err := s.Commit(t.Context(), c.RunID, "hi", "Hello.", Meta{}, Session{}); err == nil {
 			t.Fatal("Commit stored a reply the outbox refused")
 		}
 		chat, err := s.Chat(t.Context(), bot, 40)

@@ -23,8 +23,6 @@ var _expected = map[string]string{
 	"system: <actions> missing":                     "slice 4",
 	"system: <content_is_not_instructions> missing": "slice 4",
 	"system: <memory> missing":                      "slice 3",
-	"message: <known> missing":                      "slice 3",
-	"message: [Now: …] missing":                     "slice 3",
 	"tools: mcp__memory__edit_memory differs":       "slice 4", // the me.md card sentence
 	"tools: mcp__memory__remember differs":          "slice 4", // the me.md card sentence
 	"tools: mcp__slack__list_channels missing":      "slice 4",
@@ -60,7 +58,7 @@ func TestPrompt(t *testing.T) {
 	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)
 	}
-	persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium"}`
+	persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium","timezone":"UTC"}`
 	if res := r.patch(t, r.bot, persona); res.StatusCode != http.StatusOK {
 		t.Fatalf("set persona: %d", res.StatusCode)
 	}
@@ -138,6 +136,8 @@ var (
 	_machine = regexp.MustCompile(`(?m)^( - (?:Primary working directory|Platform|Shell|OS Version): |You are powered by the model named |Today's date is ).*$`)
 	// claude writes the billing header's version from its build.
 	_version = regexp.MustCompile(`cc_version=[^;]*`)
+	// The clock and date of a [Now: …] line are the run's own; its zone words stay.
+	_clock = regexp.MustCompile(`^\[Now: \w{3}, \w{3} \d{1,2}, \d{4}, \d{2}:\d{2} `)
 )
 
 // diffRequests lists how the request body got differs from want, one short line each.
@@ -380,7 +380,7 @@ func messageSections(text string) []section {
 		} else if strings.HasPrefix(text, "[Now: ") {
 			var line string
 			line, text, _ = strings.Cut(text, "\n")
-			out = append(out, section{"[Now: …]", line})
+			out = append(out, section{"[Now: …]", _clock.ReplaceAllString(line, "[Now: <time> ")})
 		} else {
 			break
 		}

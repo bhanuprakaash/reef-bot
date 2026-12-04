@@ -8,12 +8,14 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,6 +124,32 @@ type Meta struct {
 	CostUSD  float64
 	Duration time.Duration
 	Turns    int
+}
+
+// Session is what a committed run records for the next run: the model session it ran in and what
+// that session knew.
+type Session struct {
+	ID       string
+	Tokens   int    // input tokens of its last model call, cache reads and writes included
+	Date     string // YYYY-MM-DD in Timezone
+	Timezone string
+	Seen     map[string]string // memory file name -> hash, as the session last saw it
+}
+
+// Last is a bot's last ended run, as the next run reads it. ID is empty when there is none or it did
+// not commit, which leaves no session to resume.
+type Last struct {
+	Session
+	EndedAt time.Time
+	// SpentUSD is what the session has cost so far, the sum of its runs' recorded costs. claude reports
+	// a resumed session's total, so a resumed run's own cost is its total less this.
+	SpentUSD float64
+}
+
+// Exchange is what the owner said in one run and the bot's reply.
+type Exchange struct {
+	Say   string
+	Reply string
 }
 
 // Wait puts a run's events back to pending until Until. Uncounted gives back the try the run took.
@@ -501,13 +529,24 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 	return c, err
 }
 
-// Commit ends the run with its reply: the outbox row and the run's end in one transaction.
-func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m Meta) error {
+// Commit ends the run with its reply and its session: the outbox row and the run's end in one
+// transaction.
+func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m Meta, sess Session) error {
+	seen, err := json.Marshal(sess.Seen)
+	if err != nil {
+		return fmt.Errorf("encode files seen: %w", err)
+	}
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO outbox
+		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?, local_date = ?,
+			timezone = ?, files_seen = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), runID)
+		if err != nil {
+			return fmt.Errorf("record session: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 			(bot_id, run_id, prompt, reply, meta, created_at)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?
 			FROM runs WHERE id = ?`,
@@ -517,6 +556,53 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 		}
 		return nil
 	})
+}
+
+// LastRun returns the bot's last ended run, a zero Last when it has none.
+func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
+	var l Last
+	var ended int64
+	var seen string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at, COALESCE(call_tokens, 0),
+		COALESCE(local_date, ''), COALESCE(timezone, ''), COALESCE(files_seen, '{}'),
+		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
+			WHERE s.session_id = runs.session_id), 0)
+		FROM runs WHERE bot_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, botID).
+		Scan(&l.ID, &ended, &l.Tokens, &l.Date, &l.Timezone, &seen, &l.SpentUSD)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Last{}, nil
+	case err != nil:
+		return Last{}, fmt.Errorf("read last run: %w", err)
+	}
+	l.EndedAt = time.UnixMilli(ended)
+	if err := json.Unmarshal([]byte(seen), &l.Seen); err != nil {
+		return Last{}, fmt.Errorf("decode files seen: %w", err)
+	}
+	return l, nil
+}
+
+// Exchanges returns the bot's last n exchanges, oldest first.
+func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT prompt, reply FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT ?", botID, n)
+	if err != nil {
+		return nil, fmt.Errorf("list exchanges: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]Exchange, 0, n)
+	for rows.Next() {
+		var e Exchange
+		if err := rows.Scan(&e.Say, &e.Reply); err != nil {
+			return nil, fmt.Errorf("scan exchange: %w", err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list exchanges: %w", err)
+	}
+	slices.Reverse(out)
+	return out, nil
 }
 
 // Fail ends the run with reason; its events read as failed and are never retried.

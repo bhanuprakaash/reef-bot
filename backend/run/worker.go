@@ -292,17 +292,21 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		texts[i] = e.Text
 	}
 	prompt := strings.Join(texts, "\n\n")
-	res, err := engine.Run(runCtx, wk.engine, engine.Spec{
-		Prompt: prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model, Effort: c.Effort,
-		Servers: memory.Servers(),
-		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
-			res, saved := wk.memory.Call(b.id, c.Timezone, p)
-			if saved != "" {
-				wk.notice(ctx, b, c.RunID, p.Tool, saved)
-			}
-			return res
-		},
-	}, func(u engine.Update) { b.update(c.RunID, u) })
+	pl, err := wk.plan(runCtx, b.id, c, prompt, time.Now())
+	var res engine.Result
+	if err == nil {
+		res, err = engine.Run(runCtx, wk.engine, engine.Spec{
+			Prompt: pl.prompt, SystemPrompt: systemPrompt(c.Owner, c.Persona), Model: c.Model,
+			Effort: c.Effort, Resume: pl.resume, Servers: memory.Servers(),
+			CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
+				res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.seen)
+				if saved != "" {
+					wk.notice(ctx, b, c.RunID, p.Tool, saved)
+				}
+				return res
+			},
+		}, func(u engine.Update) { b.update(c.RunID, u) })
+	}
 
 	write := context.WithoutCancel(ctx)
 	switch {
@@ -315,7 +319,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		err = wk.end(write, c, err)
 	default:
 		err = wk.store.Commit(write, c.RunID, prompt, res.Reply,
-			store.Meta{CostUSD: res.CostUSD, Duration: res.Duration, Turns: res.Turns})
+			store.Meta{CostUSD: res.CostUSD - pl.spent, Duration: res.Duration, Turns: res.Turns},
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.date, Timezone: c.Timezone,
+				Seen: pl.seen})
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands

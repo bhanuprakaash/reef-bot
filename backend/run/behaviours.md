@@ -49,6 +49,17 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.24` A server error runs again after each wait, then fails with one line.
 - `chat.25` Any other API error fails like Stop, with the error shown, and isn't retried.
 
+## Sessions
+
+- `sessions.1` A message within 60 min of the last, after a run under 40k tokens, resumes the session.
+- `sessions.2` A message over 60 min after the last starts a new session.
+- `sessions.3` After a run whose last model call was over 40k tokens, the next message starts a new session.
+- `sessions.4` A message on a new local date in the bot's time zone starts a new session, even under 60 min.
+- `sessions.5` After a failed or stopped run, the next run starts a new session without the stopped message.
+- `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
+- `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
+- `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts.
+
 ## Bots
 
 - `bots.1` A home with no owner name opens on the first-run name step; saving it opens the app; later starts skip it.

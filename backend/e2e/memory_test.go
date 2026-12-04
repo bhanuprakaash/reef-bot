@@ -51,11 +51,13 @@ func (c *talk) say(t *testing.T, calls ...call) []string {
 	return toolResults(t, reqs[len(reqs)-1])
 }
 
-// toolResults is the text of each tool_result in a model request, in order.
+// toolResults is the text of each tool_result in a model request's latest turn, in order: a resumed
+// session's request carries the earlier turns too.
 func toolResults(t *testing.T, req json.RawMessage) []string {
 	t.Helper()
 	var body struct {
 		Messages []struct {
+			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 	}
@@ -72,6 +74,9 @@ func toolResults(t *testing.T, req json.RawMessage) []string {
 			continue
 		}
 		for _, b := range blocks {
+			if b.Type == "text" && m.Role == "user" {
+				out = nil
+			}
 			if b.Type != "tool_result" {
 				continue
 			}

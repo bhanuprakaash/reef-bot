@@ -217,7 +217,7 @@ func TestMessage(t *testing.T) {
 			{ID: "m1", From: api.FromOwner, Text: "anything urgent?", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Morning. Nothing urgent today."},
 		})
-		if p := fake.Prompts(); len(p) != 1 || p[0] != "anything urgent?" {
+		if p := said(fake.Prompts()); len(p) != 1 || p[0] != "anything urgent?" {
 			t.Fatalf("prompts %q", p)
 		}
 	})
@@ -267,7 +267,7 @@ func TestMessage(t *testing.T) {
 			{ID: "m3", From: api.FromOwner, Text: "three", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Both."},
 		})
-		if p := fake.Prompts(); len(p) != 2 || p[0] != "one" || p[1] != "two\n\nthree" {
+		if p := said(fake.Prompts()); len(p) != 2 || p[0] != "one" || p[1] != "two\n\nthree" {
 			t.Fatalf("prompts %q", p)
 		}
 	})
@@ -408,7 +408,7 @@ func TestStop(t *testing.T) {
 			{ID: "m2", From: api.FromOwner, Text: "second", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Second."},
 		})
-		if p := fake.Prompts(); len(p) != 2 || p[1] != "second" {
+		if p := said(fake.Prompts()); len(p) != 2 || p[1] != "second" {
 			t.Fatalf("prompts %q", p)
 		}
 	})
@@ -495,7 +495,7 @@ func TestRecovery(t *testing.T) {
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Whole."},
 		})
-		if p := fake.Prompts(); len(p) != 2 || p[1] != "hello" {
+		if p := said(fake.Prompts()); len(p) != 2 || p[1] != "hello" {
 			t.Fatalf("prompts %q", p)
 		}
 	})
@@ -781,6 +781,19 @@ func assertMessages(t *testing.T, got, want []api.Message) {
 	if norm(got) != norm(want) {
 		t.Fatalf("messages:\n%s\nwant:\n%s", norm(got), norm(want))
 	}
+}
+
+// said is the owner's words in each model call's prompt. A new session's first message has its
+// <known>, recent chat and [Now: …] line before them.
+func said(prompts []string) []string {
+	out := make([]string, len(prompts))
+	for i, p := range prompts {
+		out[i] = p
+		if _, rest, ok := strings.Cut(p, "\n[Now: "); ok {
+			_, out[i], _ = strings.Cut(rest, "\n")
+		}
+	}
+	return out
 }
 
 // processes lists the running processes whose command line contains s.

@@ -4,6 +4,7 @@
 package memory
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,13 +63,39 @@ func New(home string) *Memory {
 
 // Call runs one tool call of the bot's run. zone is the bot's time zone; a failure the model can
 // act on is the result's text with IsError set. saved is the file the call wrote or removed, as the
-// chat names it ("people.md", "progress/p1.md"), and "" when it changed nothing.
-func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams) (res protocol.CallToolResult, saved string) {
+// chat names it ("people.md", "progress/p1.md"), and "" when it changed nothing. seen is the run's
+// map of the memory its session has seen: the files this call changed go in at their new hash, or
+// out when it removed them.
+func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams,
+	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
 		return fail(err.Error()), ""
 	}
+	before, err := m.hashes(botID)
+	if err != nil {
+		return fail(err.Error()), ""
+	}
+	res, saved = m.dispatch(botID, zone, p)
+	after, err := m.hashes(botID)
+	if err != nil {
+		return fail(err.Error()), ""
+	}
+	for name, hash := range after {
+		if before[name] != hash {
+			seen[name] = hash
+		}
+	}
+	for name := range before {
+		if _, ok := after[name]; !ok {
+			delete(seen, name)
+		}
+	}
+	return res, saved
+}
+
+func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams) (res protocol.CallToolResult, saved string) {
 	switch p.Server + "." + p.Tool {
 	case "memory.remember":
 		res = m.remember(botID, zone, p.Input, &saved)
@@ -121,6 +148,32 @@ func (m *Memory) Index(botID int64) (files, progress []Entry, err error) {
 		progress = append(progress, Entry{Name: id, About: about})
 	}
 	return files, progress, nil
+}
+
+// Snapshot is a bot's memory as a run begins: the text of its <known> block, and a hash of every
+// memory file and progress item (progress items are named progress/<id>.md).
+type Snapshot struct {
+	Known  string
+	Hashes map[string]string
+}
+
+// Snapshot reads both at once, so the hashes are of what Known shows. Like Index, it creates the
+// starter files first.
+func (m *Memory) Snapshot(botID int64) (Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.ensure(botID); err != nil {
+		return Snapshot{}, err
+	}
+	hashes, err := m.hashes(botID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	known, err := m.known(botID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Known: known, Hashes: hashes}, nil
 }
 
 // Retire moves the bot's memory folder to deleted/<id>-<time>/ in the home. Shared memory stays.
@@ -327,6 +380,83 @@ func (m *Memory) drop(botID int64, in json.RawMessage, saved *string) protocol.C
 	}
 	*saved = "progress/" + strings.TrimSuffix(a.ID, ".md") + ".md"
 	return text("dropped " + a.ID)
+}
+
+// known is the inside of a run's <known> block: me.md in full, then one line for each other memory
+// file and for each progress item, as the mock-up writes it. The lock is held.
+func (m *Memory) known(botID int64) (string, error) {
+	names, err := m.fileNames(botID)
+	if err != nil {
+		return "", err
+	}
+	me, err := readFile(filepath.Join(m.shared(), "me.md"))
+	if err != nil {
+		return "", fmt.Errorf("read me.md: %w", err)
+	}
+	var files []string
+	for _, name := range names {
+		if name == "me.md" {
+			continue
+		}
+		path, _, _ := m.file(botID, name)
+		about, err := firstLine(path)
+		if err != nil {
+			return "", err
+		}
+		files = append(files, "- "+name+": "+about)
+	}
+	known := "<file name=\"me.md\">\n" + strings.TrimSpace(me) + "\n</file>"
+	if len(files) > 0 {
+		known += "\nMemory files (read with read_memory):\n" + strings.Join(files, "\n")
+	}
+	ids, err := m.progressIDs(botID)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return known, nil
+	}
+	var items []string
+	for _, id := range ids {
+		path, _ := m.item(botID, id)
+		about, err := firstLine(path)
+		if err != nil {
+			return "", err
+		}
+		items = append(items, "- "+id+": "+about)
+	}
+	return known + "\n<progress>\nUnfinished work, one item each (read one with read_progress before " +
+		"acting on it):\n" + strings.Join(items, "\n") + "\n</progress>", nil
+}
+
+// hashes is the SHA-256 of every memory file the bot has and every progress item. The lock is held.
+func (m *Memory) hashes(botID int64) (map[string]string, error) {
+	names, err := m.fileNames(botID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := m.progressIDs(botID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(names)+len(ids))
+	for _, name := range names {
+		path, _, _ := m.file(botID, name)
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+		out[name] = fmt.Sprintf("%x", sha256.Sum256(body))
+	}
+	for _, id := range ids {
+		path, _ := m.item(botID, id)
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read progress %s: %w", id, err)
+		}
+		out["progress/"+id+".md"] = fmt.Sprintf("%x", sha256.Sum256(body))
+	}
+	return out, nil
 }
 
 // ensure makes the bot's folders and any starter file that is missing.
