@@ -814,11 +814,7 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 	if err != nil {
 		return fmt.Errorf("read timer event: %w", err)
 	}
-	brief, err := json.Marshal(Brief{
-		Timer: fire.Timer, Kind: fire.Kind, Due: fire.Due, Fired: fire.Fired,
-		Failed: append([]string{}, said.Failed...), Half: append([]string{}, said.Half...),
-		Error: said.Error,
-	})
+	brief, err := json.Marshal(fire.Brief(said))
 	if err != nil {
 		return fmt.Errorf("encode brief: %w", err)
 	}

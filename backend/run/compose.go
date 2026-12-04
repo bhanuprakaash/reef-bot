@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/briefs"
 	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/engine"
@@ -23,6 +24,7 @@ import (
 	"reefbot/prompt"
 	"reefbot/protocol"
 	"reefbot/store"
+	"reefbot/timers"
 )
 
 // toolset is the tools of one run.
@@ -30,15 +32,24 @@ type toolset struct {
 	servers    []protocol.Server          // ours, served in the engine
 	mcp        map[string]json.RawMessage // connectors claude connects to itself
 	disallowed []string                   // tools hidden from the model
+	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
 	// first tool list, so a run with other tools must not resume it.
 	described []byte
 }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the connectors of
-// the bot's connections, and a send card tool for a bot with Slack.
+// the bot's connections, a send card tool for a bot with Slack, and in a timer run notify_owner. A
+// routine that can't start gets an error that says why.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: memoryServers(c)}
+	if c.Timer != nil {
+		if err := wk.startable(ctx, c); err != nil {
+			return toolset{}, err
+		}
+		t.servers = append(t.servers, briefs.Servers(c.Owner)...)
+		t.staged = &briefs.Staged{}
+	}
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
 		return toolset{}, err
@@ -67,7 +78,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Gate:     wk.gate(ctx, b, c, t.servers, outside),
-		CallTool: wk.callTool(ctx, b, c, pl),
+		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
 		Hooks:    []protocol.HookMatcher{{Event: "PostToolUse", Matcher: "^mcp__" + connections.Slack + "__"}},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
 			*outside = true // a Slack call that failed fires PostToolUseFailure, not this
@@ -197,9 +208,12 @@ func deny(message string) protocol.CanUseToolResult {
 }
 
 // callTool passes a call of one of our tools to the package that owns it.
-func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim,
-	pl prompt.Plan) func(protocol.CallToolParams) protocol.CallToolResult {
+func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan,
+	staged *briefs.Staged) func(protocol.CallToolParams) protocol.CallToolResult {
 	return func(p protocol.CallToolParams) protocol.CallToolResult {
+		if p.Server == briefs.Server {
+			return staged.Call(c.Owner, p)
+		}
 		if p.Server == "setup" && p.Tool == "set_persona" {
 			res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
 			if saved {
@@ -213,6 +227,161 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim,
 		}
 		return res
 	}
+}
+
+// said is what the run's events say to the model: the owner's messages with the card updates, or a
+// timer's text.
+func said(c store.Claim) string {
+	if c.Timer != nil {
+		return timers.Prompt(c.Owner, *c.Timer)
+	}
+	return eventsText(c.Events)
+}
+
+// engineFor is the engine config for the run. A timer run starts a session nothing resumes, so its
+// prompt is cached for 5 minutes, not an hour.
+func (wk *Worker) engineFor(c store.Claim) engine.Config {
+	cfg := wk.engine
+	if c.Timer != nil {
+		cfg.Env = append(slices.Clone(cfg.Env),
+			"CLAUDE_CODE_PROMPT_CACHE_TTL=5m", "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m")
+	}
+	return cfg
+}
+
+// startable is nil unless the claimed run is a routine that can't start: its bot has no Slack, or
+// Slack isn't connected as last probed. The error is why.
+func (wk *Worker) startable(ctx context.Context, c store.Claim) error {
+	if c.Timer.Kind != api.TimerRoutine {
+		return nil
+	}
+	on := slices.Contains(c.Connections, connections.Slack)
+	status := ""
+	if on {
+		conns, err := wk.conn.List(ctx)
+		if err != nil {
+			return err
+		}
+		for _, k := range conns {
+			if k.Name == connections.Slack {
+				status = k.Status
+			}
+		}
+	}
+	if why := briefs.CantRun(on, status); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// commit ends a run that got a reply. A chat run leaves its reply and its session. A timer run
+// leaves only what notify_owner was told, with the status lines of its brief, or nothing at all
+// when it told the owner nothing.
+func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
+	pl prompt.Plan, outside bool, t toolset) error {
+	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
+	if c.Timer == nil {
+		return wk.store.Commit(ctx, c.RunID, events, reply(res), meta,
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
+				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
+				Outside: outside})
+	}
+	told := &store.Said{Reply: t.staged.Text()}
+	if told.Reply == "" && len(briefs.Lines(c.Timer.Brief(*told), c.Timezone)) == 0 {
+		told = nil
+	}
+	return wk.store.CommitTimer(ctx, c.RunID, events, told, meta)
+}
+
+// fail ends the run failed with reason. A timer run also leaves its error row in the same
+// transaction, so the chat shows why it couldn't run.
+func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error {
+	if c.Timer == nil {
+		return wk.store.Fail(ctx, c.RunID, reason)
+	}
+	text := briefs.Error(reason)
+	if reason == _outageLine {
+		text = briefs.Outage(c.Timer.Kind)
+	}
+	return wk.store.FailTimer(ctx, c.RunID, reason, store.Said{Error: text})
+}
+
+// fire turns the bot's due timers into events and tells watchers when a timer moved on. It reports
+// whether the bot has a timer that will come due.
+func (wk *Worker) fire(ctx context.Context, b *bot) (scheduled bool, err error) {
+	f, err := wk.store.FireDue(ctx, b.id, time.Now(), timers.Rule)
+	if err == nil && f.Moved {
+		b.changed()
+	}
+	return f.Scheduled, err
+}
+
+// CreateRoutine makes a routine in Work. ErrInvalid for a blank name or prompt, a schedule that is
+// none of the three, or a name the bot's routine has; ErrNoBot for no such bot.
+func (wk *Worker) CreateRoutine(ctx context.Context, botID int64, req api.NewRoutine) (store.Timer, error) {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return store.Timer{}, err
+	}
+	t, err := timers.Create(ctx, wk.store, botID, req, time.Now())
+	if err != nil {
+		return store.Timer{}, routineError(err)
+	}
+	b.nudge()
+	return t, nil
+}
+
+// UpdateRoutine changes the routine's set fields at once. ErrInvalid as for CreateRoutine; ErrNoBot
+// or ErrNoTimer for no such bot or routine.
+func (wk *Worker) UpdateRoutine(ctx context.Context, botID, id int64,
+	req api.UpdateRoutine) (store.Timer, error) {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return store.Timer{}, err
+	}
+	t, err := timers.Update(ctx, wk.store, botID, id, req, time.Now())
+	if err != nil {
+		return store.Timer{}, routineError(err)
+	}
+	b.nudge()
+	return t, nil
+}
+
+// DeleteTimer deletes the routine, or cancels the follow-up. ErrNoBot or ErrNoTimer for no such bot
+// or timer.
+func (wk *Worker) DeleteTimer(ctx context.Context, botID, id int64) error {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
+	}
+	if err := wk.store.DeleteTimer(ctx, botID, id); err != nil {
+		return err
+	}
+	b.nudge()
+	return nil
+}
+
+// RunNow starts one run of the routine at once and leaves its next slot as it was. ErrNoBot or
+// ErrNoTimer for no such bot or routine.
+func (wk *Worker) RunNow(ctx context.Context, botID, id int64) error {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
+	}
+	if err := wk.store.RunNow(ctx, botID, id, time.Now()); err != nil {
+		return err
+	}
+	b.nudge()
+	return nil
+}
+
+// routineError is err as the owner's fault (ErrInvalid) when a routine's fields are what is wrong.
+func routineError(err error) error {
+	if errors.Is(err, timers.ErrSchedule) || errors.Is(err, timers.ErrBlank) ||
+		errors.Is(err, store.ErrRoutineName) {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return err
 }
 
 // reply is the run's reply, with the line a connector adds when its sign-in has expired.
@@ -282,6 +451,9 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 		return line
 	}
 	if line, ok := cards.Sentence(tool, input); ok {
+		return line
+	}
+	if line, ok := briefs.Sentence(tool); ok {
 		return line
 	}
 	_, name, _ := strings.Cut(tool, ".")

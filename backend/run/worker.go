@@ -35,6 +35,8 @@ var (
 	ErrNoBot = store.ErrNoBot
 	// ErrNoCard is returned for a card id that is not the bot's.
 	ErrNoCard = store.ErrNoCard
+	// ErrNoTimer is returned for a timer id that is not the bot's.
+	ErrNoTimer = store.ErrNoTimer
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -55,6 +57,8 @@ var (
 
 const (
 	_rateLimit = "rate_limit"
+	// _poll is the longest a bot with a timer sleeps before it looks at the clock again.
+	_poll = 10 * time.Second
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
@@ -328,11 +332,7 @@ func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error 
 	if err := wk.store.AddMessage(ctx, botID, id, text); err != nil {
 		return err
 	}
-	b.changed()
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
+	b.nudge()
 	return nil
 }
 
@@ -361,10 +361,17 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	return nil
 }
 
-// work claims and runs the bot's pending events, one run at a time, until ctx is done. Messages
-// sent during a run are claimed together by the next one.
+// work fires the bot's due timers, then claims and runs its pending events, one run at a time,
+// until ctx is done. Messages sent during a run are claimed together by the next one.
 func (wk *Worker) work(ctx context.Context, b *bot) error {
 	for {
+		scheduled, err := wk.fire(ctx, b)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		c, err := wk.store.Claim(ctx, b.id)
 		if ctx.Err() != nil {
 			return nil
@@ -373,7 +380,7 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 			return err
 		}
 		if c.RunID == 0 {
-			if !b.idle(ctx, c.Next) {
+			if !b.idle(ctx, c.Next, scheduled) {
 				return nil
 			}
 			continue
@@ -394,7 +401,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, stop)
 	defer b.ended() // after the store write below, so watchers see the run end and its outcome together
 
-	events := eventsText(c.Events)
+	events := said(c)
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
@@ -411,7 +418,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools, &outside, names),
+		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),
 			func(u engine.Update) { b.update(c.RunID, u, names) })
 	}
 
@@ -429,11 +436,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:
-		err = wk.store.Commit(write, c.RunID, events, reply(res),
-			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
-			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
-				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
-				Outside: outside})
+		err = wk.commit(write, c, events, res, pl, outside, tools)
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -486,7 +489,7 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			reason = _outageLine
 		}
 	}
-	return wk.store.Fail(ctx, c.RunID, reason)
+	return wk.fail(ctx, c, reason)
 }
 
 // bot returns the bot with this id, or ErrNoBot.
@@ -546,10 +549,17 @@ func validZone(name string) bool {
 	return err == nil
 }
 
-func (b *bot) idle(ctx context.Context, next time.Time) bool {
+// idle waits until the bot is woken, ctx is done, or next, the time an event that waits becomes
+// ready. A bot that has a timer (scheduled) also looks at the clock at least every _poll, so a
+// clock that jumped fires what is due.
+func (b *bot) idle(ctx context.Context, next time.Time, scheduled bool) bool {
 	var due <-chan time.Time
-	if !next.IsZero() {
-		t := time.NewTimer(time.Until(next))
+	wait, timed := time.Until(next), !next.IsZero()
+	if scheduled && (!timed || wait > _poll) {
+		wait, timed = _poll, true
+	}
+	if timed {
+		t := time.NewTimer(wait)
 		defer t.Stop()
 		due = t.C
 	}
@@ -576,6 +586,15 @@ func (b *bot) ended() {
 	defer b.mu.Unlock()
 	b.runID, b.stop, b.status = 0, nil, ""
 	b.bump()
+}
+
+// nudge tells watchers the store changed and wakes the bot: a message may be ready, or a timer due.
+func (b *bot) nudge() {
+	b.changed()
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
 }
 
 // changed tells watchers the store changed.

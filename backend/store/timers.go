@@ -45,6 +45,15 @@ type Fire struct {
 	Fired  time.Time `json:"fired"` // when reefd fired it
 }
 
+// Brief is the brief of this fire's run: what the run said, when its slot was due and when it fired.
+func (f Fire) Brief(said Said) Brief {
+	return Brief{
+		Timer: f.Timer, Kind: f.Kind, Due: f.Due, Fired: f.Fired,
+		Failed: append([]string{}, said.Failed...), Half: append([]string{}, said.Half...),
+		Error: said.Error,
+	}
+}
+
 // Due is what a timer's rule decides when its slot has come: Slot is the slot to fire, Fire is false
 // to skip it, and Next is the timer's next slot, zero for none.
 type Due struct {

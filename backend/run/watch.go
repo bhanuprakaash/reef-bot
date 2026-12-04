@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/briefs"
 	"reefbot/cards"
 	"reefbot/store"
 )
@@ -144,6 +145,9 @@ func APIBot(b store.Bot) api.Bot {
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
 		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections,
 	}
+	if !b.LastBrief.IsZero() {
+		out.LastBrief = b.LastBrief.UnixMilli()
+	}
 	if !b.PinnedAt.IsZero() {
 		ms := b.PinnedAt.UnixMilli()
 		out.PinnedAt = &ms
@@ -158,6 +162,7 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 		Messages: make([]api.Message, 0, len(c.Messages)),
 		Notices:  make([]api.Notice, 0, len(c.Notices)),
 		Cards:    make([]api.Card, 0, len(c.Cards)),
+		Timers:   make([]api.Timer, 0, len(c.Timers)),
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
@@ -170,6 +175,12 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 		if !m.RetryAt.IsZero() {
 			msg.RetryAt = m.RetryAt.UnixMilli()
 		}
+		if m.Brief != nil {
+			msg.Brief = &api.Brief{
+				Timer: m.Brief.Timer, Kind: m.Brief.Kind, Name: m.Label, Ran: m.Brief.Fired.UnixMilli(),
+				Lines: briefs.Lines(*m.Brief, c.Timezone), Error: m.Brief.Error,
+			}
+		}
 		s.Messages = append(s.Messages, msg)
 	}
 	for _, n := range c.Notices {
@@ -179,6 +190,9 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 	for _, card := range c.Cards {
 		s.Cards = append(s.Cards, apiCard(card))
 	}
+	for _, t := range c.Timers {
+		s.Timers = append(s.Timers, APITimer(t))
+	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}
 		if runID == c.OpenRun {
@@ -186,6 +200,18 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 		}
 	}
 	return s
+}
+
+// APITimer is t as the web app sees it.
+func APITimer(t store.Timer) api.Timer {
+	out := api.Timer{
+		ID: t.ID, Kind: t.Kind, Name: t.Name, Schedule: t.Schedule, Prompt: t.Prompt, Paused: t.Paused,
+	}
+	if !t.Paused && !t.Next.IsZero() {
+		ms := t.Next.UnixMilli()
+		out.Next = &ms
+	}
+	return out
 }
 
 // apiCard is c as the web app sees it.
