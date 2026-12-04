@@ -20,7 +20,8 @@ type Frame struct {
 }
 
 // Watch sends the bot's chat to emit until ctx is done or emit fails: a snapshot first, then a new
-// snapshot after every change. With nothing to send for _ping, it sends the zero Frame.
+// snapshot after every change. With nothing to send for _ping, it sends the zero Frame. ErrNoBot,
+// with nothing sent, when there is no such bot.
 //
 // Each watcher pulls the latest state when woken, so a slow one gets fewer, larger frames instead of
 // a queue.
@@ -75,6 +76,19 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 	}
 }
 
+// Bots reads the bot list in sidebar order.
+func (wk *Worker) Bots(ctx context.Context) ([]api.Bot, error) {
+	bots, err := wk.store.Bots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Bot, 0, len(bots))
+	for _, b := range bots {
+		out = append(out, APIBot(b))
+	}
+	return out, nil
+}
+
 // WatchBots sends the bot list to emit until ctx is done or emit fails: first, then again after any
 // change in any bot or in the set of bots, as Watch does for one chat.
 func (wk *Worker) WatchBots(ctx context.Context, emit func(Frame) error) error {
@@ -111,7 +125,7 @@ func (wk *Worker) WatchBots(ctx context.Context, emit func(Frame) error) error {
 			continue
 		}
 		// version is read before the store, so a change after this read bumps it again: no gap.
-		bots, err := wk.apiBots(ctx)
+		bots, err := wk.Bots(ctx)
 		if err != nil {
 			return err
 		}
@@ -120,6 +134,20 @@ func (wk *Worker) WatchBots(ctx context.Context, emit func(Frame) error) error {
 		}
 		seen = version
 	}
+}
+
+// APIBot is b as the web app sees it.
+func APIBot(b store.Bot) api.Bot {
+	out := api.Bot{
+		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
+		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
+		LastActivity: b.LastActivity.UnixMilli(),
+	}
+	if !b.PinnedAt.IsZero() {
+		ms := b.PinnedAt.UnixMilli()
+		out.PinnedAt = &ms
+	}
+	return out
 }
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
