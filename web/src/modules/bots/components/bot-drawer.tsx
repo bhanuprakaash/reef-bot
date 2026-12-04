@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import type { Bot, UpdateBot } from "@/api.gen";
+import type { Bot, Timer, UpdateBot } from "@/api.gen";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
 import { Field } from "@/components/field";
 import { outlineButton, solidButton } from "@/components/settings-ui";
@@ -11,15 +11,31 @@ import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
+import { WorkTab } from "@/modules/bots/components/work-tab";
 import { useDraft } from "@/modules/bots/hooks/use-draft";
 import { saveDraft } from "@/utils/draft";
 
 const tabs = ["Profile", "Work", "Memory"];
 const zones = Intl.supportedValuesOf("timeZone");
 
-export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+export function BotDrawer({
+  bot,
+  timers,
+  tab,
+  onTab,
+  routine,
+  onRoutine,
+  onClose,
+}: {
+  bot: Bot;
+  timers: Timer[];
+  tab: string;
+  onTab: (tab: string) => void;
+  routine?: number | "new";
+  onRoutine: (routine?: number | "new") => void;
+  onClose: () => void;
+}) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState(tabs[0]);
   const [confirming, setConfirming] = useState(false);
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
   const remove = useMutation({
@@ -83,7 +99,7 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
               id={`tab-${t}`}
               aria-selected={t === tab}
               aria-controls="tab-panel"
-              onClick={() => setTab(t)}
+              onClick={() => onTab(t)}
               className={`h-7.5 flex-1 rounded-[9px] text-[13px] ${t === tab ? "bg-chip text-ink" : "text-muted hover:text-ink"}`}
             >
               {t}
@@ -205,6 +221,8 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
               </p>
             )}
           </>
+        ) : tab === "Work" ? (
+          <WorkTab bot={bot} timers={timers} routine={routine} onRoutine={onRoutine} />
         ) : (
           <p className="py-10 text-center text-sm text-muted">Coming soon</p>
         )}

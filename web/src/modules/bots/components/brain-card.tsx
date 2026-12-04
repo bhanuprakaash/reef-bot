@@ -13,10 +13,10 @@ const efforts = [
   { value: "high", label: "High" },
 ];
 
-const choice = (on: boolean) =>
+export const choice = (on: boolean) =>
   `h-6.5 rounded-[7px] px-2.5 text-xs ${on ? "bg-chip text-ink" : "text-muted hover:text-ink"}`;
 
-function Row({ title, children }: { title: string; children: ReactNode }) {
+export function Row({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex h-12 items-center gap-2.5 px-3.5 text-sm">
       <span className="flex-1 text-muted">{title}</span>

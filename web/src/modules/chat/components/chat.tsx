@@ -1,9 +1,8 @@
 import { Fragment } from "react";
-import { FromOwner, StatusFailed } from "@/api.gen";
+import { FromOwner, type Snapshot, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
 import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
-import { useChat } from "@/modules/chat/hooks/use-chat";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
@@ -14,17 +13,18 @@ const botBubble = `${bubble} max-w-155 self-start bg-composer py-3`;
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 export function Chat({
+  chat: { messages, notices, cards, running },
   botId,
   botName,
   colour,
   setup,
 }: {
+  chat: Snapshot;
   botId: number;
   botName: string;
   colour: string;
   setup: boolean;
 }) {
-  const { messages, notices, cards, running } = useChat(botId);
   const chips =
     setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (

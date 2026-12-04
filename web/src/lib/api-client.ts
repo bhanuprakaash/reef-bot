@@ -5,10 +5,13 @@ import type {
   Card,
   Connection,
   CreateBot,
+  NewRoutine,
   Owner,
   SendRequest,
   StopRequest,
+  Timer,
   UpdateBot,
+  UpdateRoutine,
 } from "@/api.gen";
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
@@ -62,6 +65,27 @@ export async function stopRun(botId: number, req: StopRequest): Promise<void> {
 
 export async function answerCard(botId: number, cardId: number, req: AnswerCard): Promise<Card> {
   return (await request("POST", `/api/bots/${botId}/cards/${cardId}`, req)).json();
+}
+
+export async function createRoutine(botId: number, req: NewRoutine): Promise<Timer> {
+  return (await request("POST", `/api/bots/${botId}/timers`, req)).json();
+}
+
+export async function updateRoutine(
+  botId: number,
+  timerId: number,
+  req: UpdateRoutine,
+): Promise<Timer> {
+  return (await request("PATCH", `/api/bots/${botId}/timers/${timerId}`, req)).json();
+}
+
+// deleteTimer deletes a routine or cancels a follow-up.
+export async function deleteTimer(botId: number, timerId: number): Promise<void> {
+  await request("DELETE", `/api/bots/${botId}/timers/${timerId}`);
+}
+
+export async function runRoutine(botId: number, timerId: number): Promise<void> {
+  await request("POST", `/api/bots/${botId}/timers/${timerId}/run`);
 }
 
 export const streamUrl = (botId: number): string => `/api/bots/${botId}/stream`;

@@ -4,22 +4,49 @@ import { colourOf, colourVars } from "@/components/creature";
 import { BotDrawer } from "@/modules/bots/components/bot-drawer";
 import { BotHeader } from "@/modules/bots/components/bot-header";
 import { Chat } from "@/modules/chat/components/chat";
+import { useChat } from "@/modules/chat/hooks/use-chat";
 
+// The drawer stays open when the owner opens another bot; everything else is per bot.
 export function BotPage({ bot }: { bot: Bot }) {
   const [drawer, setDrawer] = useState(false);
+  return <BotView key={bot.id} bot={bot} drawer={drawer} setDrawer={setDrawer} />;
+}
+
+function BotView({
+  bot,
+  drawer,
+  setDrawer,
+}: {
+  bot: Bot;
+  drawer: boolean;
+  setDrawer: (open: boolean) => void;
+}) {
+  const chat = useChat(bot.id);
+  const [tab, setTab] = useState("Profile");
+  const [routine, setRoutine] = useState<number | "new">();
   return (
     <>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         <BotHeader bot={bot} open={drawer} onToggle={() => setDrawer(!drawer)} />
         <Chat
-          key={bot.id}
+          chat={chat}
           botId={bot.id}
           botName={bot.name}
           colour={colourVars[colourOf(bot.look, bot.colour)]}
           setup={bot.persona.trim() === ""}
         />
       </section>
-      {drawer && <BotDrawer key={bot.id} bot={bot} onClose={() => setDrawer(false)} />}
+      {drawer && (
+        <BotDrawer
+          bot={bot}
+          timers={chat.timers}
+          tab={tab}
+          onTab={setTab}
+          routine={routine}
+          onRoutine={setRoutine}
+          onClose={() => setDrawer(false)}
+        />
+      )}
     </>
   );
 }
