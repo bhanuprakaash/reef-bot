@@ -1,4 +1,3 @@
-// Wave is three soft dots: small and grey in a list, or 10 px in the bot's colour in its chat.
 export function Wave({ colour }: { colour?: string }) {
   return (
     <span

@@ -10,6 +10,7 @@ import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 import { useDraft } from "@/modules/bots/hooks/use-draft";
+import { saveDraft } from "@/utils/draft";
 
 const tabs = ["Profile", "Work", "Memory"];
 
@@ -20,7 +21,10 @@ export function BotDrawer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
   const remove = useMutation({
     mutationFn: () => deleteBot(bot.id),
-    onSuccess: () => navigate("/"),
+    onSuccess: () => {
+      saveDraft(bot.id, "");
+      navigate("/");
+    },
   });
   const name = useDraft(bot.name, (text) => update.mutateAsync({ name: text }));
   const persona = useDraft(bot.persona, (text) => update.mutateAsync({ persona: text }));

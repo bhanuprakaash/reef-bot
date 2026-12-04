@@ -189,6 +189,8 @@ users other than the owner.
 - **No title bar:** the window uses macOS's overlay title bar, hides the title and draws the
   traffic lights inside the sidebar's top row, on the app's own dark colour (atoll's window setup).
   Why: the grey title bar sat above a black app. Replaces the default title bar.
+  The window is at least 700 × 500, as in atoll: below that the 300 px sidebar leaves the chat too
+  narrow to read.
 - **The window drags by the header and the sidebar's top row** (`data-tauri-drag-region`), the
   only places with no title bar left to drag by. The drag needs a capability,
   `capabilities/drag.json` (start dragging, and double-click to zoom), for reefd's page. Its URL is
@@ -243,7 +245,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   line (and continues a markdown list), Enter inside an open ``` fence adds a line, and typing with
   an input method never sends. Placeholder "Message" and the bot's name, "Working…" during a run.
   Round icon buttons: Send (off while the box is empty) and, during a run, Stop beside it. The draft
-  is kept per bot in local storage (`reef.draft.<id>`). Reef's own send path stays: a client id per
+  is kept per bot in local storage (`reef.draft.<id>`); deleting a bot clears it, since SQLite gives
+  the next bot the deleted bot's id. Reef's own send path stays: a client id per
   message, the box cleared and given back on an error, and a plain error line. No attachments: a
   message has no images yet. Why: the owner wanted atoll's composer; one input line with text
   buttons was hard to write in. Replaces that line.

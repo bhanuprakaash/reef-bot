@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextArea } from "@/components/text-field";
 import { sendMessage, stopRun } from "@/lib/api-client";
+import { readDraft, saveDraft } from "@/utils/draft";
 
 const roundButton =
   "flex size-10 flex-none items-center justify-center rounded-full bg-accent text-accent-ink disabled:bg-segment disabled:text-muted";
@@ -27,25 +28,6 @@ function continueList(el: HTMLTextAreaElement) {
   const [marker, indent, num, delim, task] = m;
   const next = num ? `${Number(num) + 1}${delim}` : marker.trimStart()[0];
   return document.execCommand("insertText", false, `\n${indent}${next}${task ? " [ ]" : ""} `);
-}
-
-const draftKey = (botId: number) => `reef.draft.${botId}`;
-
-function readDraft(botId: number) {
-  try {
-    return localStorage.getItem(draftKey(botId)) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function saveDraft(botId: number, text: string) {
-  try {
-    if (text) localStorage.setItem(draftKey(botId), text);
-    else localStorage.removeItem(draftKey(botId));
-  } catch {
-    // storage unavailable: the draft lasts until the composer closes
-  }
 }
 
 export function Composer({
