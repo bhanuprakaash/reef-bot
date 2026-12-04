@@ -135,23 +135,32 @@ func TestHome(t *testing.T) {
 		}
 	})
 
-	t.Run("home.4 a backup is taken before each migration, the last 3 kept", func(t *testing.T) {
+	t.Run("home.6 a start that migrates takes one backup, of the database before it; the last 3 kept", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		s := open(t, home)
 		if got := backupVersions(t, home); len(got) != 0 {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
-
-		current := userVersion(t, s)
-		for n := 2; n <= current+4; n++ {
+		start := func(n int) {
+			t.Helper()
 			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
 			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
 				t.Fatal(err)
 			}
 		}
+
+		current := userVersion(t, s)
+		start(current + 4)
+		if got, want := backupVersions(t, home), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
+			t.Errorf("backups after four migrations in one start = %v, want %v", got, want)
+		}
+		start(current + 4)
+		for n := current + 5; n <= current+7; n++ {
+			start(n)
+		}
 		want := []string{
-			fmt.Sprintf("v%d.db", current+1), fmt.Sprintf("v%d.db", current+2), fmt.Sprintf("v%d.db", current+3),
+			fmt.Sprintf("v%d.db", current+4), fmt.Sprintf("v%d.db", current+5), fmt.Sprintf("v%d.db", current+6),
 		}
 		if got := backupVersions(t, home); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)

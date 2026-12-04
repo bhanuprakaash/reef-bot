@@ -484,4 +484,6 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
-- **Database backup before each migration**, last 3 kept. A fresh home has nothing to back up.
+- **One database backup per start that migrates**, of the database before its first migration;
+  last 3 kept. A fresh home has nothing to back up. Replaces a backup before each migration: a start
+  with four migrations kept only the middle steps and deleted the copy from before the upgrade.
