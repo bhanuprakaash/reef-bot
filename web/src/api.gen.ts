@@ -256,6 +256,7 @@ export interface Card {
   after: string; // the ID of that message
   kind: string;
   channel?: string; // send: the channel or user id, as the bot gave it
+  label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"
   replyTo?: string; // send: the thread's ts, when a reply
   file?: string; // memory: "me.md"
   old?: string; // memory: the text an edit replaces; "" adds a line

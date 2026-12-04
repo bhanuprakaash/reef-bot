@@ -3,7 +3,7 @@
 One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
 lives with the evals, not here.
 
-- `cards.1` A Slack send the bot proposes becomes a card in the chat; nothing reaches Slack, and the run's reply lands as usual.
+- `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.
 - `cards.2` Send it posts the card's text to its channel or thread once; a second click changes nothing.
 - `cards.3` Edit first sends the edited text, and the card shows "Edited and sent".
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
@@ -19,3 +19,4 @@ lives with the evals, not here.
 - `cards.14` A memory card whose old text no longer matches at the click is stale and writes nothing.
 - `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
 - `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.
+- `cards.17` A send without `to` is refused and makes no card.

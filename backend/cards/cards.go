@@ -27,8 +27,9 @@ const (
 	SendTool   = "mcp__send__send_message"
 )
 
-// Servers is the tools a bot with Slack on gets for cards: the mock-up's `send_message`, word for
-// word. Its schema stays literal JSON so its key order reaches the model unchanged.
+// Servers is the tools a bot with Slack on gets for cards: the mock-up's `send_message` plus `to`,
+// word for word otherwise. Its schema stays literal JSON so its key order reaches the model
+// unchanged.
 func Servers() []protocol.Server {
 	return []protocol.Server{{Name: SendServer, Tools: []protocol.Tool{{
 		Name: "send_message",
@@ -37,9 +38,11 @@ func Servers() []protocol.Server {
 			`after your turn. Don't retry, and don't say it was sent.`,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +
 			`"description":"a channel id, or a user id to DM them, as a read result shows it"},` +
+			`"to":{"type":"string","description":"who or where it goes, as a person would say it, ` +
+			`e.g. Sam Lee or #eng; shown on the card beside the id"},` +
 			`"text":{"type":"string"},"reply_to":{"description":` +
 			`"ts of the message to reply to in a thread","type":"string"}},` +
-			`"required":["channel","text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+			`"required":["channel","to","text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 }
 
@@ -76,18 +79,20 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 	p protocol.CanUseToolParams, draftOf func(text string) Draft) (protocol.CanUseToolResult, error) {
 	var in struct {
 		Channel string `json:"channel"`
+		To      string `json:"to"`
 		Text    string `json:"text"`
 		ReplyTo string `json:"reply_to"`
 	}
-	if err := json.Unmarshal(p.Input, &in); err != nil || in.Channel == "" || in.Text == "" {
-		return deny("channel and text are required"), nil
+	if err := json.Unmarshal(p.Input, &in); err != nil || in.Channel == "" || in.To == "" ||
+		in.Text == "" {
+		return deny("channel, to and text are required"), nil
 	}
 	draft := draftOf(in.Text)
 	key, _ := json.Marshal([]string{api.CardSend, in.Channel, in.ReplyTo, in.Text})
 	sum := sha256.Sum256(key)
 	c, existing, err := st.AddCard(ctx, run, store.NewCard{
-		Kind: api.CardSend, Key: hex.EncodeToString(sum[:]), Channel: in.Channel, ReplyTo: in.ReplyTo,
-		Text: in.Text, DraftID: draft.ID, DraftHash: draft.Hash, Replaces: true,
+		Kind: api.CardSend, Key: hex.EncodeToString(sum[:]), Channel: in.Channel, Label: in.To,
+		ReplyTo: in.ReplyTo, Text: in.Text, DraftID: draft.ID, DraftHash: draft.Hash, Replaces: true,
 	}, Told(owner))
 	switch {
 	case err != nil:
@@ -124,9 +129,18 @@ func Told(owner string) store.Told {
 // what is what a pending card would do, up to its text.
 func what(c store.Card) string {
 	if c.Kind == api.CardSend {
-		return "send to " + c.Channel + ":"
+		return "send to " + recipient(c) + ":"
 	}
 	return whatOwn(c)
+}
+
+// recipient is who a send goes to: the bot's label and the id beside it, since the label is the
+// bot's word and the id is what goes out. A card without a label shows the id.
+func recipient(c store.Card) string {
+	if c.Label == "" {
+		return c.Channel
+	}
+	return c.Label + " (" + c.Channel + ")"
 }
 
 // described is how a card stands, in the mock-up's words, for a card that is no longer pending.
@@ -134,24 +148,25 @@ func described(owner string, c store.Card) string {
 	if c.Kind != api.CardSend {
 		return describedOwn(owner, c)
 	}
+	to := recipient(c)
 	switch c.State {
 	case api.CardDone:
 		if c.Final != c.Text {
-			return fmt.Sprintf(`%s edited and sent your message to %s: "%s"`, owner, c.Channel, c.Final)
+			return fmt.Sprintf(`%s edited and sent your message to %s: "%s"`, owner, to, c.Final)
 		}
-		return fmt.Sprintf(`%s sent your message to %s: "%s"`, owner, c.Channel, c.Text)
+		return fmt.Sprintf(`%s sent your message to %s: "%s"`, owner, to, c.Text)
 	case api.CardFailed:
-		return fmt.Sprintf("the send to %s didn't go: %s", c.Channel, c.Result)
+		return fmt.Sprintf("the send to %s didn't go: %s", to, c.Result)
 	case api.CardDiscarded:
-		return fmt.Sprintf("%s discarded the message to %s", owner, c.Channel)
+		return fmt.Sprintf("%s discarded the message to %s", owner, to)
 	case api.CardStale:
-		return fmt.Sprintf("the card for %s was stale (its draft changed), nothing sent", c.Channel)
+		return fmt.Sprintf("the card for %s was stale (its draft changed), nothing sent", to)
 	case api.CardReplaced:
-		return fmt.Sprintf("the card for %s was replaced by a newer one", c.Channel)
+		return fmt.Sprintf("the card for %s was replaced by a newer one", to)
 	case api.CardUnsure:
-		return fmt.Sprintf("the send to %s may have gone out; check Slack", c.Channel)
+		return fmt.Sprintf("the send to %s may have gone out; check Slack", to)
 	}
-	return fmt.Sprintf("%s clicked Send on the message to %s; it is going out now", owner, c.Channel)
+	return fmt.Sprintf("%s clicked Send on the message to %s; it is going out now", owner, to)
 }
 
 // clip is s cut to n characters with "..." after it when it was longer.

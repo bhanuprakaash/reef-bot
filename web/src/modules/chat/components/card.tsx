@@ -54,7 +54,9 @@ function target(card: CardData, botName: string) {
     case CardSend:
       return (
         <>
-          {botName} wants to send a message to <code>{card.channel}</code>
+          {botName} wants to send a message to {card.label && `${card.label} (`}
+          <code>{card.channel}</code>
+          {card.label && ")"}
           {card.replyTo && " in a thread"}
         </>
       );

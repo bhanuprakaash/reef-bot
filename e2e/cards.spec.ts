@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, fake Slack
 // connected, the seeded Reef bot open). Both flows need the same model script:
-//   call 1: a tool call mcp__send__send_message, input {"channel":"eng","text":"Shipping 4.2 today"}
+//   call 1: a tool call mcp__send__send_message, input {"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}
 //   call 2: the text "Card's up."
 // The message the flow sends ("Tell eng we ship 4.2") is what triggers it.
 //
@@ -29,7 +29,7 @@ test("cards.3 Edit first sends the edited text, and the card shows Edited and se
   await open(page);
   await ask(page);
   await expect(card(page)).toContainText("Shipping 4.2 today");
-  await expect(card(page)).toContainText("eng");
+  await expect(card(page)).toContainText("Eng team (eng)");
   await expect(card(page).getByRole("button", { name: "Send" })).toBeVisible();
   await expect(card(page).getByRole("button", { name: "Discard" })).toBeVisible();
 

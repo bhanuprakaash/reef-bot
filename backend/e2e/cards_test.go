@@ -19,7 +19,7 @@ const (
 	_notSent = "Not sent yet. A card with this message is waiting for Sam's answer, and it goes out " +
 		"when they click Send. Don't retry."
 	_refused = "Refused: only the one call the prompt gives is allowed."
-	_ship    = `{"channel":"eng","text":"Shipping 4.2 today"}`
+	_ship    = `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`
 	_shipOut = `{"channel_id":"eng","message":"Shipping 4.2 today"}`
 	_tell    = "Tell eng we ship 4.2"
 )
@@ -191,7 +191,7 @@ func TestCards(t *testing.T) {
 			snap := d.feed.until(t, "the run commits", committed(2))
 
 			if a = newest(t, snap); len(snap.Cards) != 1 || a.Kind != api.CardSend || a.State != api.CardPending ||
-				a.Channel != "eng" || a.Text != "Shipping 4.2 today" || a.After != "m1" || a.ReplyTo != "" {
+				a.Channel != "eng" || a.Label != "Eng team" || a.Text != "Shipping 4.2 today" || a.After != "m1" || a.ReplyTo != "" {
 				t.Errorf("cards %+v", snap.Cards)
 			}
 			if got := snap.Messages[1].Text; got != "Card's up." {
@@ -246,8 +246,8 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.2 a reply goes into its thread", func(t *testing.T) {
 			const thread = "2026-12-01T09:00"
-			c := newest(t, d.propose(t, sendCall(`{"channel":"eng","text":"On it","reply_to":"`+thread+`"}`)))
-			d.heard(t, _tell, `[Update: Sam sent your message to eng: "Shipping 4.2 today"]`)
+			c := newest(t, d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"On it","reply_to":"`+thread+`"}`)))
+			d.heard(t, _tell, `[Update: Sam sent your message to Eng team (eng): "Shipping 4.2 today"]`)
 			out := `{"channel_id":"eng","message":"On it","thread_ts":"` + thread + `"}`
 			d.goesOut(out)
 			if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardDone || got.ReplyTo != thread {
@@ -259,8 +259,8 @@ func TestCards(t *testing.T) {
 		})
 
 		t.Run("cards.2 a send Slack refuses is failed, with Slack's words", func(t *testing.T) {
-			c := newest(t, d.propose(t, sendCall(`{"channel":"nowhere","text":"hi"}`)))
-			d.heard(t, _tell, `[Update: Sam sent your message to eng: "On it"]`)
+			c := newest(t, d.propose(t, sendCall(`{"channel":"nowhere","to":"Nowhere","text":"hi"}`)))
+			d.heard(t, _tell, `[Update: Sam sent your message to Eng team (eng): "On it"]`)
 			d.goesOut(`{"channel_id":"nowhere","message":"hi"}`)
 			_, got := d.click(t, c.ID, `{"accept":true}`)
 			if got.State != api.CardFailed || !strings.Contains(got.Result, "channel_not_found: nowhere") {
@@ -271,7 +271,7 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.3 Edit first sends the edited text, and a blank edit is refused", func(t *testing.T) {
 			c := newest(t, d.propose(t, sendCall(_ship)))
-			d.heard(t, _tell, "[Update: the send to nowhere didn't go: "+failure+"]")
+			d.heard(t, _tell, "[Update: the send to Nowhere (nowhere) didn't go: "+failure+"]")
 			if status, _ := d.click(t, c.ID, `{"accept":true,"text":"  "}`); status != http.StatusBadRequest {
 				t.Fatalf("a blank edit: %d, want 400", status)
 			}
@@ -288,7 +288,7 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.4 Discard sends nothing, and the card shows it was discarded", func(t *testing.T) {
 			c := newest(t, d.propose(t, sendCall(_ship)))
-			d.heard(t, _tell, `[Update: Sam edited and sent your message to eng: "Shipping 4.2 today, 10am"]`)
+			d.heard(t, _tell, `[Update: Sam edited and sent your message to Eng team (eng): "Shipping 4.2 today, 10am"]`)
 			sent, calls := len(d.posted()), len(d.fake.Requests())
 
 			status, got := d.click(t, c.ID, `{"accept":false}`)
@@ -303,7 +303,7 @@ func TestCards(t *testing.T) {
 			}
 			d.cardIn(t, c.ID, api.CardDiscarded)
 			d.ask(t, "next")
-			d.heard(t, "next", "[Update: Sam discarded the message to eng]")
+			d.heard(t, "next", "[Update: Sam discarded the message to Eng team (eng)]")
 		})
 	})
 
@@ -324,8 +324,8 @@ func TestCards(t *testing.T) {
 			}
 
 			// The next message carries the line; nothing of it shows in the chat or the sidebar.
-			snap := d.propose(t, sendCall(`{"channel":"eng","text":"B"}`))
-			d.heard(t, _tell, `[Update: Sam sent your message to eng: "Shipping 4.2 today"]`)
+			snap := d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"B"}`))
+			d.heard(t, _tell, `[Update: Sam sent your message to Eng team (eng): "Shipping 4.2 today"]`)
 			for _, m := range snap.Messages {
 				if strings.Contains(m.Text, "[Update") {
 					t.Errorf("the chat shows %q", m.Text)
@@ -336,27 +336,27 @@ func TestCards(t *testing.T) {
 			}
 
 			// Several lines go in the order they ended, one to a line, before the message.
-			c := newest(t, d.propose(t, sendCall(`{"channel":"eng","text":"C"}`))) // replaces B
+			c := newest(t, d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"C"}`))) // replaces B
 			d.goesOut(`{"channel_id":"eng","message":"C, edited"}`)
 			if _, got := d.click(t, c.ID, `{"accept":true,"text":"C, edited"}`); got.State != api.CardDone {
 				t.Fatalf("click: %+v", got)
 			}
 			d.ask(t, "and now?")
-			d.heard(t, "and now?", "[Update: the card for eng was replaced by a newer one]",
-				`[Update: Sam edited and sent your message to eng: "C, edited"]`)
+			d.heard(t, "and now?", "[Update: the card for Eng team (eng) was replaced by a newer one]",
+				`[Update: Sam edited and sent your message to Eng team (eng): "C, edited"]`)
 		})
 
 		t.Run("cards.10 a new session's first message lists the pending cards", func(t *testing.T) {
 			long := strings.Repeat("x", 100)
 			d.propose(t, sendCall(_ship))
-			d.propose(t, sendCall(`{"channel":"general","text":"`+long+`"}`))
+			d.propose(t, sendCall(`{"channel":"general","to":"General","text":"`+long+`"}`))
 			ageLastRun(t, d.home, 2*time.Hour)
 			d.ask(t, "what's open?")
 
 			day := time.Now().UTC().Format(time.DateOnly)
 			want := _starterKnown + "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
-				"- card waiting for Sam's answer since " + day + `: send to eng: "Shipping 4.2 today"` + "\n" +
-				"- card waiting for Sam's answer since " + day + `: send to general: "` +
+				"- card waiting for Sam's answer since " + day + `: send to Eng team (eng): "Shipping 4.2 today"` + "\n" +
+				"- card waiting for Sam's answer since " + day + `: send to General (general): "` +
 				strings.Repeat("x", 80) + `..."` + "\n</cards>\n</known>"
 			if got := lastPrompt(t, d.fake); !strings.Contains(got, want) {
 				t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
@@ -447,21 +447,32 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.6 a newer send to the same channel and thread replaces the older card, one to another thread does not", func(t *testing.T) {
 			const thread = "2026-12-01T09:00"
-			d.propose(t, sendCall(`{"channel":"eng","text":"first"}`))
-			snap := d.propose(t, sendCall(`{"channel":"#eng","text":"second"}`))
+			d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"first"}`))
+			snap := d.propose(t, sendCall(`{"channel":"#eng","to":"Eng team","text":"second"}`))
 			if got := tail(snap.Cards, 2); !slices.Equal(got, []string{api.CardReplaced, api.CardPending}) {
 				t.Fatalf("same thread: states %v", got)
 			}
-			snap = d.propose(t, sendCall(`{"channel":"eng","text":"third","reply_to":"`+thread+`"}`))
+			snap = d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"third","reply_to":"`+thread+`"}`))
 			if got := tail(snap.Cards, 3); !slices.Equal(got, []string{api.CardReplaced, api.CardPending, api.CardPending}) {
 				t.Fatalf("another thread: states %v", got)
 			}
-			snap = d.propose(t, sendCall(`{"channel":"eng","text":"fourth","reply_to":"`+thread+`"}`))
+			snap = d.propose(t, sendCall(`{"channel":"eng","to":"Eng team","text":"fourth","reply_to":"`+thread+`"}`))
 			if got := tail(snap.Cards, 4); !slices.Equal(got, []string{api.CardReplaced, api.CardPending,
 				api.CardReplaced, api.CardPending}) {
 				t.Fatalf("the thread again: states %v", got)
 			}
 		})
+	})
+
+	t.Run("cards.17 a send without who it goes to is refused and makes no card", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		snap := d.propose(t, sendCall(`{"channel":"eng","text":"Shipping 4.2 today"}`))
+		reqs := d.fake.Requests()
+		if got := toolResults(t, reqs[1]); len(got) != 1 || got[0] != "channel, to and text are required" ||
+			len(snap.Cards) != 0 {
+			t.Errorf("the bot was told %q with cards %+v", got, snap.Cards)
+		}
 	})
 
 	t.Run("cards.5 reefd killed between answered and done leaves the card unsure, and it is never sent", func(t *testing.T) {
@@ -498,7 +509,7 @@ func TestCards(t *testing.T) {
 		d.fake.Queue(fakeapi.Reply{Text: "Checking Slack."})
 		r.send(t, "m2", "did it go?")
 		feed.until(t, "the run commits", committed(4))
-		d.heard(t, "did it go?", "[Update: the send to eng may have gone out; check Slack]")
+		d.heard(t, "did it go?", "[Update: the send to Eng team (eng) may have gone out; check Slack]")
 		if sent := d.posted(); len(sent) != 0 {
 			t.Errorf("Slack was sent %v", sent)
 		}
@@ -550,7 +561,7 @@ func TestCards(t *testing.T) {
 		if got := newest(t, snap); len(snap.Cards) != 1 || got.ID != c.ID || got.State != api.CardDone {
 			t.Errorf("cards %+v, want only the first, done", snap.Cards)
 		}
-		want := `This message was already proposed: Sam sent your message to eng: "Shipping 4.2 today". ` +
+		want := `This message was already proposed: Sam sent your message to Eng team (eng): "Shipping 4.2 today". ` +
 			`Don't propose it again.`
 		reqs := d.fake.Requests()
 		if got := toolResults(t, reqs[len(reqs)-1]); len(got) != 1 || got[0] != want {
@@ -571,7 +582,7 @@ func TestCards(t *testing.T) {
 			n++
 			text := fmt.Sprintf("Draft %d: shipping 4.2", n)
 			save := call{"mcp__progress__save_progress", fmt.Sprintf(`{"about":"Draft to eng","text":%q}`, text)}
-			c := newest(t, d.propose(t, save, sendCall(fmt.Sprintf(`{"channel":"eng","text":%q}`, text))))
+			c := newest(t, d.propose(t, save, sendCall(fmt.Sprintf(`{"channel":"eng","to":"Eng team","text":%q}`, text))))
 			files, _ := filepath.Glob(filepath.Join(d.home, "bots", fmt.Sprint(d.r.bot), "memory", "progress", "*.md"))
 			for _, f := range files {
 				if readFile(t, f) == "# Draft to eng\n"+text+"\n" {
@@ -595,7 +606,7 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.7 a draft that is gone makes its card stale too", func(t *testing.T) {
 			c, _, file := draft(t)
-			d.heard(t, _tell, "[Update: the card for eng was stale (its draft changed), nothing sent]")
+			d.heard(t, _tell, "[Update: the card for Eng team (eng) was stale (its draft changed), nothing sent]")
 			if err := os.Remove(file); err != nil {
 				t.Fatal(err)
 			}
@@ -606,7 +617,7 @@ func TestCards(t *testing.T) {
 
 		t.Run("cards.7 a card that is sent removes its draft", func(t *testing.T) {
 			c, text, file := draft(t)
-			d.heard(t, _tell, "[Update: the card for eng was stale (its draft changed), nothing sent]")
+			d.heard(t, _tell, "[Update: the card for Eng team (eng) was stale (its draft changed), nothing sent]")
 			d.goesOut(fmt.Sprintf(`{"channel_id":"eng","message":%q}`, text))
 			if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardDone || there(file) {
 				t.Fatalf("card %+v, draft still there: %v", got, there(file))

@@ -285,6 +285,16 @@ users other than the owner.
     sent — check Slack") and is never acted on again: a send that may have gone out is cheaper than
     a duplicate. A click's action runs on reefd's context, not the request's, so a closed page
     doesn't cut it off.
+  - **A send card names who it goes to:** our `send_message` takes a required string `to`, who or
+    where "as a person would say it" ("Sam Lee", "#eng"), stored on the card (migration 011, column
+    `label`) and shown with the id beside it: "send a message to Sam Lee (U0SAM)"; the
+    `[Update: …]` lines and `<cards>` say "to Sam Lee (U0SAM)" the same way. Why: the Slack connector
+    returns ids, so a card read "send a message to U04KFP77XJQ" and the owner could not tell who that
+    was; reefd holds no Slack token to look the name up, so only the model can name the recipient.
+    The id stays visible because a name the model wrote alone would weaken the card as the safety
+    check: the id is what goes out. A call without `to` is refused. The retry key and the replace
+    rule still use channel and thread, never the label; the send run is unchanged. A card made before
+    the column has no label and shows the id alone. Replaces a card that showed the raw channel.
   - **A retried run finds its own card:** by kind, key and an owner message shared with the proposing
     run, not by `tool_use_id`, which changes on a retry. The key is a send's channel, thread and
     text, or a memory or persona change's old and new text, spaces aside. The retry is told how the
@@ -504,9 +514,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   message has no images yet. Why: the owner wanted atoll's composer; one input line with text
   buttons was hard to write in. Replaces that line.
 - **Cards** are rounded boxes in the chat, after the owner message whose run proposed them: what the
-  bot wants ("Reef wants to send a message to `eng`", "in a thread" for a reply), the text, and the
-  pills Send, Approve or Set (primary), Edit and Discard. Edit turns the text into a box; the primary
-  pill then sends the edit. An ended card keeps its text (the final one when edited) and shows one
+  bot wants ("Reef wants to send a message to Sam Lee (`U0SAM`)", "in a thread" for a reply), the
+  text, and the pills Send, Approve or Set (primary), Edit and Discard. Edit turns the text into a
+  box; the primary pill then sends the edit. An ended card keeps its text (the final one when edited) and shows one
   quiet line in place of the pills, in the mock-up's words: "Sent", "Edited and sent", "Saved",
   "Edited and saved", "Discarded", "Stale — redraft?", "Replaced", "Not done — …", "May have been
   sent — check Slack". A persona card uses the memory card's words, and an unsure memory or persona

@@ -33,7 +33,7 @@ func TestUI(t *testing.T) {
 	proposal := func(more ...fakeapi.Reply) func(chan struct{}) []fakeapi.Reply {
 		return func(chan struct{}) []fakeapi.Reply {
 			send := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__send__send_message",
-				Input: `{"channel":"eng","text":"Shipping 4.2 today"}`}
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
 			return append([]fakeapi.Reply{{Tool: &send}, {Text: "Card's up."}}, more...)
 		}
 	}

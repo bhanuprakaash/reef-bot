@@ -175,6 +175,7 @@ type Card struct {
 	After   string `json:"after"` // the ID of that message
 	Kind    string `json:"kind"`
 	Channel string `json:"channel,omitempty"` // send: the channel or user id, as the bot gave it
+	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces; "" adds a line

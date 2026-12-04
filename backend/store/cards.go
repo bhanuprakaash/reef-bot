@@ -13,7 +13,7 @@ import (
 
 // _cardColumns are the columns every card read selects, in scan order; the third is the source id
 // of the card's after_event, the owner message the chat shows it after.
-const _cardColumns = `c.id, c.bot_id, e.source_id, c.kind, c.key, c.channel, c.reply_to, c.text,
+const _cardColumns = `c.id, c.bot_id, e.source_id, c.kind, c.key, c.channel, c.label, c.reply_to, c.text,
 	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
 	c.created_at`
 
@@ -28,6 +28,7 @@ type Card struct {
 	Kind      string
 	Key       string
 	Channel   string
+	Label     string // who or where the bot says the send goes to; "" on a card from before labels
 	ReplyTo   string
 	Text      string
 	Final     string // what the click used; "" before one
@@ -44,6 +45,7 @@ type NewCard struct {
 	Kind    string
 	Key     string // a retried run proposes the same key
 	Channel string
+	Label   string
 	ReplyTo string
 	Text    string
 	Input   json.RawMessage // what the kind needs besides these; nil is {}
@@ -99,10 +101,10 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 		}
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `INSERT INTO cards (bot_id, run_id, after_event, kind, key,
-			channel, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
+			channel, label, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
 			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source = 'chat'),
-			?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-			bot, runID, runID, n.Kind, n.Key, n.Channel, n.ReplyTo, n.Text, string(input),
+			?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+			bot, runID, runID, n.Kind, n.Key, n.Channel, n.Label, n.ReplyTo, n.Text, string(input),
 			n.DraftID, n.DraftHash, now, now)
 		if err != nil {
 			return fmt.Errorf("add card: %w", err)
@@ -207,7 +209,7 @@ func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, 
 		var c Card
 		var input string
 		var at int64
-		err := rows.Scan(&c.ID, &c.Bot, &c.After, &c.Kind, &c.Key, &c.Channel, &c.ReplyTo, &c.Text,
+		err := rows.Scan(&c.ID, &c.Bot, &c.After, &c.Kind, &c.Key, &c.Channel, &c.Label, &c.ReplyTo, &c.Text,
 			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at)
 		if err != nil {
 			return nil, fmt.Errorf("scan card: %w", err)
