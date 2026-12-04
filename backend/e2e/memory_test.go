@@ -140,7 +140,7 @@ func TestMemory(t *testing.T) {
 		if time.Now().UTC().Hour() >= 12 {
 			botZone, macZone = macZone, botZone
 		}
-		r := startIn(t, home, fake, macZone)
+		r := start(t, home, fake, "TZ="+macZone)
 		if res := r.patch(t, r.bot, fmt.Sprintf(`{"timezone":%q}`, botZone)); res.StatusCode != http.StatusOK {
 			t.Fatalf("set zone: %d", res.StatusCode)
 		}
