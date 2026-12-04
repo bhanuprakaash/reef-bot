@@ -247,11 +247,10 @@ func TestBots(t *testing.T) {
 		fake := fakeapi.New(t)
 		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
 		r := start(t, t.TempDir(), fake)
-		feed := r.watch(t)
 		r.send(t, "m1", "talk")
-		feed.until(t, "the reply streams", streaming)
+		answering(t, fake, 1)
 		if n := len(processes(t, r.bin)); n < 2 {
-			t.Fatalf("found %d processes under %s while the run streams, want the engine and claude", n, r.bin)
+			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
 		}
 
 		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), ""); res.StatusCode != http.StatusNoContent {
@@ -271,7 +270,7 @@ func TestBots(t *testing.T) {
 		r := start(t, home, fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "talk")
-		feed.until(t, "the reply streams", streaming)
+		answering(t, fake, 1)
 
 		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
 		if res.StatusCode != http.StatusInternalServerError {
@@ -304,8 +303,10 @@ func TestBots(t *testing.T) {
 		first.send(t, "m1", "go")
 		second.send(t, "m1", "go")
 
+		answering(t, fake, 1)
+		answering(t, fake, 2)
 		for _, f := range feeds {
-			f.until(t, "both replies stream at once", streaming)
+			f.until(t, "both runs show at once", running)
 		}
 		close(release)
 		var replies []string

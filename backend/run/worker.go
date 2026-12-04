@@ -83,7 +83,6 @@ type bot struct {
 	mu      sync.Mutex
 	runID   int64                   // the run in progress, 0 when none
 	stop    context.CancelCauseFunc // cancels it
-	draft   string                  // its reply so far
 	status  string                  // its status sentence: the latest tool call's, "" before any
 	version int64                   // bumped after every store change; watchers re-read on change
 	subs    map[chan struct{}]struct{}
@@ -454,7 +453,7 @@ func (b *bot) idle(ctx context.Context, next time.Time) bool {
 func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.draft, b.status = runID, stop, "", ""
+	b.runID, b.stop, b.status = runID, stop, ""
 	b.bump()
 }
 
@@ -462,7 +461,7 @@ func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
 func (b *bot) ended() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.draft, b.status = 0, nil, "", ""
+	b.runID, b.stop, b.status = 0, nil, ""
 	b.bump()
 }
 
@@ -473,21 +472,15 @@ func (b *bot) changed() {
 	b.bump()
 }
 
-// update adds text to the reply so far (no version bump: watchers send only the new part), or sets
-// the status sentence for a tool call (version++: watchers get a snapshot).
+// update sets the status sentence for a tool call and tells watchers.
 func (b *bot) update(runID int64, u engine.Update) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.runID != runID {
 		return
 	}
-	if u.Text != "" {
-		b.draft += u.Text
-	}
-	if u.Tool != "" {
-		b.status = sentence(u.Tool, u.ToolInput)
-		b.version++
-	}
+	b.status = sentence(u.Tool, u.ToolInput)
+	b.version++
 	b.notify()
 }
 

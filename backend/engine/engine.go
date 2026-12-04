@@ -76,10 +76,8 @@ type APIError struct {
 
 func (e *APIError) Error() string { return e.Message }
 
-// Update is one live thing from a run: a piece of the reply's text, or a tool call starting.
-// Exactly one of Text and Tool is set.
+// Update is one live thing from a run: a tool call starting.
 type Update struct {
-	Text string
 	Tool string // the tool's name without mcp__, as "server.tool"; its input is in ToolInput
 	// ToolInput is the tool call's input, for the status sentence.
 	ToolInput json.RawMessage
@@ -225,7 +223,6 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 		StrictMCPConfig:            true,
 		Cwd:                        cfg.Dir,
 		Env:                        env,
-		IncludePartialMessages:     true,
 		PathToClaudeCodeExecutable: cfg.Claude,
 	}
 }
@@ -247,14 +244,7 @@ func read(r io.Reader, lines chan<- protocol.Message) error {
 
 // sdkMessage is the part of an SDK message reefd reads. Everything else passes through unread.
 type sdkMessage struct {
-	Type  string `json:"type"` // "stream_event" or "assistant"
-	Event struct {
-		Type  string `json:"type"` // "content_block_delta"
-		Delta struct {
-			Type string `json:"type"` // "text_delta"
-			Text string `json:"text"`
-		} `json:"delta"`
-	} `json:"event"`
+	Type    string `json:"type"` // "assistant"
 	Message struct {
 		Usage struct {
 			Input         int `json:"input_tokens"`
@@ -269,31 +259,25 @@ type sdkMessage struct {
 	} `json:"message"`
 }
 
-// updates returns what an SDK message carries for the live chat: a stream_event text delta, or the
-// tool_use blocks of an assistant message.
+// updates returns what an SDK message carries for the live chat: the tool_use blocks of an
+// assistant message.
 func updates(params json.RawMessage) []Update {
 	var p protocol.SDKParams
 	var m sdkMessage
 	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil {
 		return nil
 	}
-	switch m.Type {
-	case "stream_event":
-		if m.Event.Type == "content_block_delta" && m.Event.Delta.Type == "text_delta" &&
-			m.Event.Delta.Text != "" {
-			return []Update{{Text: m.Event.Delta.Text}}
-		}
-	case "assistant":
-		var us []Update
-		for _, c := range m.Message.Content {
-			if c.Type == "tool_use" {
-				name := strings.Replace(strings.TrimPrefix(c.Name, "mcp__"), "__", ".", 1)
-				us = append(us, Update{Tool: name, ToolInput: c.Input})
-			}
-		}
-		return us
+	if m.Type != "assistant" {
+		return nil
 	}
-	return nil
+	var us []Update
+	for _, c := range m.Message.Content {
+		if c.Type == "tool_use" {
+			name := strings.Replace(strings.TrimPrefix(c.Name, "mcp__"), "__", ".", 1)
+			us = append(us, Update{Tool: name, ToolInput: c.Input})
+		}
+	}
+	return us
 }
 
 func callTokens(params json.RawMessage) int {

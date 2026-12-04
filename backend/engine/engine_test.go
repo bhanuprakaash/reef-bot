@@ -20,14 +20,13 @@ func TestRun(t *testing.T) {
 		api := fakeapi.New(t)
 		api.Queue(fakeapi.Reply{Text: "Hello from the fake."})
 
-		var streamed string
 		res, err := engine.Run(context.Background(), config(t, api), engine.Spec{Prompt: "hi", Model: "sonnet"},
-			func(u engine.Update) { streamed += u.Text })
+			func(engine.Update) {})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Reply != "Hello from the fake." || streamed != "Hello from the fake." {
-			t.Fatalf("reply %q, streamed %q", res.Reply, streamed)
+		if res.Reply != "Hello from the fake." {
+			t.Fatalf("reply %q", res.Reply)
 		}
 		if got := api.Prompts(); len(got) != 1 || got[0] != "hi" {
 			t.Fatalf("prompts %q", got)
@@ -42,14 +41,19 @@ func TestRun(t *testing.T) {
 		stopped := errors.New("stopped")
 		ctx, stop := context.WithCancelCause(context.Background())
 
-		var during int
-		_, err := engine.Run(ctx, cfg, engine.Spec{Prompt: "talk", Model: "sonnet"}, func(engine.Update) {
-			if during == 0 {
-				during = len(processes(t, cfg.Claude))
-			}
-			stop(stopped)
-		})
-		if !errors.Is(err, stopped) {
+		ran := make(chan error, 1)
+		go func() {
+			_, err := engine.Run(ctx, cfg, engine.Spec{Prompt: "talk", Model: "sonnet"}, func(engine.Update) {})
+			ran <- err
+		}()
+		select {
+		case <-api.Answering(1):
+		case <-time.After(30 * time.Second):
+			t.Fatal("the model call never began")
+		}
+		during := len(processes(t, cfg.Claude))
+		stop(stopped)
+		if err := <-ran; !errors.Is(err, stopped) {
 			t.Fatalf("err %v, want stopped", err)
 		}
 		if during == 0 {

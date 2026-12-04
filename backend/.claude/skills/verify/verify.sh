@@ -64,10 +64,9 @@ quit() {
 snapshot() { awk '/^event: snapshot/{getline; s=$0} END{print substr(s, 7)}' "$T/stream"; }
 committed() { snapshot | jq -e '.running == null and (.messages | length) == 2' >/dev/null; }
 ended() { snapshot | jq -e '.running == null' >/dev/null; }
-# streaming: a run is open and a text frame came after the last snapshot.
-streaming() {
-	snapshot | jq -e '.running != null' >/dev/null &&
-		awk '/^event: snapshot/{t=0} /^event: text/{t=1} END{exit !t}' "$T/stream"
+# working: a run is open and its engine and claude are up.
+working() {
+	snapshot | jq -e '.running != null' >/dev/null && [ "$(pgrep -f "$bin" | wc -l | tr -d ' ')" -ge 2 ]
 }
 has_snapshot() { grep -q '^event: snapshot' "$T/stream"; }
 reefd_gone() { ! pgrep -f "$reefd" >/dev/null; }
@@ -82,16 +81,16 @@ quit
 sqlite3 "$home/reef.db" "UPDATE bots SET model = 'haiku', effort = ''"
 echo "home $home, bot model set to haiku"
 
-echo "1. a reply streams"
+echo "1. the reply lands whole"
 start
 send m1 "Reply with exactly three short sentences about the sea."
 until_ 90 committed ||
 	fail "1: no committed reply in 90 s"
-texts=$(grep -c '^event: text' "$T/stream" || true)
+others=$(grep '^event: ' "$T/stream" | grep -vc '^event: snapshot$' || true)
 reply=$(snapshot | jq -r '.messages[1].text')
 status=$(snapshot | jq -r '.messages[0].status')
-echo "   text frames: $texts; message status: $status; reply: $reply"
-[ "$texts" -ge 1 ] && [ "$status" = done ] && [ -n "$reply" ] || fail "1: want text frames, done and a reply"
+echo "   frames other than snapshots: $others; message status: $status; reply: $reply"
+[ "$others" = 0 ] && [ "$status" = done ] && [ -n "$reply" ] || fail "1: want only snapshots, done and a reply"
 
 echo "2. history survives a restart"
 quit
@@ -103,12 +102,11 @@ echo "   first snapshot after restart: $after"
 
 echo "3. Stop works"
 send m2 "Write a 600-word story about a lighthouse keeper. No preamble."
-until_ 60 streaming ||
-	fail "3: the long reply never streamed"
+until_ 60 working ||
+	fail "3: found no engine and claude while the run works, so the check after Stop proves nothing"
 run=$(snapshot | jq -r '.running.runId')
 during=$(pgrep -f "$bin" | wc -l | tr -d ' ')
-echo "   run $run streaming; processes under $bin: $during"
-[ "$during" -ge 2 ] || fail "3: found no engine and claude while streaming, so the check after Stop proves nothing"
+echo "   run $run working; processes under $bin: $during"
 stopped_at=$SECONDS
 curl -sf -b "$T/jar" -H 'Content-Type: application/json' -d "{\"runId\":$run}" "$url/api/bots/$bot/stop"
 until_ 15 ended ||

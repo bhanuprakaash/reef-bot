@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { EventSnapshot, EventText, type Snapshot, type Text } from "@/api.gen";
+import { EventSnapshot, type Snapshot } from "@/api.gen";
 import { streamUrl } from "@/lib/api-client";
 
 export function useChat(botId: number): Snapshot {
@@ -8,14 +8,6 @@ export function useChat(botId: number): Snapshot {
   useEffect(() => {
     const events = new EventSource(streamUrl(botId));
     events.addEventListener(EventSnapshot, (e) => setChat(JSON.parse(e.data) as Snapshot));
-    events.addEventListener(EventText, (e) => {
-      const more = JSON.parse(e.data) as Text;
-      setChat((c) =>
-        c.running?.runId === more.runId
-          ? { ...c, running: { ...c.running, text: c.running.text + more.text } }
-          : c,
-      );
-    });
     return () => events.close();
   }, [botId]);
 

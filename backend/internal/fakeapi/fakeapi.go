@@ -8,6 +8,7 @@
 //	api.Prompts()                           // []string{"hello"}: what each model call was asked
 //	api.Requests()                          // the body of each model call
 //	api.RequestTimes()                      // when each model call arrived
+//	<-api.Answering(1)                      // the first model call's reply has begun
 //
 // Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the next queued
 // reply. Every request is recorded. Any other request (Env also proxies claude's off-host calls
@@ -48,7 +49,7 @@ type Reply struct {
 	Status int
 	// Header is added to a Status answer, e.g. retry-after on a 429.
 	Header map[string]string
-	// Tool, when set, answers with one tool_use block instead of text.
+	// Tool, when set, answers with one tool_use block, after Text's block when Text is set too.
 	Tool *ToolUse
 	// Usage adds token counts to the reply's usage, e.g. {"cache_read_input_tokens": 41000}. The
 	// default is 1 input token.
@@ -69,9 +70,11 @@ type Server struct {
 	dir  string // CLAUDE_CONFIG_DIR
 	done chan struct{}
 
-	mu    sync.Mutex
-	queue []Reply
-	log   []request
+	mu        sync.Mutex
+	queue     []Reply
+	log       []request
+	calls     int                   // model calls so far
+	answering map[int]chan struct{} // by model call, from 1: closed once its reply has begun
 }
 
 type request struct {
@@ -120,6 +123,26 @@ func (s *Server) Queue(r ...Reply) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.queue = append(s.queue, r...)
+}
+
+// Answering returns a channel closed once the nth model call (from 1) has streamed its reply's first
+// delta: the run is in that call, and a reply with Pause is held there. A Status reply never closes
+// it.
+func (s *Server) Answering(n int) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.answer(n)
+}
+
+// answer is model call n's channel; mu is held.
+func (s *Server) answer(n int) chan struct{} {
+	if s.answering == nil {
+		s.answering = map[int]chan struct{}{}
+	}
+	if s.answering[n] == nil {
+		s.answering[n] = make(chan struct{})
+	}
+	return s.answering[n]
 }
 
 // Requests returns the body of each model call so far, in order.
@@ -174,9 +197,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body, at: time.Now()})
 	id := fmt.Sprintf("msg_fake_%d", len(s.log))
 	var reply Reply
+	var began chan struct{}
 	queued := len(s.queue) > 0
 	if queued && isModelCall(r.Method, r.URL.Path) {
 		reply, s.queue = s.queue[0], s.queue[1:]
+		s.calls++
+		began = s.answer(s.calls)
 	}
 	s.mu.Unlock()
 
@@ -195,11 +221,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal(body, &req) // an unreadable body only loses the echoed model
-		s.stream(w, r, reply, req.Model, id)
+		s.stream(w, r, reply, req.Model, id, began)
 	}
 }
 
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model, id string) {
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, model, id string, began chan struct{}) {
 	usage := map[string]any{"input_tokens": 1, "output_tokens": 1}
 	for k, v := range reply.Usage {
 		usage[k] = v
@@ -209,24 +235,29 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, mod
 			"id": id, "type": "message", "role": "assistant", "model": model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": usage,
 		}},
-		{"type": "content_block_start", "index": 0,
-			"content_block": map[string]any{"type": "text", "text": ""}},
 	}
-	for _, c := range chunks(reply.Text) {
-		events = append(events, map[string]any{"type": "content_block_delta", "index": 0,
-			"delta": map[string]any{"type": "text_delta", "text": c}})
+	block := 0
+	if reply.Text != "" || reply.Tool == nil {
+		events = append(events, map[string]any{"type": "content_block_start", "index": block,
+			"content_block": map[string]any{"type": "text", "text": ""}})
+		for _, c := range chunks(reply.Text) {
+			events = append(events, map[string]any{"type": "content_block_delta", "index": block,
+				"delta": map[string]any{"type": "text_delta", "text": c}})
+		}
+		events = append(events, map[string]any{"type": "content_block_stop", "index": block})
+		block++
 	}
 	stop := "end_turn"
 	if reply.Tool != nil {
 		stop = "tool_use"
-		events = append(events[:1],
-			map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
+		events = append(events,
+			map[string]any{"type": "content_block_start", "index": block, "content_block": map[string]any{
 				"type": "tool_use", "id": reply.Tool.ID, "name": reply.Tool.Name, "input": map[string]any{}}},
-			map[string]any{"type": "content_block_delta", "index": 0,
-				"delta": map[string]any{"type": "input_json_delta", "partial_json": reply.Tool.Input}})
+			map[string]any{"type": "content_block_delta", "index": block,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": reply.Tool.Input}},
+			map[string]any{"type": "content_block_stop", "index": block})
 	}
 	events = append(events,
-		map[string]any{"type": "content_block_stop", "index": 0},
 		map[string]any{"type": "message_delta",
 			"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
 			"usage": map[string]any{"output_tokens": 1}},
@@ -242,7 +273,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, mod
 		if err := send(w, e); err != nil {
 			return
 		}
-		if i != _firstDelta || reply.Pause == nil {
+		if i != _firstDelta {
+			continue
+		}
+		close(began)
+		if reply.Pause == nil {
 			continue
 		}
 		select {

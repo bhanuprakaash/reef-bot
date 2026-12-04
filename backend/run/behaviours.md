@@ -15,16 +15,18 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.5` A sent message is stored before any run starts and shows in the chat at once.
 - `chat.6` The same message id sent twice is one message and one run.
 - `chat.7` A message with no text, or a body that isn't JSON, is a 400 and stores nothing.
-- `chat.8` The reply streams in as text while the run works, then shows as the bot's message once the run ends.
+- `chat.8` ~~The reply streams in as text while the run works, then shows as the bot's message once the run ends.~~ Retired: the owner sees only the final message, so no reply text streams; replaced by `chat.28`.
 - `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
 - `chat.10` Messages sent during a run wait, then go together in the next run.
+- `chat.28` While a run works the chat shows only its status line, never text the model writes before or between tool calls; the reply shows once, whole, as the bot's message when the run ends.
 
 ## History
 
 - `chat.11` A reply is kept only when its run ends cleanly: the reply and the message's done state are written together.
 - `chat.12` Reload keeps the history: a new connection starts with the messages and replies so far.
 - `chat.13` History survives a `reefd` restart.
-- `chat.14` A failed or stopped run's half-streamed text is gone after a reconnect.
+- `chat.14` ~~A failed or stopped run's half-streamed text is gone after a reconnect.~~ Retired: no reply text streams any more; replaced by `chat.29`.
+- `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
 
 ## Stop
 

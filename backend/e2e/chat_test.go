@@ -153,7 +153,7 @@ func TestMessage(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "first")
-		feed.until(t, "the first run streams", streaming) // holds m2's run back
+		answering(t, fake, 1) // holds m2's run back
 
 		r.send(t, "m2", "remember the milk")
 		got := feed.until(t, "the message shows", func(s api.Snapshot) bool { return len(s.Messages) == 2 })
@@ -198,29 +198,32 @@ func TestMessage(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.8 the reply streams in, then shows as the bot's message", func(t *testing.T) {
+	t.Run("chat.28 while a run works only its status shows, then the whole reply once", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		release := make(chan struct{})
-		fake.Queue(fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release})
+		fake.Queue(
+			fakeapi.Reply{Text: "Let me look in memory first.", Tool: &fakeapi.ToolUse{
+				ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}},
+			fakeapi.Reply{Text: "Morning. Nothing urgent today.", Pause: release},
+		)
 		r := start(t, t.TempDir(), fake)
-		feed := r.watch(t) // before sending, so no frame is missed
+		feed := r.watch(t) // before sending, so no frame is missed; it fails on any frame but a snapshot
 
 		r.send(t, "m1", "anything urgent?")
-		// Paused after its first delta, so this state holds until released.
-		part := feed.until(t, "part of the reply streams", streaming)
-		if !strings.HasPrefix("Morning. Nothing urgent today.", part.Running.Text) {
-			t.Fatalf("streamed %q", part.Running.Text)
-		}
+		answering(t, fake, 2) // held after the first part of the final reply
+		during := feed.until(t, "the status shows", func(s api.Snapshot) bool {
+			return s.Running != nil && s.Running.Status != ""
+		})
+		assertMessages(t, during.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "anything urgent?", Status: api.StatusRunning},
+		})
 		close(release)
 		got := feed.until(t, "the reply is committed", committed(2))
 		assertMessages(t, got.Messages, []api.Message{
 			{ID: "m1", From: api.FromOwner, Text: "anything urgent?", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Morning. Nothing urgent today."},
 		})
-		if p := said(fake.Prompts()); len(p) != 1 || p[0] != "anything urgent?" {
-			t.Fatalf("prompts %q", p)
-		}
 	})
 
 	t.Run("chat.9 the chat shows the run while it works and not after", func(t *testing.T) {
@@ -252,7 +255,7 @@ func TestMessage(t *testing.T) {
 		feed := r.watch(t)
 
 		r.send(t, "m1", "one")
-		feed.until(t, "the first run streams", streaming)
+		answering(t, fake, 1)
 		r.send(t, "m2", "two")
 		r.send(t, "m3", "three")
 		waiting := feed.until(t, "both wait", func(s api.Snapshot) bool { return len(s.Messages) == 3 })
@@ -326,15 +329,15 @@ func TestHistory(t *testing.T) {
 		})
 	})
 
-	t.Run("chat.14 a stopped run's half-streamed text is gone after a reconnect", func(t *testing.T) {
+	t.Run("chat.29 after a stopped run a reconnect shows its message failed, no run and no reply", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		fake.Queue(fakeapi.Reply{Text: "Half a thought that never ends", Pause: make(chan struct{})})
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "think")
-		part := feed.until(t, "part of the reply streams", streaming)
-		r.stop(t, part.Running.RunID)
+		answering(t, fake, 1)
+		r.stop(t, feed.until(t, "the run shows", running).Running.RunID)
 		feed.until(t, "the run fails", func(s api.Snapshot) bool { return s.Running == nil })
 
 		got := r.watch(t).until(t, "the first snapshot", first)
@@ -345,7 +348,7 @@ func TestHistory(t *testing.T) {
 }
 
 func TestFailedRun(t *testing.T) {
-	t.Run("chat.14 a failed run's half-streamed text is gone after a reconnect", func(t *testing.T) {
+	t.Run("chat.29 after a failed run a reconnect shows its message failed, no run and no reply", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		release := make(chan struct{})
@@ -355,7 +358,7 @@ func TestFailedRun(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "think")
-		feed.until(t, "part of the reply streams", streaming)
+		answering(t, fake, 1)
 		close(release)
 		got := feed.until(t, "the run fails", func(s api.Snapshot) bool {
 			return len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
@@ -381,9 +384,9 @@ func TestStop(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "talk")
-		part := feed.until(t, "the reply streams", streaming)
+		answering(t, fake, 1)
 
-		r.stop(t, part.Running.RunID)
+		r.stop(t, feed.until(t, "the run shows", running).Running.RunID)
 		got := feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
 		assertMessages(t, got.Messages, []api.Message{
 			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusFailed, Error: "stopped"},
@@ -397,7 +400,8 @@ func TestStop(t *testing.T) {
 		home := t.TempDir()
 		r := start(t, home, fake)
 		r.send(t, "m1", "first")
-		r.stop(t, r.watch(t).until(t, "the reply streams", streaming).Running.RunID)
+		answering(t, fake, 1)
+		r.stop(t, r.watch(t).until(t, "the run shows", running).Running.RunID)
 		r.kill(t) // a crash right after Stop, while the engine may still be stopping
 
 		fake.Queue(fakeapi.Reply{Text: "Second."})
@@ -421,12 +425,12 @@ func TestStop(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "talk")
-		part := feed.until(t, "the reply streams", streaming)
+		answering(t, fake, 1)
 		if n := len(processes(t, r.bin)); n < 2 {
-			t.Fatalf("found %d processes under %s while the run streams, want the engine and claude", n, r.bin)
+			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
 		}
 
-		r.stop(t, part.Running.RunID)
+		r.stop(t, feed.until(t, "the run shows", running).Running.RunID)
 		feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
 		if left := processes(t, r.bin); len(left) != 0 {
 			t.Fatalf("left after Stop: %q", left)
@@ -441,10 +445,10 @@ func TestStop(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "one")
-		first := feed.until(t, "the first run streams", streaming).Running.RunID
+		first := feed.until(t, "the first run shows", running).Running.RunID
 		feed.until(t, "the first run commits", committed(2))
 		r.send(t, "m2", "two")
-		feed.until(t, "the second run streams", streaming)
+		answering(t, fake, 2)
 
 		r.stop(t, first)
 		close(release)
@@ -488,7 +492,7 @@ func TestRecovery(t *testing.T) {
 		home := t.TempDir()
 		r := start(t, home, fake)
 		r.send(t, "m1", "hello")
-		r.watch(t).until(t, "the run streams", streaming)
+		answering(t, fake, 1)
 
 		r.kill(t)
 		got := start(t, home, fake).watch(t).until(t, "the retry commits", committed(2))
@@ -511,7 +515,7 @@ func TestRecovery(t *testing.T) {
 			if i == 0 {
 				r.send(t, "m1", "hello")
 			}
-			r.watch(t).until(t, "the run streams", streaming)
+			answering(t, fake, i+1)
 			r.kill(t)
 		}
 
@@ -710,17 +714,9 @@ func (r *reefd) watch(t *testing.T) *feed {
 					t.Errorf("snapshot %s: %v", data, err)
 					return
 				}
-			case api.EventText:
-				var txt api.Text
-				if err := json.Unmarshal(data, &txt); err != nil {
-					t.Errorf("text %s: %v", data, err)
-					return
-				}
-				if view.Running != nil && view.Running.RunID == txt.RunID {
-					running := *view.Running
-					running.Text += txt.Text
-					view.Running = &running
-				}
+			default:
+				t.Errorf("event %q: %s, want only snapshots", event, data)
+				return
 			}
 			select {
 			case views <- view:
@@ -732,7 +728,7 @@ func (r *reefd) watch(t *testing.T) *feed {
 	return &feed{views: views}
 }
 
-// feed is a client's view of a stream: the last snapshot, with text frames appended to Running.Text.
+// feed is a client's view of a stream: the last snapshot.
 type feed struct {
 	views <-chan api.Snapshot
 	last  *api.Snapshot
@@ -763,7 +759,17 @@ func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.
 
 func first(api.Snapshot) bool { return true }
 
-func streaming(s api.Snapshot) bool { return s.Running != nil && s.Running.Text != "" }
+func running(s api.Snapshot) bool { return s.Running != nil }
+
+// answering waits until the fake's nth model call has begun its reply: the run is in that call.
+func answering(t *testing.T, fake *fakeapi.Server, n int) {
+	t.Helper()
+	select {
+	case <-fake.Answering(n):
+	case <-time.After(30 * time.Second):
+		t.Fatalf("waited 30 s for model call %d to answer", n)
+	}
+}
 
 // committed holds once no run is open and the chat has n messages.
 func committed(n int) func(api.Snapshot) bool {

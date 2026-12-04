@@ -1,9 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
-// lets a held reply go on.
+// lets a held reply go on; REEF_ANSWERING waits until model call n has begun its reply.
 const reefUrl = process.env.REEF_URL ?? "";
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
+const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -20,18 +21,23 @@ const owner = (page: Page, text: string) =>
 const bot = (page: Page, text: string) =>
   page.locator('[data-from="bot"]').filter({ hasText: text });
 
-test("chat.8 a reply streams in and stays", async ({ page }) => {
+test("chat.28 while a run works only its status shows, then the whole reply once", async ({
+  page,
+}) => {
   await open(page);
   await send(page, "anything urgent?");
   await expect(owner(page, "anything urgent?")).toBeVisible();
 
-  await expect(bot(page, "Morning")).toBeVisible();
+  await expect(bot(page, "Working…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await expect(bot(page, "Nothing urgent today.")).toBeHidden();
+  await answering(2);
+  await expect(bot(page, "Let me look")).toBeHidden();
+  await expect(bot(page, "Morning")).toBeHidden();
   await release();
 
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  await expect(bot(page, "Let me look")).toBeHidden();
   await page.screenshot({ path: "test-results/chat.png" });
 });
 
@@ -48,7 +54,7 @@ test("chat.12 reload keeps the history", async ({ page }) => {
 test("chat.15 Stop ends the run", async ({ page }) => {
   await open(page);
   await send(page, "talk");
-  await expect(bot(page, "This go")).toBeVisible();
+  await answering(1);
 
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(bot(page, "This go")).toBeHidden();

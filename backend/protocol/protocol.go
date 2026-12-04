@@ -94,17 +94,15 @@ type RunOptions struct {
 	// Title set stops the SDK's own title-generation call.
 	Title string `json:"title"`
 	// Tools and SettingSources are sent as [] (never null): no built-in tools, no settings files.
-	Tools           []string                   `json:"tools"`
-	SettingSources  []string                   `json:"settingSources"`
-	StrictMCPConfig bool                       `json:"strictMcpConfig"`
-	MCPServers      map[string]json.RawMessage `json:"mcpServers,omitempty"`
-	DisallowedTools []string                   `json:"disallowedTools,omitempty"`
-	Cwd             string                     `json:"cwd"`
-	Env             map[string]string          `json:"env"`
-	Resume          string                     `json:"resume,omitempty"`
-	// IncludePartialMessages makes the SDK send stream_event text deltas.
-	IncludePartialMessages     bool   `json:"includePartialMessages"`
-	PathToClaudeCodeExecutable string `json:"pathToClaudeCodeExecutable"`
+	Tools                      []string                   `json:"tools"`
+	SettingSources             []string                   `json:"settingSources"`
+	StrictMCPConfig            bool                       `json:"strictMcpConfig"`
+	MCPServers                 map[string]json.RawMessage `json:"mcpServers,omitempty"`
+	DisallowedTools            []string                   `json:"disallowedTools,omitempty"`
+	Cwd                        string                     `json:"cwd"`
+	Env                        map[string]string          `json:"env"`
+	Resume                     string                     `json:"resume,omitempty"`
+	PathToClaudeCodeExecutable string                     `json:"pathToClaudeCodeExecutable"`
 }
 
 // Thinking is the SDK's thinking option; Reef sends {"type":"adaptive"}.

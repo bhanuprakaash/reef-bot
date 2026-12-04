@@ -120,19 +120,22 @@ users other than the owner.
   - `backend/protocol` (engine messages) → `engine/src/protocol.gen.ts`; `backend/api` (HTTP and
     SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
   - tygo is a `go.mod` tool; `check` generates into a temp dir and fails when a `.gen.ts` differs.
-- **The chat's live feed is two SSE events, `snapshot` and `text`, pulled from state.** A snapshot is
-  the whole chat (the last 40 messages, their notices and the run in progress with its reply so
-  far), sent first and after every change; `text` carries the next part of the streaming reply. A
-  watcher re-reads the state when woken, so a slow client gets fewer, larger frames, nothing
-  queues, and the client replaces its state on each snapshot with no reducer. A reconnect mid-run
-  gets the reply so far in its first snapshot and keeps streaming; a stopped or failed run's
-  partial reply is never stored.
-  Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events, which
-  needed a slow-client policy and a client state machine that matched the server's.
+- **The chat's live feed is one SSE event, `snapshot`, pulled from state.** A snapshot is the whole
+  chat (the last 40 messages, their notices and the run in progress with its status sentence), sent
+  first and after every change. A watcher re-reads the state when woken, so a slow client gets
+  fewer, larger frames, nothing queues, and the client replaces its state on each snapshot with no
+  reducer. Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events,
+  which needed a slow-client policy and a client state machine that matched the server's.
+- **The reply lands whole, once, when its run commits; nothing of it streams.** While a run works
+  the chat shows only the status line: three dots and the latest tool call's sentence. The engine
+  doesn't ask the SDK for partial messages, so reefd never sees reply text before the result. Why:
+  the owner sees only the final message, as `core.md` tells the model; with tools a run has several
+  turns, and streaming showed text written before or between tool calls, then swapped it for the
+  final message. Replaces slice 1's `text` event, which streamed the reply so far from every turn.
 - **The sidebar is live through one stream, `GET /api/bots/stream`:** event `bots`, the whole bot
   list (preview, running, last activity), sent first and after any change in any bot: a message
-  stored, a run starting or ending, a bot created, changed or deleted; not on reply text, which the
-  list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
+  stored, a run starting or ending, a bot created, changed or deleted; not on a status sentence,
+  which the list doesn't show. The chat feed's pull-with-version pattern, one version for the whole worker.
   Why: the owner talks to several bots at once; a stream is instant and sends nothing when idle.
   Replaces atoll's 2 s poll, and the feed being per bot only.
 - **The server decides the sidebar's order** (the store's `Bots` query): pinned bots in pin order,
@@ -448,7 +451,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     `scripts/guard` or `REVIEW.md`. The owner makes and merges such changes by hand.
 - **Verify skills next to their package** (`backend/.claude/skills/verify/`). Claude finds one once it
   touches a file in that folder. The backend's uses the real model (Haiku) on a temp home: a message
-  streams back, history survives a restart, Stop works.
+  lands whole, history survives a restart, Stop works.
 - **One reviewer before the PR** (`.claude/agents/reviewer.md`), run in the session as the review
   gate, reading `REVIEW.md` from `main` so a change can't edit what judges it. Not the managed GitHub
   Code Review; `REVIEW.md` only borrows its format (code.claude.com/docs/en/code-review-customize):

@@ -16,8 +16,8 @@
 //	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
 //	                               a message stored, a run starting or ending, a bot created,
 //	                               updated or deleted; ": ping" every 15 s
-//	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change and
-//	                               `text` while a reply streams; ": ping" every 15 s
+//	GET  /api/bots/{bot}/stream    SSE: `snapshot` first, then `snapshot` after every change;
+//	                               ": ping" every 15 s
 //
 // A snapshot is the whole chat state and a `bots` event is the whole list, so a client replaces its
 // state on each one; reconnecting is just a new first event.
@@ -26,7 +26,6 @@ package api
 // SSE event names.
 const (
 	EventSnapshot = "snapshot"
-	EventText     = "text"
 	EventBots     = "bots"
 )
 
@@ -135,17 +134,9 @@ type Snapshot struct {
 	Running  *Running  `json:"running"`
 }
 
-// Running is the run in progress and its reply so far. The reply so far is never stored: a stopped
-// or failed run discards it.
+// Running is the run in progress. Its reply shows only once committed, as a Message.
 // The web shows three soft dots in the bot's colour, then Status when set.
 type Running struct {
 	RunID  int64  `json:"runId"`
-	Text   string `json:"text"`
 	Status string `json:"status"` // the latest tool call's sentence; live only, never stored
-}
-
-// Text is more of the running reply; the client appends it to Running.Text when RunID matches.
-type Text struct {
-	RunID int64  `json:"runId"`
-	Text  string `json:"text"`
 }

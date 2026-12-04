@@ -61,7 +61,6 @@ export function Chat({
           ))}
           {running && (
             <div data-from="bot" className="flex flex-col gap-3">
-              {running.text && <p className={botBubble}>{running.text}</p>}
               <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">
                 <Wave colour={colour} />
                 <span className="tide">{running.status}</span>

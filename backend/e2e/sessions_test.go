@@ -74,8 +74,10 @@ func (c *chat) cut(t *testing.T, text string) {
 	c.fake.Queue(fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})})
 	c.sent++
 	c.msgs++
+	call := len(c.fake.Requests()) + 1
 	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
-	c.r.stop(t, c.feed.until(t, "the reply streams", streaming).Running.RunID)
+	answering(t, c.fake, call)
+	c.r.stop(t, c.feed.until(t, "the run shows", running).Running.RunID)
 	c.feed.until(t, "the run ends", func(s api.Snapshot) bool {
 		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Error == "stopped"
 	})

@@ -133,10 +133,6 @@ export interface RunOptions {
   cwd: string;
   env: { [key: string]: string};
   resume?: string;
-  /**
-   * IncludePartialMessages makes the SDK send stream_event text deltas.
-   */
-  includePartialMessages: boolean;
   pathToClaudeCodeExecutable: string;
 }
 /**
