@@ -19,7 +19,7 @@ import { answerCard } from "@/lib/api-client";
 
 // What each kind's primary pill says, and how its card ends when it is done.
 const accept = { send: "Send", memory: "Approve", persona: "Set" };
-const done = { send: "sent", memory: "approved", persona: "set" };
+const done = { send: "sent", memory: "saved", persona: "saved" };
 
 function outcome(card: CardData): string {
   const edited = card.final && card.final !== card.text;
@@ -33,17 +33,13 @@ function outcome(card: CardData): string {
     case CardDiscarded:
       return "Discarded";
     case CardReplaced:
-      return "Replaced by a newer card";
+      return "Replaced";
     case CardStale:
-      return card.kind === CardSend
-        ? "Stale: its draft changed; nothing sent"
-        : card.kind === CardMemory
-          ? "Stale: me.md changed; nothing written"
-          : "Stale: the persona changed; nothing set";
+      return "Stale — redraft?";
     case CardUnsure:
       return "May have been sent — check Slack";
     case CardFailed:
-      return `Didn't ${card.kind === CardSend ? "send" : "save"}: ${card.result}`;
+      return `Not done — ${card.result}`;
     default:
       return "";
   }
