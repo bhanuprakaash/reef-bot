@@ -63,3 +63,4 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.16` The drawer's Work and Memory tabs show "Coming soon".
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
 - `bots.18` The drawer's Close button closes it.
+- `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
