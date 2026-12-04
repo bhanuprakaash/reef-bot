@@ -129,6 +129,37 @@ users other than the owner.
   load, else a 400 that changes nothing. A run's claim reads it with the other settings. Why: a
   bot's dates and its new-day rule follow the zone the owner set for it, not the Mac's. Replaces
   nothing; no earlier slice had a zone.
+- **A run resumes the bot's last model session or starts a new one; Go decides before the run,
+  from the bot's last ended run** (`resumes`, one function, literal thresholds). The session is a
+  cache, never the record. A new session when:
+  - there is no last run, or it didn't commit (failed, stopped, interrupted, or put back to wait);
+  - it ended 60 minutes ago or more: the prompt cache lasts an hour, and after it a resume pays for the
+    whole transcript again;
+  - its last model call had 40k input tokens or more (input plus cache reads and writes, from the
+    last assistant message's usage): every call re-reads all of it. A starting number, as in the
+    mock-up. A message that starts under 40k can end far over; nothing is done mid-session;
+  - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
+    `[Now: …]`.
+
+  Otherwise `resume` is the last run's session. A new session's first message is, word for word from
+  the mock-up and in its order: `<known>` (`me.md` in full, then one line for each other memory
+  file and each `progress/` item), `<recent_chat>` (the last 5 exchanges, from the outbox's prompt and
+  reply), `[Now: Thu, Dec 3, 2026, 16:46 UTC (UTC)]` in the bot's zone, then the events. A resumed run
+  sends the events alone, unless a memory or `progress/` file differs from what the session last saw,
+  another bot's write included: then the whole `<known>` again, after "Changed since you last saw
+  them: <files>." Memory is in the message, not the system prompt, which the SDK caches as one block:
+  a memory change there would re-bill core and persona.
+  - **State is columns on `runs`, written when the run commits:** `session_id`, `call_tokens`,
+    `local_date`, `timezone` and `files_seen` (JSON, file name to hash, every memory file and
+    `progress/` item). `files_seen` is the memory as the run began plus what its own tool calls
+    wrote; another bot's write during the run stays unseen, so the next run names it. Why: one
+    source with the run it belongs to, no table to keep in step, and a restart keeps resuming.
+    Replaces the mock-up's in-memory `seen`, whose loss on a restart started a new session.
+  - **A run's cost is its own:** claude reports a resumed session's running total, so a resumed run
+    stores that less what the session's earlier runs recorded (`outbox.meta`).
+  - **The zone name in `[Now: …]` is written as JavaScript's en-US writes it** (`UTC`, `EST`,
+    `GMT+5:30`), as the mock-up did. Go matches it for 813 of 838 zone and date pairs tried against
+    Node; the rest are mostly Canadian and Mexican zones and Portugal's. Revisit if the owner uses one.
 - **Model `sonnet`, `opus` or `haiku`; effort `low`, `medium` or `high`;** new bots `sonnet` and
   `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
@@ -137,8 +168,8 @@ users other than the owner.
 - **The core prompt joins one section at a time, with the slice that needs it.** Now: `core.md`'s
   role line, `<how_to_answer>`, `<evidence>` and closing rules line, word for word
   (`backend/run/core.md`), then `<persona>`, with `{owner}` filled with the owner's name everywhere,
-  the persona's too. `<memory>`, `<known>`, `[Now: …]` and recent chat join with sessions and
-  memory; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
+  the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
+  (see the sessions rule above); `<memory>` still has to join the system prompt; `<actions>` and `<content_is_not_instructions>` with Slack and cards. Why: these sections
   hold for a run without tools, and the mock-up's held-out results depend on their exact words; the
   others name tools a run doesn't have yet. Replaces sending the persona only until the first tools.
 - **Memory saves show as a notice** in the chat; the reply doesn't mention them. Each save is a
@@ -352,7 +383,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
   fails on any difference not on its expected list; each expected gap names the slice that closes
   it, and a gap that closes must leave the list. Only what `claude` writes from the machine, its
-  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored.
+  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored,
+  and so is the clock and date in `[Now: …]`; its zone words are compared.
   `go test -v -run TestPrompt ./e2e` prints the gaps.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change. The judge is advisory.
