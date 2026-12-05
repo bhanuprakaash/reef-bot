@@ -29,11 +29,11 @@ lives with the evals, not here.
 - `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
 - `jobs.14` A job silent for the stuck time (15 minutes) is stopped and ends `stuck`.
 - `jobs.15` A job past its minutes or dollar limit ends `limited`.
-- `jobs.16` A job cut off (stuck, limited, stopped, or a session that can't resume) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
+- `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
 
 ## Recovery
 
-- `jobs.17` A reefd restart while a job runs gives `interrupted`, then the job resumes its same session and goes on to its end.
+- `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted) and the job goes on to its end.
 
 ## Needs input and follow-ups
 

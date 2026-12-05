@@ -6,14 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
-	"regexp"
 
 	"reefbot/api"
 	"reefbot/store"
 )
 
-// _link finds the pull request's link in the outcome of a push.
-var _link = regexp.MustCompile(`https?://\S+`)
 
 // Row is j as Work lists it.
 func Row(j store.Job) api.Job {
@@ -38,7 +35,7 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 	}
 	return api.JobDetail{
 		Job: Row(j), Branch: j.Branch, Report: j.Report, Verdict: j.Verdict, Checks: checks(j.Checks),
-		Push: j.Push, PR: _link.FindString(j.Push), USD: j.USD, Runs: j.RunNo,
+		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo,
 	}, nil
 }
 

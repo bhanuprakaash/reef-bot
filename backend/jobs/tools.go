@@ -185,6 +185,9 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 		}
 		return paged(string(body), cursor)
 	case "diff":
+		if j.Kind == KindExplore {
+			return text("an explore job commits nothing, so it has no diff")
+		}
 		out, err := git(ctx, j.Repo, "diff", j.Base+"...refs/heads/"+j.Branch)
 		if err != nil {
 			return fail("can't read the diff: " + err.Error())

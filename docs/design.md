@@ -769,6 +769,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
   sets it in Profile, as a segmented control (Off, Explore only, Code and explore) with one line
   under it saying what the choice allows; it saves at once like Model.
+  A change doesn't reach what was already set going: a pending job card still starts its job on
+  Start (the owner's click is the consent, as for every card), and a job running when Coding goes
+  Off still ends with a wake line; the bot, now without `jobs`, answers from that line alone. A
+  chat run started by job ends alone that fails after its retries shows nothing in the chat, as no
+  owner message carries the failure; the job's state is still in Work. Open: show such a failure.
 - **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
   a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
   `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
@@ -910,7 +915,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   `Runner.Stop` as the `stop` tool; no event, no wake). Why the detail is its own request: the
   report and the checks are long and only one dialog shows them. The checks are the verifier's
   stored list of command and exit code; the push outcome as the PR's URL, `pushed, no PR (…)`,
-  `pushed, PR not opened: …` or `not pushed: …`, and the link is the first URL in it. A job the verifier hasn't
+  `pushed, PR not opened: …` or `not pushed: …`; the link is the open PR's (`pr`), so a failed push
+  whose message holds a URL shows no link. A job the verifier hasn't
   judged has no verdict or checks, and one not pushed no push outcome: the dialog leaves those rows
   out. Replaces "Coming soon".
 - **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief

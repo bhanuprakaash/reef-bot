@@ -927,7 +927,7 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.17 a reefd restart while a job runs gives interrupted, then the job resumes its same session and goes on to its end", func(t *testing.T) {
+	t.Run("jobs.17 a reefd restart while a job runs resumes its same session, its log saying it was interrupted, and the job goes on to its end", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("R17", commits(), held())

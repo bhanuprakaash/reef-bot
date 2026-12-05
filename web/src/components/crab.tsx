@@ -8,7 +8,7 @@ export function Crab({ size, cut }: { size: number; cut: string }) {
       height={size}
       viewBox="0 0 64 64"
       role="img"
-      aria-label="Crab, the coding agent"
+      aria-label="The coding agent's crab"
       className="shrink-0"
     >
       <g

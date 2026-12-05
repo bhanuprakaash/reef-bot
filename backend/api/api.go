@@ -328,8 +328,8 @@ type JobDetail struct {
 	// Checks are the commands the job was told to check its work with and the exit code each gave;
 	// in the order given.
 	Checks []JobCheck `json:"checks"`
-	// Push is the outcome of the push as stored, "" until there is one: "pushed, PR <link>",
-	// "pushed, PR not opened: …" or "not pushed: …". PR is the link in it, "" when none.
+	// Push is the outcome of the push as stored, "" until there is one: the PR's URL, "pushed, no
+	// PR (…)", "pushed, PR not opened: …" or "not pushed: …". PR is the open PR's URL, "" when none.
 	Push string  `json:"push"`
 	PR   string  `json:"pr"`
 	USD  float64 `json:"usd"`

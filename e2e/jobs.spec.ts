@@ -19,7 +19,7 @@ const api = (path: string) => new URL(path, reefUrl).href;
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
 const hook = () => fetch(process.env.REEF_HOOK ?? "");
 const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
-const crab = { name: "Crab, the coding agent" };
+const crab = { name: "The coding agent's crab" };
 const sameModel = "invalid request: the verifier must run on a different model than the job";
 
 async function open(page: Page) {

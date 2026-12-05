@@ -60,9 +60,8 @@ export function CodingAgent() {
         <div className="flex flex-col gap-1">
           <h2 className="text-xl font-medium">Coding agent</h2>
           <p className="text-sm text-muted">
-            Crab, the coding agent, works in a sandbox with your own Claude Code. Another model
-            checks its work, then Reef opens a draft PR. Each bot's Profile says whether it may use
-            Crab.
+            The coding agent works in a sandbox with your own Claude Code. Another model checks its
+            work, then Reef opens a draft PR. Each bot's Profile says whether it may start jobs.
           </p>
         </div>
       </div>
