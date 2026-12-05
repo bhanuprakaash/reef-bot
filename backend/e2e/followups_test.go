@@ -233,18 +233,20 @@ func TestFollowups(t *testing.T) {
 			}
 		})
 
-		t.Run("timers.16 a discarded follow-up is never scheduled and is not proposed again", func(t *testing.T) {
+		t.Run("timers.16 a discarded follow-up is never scheduled, and a later run's one of the same name gets a card", func(t *testing.T) {
 			_, written3, _ := inDays(3)
+			_, written4, _ := inDays(4)
 			snap := d.ask(t, "and Priya", scheduleCall("check-priya", written3, "Did Priya reply?"))
 			c := newest(t, snap)
 			if _, got := d.click(t, c.ID, `{"accept":false}`); got.State != api.CardDiscarded {
 				t.Fatalf("discard: %+v", got)
 			}
-			snap = d.ask(t, "again", scheduleCall("check-priya", written3, "Did Priya reply?"))
-			d.heard(t, "again", `[Update: Sam discarded your follow-up "check-priya"]`)
-			equal(t, "after a discard", d.results(t)[0], "Sam already declined this follow-up; don't propose it again.")
-			if len(followups(snap)) != 1 || len(snap.Cards) != 2 {
-				t.Errorf("follow-ups %+v, cards %+v, want the one set and no new card", followups(snap), snap.Cards)
+			snap = d.ask(t, "Priya again", scheduleCall("check-priya", written4, "Did Priya reply yet?"))
+			d.heard(t, "Priya again", `[Update: Sam discarded your follow-up "check-priya"]`)
+			equal(t, "in a later run", d.results(t)[0], _followupHeld)
+			if again := newest(t, snap); again.ID == c.ID || again.State != api.CardPending ||
+				again.Text != "Did Priya reply yet?" || len(followups(snap)) != 1 || len(snap.Cards) != 3 {
+				t.Errorf("follow-ups %+v, cards %+v, want the one set and a new pending card", followups(snap), snap.Cards)
 			}
 		})
 	})

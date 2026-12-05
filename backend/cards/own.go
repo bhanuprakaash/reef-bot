@@ -96,10 +96,15 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text
 type refusals struct{ held, waiting, declined string }
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
-// with the matching text. A retried run finds its own card, as for a send.
+// with the matching text. A retried run finds its own card, as for a send. A follow-up card counts
+// only in the run that took its events, as a follow-up is keyed; the others count from any run.
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
 	say refusals) (protocol.CanUseToolResult, error) {
-	same, err := st.SameCards(ctx, run, n.Kind, n.Key)
+	lookup := st.SameCards
+	if n.Kind == api.CardFollowup {
+		lookup = st.SameRunCards
+	}
+	same, err := lookup(ctx, run, n.Kind, n.Key)
 	if err != nil {
 		return deny("Not proposed: the card could not be made. Tell " + owner + "."), err
 	}

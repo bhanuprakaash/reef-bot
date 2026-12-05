@@ -134,6 +134,13 @@ func (s *Store) SameCards(ctx context.Context, runID int64, kind, key string) ([
 		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)`, kind, key, runID)
 }
 
+// SameRunCards is SameCards limited to the cards the run's own events started.
+func (s *Store) SameRunCards(ctx context.Context, runID int64, kind, key string) ([]Card, error) {
+	return s.cards(ctx, `WHERE c.kind = ? AND c.key = ?
+		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)
+		AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`, kind, key, runID, runID)
+}
+
 // MoveCard changes the bot's card from state from to state to, and returns it. moved is false,
 // with the card as it is, when it was not in from: a second click finds it already answered. final
 // and result are kept when "". A card that is no longer answered tells the bot by told, in the

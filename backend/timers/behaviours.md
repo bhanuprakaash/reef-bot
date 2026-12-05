@@ -29,7 +29,7 @@ lives with the evals, not here.
 - `timers.13` `schedule_followup`, `list_timers` and `cancel_followup` have the mock-up's names, descriptions and result texts word for word, except where they say routines are the owner's alone: `list_timers`' "(read-only)", `cancel_followup`'s "Routines are the owner's settings; you can't change or cancel them" and its refusal now point to `set_routine`. Each is a listed prompt-diff gap.
 - `timers.14` A follow-up fires once at its time, then is done.
 - `timers.15` A retried run that sets a follow-up of the same name, at any time or wording, finds the existing one; no second follow-up.
-- `timers.16` After an outside read, `schedule_followup` makes a follow-up card and schedules nothing until the owner sets it.
+- `timers.16` After an outside read, `schedule_followup` makes a follow-up card and schedules nothing until the owner sets it. A card the owner discarded or left waiting blocks an equal one only in the run that proposed it; a later run's follow-up of the same name gets its own card.
 - `timers.17` A new session's first message lists active follow-ups in `<timers>`, after `<cards>`, and the routine names too (the mock-up listed follow-ups only; `TestPrompt`'s bot has none, so no gap is listed).
 - `timers.18` `cancel_followup` on a routine is refused and points to `set_routine`.
 

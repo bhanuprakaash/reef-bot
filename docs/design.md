@@ -539,7 +539,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   reword it, and the first one stands. Replaces "name and time". `list_timers` lists routines by
   name, then follow-ups soonest first, as Work does; a paused routine says ", paused" in place of
   its next run (the mock-up hid paused routines). After an outside read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click;
-  its card is keyed the same way, so a retry with another time or wording finds the existing card.
+  its card is keyed the same way, so a retry with another time or wording finds the existing card;
+  a discarded or waiting follow-up card counts only in the run that proposed it, so a later run's
+  follow-up of the same name gets its own card (it was any run's, which refused it for good).
   The prompt-diff gaps are listed in `TestPrompt`.
 - **`<timers>` joins `<known>` after `<cards>`:** "Routines (change with set_routine):" with each
   routine's id, name and schedule, then the active follow-ups as the mock-up lists them. Ids are
