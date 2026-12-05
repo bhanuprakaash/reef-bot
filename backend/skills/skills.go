@@ -248,7 +248,8 @@ func (s *Skills) Replace(botID int64, was string, sk Skill) error {
 	if err := s.has(botID, was); err != nil {
 		return err
 	}
-	if sk.Name != was {
+	renamed := sk.Name != was
+	if renamed {
 		if err := s.free(botID, sk.Name); err != nil {
 			return err
 		}
@@ -256,7 +257,13 @@ func (s *Skills) Replace(botID int64, was string, sk Skill) error {
 			return fmt.Errorf("rename skill: %w", err)
 		}
 	}
-	return write(s.path(botID, sk.Name), render(sk))
+	if err := write(s.path(botID, sk.Name), render(sk)); err != nil {
+		if renamed {
+			_ = os.Rename(s.dir(botID, sk.Name), s.dir(botID, was))
+		}
+		return err
+	}
+	return nil
 }
 
 // Remove deletes the bot's skill and its folder. ErrNoSkill when the bot has none of that name.
@@ -326,7 +333,15 @@ func (s *Skills) names(botID int64) ([]string, error) {
 	return s.listNames(botID)
 }
 
-// listNames are the folders of the bot's skills that hold a SKILL.md, by name.
+// broke logs a failure in full and tells the model only which skill it was about: the error holds
+// a path on this Mac.
+func (s *Skills) broke(verb, name string, err error) string {
+	s.log.Warn("skill tool failed", "action", verb, "skill", name, "err", err)
+	return "could not " + verb + " " + name
+}
+
+// listNames are the folders of the bot's skills, by name: those whose name passes the rule and whose
+// SKILL.md is a readable regular file. The others are logged together, once, and left out.
 func (s *Skills) listNames(botID int64) ([]string, error) {
 	entries, err := os.ReadDir(s.root(botID))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -335,24 +350,46 @@ func (s *Skills) listNames(botID int64) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list skills: %w", err)
 	}
-	var names []string
+	var names, skipped []string
 	for _, e := range entries {
-		if _, err := os.Stat(filepath.Join(s.root(botID), e.Name(), _file)); err == nil {
-			names = append(names, e.Name())
+		if err := s.readable(botID, e.Name()); err != nil {
+			skipped = append(skipped, e.Name()+": "+err.Error())
+			continue
 		}
+		names = append(names, e.Name())
+	}
+	if len(skipped) > 0 {
+		s.log.Warn("skill folders skipped", "bot", botID, "folders", skipped)
 	}
 	return names, nil
 }
 
-// raw is the SKILL.md of the skill, "" when there is none or the name is not one a skill can have.
-func (s *Skills) raw(botID int64, name string) (string, error) {
+// readable is why the folder is not a skill: its name breaks the rule, or its SKILL.md is not a
+// regular file that opens. nil when it is one.
+func (s *Skills) readable(botID int64, name string) error {
 	if !_name.MatchString(name) {
+		return errors.New("name breaks the rule")
+	}
+	info, err := os.Stat(s.path(botID, name))
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New(_file + " is not a regular file")
+	}
+	f, err := os.Open(s.path(botID, name))
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// raw is the SKILL.md of the skill, "" when the folder is not a skill.
+func (s *Skills) raw(botID int64, name string) (string, error) {
+	if s.readable(botID, name) != nil {
 		return "", nil
 	}
 	body, err := os.ReadFile(s.path(botID, name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
 	if err != nil {
 		return "", fmt.Errorf("read skill %s: %w", name, err)
 	}
@@ -457,11 +494,4 @@ func group(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
-}
-
-// broke logs a failure in full and tells the model only which skill it was about: the error holds
-// a path on this Mac.
-func (s *Skills) broke(verb, name string, err error) string {
-	s.log.Warn("skill tool failed", "action", verb, "skill", name, "err", err)
-	return "could not " + verb + " " + name
 }

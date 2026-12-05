@@ -231,6 +231,23 @@ func TestTidyTimer(t *testing.T) {
 			t.Errorf("%d system timers after reefd started on bots without one, want 2", n)
 		}
 	})
+
+	t.Run("memory.15 reefd starts when a bot's tidy timer can't be made", func(t *testing.T) {
+		b.sleep(t)
+		if _, err := openDB(t, b.home).Exec("DELETE FROM timers WHERE kind = 'system'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", b.r.bot); err != nil {
+			t.Fatal(err)
+		}
+		b.r = start(t, b.home, b.fake)
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot); n != 0 {
+			t.Errorf("%d system timers for the bot whose zone is none, want 0", n)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system'"); n != 1 {
+			t.Errorf("%d system timers in all, want the other bot's one", n)
+		}
+	})
 }
 
 func TestTidyCodePass(t *testing.T) {

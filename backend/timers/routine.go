@@ -30,13 +30,13 @@ type Proposal struct {
 func Propose(ctx context.Context, st *store.Store, botID int64, zone string, input json.RawMessage,
 	now time.Time, unknown func(names []string) string) (p Proposal, why string, err error) {
 	var in struct {
-		Name     string   `json:"name"`
-		Schedule string   `json:"schedule"`
-		Prompt   string   `json:"prompt"`
-		Paused   bool     `json:"paused"`
-		Remove   bool     `json:"remove"`
-		RenameTo string   `json:"rename_to"`
-		Skills   []string `json:"skills"`
+		Name     string    `json:"name"`
+		Schedule string    `json:"schedule"`
+		Prompt   string    `json:"prompt"`
+		Paused   bool      `json:"paused"`
+		Remove   bool      `json:"remove"`
+		RenameTo string    `json:"rename_to"`
+		Skills   *[]string `json:"skills"`
 	}
 	_ = json.Unmarshal(input, &in)
 	name, schedule := strings.TrimSpace(in.Name), strings.TrimSpace(in.Schedule)
@@ -47,17 +47,24 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 	if _, err := Parse(schedule); err != nil {
 		return Proposal{}, err.Error(), nil
 	}
-	if why := unknown(in.Skills); why != "" {
+	var named []string
+	if in.Skills != nil {
+		named = *in.Skills
+	}
+	if why := unknown(named); why != "" {
 		return Proposal{}, why, nil
 	}
 	p.Change = api.RoutineChange{Name: name, Schedule: schedule, Paused: in.Paused, Remove: in.Remove,
-		RenameTo: strings.TrimSpace(in.RenameTo), Skills: append([]string{}, in.Skills...)}
+		RenameTo: strings.TrimSpace(in.RenameTo), Skills: append([]string{}, named...)}
 	old, err := routineOf(ctx, st, botID, name)
 	switch {
 	case err == nil:
 		p.Change.Name = old.Name
 		p.Change.Old = &api.Routine{Name: old.Name, Schedule: old.Schedule, Prompt: old.Prompt,
 			Paused: old.Paused, Skills: old.Skills}
+		if in.Skills == nil {
+			p.Change.Skills = append([]string{}, old.Skills...)
+		}
 	case !errors.Is(err, store.ErrNoTimer):
 		return Proposal{}, "", err
 	case p.Change.Remove || p.Change.RenameTo != "":

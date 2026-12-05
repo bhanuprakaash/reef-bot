@@ -594,9 +594,12 @@ func (s *Store) SetFollowupCard(ctx context.Context, botID, id int64, n NewFollo
 }
 
 // ReplaceSkill renames the skill in the skills of every timer of the bot that names it, or removes
-// it from them when to is "".
-func (s *Store) ReplaceSkill(ctx context.Context, botID int64, from, to string) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+// it from them when to is "". was is the skills of each timer it changed, as they were, for
+// RestoreSkills.
+func (s *Store) ReplaceSkill(ctx context.Context, botID int64, from, to string) (was map[int64][]string,
+	err error) {
+	was = map[int64][]string{}
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		named, err := timers(ctx, tx, "WHERE bot_id = ? AND skills <> '[]'", botID)
 		if err != nil {
 			return err
@@ -614,18 +617,39 @@ func (s *Store) ReplaceSkill(ctx context.Context, botID int64, from, to string) 
 			if slices.Equal(skills, t.Skills) {
 				continue
 			}
-			encoded, err := encodeNames(skills)
-			if err != nil {
-				return fmt.Errorf("encode skills: %w", err)
+			if err := setSkills(ctx, tx, t.ID, skills); err != nil {
+				return err
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE timers SET skills = ?, updated_at = ? WHERE id = ?",
-				encoded, nowMs(), t.ID)
-			if err != nil {
-				return fmt.Errorf("update skills of timer %d: %w", t.ID, err)
+			was[t.ID] = t.Skills
+		}
+		return nil
+	})
+	return was, err
+}
+
+// RestoreSkills puts the skills ReplaceSkill changed back as they were.
+func (s *Store) RestoreSkills(ctx context.Context, was map[int64][]string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for id, skills := range was {
+			if err := setSkills(ctx, tx, id, skills); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+}
+
+func setSkills(ctx context.Context, tx *sql.Tx, id int64, skills []string) error {
+	encoded, err := encodeNames(skills)
+	if err != nil {
+		return fmt.Errorf("encode skills: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE timers SET skills = ?, updated_at = ? WHERE id = ?",
+		encoded, nowMs(), id)
+	if err != nil {
+		return fmt.Errorf("update skills of timer %d: %w", id, err)
+	}
+	return nil
 }
 
 // nullMs is t as unix ms, NULL for the zero time.

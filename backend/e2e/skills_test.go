@@ -195,6 +195,31 @@ func TestSkills(t *testing.T) {
 			}
 		})
 
+		t.Run("skills.1 a folder whose name breaks the rule or whose SKILL.md is not a file is no skill, and nothing fails", func(t *testing.T) {
+			seedSkill(t, d.home, bot, "Status_Update", "Not a valid name.", "Never listed.")
+			if err := os.MkdirAll(skillPath(d.home, bot, "x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ageLastRun(t, d.home, 2*1e9*3600)
+			n := len(d.fake.Requests())
+			snap := d.ask(t, "which skills?", readSkillCall("Status_Update", "", ""), readSkillCall("x", "", ""))
+			want := _skillsHead + "- standup: " + _standupSay + "\n- status-update: " + _statusDesc + "\n</skills>\n</known>"
+			if got := firstMessage(t, d.fake, n); !strings.Contains(got, want) {
+				t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
+			}
+			got := d.results(t)
+			equal(t, "a name that breaks the rule", got[0], "no skill Status_Update; available: standup, status-update")
+			equal(t, "a SKILL.md that is a folder", got[1], "no skill x; available: standup, status-update")
+			if len(snap.Skills) != 2 {
+				t.Errorf("the snapshot's skills %+v, want standup and status-update", snap.Skills)
+			}
+			refusedWith(t, d.r.skillCall(t, http.MethodPut, "/x", skillBody("x", _statusDesc, _statusText)), http.StatusNotFound, "no such skill")
+			refusedWith(t, d.r.skillCall(t, http.MethodDelete, "/Status_Update", ""), http.StatusNotFound, "no such skill")
+			if after := d.now(t); len(after.Skills) != 2 {
+				t.Errorf("the stream's skills %+v, want standup and status-update", after.Skills)
+			}
+		})
+
 		t.Run("skills.2 a new session's <known> lists each skill after <timers>", func(t *testing.T) {
 			d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."})
 			ageLastRun(t, d.home, 2*1e9*3600)
@@ -440,6 +465,31 @@ func TestSkills(t *testing.T) {
 			equal(t, "SKILL.md", readFile(t, path), skillMD("status-update", "Edited by Sam.", "Sam's own words."))
 		})
 
+		t.Run("skills.16 a routine or follow-up card whose skill is gone since is stale and writes nothing", func(t *testing.T) {
+			seedSkill(t, d.home, d.r.bot, "weekly-status", _statusDesc, _statusText)
+			_, written, _ := inDays(2)
+			snap := d.ask(t, "set both", read,
+				setRoutine("Friday brief", "weekdays 16:00", "Send my status.", `,"skills":["weekly-status"]`),
+				call{"mcp__timers__schedule_followup", fmt.Sprintf(
+					`{"name":"check-ravi","at":%q,"prompt":"Did Ravi reply?","skills":["weekly-status"]}`, written)})
+			pending := snap.Cards[len(snap.Cards)-2:]
+			if res := d.r.skillCall(t, http.MethodDelete, "/weekly-status", ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
+			}
+			for _, c := range pending {
+				if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardStale || got.Result != "the skill changed since" {
+					t.Errorf("click on the %s card: %+v, want stale: the skill changed since", c.Kind, got)
+				}
+			}
+			if after := d.now(t); routine(after, "Friday brief") != nil || len(followups(after)) != 0 {
+				t.Errorf("timers %+v, want none written", after.Timers)
+			}
+			d.ask(t, "and?")
+			d.heard(t, "and?",
+				`[Update: your change to the routine "Friday brief" was stale (the skill changed since), nothing set]`,
+				`[Update: your follow-up "check-ravi" was stale (the skill changed since), nothing set]`)
+		})
+
 		t.Run("Edit first saves the edited text", func(t *testing.T) {
 			snap := d.ask(t, "a new one", read, setSkillCall("trip-requests", "Words Sam's trip requests. Use when asked for one.", "Dates first."))
 			c := newest(t, snap)
@@ -581,6 +631,76 @@ func TestSkills(t *testing.T) {
 			if !strings.Contains(first, _skillsHead+"- standup: "+_standupSay+"\n</skills>\n<bookmarks>") ||
 				strings.Contains(first, "- status-update:") {
 				t.Errorf("the <skills> of a timer run:\n%s", first)
+			}
+		})
+
+		t.Run("skills.16 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
+			old := api.Routine{Name: "Friday brief", Schedule: "weekdays 16:00", Prompt: "Send my status.", Skills: []string{"status-update"}}
+			card := newest(t, d.ask(t, "shorter", setRoutine("Friday brief", "weekdays 16:00", "Send my status, shorter.", "")))
+			wantCard(t, card, "Send my status, shorter.", api.RoutineChange{Name: "Friday brief", Schedule: "weekdays 16:00",
+				Skills: []string{"status-update"}, Next: slot(true, 16, 0), Old: &old})
+			if got := d.set(t, card, `{"accept":true}`); got.State != api.CardDone {
+				t.Fatalf("Set it: %+v", got)
+			}
+			if got := routine(d.now(t), "Friday brief"); !slices.Equal(got.Skills, []string{"status-update"}) {
+				t.Errorf("the routine is %+v, want it to still name status-update", got)
+			}
+
+			old.Prompt = "Send my status, shorter."
+			card = newest(t, d.ask(t, "no skills", setRoutine("Friday brief", "weekdays 16:00", "Send my status, shorter.", `,"skills":[]`)))
+			wantCard(t, card, "Send my status, shorter.", api.RoutineChange{Name: "Friday brief", Schedule: "weekdays 16:00",
+				Skills: []string{}, Next: slot(true, 16, 0), Old: &old})
+			if got := d.set(t, card, `{"accept":true}`); got.State != api.CardDone {
+				t.Fatalf("Set it: %+v", got)
+			}
+			if got := routine(d.now(t), "Friday brief"); len(got.Skills) != 0 {
+				t.Errorf("the routine is %+v, want it to name none", got)
+			}
+			if res := d.r.patchTimer(t, friday.ID, `{"skills":["status-update"]}`); res.StatusCode != http.StatusOK {
+				t.Fatalf("patch: %d", res.StatusCode)
+			}
+		})
+
+		t.Run("skills.19 a rename or delete that fails leaves the folder and the timers as they were", func(t *testing.T) {
+			folder := filepath.Dir(skillPath(d.home, bot, "status-update"))
+			fails := func(when string) {
+				t.Helper()
+				for _, res := range []*http.Response{
+					d.r.skillCall(t, http.MethodPut, "/status-update", skillBody("weekly-status", _statusDesc, _statusText)),
+					d.r.skillCall(t, http.MethodDelete, "/status-update", ""),
+				} {
+					if res.StatusCode != http.StatusInternalServerError {
+						t.Errorf("%s: %d, want 500", when, res.StatusCode)
+					}
+				}
+				snap := d.now(t)
+				if got := routine(snap, "Friday brief").Skills; !slices.Equal(got, []string{"status-update"}) {
+					t.Errorf("%s: the routine names %v, want status-update", when, got)
+				}
+				if got := followups(snap)[0].Skills; !slices.Equal(got, []string{"status-update"}) {
+					t.Errorf("%s: the follow-up names %v, want status-update", when, got)
+				}
+				equal(t, when+": SKILL.md", readFile(t, skillPath(d.home, bot, "status-update")), skillMD("status-update", _statusDesc, _statusText))
+				noFile(t, filepath.Join(filepath.Dir(folder), "weekly-status"))
+			}
+
+			db := openDB(t, d.home)
+			if _, err := db.Exec(`CREATE TRIGGER no_skills BEFORE UPDATE OF skills ON timers
+				BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+				t.Fatal(err)
+			}
+			fails("the timers can't be written")
+			if _, err := db.Exec("DROP TRIGGER no_skills"); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Chmod(folder, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+			fails("the folder can't be written")
+			if err := os.Chmod(folder, 0o700); err != nil {
+				t.Fatal(err)
 			}
 		})
 

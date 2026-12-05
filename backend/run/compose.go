@@ -42,6 +42,11 @@ type toolset struct {
 	described []byte
 }
 
+// ruleError is a skill's refusal as the owner's fault: it reads as its rule alone and is ErrInvalid.
+type ruleError struct{ error }
+
+func (ruleError) Is(target error) bool { return target == ErrInvalid }
+
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
 // timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, and in
 // a timer run notify_owner.
@@ -790,6 +795,17 @@ func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Out
 func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
 	var out cards.Outcome
 	var err error
+	var named []string
+	if c.Kind == api.CardRoutine {
+		if ch := cards.RoutineOf(c); !ch.Remove {
+			named = ch.Skills
+		}
+	} else {
+		named = cards.FollowupOf(c).Skills
+	}
+	if wk.skills.Unknown(b.id, named) != "" {
+		return cards.Outcome{State: api.CardStale, Result: "the skill changed since"}
+	}
 	if c.Kind == api.CardRoutine {
 		var zone string
 		var set store.RoutineSet
@@ -847,11 +863,6 @@ func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
 	return cards.Outcome{State: api.CardDone}
 }
 
-// ruleError is a skill's refusal as the owner's fault: it reads as its rule alone and is ErrInvalid.
-type ruleError struct{ error }
-
-func (ruleError) Is(target error) bool { return target == ErrInvalid }
-
 // skillError is err in the rule's own words and as ErrInvalid when a skill broke a rule.
 func skillError(err error) error {
 	var rule skills.Refusal
@@ -883,15 +894,16 @@ func (wk *Worker) UpdateSkill(ctx context.Context, botID int64, name string,
 	if err != nil {
 		return api.Skill{}, err
 	}
-	if err := wk.skills.Replace(botID, name, skills.Skill(req)); err != nil {
+	replace := func() error { return wk.skills.Replace(botID, name, skills.Skill(req)) }
+	if req.Name != name {
+		err = wk.retimed(ctx, botID, name, req.Name, replace)
+	} else {
+		err = replace()
+	}
+	if err != nil {
 		return api.Skill{}, skillError(err)
 	}
-	defer b.changed()
-	if req.Name != name {
-		if err := wk.store.ReplaceSkill(ctx, botID, name, req.Name); err != nil {
-			return api.Skill{}, err
-		}
-	}
+	b.changed()
 	return wk.skill(ctx, botID, req.Name)
 }
 
@@ -902,11 +914,25 @@ func (wk *Worker) DeleteSkill(ctx context.Context, botID int64, name string) err
 	if err != nil {
 		return err
 	}
-	if err := wk.skills.Remove(botID, name); err != nil {
+	remove := func() error { return wk.skills.Remove(botID, name) }
+	if err := wk.retimed(ctx, botID, name, "", remove); err != nil {
 		return err
 	}
-	defer b.changed()
-	return wk.store.ReplaceSkill(ctx, botID, name, "")
+	b.changed()
+	return nil
+}
+
+// retimed renames skill from in the timers that name it, or removes it from them when to is "", and
+// then does the folder step. When that fails the timers go back as they were.
+func (wk *Worker) retimed(ctx context.Context, botID int64, from, to string, folder func() error) error {
+	was, err := wk.store.ReplaceSkill(ctx, botID, from, to)
+	if err != nil {
+		return err
+	}
+	if err := folder(); err != nil {
+		return errors.Join(err, wk.store.RestoreSkills(ctx, was))
+	}
+	return nil
 }
 
 // MemoryFile is the text of one of the bot's own memory files the Memory tab lists. ErrInvalid for

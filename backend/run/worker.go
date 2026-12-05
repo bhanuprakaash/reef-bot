@@ -135,7 +135,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	for _, b := range bots {
 		if err := wk.ensureTidy(ctx, b.ID); err != nil {
-			return nil, err
+			wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
 		}
 		wk.bots[b.ID] = newBot(wk, b.ID)
 	}

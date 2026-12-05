@@ -125,8 +125,8 @@ func describedTimer(owner string, c store.Card) string {
 	case api.CardDiscarded:
 		return fmt.Sprintf(`%s discarded your change to the routine "%s"`, owner, ch.Name)
 	case api.CardStale:
-		return fmt.Sprintf(`your change to the routine "%s" was stale (the routine changed since), `+
-			"nothing set", ch.Name)
+		return fmt.Sprintf(`your change to the routine "%s" was stale (%s), nothing set`, ch.Name,
+			c.Result)
 	case api.CardReplaced:
 		return fmt.Sprintf(`the card for the routine "%s" was replaced by a newer one`, ch.Name)
 	case api.CardUnsure:
@@ -146,6 +146,8 @@ func describedFollowup(owner string, c store.Card) string {
 		return fmt.Sprintf(`your follow-up "%s" was not set: %s`, name, c.Result)
 	case api.CardDiscarded:
 		return fmt.Sprintf(`%s discarded your follow-up "%s"`, owner, name)
+	case api.CardStale:
+		return fmt.Sprintf(`your follow-up "%s" was stale (%s), nothing set`, name, c.Result)
 	case api.CardReplaced:
 		return fmt.Sprintf(`the card for the follow-up "%s" was replaced by a newer one`, name)
 	case api.CardUnsure:
