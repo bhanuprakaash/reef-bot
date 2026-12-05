@@ -25,6 +25,7 @@ import (
 const _bot = "You are a personal bot for Sam"
 
 const (
+	_answers = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
 	_success = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
 	_blocked = "## Status\nblocked\n## What I did\nStopped early.\n## Verification\nNone.\n## Notes\nWhich branch should I use?"
 
@@ -36,6 +37,10 @@ const (
 	_restarted = "The server restarted while you were working. Continue where you left off. " + _reportRule
 	_jobHeld   = "Not started yet. This run has read Slack or email, so a card with this job is waiting for " +
 		"Sam's answer, and it starts when they click Start. Don't retry, and don't say it started."
+	_exploreRule = "You can't change anything: the folder is read only. Answer from what you read. End your " +
+		"final message with a report under exactly these headings: ## Status (one of: success, partial, " +
+		"blocked), ## Answer, ## Notes. If you need the owner's answer to go on, set Status to blocked and " +
+		"put the question under Notes."
 	_reportRule = "Commit your work on the current branch; never push (Reef pushes your branch after the " +
 		"verifier passes it). End your final message with a report under exactly these headings: ## Status " +
 		"(one of: success, partial, blocked), ## What I did, ## Verification, ## Notes. If you need the " +
@@ -229,6 +234,11 @@ func toolInput(in map[string]any) string {
 // startCall is the bot's start of a code job in repo.
 func startCall(goal, repo string) call {
 	return call{"mcp__jobs__start", toolInput(map[string]any{"goal": goal, "repo": repo, "kind": "code"})}
+}
+
+// exploreCall is the bot's start of an explore job in repo.
+func exploreCall(goal, repo string) call {
+	return call{"mcp__jobs__start", toolInput(map[string]any{"goal": goal, "repo": repo, "kind": "explore"})}
 }
 
 func followUpCall(id, text string) call {
@@ -1045,17 +1055,101 @@ func TestJobs(t *testing.T) {
 		equal(t, "an unknown job", got[6], "no job jnone")
 	})
 
-	t.Run("jobs.37 after an outside read a code start is a card and starts nothing; the click starts one job, however many clicks; an explore start is never a card", func(t *testing.T) {
+	t.Run("jobs.35 an explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore)
+		writeFile(t, filepath.Join(c.repo, "notes.txt"), "TODO-35\n")
+		status := gitIn(t, c.repo, "status", "--porcelain")
+		equal(t, "the repo before", status, "?? notes.txt")
+		head := gitIn(t, c.repo, "rev-parse", "HEAD")
+		write := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_write", Name: "Write", Input: toolInput(map[string]any{
+			"file_path": filepath.Join(c.repo, "w.txt"), "content": "x"})}}
+		c.job("E35",
+			bash("toolu_read", "pwd; cat notes.txt"),
+			bash("toolu_file", "echo x > z.txt"),
+			bash("toolu_branch", "git checkout -q -b nope"),
+			bash("toolu_git", "touch .git/x"),
+			write,
+			finishes(_answers),
+		)
+		c.say("what does notes say?", exploreCall("E35 look", c.repo))
+		c.wakes("One TODO.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _answers)
+		equal(t, "start's result", c.results(t)[0], "Job "+id+" is running in "+filepath.Base(c.repo)+" ("+c.repo+"). "+
+			"It only reads the repo and changes nothing. When it ends you are woken: read its report with jobs "+
+			"and answer the owner from it.")
+
+		names := slices.DeleteFunc(toolNames(t, c.requests("Goal: E35")[0]), func(name string) bool { return name == "DeferredToolPlaceholder" })
+		slices.Sort(names)
+		equal(t, "the job's tools", strings.Join(names, ","), "Bash,Glob,Grep,Read")
+		log := jobLog(t, c.home, id)
+		for _, want := range []string{"tools=Bash,Glob,Grep,Read\n", c.repo + " TODO-35\n", "Read-only file system", "No such tool available"} {
+			if !strings.Contains(log, want) {
+				t.Errorf("the job's log lacks %q:\n%s", want, log)
+			}
+		}
+		equal(t, "git status after", gitIn(t, c.repo, "status", "--porcelain"), status)
+		equal(t, "the branches", gitIn(t, c.repo, "branch", "--list"), "* main")
+		equal(t, "the repo's worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
+			"worktree "+c.repo+"\nHEAD "+head+"\nbranch refs/heads/main")
+		for _, path := range []string{filepath.Join(c.repo, "z.txt"), filepath.Join(c.repo, "w.txt"),
+			filepath.Join(c.repo, ".git", "x"), filepath.Join(c.home, "worktrees", id)} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("%s after the job: %v, want it absent", path, err)
+			}
+		}
+		var branch, base, outcome string
+		err := openDB(t, c.home).QueryRow(`SELECT branch, base, COALESCE(verdict, '') || COALESCE(verifier, '') ||
+			COALESCE(push, '') FROM jobs WHERE id = ?`, id).Scan(&branch, &base, &outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the job's branch, base and verifier and push outcomes", branch+"|"+base+"|"+outcome, "|"+head+"|")
+		if n := len(c.requests("Goal: E35")); n != 6 {
+			t.Errorf("the job made %d model calls, want its 6 and no verifier's", n)
+		}
+	})
+
+	t.Run("jobs.36 follow_up on an explore job resumes its session", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore)
+		c.job("E36", finishes(_answers), finishes(_answers))
+		c.say("what does notes say?", exploreCall("E36 look", c.repo))
+		c.wakes("One TODO.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		c.say("and who wrote it?", followUpCall(id, "who wrote it?"))
+		c.wakes("Nobody says.")
+		c.ended(t, 6)
+		equal(t, "follow_up's result", c.results(t)[0], "Job "+id+" is running again (run 2) with your message.")
+		reqs := c.requests("Goal: E36")
+		if len(reqs) != 2 {
+			t.Fatalf("the job made %d model calls, want 2", len(reqs))
+		}
+		resumed(t, userTexts(t, reqs[1]), 2, "who wrote it?\n\n"+_exploreRule)
+		events := jobEvents(t, c.home)
+		if want := []string{id + ":1 " + wakeEnded(id, "done"), id + ":2 " + wakeEnded(id, "done")}; !slices.Equal(events, want) {
+			t.Errorf("job events %q, want %q", events, want)
+		}
+	})
+
+	t.Run("jobs.37 after an outside read a code start is a card and starts nothing; the click starts one job, however many clicks; an explore start is never a card and runs", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
-		release := make(chan struct{})
+		other := newRepo(t)
+		release, exploring := make(chan struct{}), make(chan struct{})
 		c.job("K37", holds(release))
+		c.job("L37", holds(exploring))
 		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startCall("K37 fix", c.repo),
-			call{"mcp__jobs__start", toolInput(map[string]any{"goal": "K37 look", "repo": c.repo, "kind": "explore"})})
+			exploreCall("L37 look", other))
 		snap := c.ended(t, 2)
+		looking := c.soleJob(t)
 		got := c.results(t)
-		if len(got) != 3 || got[1] != _jobHeld || got[2] != "explore jobs are not available yet" {
-			t.Errorf("results %q, want the code start held as a card and the explore start not", got)
+		if len(got) != 3 || got[1] != _jobHeld || !strings.HasPrefix(got[2], "Job "+looking+" is running in "+filepath.Base(other)+" (") {
+			t.Errorf("results %q, want the code start held as a card and the explore job running", got)
 		}
 		if len(snap.Cards) != 1 {
 			t.Fatalf("cards %+v, want one", snap.Cards)
@@ -1065,8 +1159,8 @@ func TestJobs(t *testing.T) {
 			card.Job == nil || *card.Job != (api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo}) {
 			t.Errorf("the card %+v", card)
 		}
-		if ids := jobIDs(t, c.home); len(ids) != 0 {
-			t.Fatalf("jobs %v before the click, want none", ids)
+		if ids := jobIDs(t, c.home); !slices.Equal(ids, []string{looking}) {
+			t.Fatalf("jobs %v before the click, want only the explore job %s", ids, looking)
 		}
 
 		type clicked struct {
@@ -1089,10 +1183,17 @@ func TestJobs(t *testing.T) {
 				t.Errorf("a click answered %d", got.status)
 			}
 		}
-		id := c.soleJob(t)
+		id := c.jobsStarted(t, 2)[1]
+		c.wakes("It looked.")
+		close(exploring)
+		c.ended(t, 3)
+		jobIn(t, c.home, looking, "done")
+		if got := c.heard(t); !strings.HasSuffix(got, wakeEnded(looking, "done")) {
+			t.Errorf("the explore job's end reached the bot as %q", got)
+		}
 		c.wakes("The job is done.")
 		close(release)
-		snap = c.ended(t, 3)
+		snap = c.ended(t, 4)
 		jobIn(t, c.home, id, "done")
 		if got := c.heard(t); !strings.HasSuffix(got, wakeEnded(id, "done")) {
 			t.Errorf("the job's end reached the bot as %q", got)
@@ -1100,8 +1201,8 @@ func TestJobs(t *testing.T) {
 		if got := snap.Cards[0]; got.State != api.CardDone || got.Result != "job "+id+" is running in "+filepath.Base(c.repo) {
 			t.Errorf("the card after the clicks %+v", got)
 		}
-		if ids := jobIDs(t, c.home); len(ids) != 1 {
-			t.Errorf("jobs %v after two clicks, want one", ids)
+		if ids := jobIDs(t, c.home); len(ids) != 2 {
+			t.Errorf("jobs %v after two clicks, want the explore job and one more", ids)
 		}
 	})
 
@@ -1171,18 +1272,20 @@ func TestJobs(t *testing.T) {
 			"worktree "+c.repo+"\nHEAD "+gitIn(t, c.repo, "rev-parse", "main")+"\nbranch refs/heads/main")
 	})
 
-	t.Run("jobs.40 deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay", func(t *testing.T) {
+	t.Run("jobs.40 deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		other := newRepo(t)
+		other, explored := newRepo(t), newRepo(t)
 		c.job("D40a", held())
 		c.job("D40b", finishes(_success))
-		c.say("two", startCall("D40a x", c.repo), startCall("D40b x", other))
+		c.job("D40c", held())
+		c.say("three", startCall("D40a x", c.repo), startCall("D40b x", other), exploreCall("D40c x", explored))
 		c.wakes("One is done.")
 		c.ended(t, 3)
-		ids := c.jobsStarted(t, 2)
+		ids := c.jobsStarted(t, 3)
 		jobIn(t, c.home, ids[1], "done")
 		c.jobCalled(t, "D40a", 1)
+		c.jobCalled(t, "D40c", 1)
 		if n := len(processes(t, c.r.bin)); n == 0 {
 			t.Fatal("the check finds no engine while a job runs")
 		}
@@ -1214,6 +1317,8 @@ func TestJobs(t *testing.T) {
 				t.Errorf("repo %d still lists the worktree: %s", i, got)
 			}
 		}
+		equal(t, "the explored repo's file", readFile(t, filepath.Join(explored, "r.txt")), "r\n")
+		equal(t, "the explored repo's status", gitIn(t, explored, "status", "--porcelain"), "")
 	})
 
 	t.Run("jobs.41 a job can't read the home, can't reach GitHub hosts, and can't write git's config or hooks or redirect its .git", func(t *testing.T) {

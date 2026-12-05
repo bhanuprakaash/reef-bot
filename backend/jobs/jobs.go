@@ -101,7 +101,7 @@ func (r *Runner) recover() error {
 		}
 		words, resume := prompt(j), ""
 		if j.Session != "" {
-			words, resume = _restarted, j.Session
+			words, resume = restarted(j.Kind), j.Session
 		}
 		r.logLine(j.ID, fmt.Sprintf("reefd restarted: interrupted, resuming %q", resume))
 		r.launch(j, words, resume)
@@ -185,7 +185,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 	case err != nil:
 		return r.failed("follow up", err)
 	}
-	r.launch(j, words+"\n\n"+_reportRule, j.Session)
+	r.launch(j, words+"\n\n"+reportRule(j.Kind), j.Session)
 	return text(fmt.Sprintf("Job %s is running again (run %d) with your message.", id, j.RunNo))
 }
 

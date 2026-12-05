@@ -30,7 +30,7 @@ var _expected = map[string]string{
 	"tools: mcp__timers__cancel_followup differs":  "slice 5: points to set_routine, not \"you can't change or cancel them\"",
 	"tools: mcp__timers__list_timers differs":      "slice 5: points to set_routine, not \"(read-only)\"",
 	"tools: mcp__skills__set_skill unexpected":     "the bot makes skills, as a skill card after an outside read",
-	"tools: mcp__jobs__start differs":              "adds kind, the repo by saved name or full path, and when to start a job; Reef pushes the branch",
+	"tools: mcp__jobs__start differs":              "adds kind, the repo by saved name or full path, and when to start a job; Reef pushes the branch; the explore lines (a question about a repo's code is an explore job, which reads the repo as it is and changes nothing, and never shows a card) have no mock-up source: the owner approves them",
 	"tools: mcp__jobs__jobs differs":               "Reef pushes a verified job and opens the draft pull request itself, so no push card",
 	"tools: mcp__jobs__follow_up differs":          "adds that more work on a job's repo and topic goes here, not in a new start",
 }

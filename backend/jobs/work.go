@@ -24,8 +24,24 @@ const (
 		"verifier passes it). End your final message with a report under exactly these headings: ## Status " +
 		"(one of: success, partial, blocked), ## What I did, ## Verification, ## Notes. If you need the " +
 		"owner's answer to go on, set Status to blocked and put the question under Notes."
-	_restarted = "The server restarted while you were working. Continue where you left off. " + _reportRule
+	_exploreRule = "You can't change anything: the folder is read only. Answer from what you read. End your " +
+		"final message with a report under exactly these headings: ## Status (one of: success, partial, " +
+		"blocked), ## Answer, ## Notes. If you need the owner's answer to go on, set Status to blocked and " +
+		"put the question under Notes."
 )
+
+// reportRule is what a job of this kind is told about its report.
+func reportRule(kind string) string {
+	if kind == KindExplore {
+		return _exploreRule
+	}
+	return _reportRule
+}
+
+// restarted is what a job is told when reefd restarted while it worked.
+func restarted(kind string) string {
+	return "The server restarted while you were working. Continue where you left off. " + reportRule(kind)
+}
 
 // _status finds the report's Status heading and the word after it.
 var _status = regexp.MustCompile(`(?m)^## Status(?:\s+(\w+))?`)
@@ -51,10 +67,15 @@ func prompt(j store.Job) string {
 	if ref == "" {
 		ref = "HEAD"
 	}
+	where := fmt.Sprintf("You work in a git worktree of %s on branch %s, started from %s (%s).", j.Repo, j.Branch,
+		ref, j.Base[:min(12, len(j.Base))])
+	if j.Kind == KindExplore {
+		where = fmt.Sprintf("You read the repo folder %s as it is, uncommitted changes included. It is read only.",
+			j.Repo)
+	}
 	parts := []string{
 		"Goal: " + b.Goal,
-		fmt.Sprintf("You work in a git worktree of %s on branch %s, started from %s (%s).", j.Repo, j.Branch, ref,
-			j.Base[:min(12, len(j.Base))]),
+		where,
 		list("Do not change these paths:", b.PathsForbidden),
 		list("Done when:", b.DoneWhen),
 		list("Check your work with:", b.Check),
@@ -62,7 +83,7 @@ func prompt(j store.Job) string {
 	if len(limits) > 0 {
 		parts = append(parts, "Limits: "+strings.Join(limits, ", ")+".")
 	}
-	parts = append(parts, _reportRule)
+	parts = append(parts, reportRule(j.Kind))
 	var out []string
 	for _, p := range parts {
 		if p != "" {
@@ -99,12 +120,18 @@ func age(d time.Duration) string {
 func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
 	owner, _ := os.UserHomeDir()
 	gitDir := j.Repo + "/.git"
+	dir, tools := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}
+	files := map[string]any{"denyRead": []string{r.home}}
+	if j.Kind == KindExplore {
+		dir, tools = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}
+		files["denyWrite"] = []string{j.Repo} // all of "/" breaks claude's own cwd file
+	}
 	sandbox, err := json.Marshal(map[string]any{
 		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
 		"autoAllowBashIfSandboxed": true,
 		"network": map[string]any{"deniedDomains": []string{
 			"github.com", "*.github.com", "api.github.com", "*.githubusercontent.com", "ghcr.io"}},
-		"filesystem": map[string]any{"denyRead": []string{r.home}},
+		"filesystem": files,
 		"credentials": map[string]any{
 			"files": []map[string]string{
 				{"path": owner + "/.ssh", "mode": "deny"},
@@ -133,8 +160,8 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 		return engine.Spec{}, fmt.Errorf("encode settings: %w", err)
 	}
 	spec := engine.Spec{
-		Prompt: words, Model: model, Resume: resume, Dir: r.worktree(j.ID),
-		Tools:          []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"},
+		Prompt: words, Model: model, Resume: resume, Dir: dir,
+		Tools:          tools,
 		SettingSources: []string{"user", "project", "local"},
 		PermissionMode: "auto", PermissionPrompts: "none", Sandbox: sandbox, Settings: settings,
 	}

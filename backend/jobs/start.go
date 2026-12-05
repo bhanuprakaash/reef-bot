@@ -76,6 +76,11 @@ func (r *Runner) Start(ctx context.Context, bot int64, mode string, owner []int6
 	if j.State == store.JobQueued {
 		waiting = fmt.Sprintf(" (%d jobs are already running; it starts when one ends)", _most)
 	}
+	if j.Kind == KindExplore {
+		return text(fmt.Sprintf("Job %s is %s in %s (%s)%s. It only reads the repo and changes nothing. "+
+			"When it ends you are woken: read its report with jobs and answer the owner from it.",
+			j.ID, j.State, repo.Name, repo.Path, waiting))
+	}
 	return text(fmt.Sprintf("Job %s is %s in %s (%s)%s. It works in its own branch %s and never pushes: "+
 		"Reef pushes the branch and opens a draft pull request once the verifier passes it. "+
 		"Read its progress with jobs.", j.ID, j.State, repo.Name, repo.Path, waiting, j.Branch))
@@ -115,9 +120,10 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 	return fail(why)
 }
 
-// begin makes the job of this brief in repo, in a worktree of its own, and starts it when a slot is
-// free. fresh is false when the owner's messages and repo made a job already: that is returned and
-// nothing starts. why says what the model is told when it can't be made.
+// begin makes the job of this brief in repo, a code job in a worktree of its own and an explore job
+// in the folder itself, and starts it when a slot is free. fresh is false when the owner's messages
+// and repo made a job already: that is returned and nothing starts. why says what the model is told
+// when it can't be made.
 func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, repo store.Repo) (j store.Job,
 	fresh bool, why string, err error) {
 	key := startKey(owner, repo.Path)
@@ -125,7 +131,7 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 		return j, false, "", err
 	}
 	ref := b.Ref
-	if ref == "" {
+	if ref == "" || b.Kind == KindExplore {
 		ref = "HEAD"
 	}
 	if strings.HasPrefix(ref, "-") {
@@ -139,10 +145,12 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if err != nil {
 		return j, false, "", err
 	}
-	branch := "reef/" + id
-	dir := r.worktree(id)
-	if _, err := git(ctx, repo.Path, "worktree", "add", "-b", branch, dir, strings.TrimSpace(base)); err != nil {
-		return j, false, fmt.Sprintf("can't make a worktree in %s: %v", repo.Path, err), nil
+	branch, dir := "", r.worktree(id) // an explore job has no branch, and its dir is never made
+	if b.Kind == KindCode {
+		branch = "reef/" + id
+		if _, err := git(ctx, repo.Path, "worktree", "add", "-b", branch, dir, strings.TrimSpace(base)); err != nil {
+			return j, false, fmt.Sprintf("can't make a worktree in %s: %v", repo.Path, err), nil
+		}
 	}
 	brief, err := json.Marshal(b)
 	if err == nil {
@@ -172,8 +180,6 @@ func (r *Runner) check(ctx context.Context, mode string, owner []int64, b Brief,
 	case b.Kind == KindCode && mode != api.CodingCode:
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil
-	case b.Kind == KindExplore:
-		return store.Repo{}, "explore jobs are not available yet", nil
 	}
 	return r.resolve(ctx, b.Repo, save)
 }
