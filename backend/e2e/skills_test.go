@@ -465,6 +465,16 @@ func TestSkills(t *testing.T) {
 			equal(t, "SKILL.md", readFile(t, path), skillMD("status-update", "Edited by Sam.", "Sam's own words."))
 		})
 
+		t.Run("skills.14 after an outside read a set_skill equal to the current skill answers as a plain save: no card, no write, no notice", func(t *testing.T) {
+			before := d.now(t)
+			snap := d.ask(t, "same again", read, setSkillCall("status-update", "Edited by Sam.", "Sam's own words."))
+			equal(t, "the answer", d.results(t)[1], "Saved.")
+			equal(t, "SKILL.md", readFile(t, path), skillMD("status-update", "Edited by Sam.", "Sam's own words."))
+			if len(snap.Cards) != len(before.Cards) || len(snap.Notices) != len(before.Notices) {
+				t.Errorf("cards %d and notices %d, want %d and %d as before", len(snap.Cards), len(snap.Notices), len(before.Cards), len(before.Notices))
+			}
+		})
+
 		t.Run("skills.16 a routine or follow-up card whose skill is gone since is stale and writes nothing", func(t *testing.T) {
 			seedSkill(t, d.home, d.r.bot, "weekly-status", _statusDesc, _statusText)
 			_, written, _ := inDays(2)

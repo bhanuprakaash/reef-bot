@@ -276,6 +276,9 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 	if err != nil {
 		return deny("could not read skill " + sk.Name), true, err
 	}
+	if skills.Same(sk, old) {
+		return protocol.CanUseToolResult{}, false, nil
+	}
 	res, err := cards.ProposeSkill(ctx, wk.store, c.RunID, c.Owner, api.SkillChange{
 		Name: sk.Name, Description: strings.Join(strings.Fields(sk.Description), " "),
 		Text: strings.TrimSpace(sk.Text), Old: old})
@@ -450,11 +453,11 @@ func tidying(c store.Claim) bool {
 // happens, so a failed tidy is not retried.
 func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
 	now := time.Now()
-	files, err := wk.memory.TidyClaim(b.id)
+	files, left, err := wk.memory.TidyClaim(b.id)
 	if err != nil {
 		return err
 	}
-	if err := wk.memory.TidyCode(b.id, now, c.Timezone); err != nil {
+	if err := wk.memory.TidyCode(b.id, now, c.Timezone, left); err != nil {
 		return err
 	}
 	if err := wk.proposeRepeats(ctx, b, c, now); err != nil {
@@ -465,11 +468,11 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	b.changed()
 	if len(files) > 0 {
-		if err := wk.tidyModel(ctx, b, c, files); err != nil {
+		if err := wk.tidyModel(ctx, b, c, files, left); err != nil {
 			return err
 		}
 	}
-	return wk.memory.TidySave(b.id)
+	return wk.memory.TidySave(b.id, left)
 }
 
 // proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
@@ -489,7 +492,8 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 
 // tidyModel runs the model over the files to tidy, in a new session with the memory server only.
 // Its writes to me.md become cards, as in any run; its other writes show nowhere.
-func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string) error {
+func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string,
+	left map[string]string) error {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
 		return err
@@ -505,7 +509,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers, Gate: wk.gate(ctx, b, c, servers, &outside),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
-			res, saved := wk.memory.Call(b.id, c.Timezone, p, map[string]string{})
+			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {
 				b.changed()
 			}

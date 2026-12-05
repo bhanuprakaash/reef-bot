@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"reefbot/protocol"
 )
 
 func put(t *testing.T, path, body string) {
@@ -62,7 +65,7 @@ func TestTidyCode(t *testing.T) {
 				"- 2026-11-01: Kim is waiting on the budget.\n")
 
 		for range 2 {
-			if err := m.TidyCode(7, _now, _zone); err != nil {
+			if err := m.TidyCode(7, _now, _zone, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -97,7 +100,7 @@ func TestTidyCode(t *testing.T) {
 		own := func(name string) string { return text(t, filepath.Join(home, "bots", "7", "memory", name)) }
 
 		for range 2 { // the second roll the same day moves nothing
-			if err := m.TidyCode(7, _now, _zone); err != nil {
+			if err := m.TidyCode(7, _now, _zone, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -144,11 +147,12 @@ func TestTidyClaim(t *testing.T) {
 			}
 		}
 		claims := make([][]string, 2)
+		lefts := make([]map[string]string, 2)
 		var wg sync.WaitGroup
 		for i := range claims {
 			wg.Go(func() {
 				var err error
-				if claims[i], err = m.TidyClaim(int64(i + 1)); err != nil {
+				if claims[i], lefts[i], err = m.TidyClaim(int64(i + 1)); err != nil {
 					t.Error(err)
 				}
 			})
@@ -168,24 +172,91 @@ func TestTidyClaim(t *testing.T) {
 			t.Errorf("%d tidies took people.md, want 1: %v", shared, claims)
 		}
 
-		if err := m.TidySave(1); err != nil {
+		if err := m.TidySave(1, lefts[0]); err != nil {
 			t.Fatal(err)
 		}
-		later, err := m.TidyClaim(2)
+		later, _, err := m.TidyClaim(2)
 		if err != nil || !slices.Equal(later, []string{"loops.md", "done.md"}) {
 			t.Errorf("a later tidy took %v, %v, want its own files only", later, err)
 		}
 		put(t, filepath.Join(home, "memory", "people.md"), "# People: who's who\n- Nadia: data.\n")
-		later, err = m.TidyClaim(2)
+		later, _, err = m.TidyClaim(2)
 		if err != nil || !slices.Equal(later, []string{"people.md", "loops.md", "done.md"}) {
 			t.Errorf("after people.md changed a tidy took %v, %v, want it too", later, err)
+		}
+	})
+
+	t.Run("memory.21 a shared file this tidy's own writes changed stays taken, also when the tidy fails", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		for _, bot := range []int64{1, 2} {
+			if _, err := m.Snapshot(bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+		people := filepath.Join(home, "memory", "people.md")
+		put(t, people, "# People: who's who\n- Nadia: data.\n- Nadia: data.\n- Priya: infra.\n")
+		files, left, err := m.TidyClaim(1)
+		if err != nil || !slices.Contains(files, "people.md") {
+			t.Fatalf("bot 1 took %v, %v, want people.md", files, err)
+		}
+		if err := m.TidyCode(1, _now, _zone, left); err != nil {
+			t.Fatal(err)
+		}
+		same(t, "people.md after the code pass", text(t, people), "# People: who's who\n- Nadia: data.\n- Priya: infra.\n")
+		later, _, err := m.TidyClaim(2)
+		if err != nil || slices.Contains(later, "people.md") {
+			t.Errorf("after bot 1's code pass bot 2 took %v, %v, want no people.md", later, err)
+		}
+
+		edit := protocol.CallToolParams{Server: "memory", Tool: "edit_memory",
+			Input: json.RawMessage(`{"file":"people.md","old":"Priya: infra.","new":"Priya Shah: infra lead."}`)}
+		if res, saved := m.TidyCall(1, "UTC", edit, left); saved != "people.md" || res.IsError {
+			t.Fatalf("edit: %+v, saved %q", res, saved)
+		}
+		later, _, err = m.TidyClaim(2)
+		if err != nil || slices.Contains(later, "people.md") {
+			t.Errorf("after bot 1's model pass bot 2 took %v, %v, want no people.md", later, err)
+		}
+
+		put(t, people, "# People: who's who\n- Nadia: data.\n")
+		later, _, err = m.TidyClaim(2)
+		if err != nil || !slices.Contains(later, "people.md") {
+			t.Errorf("after someone else wrote people.md bot 2 took %v, %v, want it", later, err)
+		}
+	})
+
+	t.Run("memory.19 a write by someone else during a tidy is taken by the next tidy", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		for _, bot := range []int64{1, 2} {
+			if _, err := m.Snapshot(bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, left, err := m.TidyClaim(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call(m, 1, "memory", "remember", `{"file":"loops.md","line":"Send Ravi the deck."}`)
+		call(m, 2, "memory", "remember", `{"file":"people.md","line":"Dan: new hire."}`)
+		if err := m.TidySave(1, left); err != nil {
+			t.Fatal(err)
+		}
+		later, _, err := m.TidyClaim(1)
+		if err != nil || !slices.Equal(later, []string{"people.md", "loops.md"}) {
+			t.Errorf("the next tidy took %v, %v, want people.md and loops.md", later, err)
 		}
 	})
 
 	t.Run("the saved marks show in no listing", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
-		if err := m.TidySave(7); err != nil {
+		_, left, err := m.TidyClaim(7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.TidySave(7, left); err != nil {
 			t.Fatal(err)
 		}
 		snap, err := m.Snapshot(7)

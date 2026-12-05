@@ -79,6 +79,12 @@ func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams,
 	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.call(botID, zone, p, seen)
+}
+
+// call is Call with the lock held.
+func (m *Memory) call(botID int64, zone string, p protocol.CallToolParams,
+	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	if err := m.ensure(botID); err != nil {
 		return m.broke("open", "memory", err), ""
 	}

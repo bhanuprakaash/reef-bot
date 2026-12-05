@@ -13,9 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"reefbot/protocol"
 )
 
 const (
@@ -50,15 +53,16 @@ func TidyPrompt(owner string, files []string) string {
 // TidyClaim returns the tidied files (me.md, people.md, loops.md, done.md) that differ from what
 // the last tidy saved, and claims the shared ones among them: another bot's tidy then finds them
 // saved and skips them. Both happen under the memory lock, so two tidies at once can't both take
-// a shared file.
-func (m *Memory) TidyClaim(botID int64) ([]string, error) {
+// a shared file. left is each tidied file at the hash this tidy last left it: TidyCode and
+// TidyCall move it as they write, and TidySave keeps only what still matches.
+func (m *Memory) TidyClaim(botID int64) (changed []string, left map[string]string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	saved := map[string]map[string]string{}
-	var changed []string
+	left = map[string]string{}
 	claimed := false
 	for _, name := range _tidied {
 		path, _, _ := m.file(botID, name)
@@ -66,14 +70,15 @@ func (m *Memory) TidyClaim(botID int64) ([]string, error) {
 		if saved[dir] == nil {
 			marks, err := readMarks(dir)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			saved[dir] = marks
 		}
 		now, err := sum(path)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
+			return nil, nil, fmt.Errorf("read %s: %w", name, err)
 		}
+		left[name] = now
 		if now == saved[dir][name] {
 			continue
 		}
@@ -84,42 +89,113 @@ func (m *Memory) TidyClaim(botID int64) ([]string, error) {
 	}
 	if claimed {
 		if err := writeMarks(m.shared(), saved[m.shared()]); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return changed, nil
+	return changed, left, nil
 }
 
-// TidySave records every tidied file as it is now, so the next tidy gives the model only what
-// changes after it.
-func (m *Memory) TidySave(botID int64) error {
+// TidySave records the bot's own files as the tidy left them, so the next tidy gives the model
+// only what changes after it. A file someone else wrote since keeps its old mark. A shared file
+// is not saved here: it was marked as the tidy wrote it, or left to the tidy that took it.
+func (m *Memory) TidySave(botID int64, left map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
 		return err
 	}
-	marks := map[string]map[string]string{m.shared(): {}, m.own(botID): {}}
+	marks, err := readMarks(m.own(botID))
+	if err != nil {
+		return err
+	}
 	for _, name := range _tidied {
 		path, _, _ := m.file(botID, name)
+		if filepath.Dir(path) != m.own(botID) {
+			continue
+		}
 		h, err := sum(path)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		marks[filepath.Dir(path)][name] = h
-	}
-	for dir, saved := range marks {
-		if err := writeMarks(dir, saved); err != nil {
-			return err
+		if h == left[name] {
+			marks[name] = h
 		}
 	}
-	return nil
+	return writeMarks(m.own(botID), marks)
+}
+
+// TidyCall is Call for the tidy's model: a file of left that the call writes, and that was as the
+// tidy left it, moves in left.
+func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
+	left map[string]string) (res protocol.CallToolResult, saved string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.leaving(botID, left, func() {
+		res, saved = m.call(botID, zone, p, map[string]string{})
+	}); err != nil {
+		m.log.Warn("tidy marks", "bot", botID, "err", err)
+	}
+	return res, saved
+}
+
+// leaving runs f, which writes memory files, and moves each file of left that f changed from the
+// hash the tidy left it at to the new one. A shared file's mark moves with it at once, so another
+// bot's tidy doesn't take the file for a change, even if this tidy then fails. A file someone else
+// wrote first is not as the tidy left it: it stays, and the next tidy takes it. The lock is held.
+func (m *Memory) leaving(botID int64, left map[string]string, f func()) error {
+	from, err := m.sums(botID, left)
+	f()
+	if err != nil {
+		return err
+	}
+	to, err := m.sums(botID, left)
+	if err != nil {
+		return err
+	}
+	var marks map[string]string
+	for name, h := range to {
+		if from[name] != left[name] || h == from[name] {
+			continue
+		}
+		left[name] = h
+		if !slices.Contains(_shared, name) {
+			continue
+		}
+		if marks == nil {
+			if marks, err = readMarks(m.shared()); err != nil {
+				return err
+			}
+		}
+		marks[name] = h
+	}
+	if marks == nil {
+		return nil
+	}
+	return writeMarks(m.shared(), marks)
+}
+
+// sums is the hash now of each tidied file in left.
+func (m *Memory) sums(botID int64, left map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, name := range _tidied {
+		if _, ok := left[name]; !ok {
+			continue
+		}
+		path, _, _ := m.file(botID, name)
+		h, err := sum(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+		out[name] = h
+	}
+	return out, nil
 }
 
 // TidyCode is the tidy's code pass at now, in the bot's zone: exact duplicate lines go from
 // people.md, loops.md and done.md (me.md is the owner's, changed only by a card); a loop dated 15
 // or more days ago gets `[stale: open since <date>]`, once, and no loop is deleted; then done.md
-// is rolled.
-func (m *Memory) TidyCode(botID int64, now time.Time, zone string) error {
+// is rolled. A file of left that the pass writes, and that was as the tidy left it, moves in left.
+func (m *Memory) TidyCode(botID int64, now time.Time, zone string, left map[string]string) error {
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
 		return fmt.Errorf("time zone: %w", err)
@@ -129,6 +205,15 @@ func (m *Memory) TidyCode(botID int64, now time.Time, zone string) error {
 	if err := m.ensure(botID); err != nil {
 		return err
 	}
+	var codeErr error
+	if err := m.leaving(botID, left, func() { codeErr = m.code(botID, now, loc) }); err != nil {
+		return errors.Join(codeErr, err)
+	}
+	return codeErr
+}
+
+// code is the code pass itself. The lock is held.
+func (m *Memory) code(botID int64, now time.Time, loc *time.Location) error {
 	stale := now.Add(-_staleAfter).In(loc).Format(time.DateOnly)
 	for _, name := range []string{"people.md", "loops.md", "done.md"} {
 		path, _, _ := m.file(botID, name)

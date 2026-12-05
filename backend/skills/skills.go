@@ -204,6 +204,9 @@ func (s *Skills) Save(botID int64, sk Skill) (changed bool, err error) {
 	return true, write(s.path(botID, sk.Name), body)
 }
 
+// Same is whether raw, a skill's whole SKILL.md, is what saving sk would write.
+func Same(sk Skill, raw string) bool { return raw == render(sk) }
+
 // Apply writes the skill a card proposed, unless its file is no longer old, the whole SKILL.md the
 // card read: then ErrChanged and nothing is written.
 func (s *Skills) Apply(botID int64, sk Skill, old string) error {
@@ -341,7 +344,8 @@ func (s *Skills) broke(verb, name string, err error) string {
 }
 
 // listNames are the folders of the bot's skills, by name: those whose name passes the rule and whose
-// SKILL.md is a readable regular file. The others are logged together, once, and left out.
+// SKILL.md is a readable regular file. The others are logged together, once, and left out, but a
+// name that starts with a dot (Finder's .DS_Store) is left out unlogged.
 func (s *Skills) listNames(botID int64) ([]string, error) {
 	entries, err := os.ReadDir(s.root(botID))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -352,6 +356,9 @@ func (s *Skills) listNames(botID int64) ([]string, error) {
 	}
 	var names, skipped []string
 	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
 		if err := s.readable(botID, e.Name()); err != nil {
 			skipped = append(skipped, e.Name()+": "+err.Error())
 			continue
