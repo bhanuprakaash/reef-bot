@@ -156,6 +156,7 @@ func TestUI(t *testing.T) {
 		{"timers.27", nil},
 		{"timers.28", brief},
 		{"timers.29", nil},
+		{"timers.38", nil},
 		{"timers.30", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
 				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +

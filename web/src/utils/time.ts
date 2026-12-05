@@ -26,9 +26,9 @@ export function when(ms: number, zone: string) {
   return `${date(p) === date(parts(Date.now(), zone)) ? "today" : p.weekday} ${hhmm(p)}`;
 }
 
-// nextSlot is the first time after now that the zone's clock reads hour:minute, on weekdays only
-// when asked.
-export function nextSlot(hour: number, minute: number, weekdaysOnly: boolean, zone: string) {
+// nextSlot is the first time after now that the zone's clock reads hour:minute, on the given days
+// (0 is Sunday) when asked.
+export function nextSlot(hour: number, minute: number, days: number[] | undefined, zone: string) {
   const offset = (ms: number) => {
     const p = parts(ms, zone);
     return Date.UTC(+p.year, +p.month - 1, +p.day, Number(p.hour), +p.minute) - (ms - (ms % 60000));
@@ -39,6 +39,6 @@ export function nextSlot(hour: number, minute: number, weekdaysOnly: boolean, zo
     const wall = Date.UTC(+p.year, +p.month - 1, +p.day, hour, minute);
     const ms = wall - offset(wall - offset(now + day * 864e5));
     const dow = new Date(wall).getUTCDay();
-    if (ms > now && (!weekdaysOnly || (dow > 0 && dow < 6))) return ms;
+    if (ms > now && (!days || days.includes(dow))) return ms;
   }
 }

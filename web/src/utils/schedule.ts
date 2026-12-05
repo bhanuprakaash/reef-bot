@@ -1,4 +1,4 @@
-// A routine's schedule on the wire is "daily HH:MM", "weekdays HH:MM" or "every Nm".
+// A routine's schedule on the wire is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm".
 
 // parseSchedule splits a schedule into its repeat and its time or minutes.
 export function parseSchedule(schedule: string) {

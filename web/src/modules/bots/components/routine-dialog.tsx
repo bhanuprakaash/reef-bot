@@ -11,8 +11,10 @@ import { nextSlot, when } from "@/utils/time";
 const repeats = [
   { value: "daily", label: "Daily" },
   { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
   { value: "every", label: "Every" },
 ];
+const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const minutes = [0, 15, 30, 45];
 const presets: [number, number][] = [
   [7, 0],
@@ -31,20 +33,32 @@ const chip = (on: boolean) =>
 const pill = (on: boolean) =>
   `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-bot-sky text-bot-sky" : "border-outline text-muted"}`;
 
-type Draft = { name: string; repeat: string; hour: number; minute: number; every: number };
+type Draft = {
+  name: string;
+  repeat: string;
+  day: number;
+  hour: number;
+  minute: number;
+  every: number;
+};
 
-// draftOf splits a routine's schedule ("daily HH:MM", "weekdays HH:MM" or "every Nm") into the
-// picker's parts; a new routine starts as Weekdays 9:00.
+// draftOf splits a routine's schedule ("daily HH:MM", "weekdays HH:MM", "fridays HH:MM" or
+// "every Nm") into the picker's parts; a new routine starts as Weekdays 9:00.
 function draftOf(timer?: Timer): Draft {
-  const [repeat, arg = ""] = (timer?.schedule ?? "weekdays 09:00").split(" ");
+  const [word, arg = ""] = (timer?.schedule ?? "weekdays 09:00").split(" ");
   const [hour, minute] = arg.split(":").map(Number);
-  return repeat === "every"
-    ? { name: timer?.name ?? "", repeat, hour: 9, minute: 0, every: Number.parseInt(arg, 10) }
-    : { name: timer?.name ?? "", repeat, hour, minute, every: 60 };
+  const name = timer?.name ?? "";
+  const day = days.findIndex((d) => `${d.toLowerCase()}s` === word);
+  if (day >= 0) return { name, repeat: "weekly", day, hour, minute, every: 60 };
+  return word === "every"
+    ? { name, repeat: word, day: 4, hour: 9, minute: 0, every: Number.parseInt(arg, 10) }
+    : { name, repeat: word, day: 4, hour, minute, every: 60 };
 }
 
 const scheduleOf = (d: Draft) =>
-  d.repeat === "every" ? `every ${d.every}m` : `${d.repeat} ${pad(d.hour)}:${pad(d.minute)}`;
+  d.repeat === "every"
+    ? `every ${d.every}m`
+    : `${d.repeat === "weekly" ? `${days[d.day].toLowerCase()}s` : d.repeat} ${pad(d.hour)}:${pad(d.minute)}`;
 
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
@@ -151,12 +165,18 @@ export function RoutineDialog({
   const runs =
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
-      : `Runs ${draft.repeat === "daily" ? "every day" : "Mon to Fri"} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+  const allowed =
+    draft.repeat === "weekdays"
+      ? [1, 2, 3, 4, 5]
+      : draft.repeat === "weekly"
+        ? [(draft.day + 1) % 7]
+        : undefined;
   const next = paused
     ? ""
     : draft.repeat === "every"
       ? ` · next in ${interval(draft.every)}`
-      : ` · next ${when(nextSlot(draft.hour, draft.minute, draft.repeat === "weekdays", bot.timezone), bot.timezone)}`;
+      : ` · next ${when(nextSlot(draft.hour, draft.minute, allowed, bot.timezone), bot.timezone)}`;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -197,7 +217,7 @@ export function RoutineDialog({
               value={draft.repeat}
               choices={repeats}
               onChange={(repeat) => set({ repeat })}
-              className="grid grid-cols-3 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
+              className="grid grid-cols-4 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
               choiceClass={(on) =>
                 `h-8 rounded-[9px] text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
               }
@@ -223,7 +243,31 @@ export function RoutineDialog({
                 ))}
               </div>
             ) : (
-              <TimePicker draft={draft} set={set} />
+              <>
+                {draft.repeat === "weekly" && (
+                  <div
+                    role="radiogroup"
+                    aria-label="Day"
+                    className="grid grid-cols-7 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
+                  >
+                    {days.map((d, i) => (
+                      // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
+                      <button
+                        key={d}
+                        type="button"
+                        role="radio"
+                        aria-checked={draft.day === i}
+                        aria-label={d}
+                        className={chip(draft.day === i)}
+                        onClick={() => set({ day: i })}
+                      >
+                        {d.slice(0, 3)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <TimePicker draft={draft} set={set} />
+              </>
             )}
             <span className="pl-1 text-xs text-muted">
               {runs}
