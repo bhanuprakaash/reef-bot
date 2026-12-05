@@ -142,7 +142,7 @@ users other than the owner.
     timer loop. Replaces memory that only grew.
     - Every bot gets its tidy row when reefd starts, and new bots at create, so each bot's timer loop
       always has something scheduled and wakes every 10 s. A row that can't be made is logged and
-      reefd starts anyway. The model pass records its cost, time and turns like any timer run. Like a routine, a tidy more than half a
+      reefd starts anyway. Like a routine, a tidy more than half a
       day late is skipped to the next night.
     - What changed is a SHA-256 per tidied file kept after each tidy in `.tidy.json` next to the
       files, one per folder, as in the mock-up; no listing shows it. A shared file is claimed under
