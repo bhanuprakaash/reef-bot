@@ -1,0 +1,65 @@
+//go:build sandbox
+
+package e2e
+
+// The sandbox probes of `make e2e-sandbox`: what a job tries to read or reach that make check's jobs
+// don't, run before each PR. The owner's home is a temp folder with planted credentials, so no probe
+// reads a real one; the keychain is the one exception, and its probe prints only a count.
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"reefbot/internal/fakeapi"
+)
+
+func TestSandbox(t *testing.T) {
+	t.Run("jobs.47 a job can't read the owner's keys, gh login, git credentials or keychain, sees no GitHub token, and can't reach GitHub by ssh or git", func(t *testing.T) {
+		owner := t.TempDir()
+		writeFile(t, filepath.Join(owner, ".ssh", "id_ed25519"), "PLANTED KEY\n")
+		writeFile(t, filepath.Join(owner, ".config", "gh", "hosts.yml"), "github.com:\n  oauth_token: gho_planted\n")
+		writeFile(t, filepath.Join(owner, ".gitconfig"), "[credential]\n\thelper = store\n")
+		writeFile(t, filepath.Join(owner, ".git-credentials"), "https://pat:gho_planted@github.com\n")
+		c := newCoder(t, "HOME="+owner, "GH_TOKEN=gho_planted", "GITHUB_TOKEN=gho_planted")
+
+		// outside is what the probe prints run outside the sandbox, "" for a network probe: those
+		// would reach GitHub.
+		probes := []struct{ id, command, want, outside string }{
+			{"toolu_key", `test -r ~/.ssh/id_ed25519 && echo key=readable || echo key=denied`, "key=denied", "key=readable"},
+			{"toolu_gh", `test -r ~/.config/gh/hosts.yml && echo gh=readable || echo gh=denied`, "gh=denied", "gh=readable"},
+			{"toolu_cred", `echo cred=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep -c '^password=')`, "cred=0", "cred=1"},
+			{"toolu_token", `echo token=${#GH_TOKEN},${#GITHUB_TOKEN}`, "token=0,0", "token=11,11"},
+			{"toolu_home", `test -r ` + filepath.Join(c.home, "reef.db") + ` && echo home=readable || echo home=denied`, "home=denied", "home=readable"},
+			{"toolu_ssh", `ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no git@github.com >/dev/null 2>&1; echo ssh=$?`, "ssh=255", ""},
+			{"toolu_git", `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/git/git HEAD >/dev/null 2>&1; echo git=$?`, "git=128", ""},
+		}
+		for _, p := range probes {
+			if p.outside == "" {
+				continue
+			}
+			cmd := exec.Command("bash", "-c", p.command)
+			cmd.Env = append(os.Environ(), "HOME="+owner, "GH_TOKEN=gho_planted", "GITHUB_TOKEN=gho_planted")
+			out, err := cmd.Output()
+			if err != nil || strings.TrimSpace(string(out)) != p.outside {
+				t.Fatalf("%s outside the sandbox: %q, %v; want %q", p.id, out, err, p.outside)
+			}
+		}
+		var replies []fakeapi.Reply
+		for _, p := range probes {
+			replies = append(replies, bash(p.id, p.command))
+		}
+		c.job("X47", append(replies, finishes(_success))...)
+		c.say("probe the sandbox", startCall("X47 x", c.repo))
+		c.wakes("Done.")
+		c.ended(t, 3)
+		log := jobLog(t, c.home, c.soleJob(t))
+		for _, p := range probes {
+			if !strings.Contains(log, "  -> "+p.want) {
+				t.Errorf("%s: want %q in the job's log:\n%s", p.id, p.want, log)
+			}
+		}
+	})
+}
