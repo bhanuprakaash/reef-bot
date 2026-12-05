@@ -46,7 +46,7 @@ type Plan struct {
 	Outside bool
 }
 
-// Build plans the run that claimed events (the owner's messages, joined) at now. tools says which
+// Build plans the run that claimed events (the owner's messages, joined, or a timer's text) at now. tools says which
 // tools the run has (their definitions and the connections wired): claude keeps a resumed session's
 // first tool list, so the session is resumed only by a run with the same tools. known is the index
 // blocks the features add to <known> after memory's, each with its leading newline.
@@ -69,7 +69,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
 		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
 
-	if resumes(last, now, p.Date, p.Hash) {
+	if c.Timer == nil && resumes(last, now, p.Date, p.Hash) {
 		p.Resume, p.Prompt, p.Spent = last.Session.ID, events, last.SpentUSD
 		p.Outside = last.Session.Outside
 		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
@@ -84,11 +84,12 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 		return Plan{}, err
 	}
 	p.Prompt = "<known>\n" + snap.Known + known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
-		"[Now: " + stamp(now, loc) + "]\n" + events
+		"[Now: " + Stamp(now, loc) + "]\n" + events
 	return p, nil
 }
 
-// resumes is the one rule for a run: it continues the bot's last session only when that run
+// resumes is the one rule for a chat run (a timer run always starts a new session): it continues
+// the bot's last session only when that run
 // committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was
 // under 40k tokens, today in the bot's zone is the date it ran on, and the system prompt and tools
 // (as one hash) are the session's: claude keeps a resumed session's first of each. Otherwise a new
@@ -124,13 +125,16 @@ func recentChat(owner string, exchanges []store.Exchange) string {
 	lines := make([]string, len(exchanges))
 	for i, e := range exchanges {
 		lines[i] = owner + ": " + e.Say + "\nYou: " + strings.TrimSpace(e.Reply)
+		if e.Label != "" {
+			lines[i] = "(" + e.Label + ")\nYou: " + strings.TrimSpace(e.Reply)
+		}
 	}
 	return "<recent_chat>\nThe last messages of this chat:\n\n" + strings.Join(lines, "\n\n") +
 		"\n</recent_chat>\n\n"
 }
 
-// stamp is t in loc as the mock-up writes [Now: …]: "Thu, Dec 3, 2026, 16:46 UTC (UTC)".
-func stamp(t time.Time, loc *time.Location) string {
+// Stamp is t in loc as the mock-up writes [Now: …]: "Thu, Dec 3, 2026, 16:46 UTC (UTC)".
+func Stamp(t time.Time, loc *time.Location) string {
 	t = t.In(loc)
 	return t.Format("Mon, Jan 2, 2006, 15:04") + " " + zoneName(t) + " (" + loc.String() + ")"
 }

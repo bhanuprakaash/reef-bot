@@ -8,5 +8,5 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: "list",
-  use: { browserName: "chromium" },
+  use: { browserName: "chromium", video: process.env.PW_VIDEO ? "on" : "off" },
 });

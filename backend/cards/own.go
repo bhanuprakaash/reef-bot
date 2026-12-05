@@ -96,10 +96,15 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text
 type refusals struct{ held, waiting, declined string }
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
-// with the matching text. A retried run finds its own card, as for a send.
+// with the matching text. A retried run finds its own card, as for a send. A follow-up card counts
+// only in the run that took its events, as a follow-up is keyed; the others count from any run.
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
 	say refusals) (protocol.CanUseToolResult, error) {
-	same, err := st.SameCards(ctx, run, n.Kind, n.Key)
+	lookup := st.SameCards
+	if n.Kind == api.CardFollowup {
+		lookup = st.SameRunCards
+	}
+	same, err := lookup(ctx, run, n.Kind, n.Key)
 	if err != nil {
 		return deny("Not proposed: the card could not be made. Tell " + owner + "."), err
 	}
@@ -138,8 +143,11 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// describedOwn is how a memory or persona card stands, in the mock-up's words where it has them.
+// describedOwn is how a memory, persona, routine or follow-up card stands, in the mock-up's words where it has them.
 func describedOwn(owner string, c store.Card) string {
+	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
+		return describedTimer(owner, c)
+	}
 	if c.Kind == api.CardPersona {
 		switch c.State {
 		case api.CardDone:
@@ -178,8 +186,11 @@ func describedOwn(owner string, c store.Card) string {
 	return fmt.Sprintf("%s clicked Approve on your change to %s; it is being written now", owner, MemoryFile)
 }
 
-// whatOwn is what a pending memory or persona card would do, for the `<cards>` block.
+// whatOwn is what a pending memory, persona, routine or follow-up card would do, for the `<cards>` block.
 func whatOwn(c store.Card) string {
+	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
+		return whatTimer(c)
+	}
 	if c.Kind == api.CardPersona {
 		return "change the persona to"
 	}

@@ -11,9 +11,14 @@ import (
 	"time"
 )
 
-// _cardColumns are the columns every card read selects, in scan order; the third is the source id
-// of the card's after_event, the owner message the chat shows it after.
-const _cardColumns = `c.id, c.bot_id, e.source_id, c.kind, c.key, c.channel, c.label, c.reply_to, c.text,
+// _afterID is the id the chat knows an event by, for the event a card or notice goes after: an
+// owner message's id, or the id of the brief its timer run left. A timer fire put back to wait has
+// no run, so its cards and notices follow no message and go at the end.
+const _afterID = `CASE e.source WHEN 'timer' THEN COALESCE('r' || e.run_id, '') ELSE e.source_id END`
+
+// _cardColumns are the columns every card read selects, in scan order; the third is the id of the
+// message the chat shows the card after (see _afterID).
+const _cardColumns = `c.id, c.bot_id, ` + _afterID + `, c.kind, c.key, c.channel, c.label, c.reply_to, c.text,
 	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
 	c.created_at`
 
@@ -102,7 +107,7 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `INSERT INTO cards (bot_id, run_id, after_event, kind, key,
 			channel, label, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
-			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source = 'chat'),
+			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')),
 			?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 			bot, runID, runID, n.Kind, n.Key, n.Channel, n.Label, n.ReplyTo, n.Text, string(input),
 			n.DraftID, n.DraftHash, now, now)
@@ -127,6 +132,13 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 func (s *Store) SameCards(ctx context.Context, runID int64, kind, key string) ([]Card, error) {
 	return s.cards(ctx, `WHERE c.kind = ? AND c.key = ?
 		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)`, kind, key, runID)
+}
+
+// SameRunCards is SameCards limited to the cards the run's own events started.
+func (s *Store) SameRunCards(ctx context.Context, runID int64, kind, key string) ([]Card, error) {
+	return s.cards(ctx, `WHERE c.kind = ? AND c.key = ?
+		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)
+		AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`, kind, key, runID, runID)
 }
 
 // MoveCard changes the bot's card from state from to state to, and returns it. moved is false,
@@ -176,6 +188,32 @@ func move(ctx context.Context, tx *sql.Tx, c Card, to, final, result string,
 		return Card{}, fmt.Errorf("tell the bot of card: %w", err)
 	}
 	return c, nil
+}
+
+// endCard ends the bot's answered card as write says, in the same transaction as write's changes:
+// its new state and result. A card that is not answered is returned as it is and write is not run.
+func (s *Store) endCard(ctx context.Context, botID, id int64, told Told,
+	write func(tx *sql.Tx) (to, result string, err error)) (c Card, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		found, err := cards(ctx, tx, "WHERE c.bot_id = ? AND c.id = ?", botID, id)
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNoCard
+		}
+		c = found[0]
+		if c.State != "answered" {
+			return nil
+		}
+		to, result, err := write(tx)
+		if err != nil {
+			return err
+		}
+		c, err = move(ctx, tx, c, to, "", result, told)
+		return err
+	})
+	return c, err
 }
 
 // PendingCards returns the bot's pending cards, oldest first.

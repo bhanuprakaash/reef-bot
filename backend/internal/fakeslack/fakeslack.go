@@ -17,8 +17,8 @@
 // result is one text block holding a JSON object of strings. slack_read_channel (channel_id, oldest,
 // limit, cursor: newest first, 100 messages a page by default, the next page's cursor in
 // pagination_info),
-// slack_read_thread (channel_id, message_ts: the parent and its replies), slack_search_public and
-// slack_search_channels (query), and the connector's own writes, which a bot must never reach:
+// slack_read_thread (channel_id, message_ts: the parent and its replies), slack_search_public (query,
+// after: a Unix time) and slack_search_channels (query), and the connector's own writes, which a bot must never reach:
 // slack_send_message (channel_id, which may be a user's id to DM them, message, thread_ts: answers
 // {message_link, message_context}) and
 // slack_add_reaction (channel_id, message_ts, emoji). A message's ts is Slack's "seconds.micros".
@@ -217,6 +217,10 @@ func NewIn(t testing.TB, dir string, cfg Config) *Server {
 
 // URL is the MCP endpoint.
 func (s *Server) URL() string { return s.srv.URL + "/mcp" }
+
+// Stop takes the connector down: it refuses connections from now on, as one whose server is gone,
+// which claude reports as not connected.
+func (s *Server) Stop() { s.srv.Close() }
 
 // SignIn is the owner signing in again in Claude Code: the connector accepts calls, and claude
 // forgets that it was rejected, in its needs-auth cache and in its saved OAuth state.
@@ -435,6 +439,7 @@ func (s *Server) call(tool string, args json.RawMessage) (result map[string]any)
 		Limit     int    `json:"limit"`
 		Cursor    string `json:"cursor"`
 		Query     string `json:"query"`
+		After     string `json:"after"`
 		Message   string `json:"message"`
 		ThreadTS  string `json:"thread_ts"`
 	}
@@ -447,7 +452,7 @@ func (s *Server) call(tool string, args json.RawMessage) (result map[string]any)
 	case "slack_read_thread":
 		return s.readThread(in.ChannelID, in.MessageTS)
 	case "slack_search_public":
-		return s.searchPublic(in.Query)
+		return s.searchPublic(in.Query, in.After)
 	case "slack_send_message":
 		return s.post(in.ChannelID, in.Message, in.ThreadTS)
 	case "slack_add_reaction", "slack_pin_message":
@@ -502,12 +507,35 @@ func (s *Server) searchChannels(query string) map[string]any {
 	return found(query, "Channels", n, b.String())
 }
 
-func (s *Server) searchPublic(query string) map[string]any {
-	q := strings.ToLower(query)
+// searchPublic finds messages holding the query's words, as one phrase. As real Slack, an
+// after:YYYY-MM-DD in the query keeps messages from the next day on, any other after: (a Unix time)
+// finds nothing, and after, the parameter, is a Unix time.
+func (s *Server) searchPublic(query, after string) map[string]any {
+	var from time.Time
+	if sec, err := strconv.ParseInt(after, 10, 64); err == nil {
+		from = time.Unix(sec, 0)
+	}
+	var words []string
+	for _, w := range strings.Fields(query) {
+		date, ok := strings.CutPrefix(w, "after:")
+		if !ok {
+			words = append(words, w)
+			continue
+		}
+		day, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			return found(query, "Messages", 0, "")
+		}
+		from = day.AddDate(0, 0, 1)
+	}
+	q := strings.ToLower(strings.Join(words, " "))
 	var hits []string
 	for _, id := range s.readable() {
 		c := s.slack.Channels[id]
 		for i, m := range c.Messages {
+			if at, _ := parseTS(m.TS); at.Before(from) {
+				continue
+			}
 			if !strings.Contains(strings.ToLower(m.Text), q) &&
 				!strings.Contains(strings.ToLower(s.name(m.User)), q) {
 				continue
@@ -747,8 +775,9 @@ var _tools = []tool{
 		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
 			`"message_ts":{"type":"string","description":"ts of a message in the thread"}},` +
 			`"required":["channel_id","message_ts"]}`)},
-	{"slack_search_public", "Search all readable messages for a word or phrase.",
-		json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)},
+	{"slack_search_public", "Search all readable messages for a word or phrase. Keyword search: no boolean operators.",
+		json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},` +
+			`"after":{"type":"string","description":"Unix time; only messages after it"}},"required":["query"]}`)},
 	{"slack_send_message", "Post a message to a channel, or a DM to a user.",
 		json.RawMessage(`{"type":"object","properties":{"channel_id":{"type":"string"},` +
 			`"message":{"type":"string"},"thread_ts":{"type":"string",` +

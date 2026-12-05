@@ -77,6 +77,8 @@ type Result struct {
 	Tokens int
 	// NeedsAuth names the MCP servers whose sign-in has expired, as the run's init message said.
 	NeedsAuth []string
+	// Down names the MCP servers the run's init message said had not connected.
+	Down []string
 }
 
 // APIError is a run that ended on an API error. Kind is the SDK's name for it ("rate_limit",
@@ -126,7 +128,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	done := ctx.Done()
 	var answer *protocol.Message
 	var tokens int
-	var needsAuth []string
+	var needsAuth, down []string
 	for lines := p.lines; lines != nil; {
 		select {
 		case m, ok := <-lines:
@@ -140,7 +142,8 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				if n := callTokens(m.Params); n > 0 {
 					tokens = n
 				}
-				needsAuth = append(needsAuth, expired(m.Params)...)
+				needsAuth = append(needsAuth, initServers(m.Params, "needs-auth")...)
+				down = append(down, notConnected(m.Params)...)
 			case m.Method == protocol.MethodCanUseTool:
 				res, _ := json.Marshal(gate(m, spec))
 				send(protocol.Message{ID: m.ID, Result: res})
@@ -189,7 +192,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
 	res, err := outcome(r)
-	res.SessionID, res.Tokens, res.NeedsAuth = r.SessionID, tokens, needsAuth
+	res.SessionID, res.Tokens, res.NeedsAuth, res.Down = r.SessionID, tokens, needsAuth, down
 	return res, err
 }
 
@@ -385,8 +388,17 @@ func callTokens(params json.RawMessage) int {
 	return u.Input + u.CacheRead + u.CacheCreation
 }
 
-// expired returns the MCP servers an init message reports as needing sign-in.
-func expired(params json.RawMessage) []string {
+// initServers returns the MCP servers an init message reports with this status.
+func initServers(params json.RawMessage, status string) []string {
+	return initMatching(params, func(s string) bool { return s == status })
+}
+
+// notConnected returns the MCP servers an init message reports with any status but connected.
+func notConnected(params json.RawMessage) []string {
+	return initMatching(params, func(s string) bool { return s != "connected" })
+}
+
+func initMatching(params json.RawMessage, status func(string) bool) []string {
 	var p protocol.SDKParams
 	var m sdkMessage
 	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil ||
@@ -395,7 +407,7 @@ func expired(params json.RawMessage) []string {
 	}
 	var names []string
 	for _, s := range m.MCPServers {
-		if s.Status == "needs-auth" {
+		if status(s.Status) {
 			names = append(names, s.Name)
 		}
 	}

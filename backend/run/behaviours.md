@@ -17,7 +17,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.7` A message with no text, or a body that isn't JSON, is a 400 and stores nothing.
 - `chat.8` ~~The reply streams in as text while the run works, then shows as the bot's message once the run ends.~~ Retired: the owner sees only the final message, so no reply text streams; replaced by `chat.28`.
 - `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
-- `chat.10` Messages sent during a run wait, then go together in the next run.
+- `chat.10` Messages sent during a chat run wait, then go together in the next chat run.
 - `chat.28` While a run works the chat shows only its status line, never text the model writes before or between tool calls; the reply shows once, whole, as the bot's message when the run ends.
 
 ## History
@@ -79,11 +79,11 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.9` Rows are ordered newest activity first.
 - `bots.10` Search filters the sidebar by bot name.
 - `bots.11` Delete asks to confirm; after it, the bot and its messages are gone, also after a restart.
-- `bots.12` Deleting a bot with a working run stops the run first; no engine or `claude` from it is left.
+- `bots.12` Deleting a bot with a working run, chat or timer, stops its runs first; no engine or `claude` from it is left.
 - `bots.13` A reply to a bot that is not open updates its sidebar line and running state with no reload.
 - `bots.14` Two bots can run at the same time.
 - `bots.15` Clicking the header island opens and closes the drawer.
-- `bots.16` The drawer's Work and Memory tabs show "Coming soon".
+- `bots.16` The drawer's Memory tab, and the Coding jobs section of its Work tab, show "Coming soon".
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
 - `bots.18` The drawer's Close button closes it.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.

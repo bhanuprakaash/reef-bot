@@ -1,0 +1,40 @@
+# Brief behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+## What reaches the owner
+
+- `briefs.1` In a timer run only `notify_owner`'s text reaches the owner, word for word; the run's own text is never shown.
+- `briefs.2` `notify_owner` exists only in timer runs; a chat run has no `owner` server.
+- `briefs.3` A quiet day: a run that calls no `notify_owner` leaves no message and no outbox row, marks the fire done and moves bookmarks.
+- `briefs.4` A brief shows under a centred badge in the bot's colour with the routine's name and time; the badge opens that routine in Work.
+- `briefs.5` A routine has no connector check before it runs: a bot with Slack off runs without it and its brief has no status line; one with Slack signed out or not set up runs, and its brief gets the failed-read status line (the line alone if the model says nothing), no bookmark moved.
+- `briefs.6` A brief or a failed routine run in a bot whose chat isn't open marks that bot unread in the sidebar until its chat is opened.
+- `briefs.7` `<recent_chat>` includes briefs, so the chat knows what a routine reported.
+
+## Bookmarks
+
+- `briefs.8` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.
+- `briefs.9` A source read with no failed call moves that routine's bookmark to the run's start, in the transaction that commits the brief; other routines' bookmarks, in this bot or another, don't move.
+- `briefs.10` A source the run didn't read keeps its bookmark. Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`; `slack_search_channels` alone isn't one.
+- `briefs.11` A follow-up's reads never move a bookmark.
+- `briefs.12` A failed, stopped or killed run moves no bookmark and writes no ledger.
+- `briefs.24` A routine run the owner stops ends like any failed run: its chat shows "Couldn't run: stopped".
+- `briefs.23` A routine reads only the sources among its bot's connections: a source the bot has off gets no `<bookmarks>` line and no bookmark; turned on later, its first window is 24 hours before that run.
+- `briefs.13` On a first run, a source that failed or wasn't read keeps the window `<bookmarks>` showed, not a fresh 24 hours next time.
+- `briefs.21` Deleting a routine deletes its bookmarks.
+- `briefs.22` Two routines reading the same source keep their own bookmarks: a clean read by one leaves the other reading from its own last brief.
+
+## Failed and half reads
+
+- `briefs.14` A source whose server didn't connect, or with any tool error that isn't a known answer (matched at its start, `execution_failed: ` allowed), is failed: its bookmark stays (known answers: `execution_failed: channel_not_found`, `not_in_channel`, `thread_not_found`, as fake Slack serves them), and the brief starts with the failed-read status line, or the line goes alone. The fire is done, not retried.
+- `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read status line (a run that tells nothing leaves no brief); paging to the end moves the bookmark and adds no line.
+- `briefs.16` A source both failed and half read gets only the failed line; a follow-up gets neither.
+
+## Ledger
+
+- `briefs.17` `notify_owner`'s items are written to the bot's ledger at commit; a failed run writes none.
+- `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused with the mock-up's text; ids must match `^(slack|gmail):\S+$`.
+- `briefs.19` A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.
+- `briefs.20` An item reported again keeps its first-reported date and updates its last-reported date.

@@ -34,6 +34,10 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
+	mux.HandleFunc("POST /api/bots/{bot}/timers", s.createRoutine)
+	mux.HandleFunc("PATCH /api/bots/{bot}/timers/{timer}", s.updateRoutine)
+	mux.HandleFunc("DELETE /api/bots/{bot}/timers/{timer}", s.deleteTimer)
+	mux.HandleFunc("POST /api/bots/{bot}/timers/{timer}/run", s.runTimer)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
@@ -182,6 +186,54 @@ func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, card)
 }
 
+// createRoutine decodes api.NewRoutine -> 201 with the timer; run.ErrInvalid -> 400, run.ErrNoBot ->
+// 404.
+func (s *server) createRoutine(w http.ResponseWriter, r *http.Request) {
+	var req api.NewRoutine
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	t, err := s.wk.CreateRoutine(r.Context(), botID(r), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, run.APITimer(t))
+}
+
+// updateRoutine decodes api.UpdateRoutine -> 200 with the timer; run.ErrInvalid -> 400, run.ErrNoBot
+// or run.ErrNoTimer -> 404.
+func (s *server) updateRoutine(w http.ResponseWriter, r *http.Request) {
+	var req api.UpdateRoutine
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	t, err := s.wk.UpdateRoutine(r.Context(), botID(r), timerID(r), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run.APITimer(t))
+}
+
+func (s *server) deleteTimer(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.DeleteTimer(r.Context(), botID(r), timerID(r)); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) runTimer(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.RunNow(r.Context(), botID(r), timerID(r)); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
 // stop decodes api.StopRequest -> 204, also when the run already ended.
 func (s *server) stop(w http.ResponseWriter, r *http.Request) {
 	var req api.StopRequest
@@ -242,13 +294,19 @@ func botID(r *http.Request) int64 {
 	return id
 }
 
-// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot and run.ErrNoCard a 404, run.ErrOwnerSet
-// a 409, anything else a 500.
+// timerID is the {timer} path value; one that isn't a number matches no timer.
+func timerID(r *http.Request) int64 {
+	id, _ := strconv.ParseInt(r.PathValue("timer"), 10, 64)
+	return id
+}
+
+// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard and run.ErrNoTimer a 404,
+// run.ErrOwnerSet a 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
-	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard):
+	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, run.ErrOwnerSet):
 		writeError(w, http.StatusConflict, err)

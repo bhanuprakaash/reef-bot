@@ -220,3 +220,32 @@ func TestResults(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchAfter(t *testing.T) {
+	t.Parallel()
+	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+		Owner: "U_ME",
+		Users: map[string]string{"U_SAM": "Sam Lee", "U_ME": "Me"},
+		Channels: map[string]fakeslack.Channel{"C_ENG": {Name: "eng", Messages: []fakeslack.Message{
+			{TS: "2026-11-24T09:12", User: "U_SAM", Text: "deploy is out\nwatch p99"},
+		}}},
+	}})
+	for _, tt := range []struct {
+		name, give string
+		hits       bool
+	}{
+		{"a date in the query, the day before", `{"query":"p99 after:2026-11-23"}`, true},
+		{"a date in the query, the same day: after is the day after", `{"query":"p99 after:2026-11-24"}`, false},
+		{"a Unix time in the query finds nothing, as real Slack", `{"query":"p99 after:1795000000"}`, false},
+		{"OR is a word, not an operator", `{"query":"p99 OR deploy"}`, false},
+		{"the after parameter, before the message", `{"query":"p99","after":"1795511000"}`, true},
+		{"the after parameter, after the message", `{"query":"p99","after":"1795512000"}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := call(t, s, "slack_search_public", tt.give)
+			if hit := strings.Contains(got, "(1 results)"); hit != tt.hits {
+				t.Errorf("hits %v, want %v: %s", hit, tt.hits, got)
+			}
+		})
+	}
+}

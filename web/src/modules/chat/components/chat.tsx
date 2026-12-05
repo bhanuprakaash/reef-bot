@@ -1,30 +1,51 @@
 import { Fragment } from "react";
-import { FromOwner, StatusFailed } from "@/api.gen";
+import { FromOwner, type Snapshot, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
+import { Brief } from "@/modules/chat/components/brief";
+import { botBubble, bubble } from "@/modules/chat/components/bubble";
 import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
-import { useChat } from "@/modules/chat/hooks/use-chat";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
-const bubble =
-  "whitespace-pre-wrap rounded-[20px] px-[18px] text-[15px] leading-[1.6] [overflow-wrap:anywhere]";
-const botBubble = `${bubble} max-w-155 self-start bg-composer py-3`;
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 export function Chat({
+  chat: { messages, notices, cards, running },
   botId,
   botName,
+  zone,
   colour,
   setup,
+  onBrief,
 }: {
+  chat: Snapshot;
   botId: number;
   botName: string;
+  zone: string;
   colour: string;
   setup: boolean;
+  onBrief: (timer: number) => void;
 }) {
-  const { messages, notices, cards, running } = useChat(botId);
+  // The notices and cards that follow the messages whose ids match; those of a message that is no
+  // longer in the window go at the end.
+  const following = (match: (id: string) => boolean) => (
+    <>
+      {notices
+        .filter((n) => match(n.after))
+        .map((n) => (
+          <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
+            ✎ {n.file}
+          </small>
+        ))}
+      {cards
+        .filter((c) => match(c.after))
+        .map((c) => (
+          <Card key={c.id} botId={botId} botName={botName} zone={zone} card={c} />
+        ))}
+    </>
+  );
   const chips =
     setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (
@@ -52,30 +73,17 @@ export function Chat({
                     </small>
                   )}
                 </div>
+              ) : m.brief ? (
+                <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
               ) : (
                 <p data-from={m.from} className={botBubble}>
                   {m.text}
                 </p>
               )}
-              {notices
-                .filter((n) => n.after === m.id)
-                .map((n) => (
-                  <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
-                    ✎ {n.file}
-                  </small>
-                ))}
-              {cards
-                .filter((c) => c.after === m.id)
-                .map((c) => (
-                  <Card key={c.id} botId={botId} botName={botName} card={c} />
-                ))}
+              {following((id) => id === m.id)}
             </Fragment>
           ))}
-          {cards
-            .filter((c) => !messages.some((m) => m.id === c.after))
-            .map((c) => (
-              <Card key={c.id} botId={botId} botName={botName} card={c} />
-            ))}
+          {following((id) => !messages.some((m) => m.id === id))}
           {running && (
             <div data-from="bot" className="flex flex-col gap-3">
               <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">

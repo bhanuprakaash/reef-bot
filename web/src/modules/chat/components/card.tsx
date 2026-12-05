@@ -6,8 +6,10 @@ import {
   CardDiscarded,
   CardDone,
   CardFailed,
+  CardFollowup,
   CardMemory,
   CardPending,
+  CardPersona,
   CardReplaced,
   CardSend,
   CardStale,
@@ -16,17 +18,34 @@ import {
 import { outlineButton, solidButton } from "@/components/settings-ui";
 import { TextArea } from "@/components/text-field";
 import { answerCard } from "@/lib/api-client";
+import { describeSchedule } from "@/utils/schedule";
+import { when } from "@/utils/time";
 
 // What each kind's primary pill says, and how its card ends when it is done.
-const accept = { send: "Send", memory: "Approve", persona: "Set" };
+const accept = {
+  send: "Send",
+  memory: "Approve",
+  persona: "Set",
+  routine: "Set it",
+  followup: "Set",
+};
 const done = { send: "sent", memory: "saved", persona: "saved" };
 
-function outcome(card: CardData): string {
+function outcome(card: CardData, zone: string): string {
   const edited = card.final && card.final !== card.text;
   switch (card.state) {
     case CardAnswered:
       return card.kind === CardSend ? "Sending…" : "Saving…";
     case CardDone: {
+      if (card.routine) {
+        const r = card.routine;
+        return r.remove
+          ? `Routine removed: ${r.name}`
+          : `Routine set: ${r.renameTo ?? r.name}, ${describeSchedule(r.schedule).toLowerCase()}${r.paused ? ", paused" : ""}`;
+      }
+      if (card.followup) {
+        return `Follow-up set: ${card.followup.name}, ${when(card.followup.at, zone)}`;
+      }
       const verb = done[card.kind as keyof typeof done];
       return edited ? `Edited and ${verb}` : verb[0].toUpperCase() + verb.slice(1);
     }
@@ -41,7 +60,9 @@ function outcome(card: CardData): string {
         ? "May have been sent — check Slack"
         : card.kind === CardMemory
           ? "May have been saved — check me.md"
-          : "May have been set — check the persona";
+          : card.kind === CardPersona
+            ? "May have been set — check the persona"
+            : "May have been set — check Work";
     case CardFailed:
       return `Not done — ${card.result}`;
     default:
@@ -71,13 +92,68 @@ function target(card: CardData, botName: string) {
   }
 }
 
-export function Card({ botId, botName, card }: { botId: number; botName: string; card: CardData }) {
+// What a routine or follow-up card sets, under "Needs your OK".
+function Proposal({ card, zone }: { card: CardData; zone: string }) {
+  const r = card.routine;
+  const f = card.followup;
+  const title = r
+    ? r.remove
+      ? "Remove routine"
+      : !r.old
+        ? "New routine"
+        : r.paused && !r.old.paused
+          ? "Pause routine"
+          : "Change routine"
+    : "Follow-up";
+  const name = r?.renameTo ? (
+    <>
+      <s>{r.name}</s> → {r.renameTo}
+    </>
+  ) : (
+    (r?.name ?? f?.name)
+  );
+  const schedule = r?.old && r.old.schedule !== r.schedule && (
+    <>
+      <s className="text-label">{describeSchedule(r.old.schedule)}</s> →{" "}
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-0.5">
+      {card.state === CardPending && <span className="text-[13px] text-muted">Needs your OK</span>}
+      <b className="text-base font-medium">
+        {title} · {name}
+      </b>
+      {r && !r.remove && (
+        <span>
+          {schedule}
+          {describeSchedule(r.schedule)}
+          {r.paused ? " · paused" : !r.old && r.next ? ` · first run ${when(r.next, zone)}` : ""}
+        </span>
+      )}
+      {f && <span>{when(f.at, zone)} · once</span>}
+    </div>
+  );
+}
+
+export function Card({
+  botId,
+  botName,
+  zone,
+  card,
+}: {
+  botId: number;
+  botName: string;
+  zone: string;
+  card: CardData;
+}) {
   // The owner's edit, while the text is open for editing.
   const [edit, setEdit] = useState<string>();
   const answer = useMutation({
     mutationFn: (req: { accept: boolean; text?: string }) => answerCard(botId, card.id, req),
   });
   const pending = card.state === CardPending;
+  const timer = card.routine || card.followup;
+  const shown = card.final || card.text;
   const busy = answer.isPending || answer.isSuccess;
   return (
     <div
@@ -85,15 +161,25 @@ export function Card({ botId, botName, card }: { botId: number; botName: string;
       data-state={card.state}
       className="flex max-w-155 flex-col gap-2.5 self-start rounded-[20px] border border-composer-line bg-card p-4 text-sm"
     >
-      <p className="text-muted [&_code]:rounded-md [&_code]:bg-box [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:text-ink">
-        {target(card, botName)}
-      </p>
+      {timer ? (
+        <Proposal card={card} zone={zone} />
+      ) : (
+        <p className="text-muted [&_code]:rounded-md [&_code]:bg-box [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:text-ink">
+          {target(card, botName)}
+        </p>
+      )}
       {card.kind === CardMemory && card.old && (
         <p className="text-xs text-muted">Replaces: {card.old}</p>
       )}
-      {edit === undefined || !pending ? (
-        <p className="whitespace-pre-wrap font-mono text-[12.5px] leading-5 [overflow-wrap:anywhere]">
-          {card.final || card.text}
+      {card.routine?.remove ? null : edit === undefined || !pending ? (
+        <p
+          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${timer ? "text-muted" : "font-mono text-[12.5px] leading-5"}`}
+        >
+          {card.routine?.old?.prompt === shown
+            ? "Instruction unchanged."
+            : timer
+              ? `“${shown}”`
+              : shown}
         </p>
       ) : (
         <TextArea
@@ -114,14 +200,14 @@ export function Card({ botId, botName, card }: { botId: number; botName: string;
           >
             {accept[card.kind as keyof typeof accept]}
           </button>
-          {edit === undefined && (
+          {edit === undefined && card.kind !== CardFollowup && !card.routine?.remove && (
             <button
               type="button"
               className={outlineButton}
               disabled={busy}
               onClick={() => setEdit(card.text)}
             >
-              Edit
+              {card.routine ? "Edit first" : "Edit"}
             </button>
           )}
           <button
@@ -135,7 +221,7 @@ export function Card({ botId, botName, card }: { botId: number; botName: string;
         </div>
       ) : (
         <small className={`text-xs ${card.state === CardFailed ? "text-danger" : "text-muted"}`}>
-          {outcome(card)}
+          {outcome(card, zone)}
         </small>
       )}
       {answer.isError && (

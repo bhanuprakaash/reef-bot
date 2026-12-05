@@ -1,0 +1,276 @@
+package store
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// every30 is the rule of an `every 30m` routine: its slot fires, and the next is 30 minutes on.
+func every30(t Timer, _ string, _ time.Time) (Due, error) {
+	return Due{Slot: t.Next, Fire: true, Next: t.Next.Add(30 * time.Minute)}, nil
+}
+
+func queuedFires(t *testing.T, s *Store, botID int64) int {
+	t.Helper()
+	var n int
+	err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM events
+		WHERE bot_id = ? AND source = 'timer' AND run_id IS NULL`, botID).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestFireDue_queuedFire(t *testing.T) {
+	t.Parallel()
+	now := time.Now().Truncate(time.Minute)
+	routine := func(t *testing.T) (*Store, int64, Timer) {
+		s, bot := openBot(t)
+		r, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+			Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		if n := queuedFires(t, s, bot); n != 1 {
+			t.Fatalf("%d fires queued, want 1", n)
+		}
+		return s, bot, r
+	}
+
+	t.Run("a slot that comes due while its fire waits unclaimed makes no second fire", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		later := now.Add(31 * time.Minute) // the run waits out a rate limit past the next slot
+		if _, err := s.FireDue(t.Context(), bot, later, every30); err != nil {
+			t.Fatal(err)
+		}
+		if n := queuedFires(t, s, bot); n != 1 {
+			t.Errorf("%d fires queued, want 1", n)
+		}
+		got, err := s.Timer(t.Context(), bot, r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := now.Add(59 * time.Minute); !got.Next.Equal(want) {
+			t.Errorf("next slot %s, want it moved on to %s", got.Next, want)
+		}
+	})
+
+	t.Run("pausing a routine drops its queued fire", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		paused := true
+		if _, err := s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused}); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID != 0 {
+			t.Errorf("Claim = run %d, %v; want nothing to run", c.RunID, err)
+		}
+	})
+
+	t.Run("deleting a routine drops its queued fire", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		if err := s.DeleteTimer(t.Context(), bot, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID != 0 {
+			t.Errorf("Claim = run %d, %v; want nothing to run", c.RunID, err)
+		}
+	})
+
+	t.Run("a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
+		t.Parallel()
+		for _, drop := range []string{"pause", "delete"} {
+			s, bot, r := routine(t)
+			if err := s.AddMessage(t.Context(), bot, "m1", "hi"); err != nil {
+				t.Fatal(err)
+			}
+			hi, err := s.Claim(t.Context(), bot, KindChat) // a chat run, then the fire
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Commit(t.Context(), hi.RunID, "hi", "Hello.", Meta{}, Session{}); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.Claim(t.Context(), bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			card := proposed(t, s, c.RunID, "Ravi, can you swap on-call?")
+			if err := s.AddNotice(t.Context(), c.RunID, "save_memory", "people.md"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Defer(t.Context(), c.RunID, Wait{Until: now.Add(time.Hour), Reason: "rate_limit"}); err != nil {
+				t.Fatal(err)
+			}
+			chat, err := s.Chat(t.Context(), bot, 50)
+			if err != nil {
+				t.Fatalf("%s: the chat while the fire waits: %v", drop, err)
+			}
+			if len(chat.Cards) != 1 || chat.Cards[0].ID != card.ID || chat.Cards[0].After != "" ||
+				len(chat.Notices) != 1 || chat.Notices[0].After != "" {
+				t.Errorf("%s: cards %+v, notices %+v; want the card and the notice at the end", drop,
+					chat.Cards, chat.Notices)
+			}
+			if drop == "pause" {
+				paused := true
+				_, err = s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused})
+			} else {
+				err = s.DeleteTimer(t.Context(), bot, r.ID)
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", drop, err)
+			}
+			if n := queuedFires(t, s, bot); n != 0 {
+				t.Errorf("%s: %d fires still waiting, want 0", drop, n)
+			}
+		}
+	})
+}
+
+func TestClaim_kinds(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.3 a chat run takes the owner's message with the card outcome, a timer run only the oldest fire", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		now := time.Now()
+		first := claimed(t, s, bot, "m0", "tell eng")
+		card := proposed(t, s, first.RunID, "A")
+		if err := s.Commit(ctx, first.RunID, "tell eng", "Card's up.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, moved, err := s.MoveCard(ctx, bot, card.ID, "pending", "discarded", "", "", told); err != nil || !moved {
+			t.Fatalf("MoveCard = %v, %v", moved, err)
+		}
+		for _, name := range []string{"First", "Second"} {
+			_, err := s.CreateRoutine(ctx, bot, NewRoutine{
+				Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+
+		timer, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || timer.Timer == nil || timer.Timer.Name != "First" || len(timer.Events) != 1 {
+			t.Fatalf("timer Claim = %+v, %v, want the first fire alone", timer, err)
+		}
+		chat, err := s.Claim(ctx, bot, KindChat)
+		if err != nil || chat.Timer != nil || len(chat.Events) != 2 ||
+			chat.Events[0].Source != "card" || chat.Events[0].Text != "discarded A" ||
+			chat.Events[1].Text != "hello" {
+			t.Fatalf("chat Claim = %+v, %v, want the card outcome, then the message", chat, err)
+		}
+		var open []string
+		rows, err := s.db.QueryContext(ctx, "SELECT kind FROM runs WHERE ended_at IS NULL ORDER BY id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var kind string
+			if err := rows.Scan(&kind); err != nil {
+				t.Fatal(err)
+			}
+			open = append(open, kind)
+		}
+		if !slices.Equal(open, []string{KindTimer, KindChat}) {
+			t.Errorf("open runs %v, want a timer run and a chat run at once", open)
+		}
+		if _, err := s.Claim(ctx, bot, KindTimer); err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			t.Errorf("a second open timer run gave %v, want the unique index to refuse it", err)
+		}
+	})
+}
+
+func TestCommitTimer_blankName(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	now := time.Now()
+	if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+		Name: "", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(t.Context(), bot, KindTimer)
+	if err != nil || c.Timer == nil {
+		t.Fatalf("Claim = %+v, %v", c, err)
+	}
+	if err := s.CommitTimer(t.Context(), c.RunID, "the timer's prompt", &Said{Reply: "Lena is waiting."},
+		Wrote{}, Meta{}); err != nil {
+		t.Fatal(err)
+	}
+	ex, err := s.Exchanges(t.Context(), bot, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Exchange{Say: "the timer's prompt", Reply: "Lena is waiting.", Label: `Routine ""`}); len(ex) != 1 || ex[0] != want {
+		t.Errorf("Exchanges = %+v, want the brief as a timer's, %+v", ex, want)
+	}
+	bots, err := s.Bots(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bots[0].LastBrief.IsZero() {
+		t.Error("LastBrief is zero after a brief")
+	}
+}
+
+func TestChat_briefsWithOneSeq(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.32 briefs written with no event between sit in the order written, the last as the preview", func(t *testing.T) {
+		s, bot := openBot(t)
+		now := time.Now()
+		for _, name := range []string{"First", "Second"} {
+			if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+				Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 { // one run at a time, with no event between their commits
+			c, err := s.Claim(t.Context(), bot, KindTimer)
+			if err != nil || c.Timer == nil {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			if err := s.CommitTimer(t.Context(), c.RunID, "", &Said{Reply: fmt.Sprintf("Brief %d.", i)},
+				Wrote{}, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		chat, err := s.Chat(t.Context(), bot, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range chat.Messages {
+			got = append(got, m.Text)
+		}
+		if want := []string{"Brief 0.", "Brief 1."}; !slices.Equal(got, want) {
+			t.Errorf("the chat has %q, want the brief written first first, %q", got, want)
+		}
+		bots, err := s.Bots(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bots[0].Preview != "Brief 1." {
+			t.Errorf("preview %q, want the brief written last, %q", bots[0].Preview, "Brief 1.")
+		}
+	})
+}

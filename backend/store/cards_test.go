@@ -13,7 +13,7 @@ func claimed(t *testing.T, s *Store, bot int64, id, text string) Claim {
 	if err := s.AddMessage(t.Context(), bot, id, text); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(t.Context(), bot)
+	c, err := s.Claim(t.Context(), bot, KindChat)
 	if err != nil || c.RunID == 0 {
 		t.Fatalf("Claim = %+v, %v", c, err)
 	}
@@ -45,7 +45,7 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 		t.Fatalf("MoveCard = %v, %v", moved, err)
 	}
 
-	if got, err := s.Claim(t.Context(), bot); err != nil || got.RunID != 0 {
+	if got, err := s.Claim(t.Context(), bot, KindChat); err != nil || got.RunID != 0 {
 		t.Fatalf("a card's end alone claimed %+v, %v", got, err)
 	}
 	chat, err := s.Chat(t.Context(), bot, 40)
@@ -59,7 +59,7 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 	if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Claim(t.Context(), bot)
+	got, err := s.Claim(t.Context(), bot, KindChat)
 	if err != nil || len(got.Events) != 2 || got.Events[0].Source != "card" ||
 		got.Events[0].Text != "discarded A" || got.Events[1].Text != "and?" {
 		t.Fatalf("Claim = %+v, %v, want the update, then the message", got, err)
@@ -71,7 +71,7 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 	if err := s.AddMessage(t.Context(), bot, "m3", "again"); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.Claim(t.Context(), bot)
+	got, err = s.Claim(t.Context(), bot, KindChat)
 	if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
 		t.Fatalf("Claim after a failed run = %+v, %v", got, err)
 	}
@@ -107,7 +107,7 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 	if err := s.Defer(t.Context(), run.RunID, wait); err != nil {
 		t.Fatal(err)
 	}
-	retry, err := s.Claim(t.Context(), bot)
+	retry, err := s.Claim(t.Context(), bot, KindChat)
 	if err != nil || retry.RunID == run.RunID {
 		t.Fatalf("Claim = %+v, %v", retry, err)
 	}

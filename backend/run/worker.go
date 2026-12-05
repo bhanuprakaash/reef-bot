@@ -1,7 +1,8 @@
 // Package run keeps each bot live and turns its pending events into runs. It owns the live bots
-// (one goroutine each, started on create and stopped on delete), the run loop (claim, engine, then
-// commit, fail, or defer with a retry wait), Stop, the live state (run in progress, status
-// sentence, versions) and the streams that read it. compose.go is the one file that knows the
+// (one goroutine each, started on create and stopped on delete; inside it chat runs and timer runs
+// each go one at a time, side by side), the run loop (claim, engine, then commit, fail, or defer
+// with a retry wait), Stop, the live state (chat run in progress, status sentence, versions) and
+// the streams that read it. compose.go is the one file that knows the
 // features: a run's tools, the gate on each tool call and its dispatch to the package that owns the
 // tool. Other packages reach a bot by storing an event and waking it, not by adding code here: HTTP
 // is server's, prompt text and sessions are prompt's, and tools are their own packages. The store is
@@ -26,6 +27,7 @@ import (
 	"reefbot/memory"
 	"reefbot/prompt"
 	"reefbot/store"
+	"reefbot/timers"
 )
 
 var (
@@ -35,6 +37,8 @@ var (
 	ErrNoBot = store.ErrNoBot
 	// ErrNoCard is returned for a card id that is not the bot's.
 	ErrNoCard = store.ErrNoCard
+	// ErrNoTimer is returned for a timer id that is not the bot's.
+	ErrNoTimer = store.ErrNoTimer
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -55,6 +59,8 @@ var (
 
 const (
 	_rateLimit = "rate_limit"
+	// _poll is the longest a bot with a timer sleeps before it looks at the clock again.
+	_poll = 10 * time.Second
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
@@ -84,20 +90,21 @@ type Worker struct {
 
 // bot is one bot's live state. mu guards every field below it.
 type bot struct {
-	id   int64
-	wk   *Worker
-	wake chan struct{} // cap 1: a pending event may be waiting
-	gone chan struct{} // closed when the bot is deleted, which ends its watchers
+	id        int64
+	wk        *Worker
+	chatWake  chan struct{} // cap 1: an owner message may be waiting
+	timerWake chan struct{} // cap 1: a timer may be due
+	gone      chan struct{} // closed when the bot is deleted, which ends its watchers
 
 	// Set when its goroutine starts, under Worker.mu.
 	cancel context.CancelCauseFunc
 	done   chan struct{} // closed when the goroutine has returned
 
 	mu      sync.Mutex
-	runID   int64                   // the run in progress, 0 when none
-	stop    context.CancelCauseFunc // cancels it
-	status  string                  // its status sentence: the latest tool call's, "" before any
-	version int64                   // bumped after every store change; watchers re-read on change
+	runID   int64                             // the chat run in progress, 0 when none
+	stops   map[int64]context.CancelCauseFunc // cancels each open run, a timer run too
+	status  string                            // the chat run's status sentence: the latest tool call's
+	version int64                             // bumped after every store change; watchers re-read
 	subs    map[chan struct{}]struct{}
 }
 
@@ -208,15 +215,15 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 		}
 		req.Connections = &names
 	}
-	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
+	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req), time.Now(), timers.Reslot)
 	if err == nil {
 		wk.listChanged()
 	}
 	return b, err
 }
 
-// DeleteBot stops the bot's run and goroutine, waiting until no engine or claude of it is left,
-// moves its memory aside, then removes it and its messages. The run it stopped puts its messages
+// DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
+// moves its memory aside, then removes it and its messages. The runs it stopped put their events
 // back to pending, so a delete that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
@@ -328,17 +335,13 @@ func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error 
 	if err := wk.store.AddMessage(ctx, botID, id, text); err != nil {
 		return err
 	}
-	b.changed()
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
+	b.nudge()
 	return nil
 }
 
-// Stop stops the bot's run if runID is still the one in progress; otherwise it does nothing. The
-// run is ended in the store before the engine is told, so a crash while the engine stops can't
-// bring the stopped message back.
+// Stop stops the bot's run if runID is still in progress; otherwise it does nothing. The run is
+// ended in the store before the engine is told, so a crash while the engine stops can't bring the
+// stopped message back.
 func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	b, err := wk.bot(botID)
 	if err != nil {
@@ -346,26 +349,64 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if runID == 0 || b.runID != runID {
+	stop, ok := b.stops[runID]
+	if !ok {
 		return nil
 	}
 	// Recorded even if reefd starts quitting meanwhile: a Stop that was answered must stick.
-	switch err := wk.store.Fail(context.WithoutCancel(ctx), runID, errStopped.Error()); {
+	timer := runID != b.runID // only the chat run is the one in progress
+	switch err := wk.stopped(context.WithoutCancel(ctx), runID, timer); {
 	case errors.Is(err, store.ErrRunEnded):
 		return nil // it ended on its own first
 	case err != nil:
 		return err
 	}
-	// No version bump: watchers see the stop with the run's end, once no engine or claude is left.
-	b.stop(errStopped)
+	// No version bump here: the run's own end bumps once no engine or claude is left. The bot's other
+	// run may bump first, and a watcher then reads the stop already.
+	stop(errStopped)
 	return nil
 }
 
-// work claims and runs the bot's pending events, one run at a time, until ctx is done. Messages
-// sent during a run are claimed together by the next one.
+// work runs the bot's chat runs and its timer runs side by side until ctx is done: each kind goes
+// one at a time, so an owner message never waits for a timer run. It returns once both have. A
+// failed store write in one stops the other, leaving its run open for the next start.
 func (wk *Worker) work(ctx context.Context, b *bot) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var errs [2]error
+	for i, kind := range []string{store.KindChat, store.KindTimer} {
+		wg.Go(func() {
+			if errs[i] = wk.claimLoop(ctx, b, kind); errs[i] != nil {
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs[:]...)
+}
+
+// claimLoop claims and runs the bot's events of one kind, one run at a time, until ctx is done.
+// Messages sent during a chat run are claimed together by the next one. The timer runs' loop fires
+// the bot's due timers first.
+func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
+	wake := b.chatWake
+	if kind == store.KindTimer {
+		wake = b.timerWake
+	}
 	for {
-		c, err := wk.store.Claim(ctx, b.id)
+		scheduled := false
+		if kind == store.KindTimer {
+			var err error
+			scheduled, err = wk.fire(ctx, b)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+		c, err := wk.store.Claim(ctx, b.id, kind)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -373,7 +414,7 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 			return err
 		}
 		if c.RunID == 0 {
-			if !b.idle(ctx, c.Next) {
+			if !b.idle(ctx, c.Next, scheduled, wake) {
 				return nil
 			}
 			continue
@@ -391,10 +432,10 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	b.started(c.RunID, stop)
-	defer b.ended() // after the store write below, so watchers see the run end and its outcome together
+	b.started(c.RunID, c.Timer == nil, stop)
+	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
-	events := eventsText(c.Events)
+	events := said(c)
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
@@ -403,7 +444,8 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	tools, err := wk.tools(runCtx, c)
 	if err == nil {
 		_, slack := tools.mcp[connections.Slack]
-		known, err = wk.known(runCtx, b.id, c.Owner, slack)
+		known, err = wk.known(runCtx, b.id, c.Owner, c.Timezone, slack)
+		known += tools.blocks
 	}
 	if err == nil {
 		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
@@ -411,7 +453,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engine, wk.spec(ctx, b, c, pl, tools, &outside, names),
+		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),
 			func(u engine.Update) { b.update(c.RunID, u, names) })
 	}
 
@@ -429,11 +471,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:
-		err = wk.store.Commit(write, c.RunID, events, reply(res),
-			store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns},
-			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
-				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
-				Outside: outside})
+		err = wk.commit(write, c, events, res, pl, outside, tools)
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -486,7 +524,7 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			reason = _outageLine
 		}
 	}
-	return wk.store.Fail(ctx, c.RunID, reason)
+	return wk.fail(ctx, c, reason)
 }
 
 // bot returns the bot with this id, or ErrNoBot.
@@ -516,7 +554,8 @@ func (wk *Worker) start(b *bot) {
 
 func newBot(wk *Worker, id int64) *bot {
 	return &bot{
-		id: id, wk: wk, wake: make(chan struct{}, 1), gone: make(chan struct{}),
+		id: id, wk: wk, chatWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1),
+		gone: make(chan struct{}), stops: map[int64]context.CancelCauseFunc{},
 		subs: map[chan struct{}]struct{}{},
 	}
 }
@@ -546,36 +585,63 @@ func validZone(name string) bool {
 	return err == nil
 }
 
-func (b *bot) idle(ctx context.Context, next time.Time) bool {
+// idle waits until wake fills, ctx is done, or next, the time an event that waits becomes ready. A
+// bot that has a timer (scheduled) also looks at the clock at least every _poll, so a clock that
+// jumped fires what is due.
+func (b *bot) idle(ctx context.Context, next time.Time, scheduled bool,
+	wake <-chan struct{}) bool {
 	var due <-chan time.Time
-	if !next.IsZero() {
-		t := time.NewTimer(time.Until(next))
+	wait, timed := time.Until(next), !next.IsZero()
+	if scheduled && (!timed || wait > _poll) {
+		wait, timed = _poll, true
+	}
+	if timed {
+		t := time.NewTimer(wait)
 		defer t.Stop()
 		due = t.C
 	}
 	select {
 	case <-ctx.Done():
 		return false
-	case <-b.wake:
+	case <-wake:
 	case <-due:
 	}
 	return true
 }
 
-// started records the run in progress and tells watchers.
-func (b *bot) started(runID int64, stop context.CancelCauseFunc) {
+// started records an open run and tells watchers. A chat run is also the one in progress the chat
+// shows; a timer run only makes watchers read the store again.
+func (b *bot) started(runID int64, chat bool, stop context.CancelCauseFunc) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.status = runID, stop, ""
+	b.stops[runID] = stop
+	if chat {
+		b.runID, b.status = runID, ""
+	}
 	b.bump()
 }
 
-// ended clears the run in progress and tells watchers.
-func (b *bot) ended() {
+// ended forgets the run and tells watchers.
+func (b *bot) ended(runID int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.runID, b.stop, b.status = 0, nil, ""
+	delete(b.stops, runID)
+	if b.runID == runID {
+		b.runID, b.status = 0, ""
+	}
 	b.bump()
+}
+
+// nudge tells watchers the store changed and wakes both kinds of run: a message may be ready, or a
+// timer due.
+func (b *bot) nudge() {
+	b.changed()
+	for _, wake := range []chan struct{}{b.chatWake, b.timerWake} {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // changed tells watchers the store changed.

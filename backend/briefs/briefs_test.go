@@ -1,0 +1,70 @@
+package briefs
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/protocol"
+	"reefbot/store"
+)
+
+func TestLines(t *testing.T) {
+	t.Parallel()
+	due := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC) // 9:00 in Tokyo, 19:00 the day before in New York
+	for _, c := range []struct {
+		name  string
+		brief store.Brief
+		zone  string
+		want  []string
+	}{
+		{"on time", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(5 * time.Minute)}, "Asia/Tokyo", []string{}},
+		{"late, in Tokyo", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(9*time.Hour + 30*time.Minute)}, "Asia/Tokyo",
+			[]string{"Late: due 9:00, your Mac was asleep."}},
+		{"late, in New York", store.Brief{Kind: api.TimerRoutine, Due: due.Add(30 * time.Minute), Fired: due.Add(2 * time.Hour)}, "America/New_York",
+			[]string{"Late: due 19:30, your Mac was asleep."}},
+		{"failed", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due, Failed: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
+		{"half read", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due, Half: []string{"slack", "gmail"}}, "Asia/Tokyo",
+			[]string{"Slack and Gmail had more than I read this time; the next brief picks up the rest."}},
+		{"failed and half read of one source says only failed", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Failed: []string{"slack"}, Half: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
+		{"late, then failed, then half read", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(time.Hour),
+			Failed: []string{"slack"}, Half: []string{"gmail"}}, "Asia/Tokyo",
+			[]string{
+				"Late: due 9:00, your Mac was asleep.",
+				"Couldn't read Slack this time, so this doesn't cover it; the next brief will.",
+				"Gmail had more than I read this time; the next brief picks up the rest.",
+			}},
+		{"a follow-up has none", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due.Add(time.Hour),
+			Failed: []string{"slack"}, Half: []string{"gmail"}}, "Asia/Tokyo", []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Lines(c.brief, c.zone); !slices.Equal(got, c.want) {
+				t.Errorf("lines %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestStaged_itemIDs(t *testing.T) {
+	t.Parallel()
+	call := func(s *Staged, id string) protocol.CallToolResult {
+		return s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
+			`{"text":"Lena is waiting.","items":[{"id":"` + id + `","summary":"Lena asked","status":"open"}]}`)})
+	}
+	s := NewStaged(nil)
+	res := call(s, "C_ENG:1733140000.1234")
+	want := `item id "C_ENG:1733140000.1234" must match ^(slack|gmail):\S+$: nothing was queued`
+	if !res.IsError || res.Content[0].Text != want || s.Text() != "" || len(s.Items) != 0 {
+		t.Errorf("an id off the schema: %+v, staged %q %v; want refused with %q and nothing staged",
+			res, s.Text(), s.Items, want)
+	}
+	if res := call(s, "slack:C_ENG:1733140000.1234"); res.IsError || s.Text() != "Lena is waiting." || len(s.Items) != 1 {
+		t.Errorf("a good id: %+v, staged %q %v; want it queued", res, s.Text(), s.Items)
+	}
+}

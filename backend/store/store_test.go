@@ -194,6 +194,8 @@ func TestHome(t *testing.T) {
 	})
 }
 
+func keepSlot(t Timer, _ string, _ time.Time) (time.Time, error) { return t.Next, nil }
+
 func TestTimezone(t *testing.T) {
 	t.Parallel()
 
@@ -218,14 +220,14 @@ func TestTimezone(t *testing.T) {
 		t.Parallel()
 		s, bot := openBot(t)
 		zone := "Pacific/Auckland"
-		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}); err != nil {
+		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}, time.Now(), keepSlot); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
 			t.Fatal(err)
 		}
 
-		c, err := s.Claim(t.Context(), bot)
+		c, err := s.Claim(t.Context(), bot, KindChat)
 		if err != nil || c.Timezone != zone {
 			t.Fatalf("Claim zone = %q, %v, want %q", c.Timezone, err, zone)
 		}
@@ -242,7 +244,7 @@ func TestClaim(t *testing.T) {
 		}
 	}
 
-	c, err := s.Claim(ctx, bot)
+	c, err := s.Claim(ctx, bot, KindChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +271,7 @@ func TestClaim(t *testing.T) {
 	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta, Session{}); !errors.Is(err, ErrRunEnded) {
 		t.Errorf("second Commit error = %v, want ErrRunEnded", err)
 	}
-	if again, err := s.Claim(ctx, bot); err != nil || again.RunID != 0 || len(again.Events) != 0 {
+	if again, err := s.Claim(ctx, bot, KindChat); err != nil || again.RunID != 0 || len(again.Events) != 0 {
 		t.Errorf("Claim with nothing pending = %+v, %v, want zero", again, err)
 	}
 }
@@ -281,7 +283,7 @@ func TestFail(t *testing.T) {
 	if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(ctx, bot)
+	c, err := s.Claim(ctx, bot, KindChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +313,7 @@ func TestDefer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first, err := s.Claim(ctx, bot)
+	first, err := s.Claim(ctx, bot, KindChat)
 	if err != nil || first.Waits != 0 {
 		t.Fatalf("Claim = %+v, %v, want no waits yet", first, err)
 	}
@@ -323,7 +325,7 @@ func TestDefer(t *testing.T) {
 		t.Errorf("second Defer error = %v, want ErrRunEnded", err)
 	}
 
-	if c, err := s.Claim(ctx, bot); err != nil || c.RunID != 0 || !c.Next.Equal(until) {
+	if c, err := s.Claim(ctx, bot, KindChat); err != nil || c.RunID != 0 || !c.Next.Equal(until) {
 		t.Errorf("Claim while waiting = %+v, %v, want nothing and Next %s", c, err, until)
 	}
 	chat, err := s.Chat(ctx, bot, 10)
@@ -336,7 +338,7 @@ func TestDefer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []int{0, 1} {
-		c, err := s.Claim(ctx, bot)
+		c, err := s.Claim(ctx, bot, KindChat)
 		if err != nil || len(c.Events) != 1 || c.Events[0].Text != "m3" || c.Waits != want {
 			t.Fatalf("Claim = %+v, %v, want m3 alone after %d waits", c, err, want)
 		}
@@ -351,7 +353,7 @@ func TestServerErrorWaits(t *testing.T) {
 	// claimCut starts a run over the bot's message and ends it as a crash does.
 	claimCut := func(t *testing.T, s *Store, bot int64) Claim {
 		t.Helper()
-		c, err := s.Claim(t.Context(), bot)
+		c, err := s.Claim(t.Context(), bot, KindChat)
 		if err != nil || c.RunID == 0 {
 			t.Fatalf("Claim = %+v, %v, want a run", c, err)
 		}
@@ -368,7 +370,7 @@ func TestServerErrorWaits(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			c, err := s.Claim(t.Context(), bot)
+			c, err := s.Claim(t.Context(), bot, KindChat)
 			if err != nil || c.RunID == 0 {
 				t.Fatalf("Claim = %+v, %v, want a run", c, err)
 			}
@@ -380,7 +382,7 @@ func TestServerErrorWaits(t *testing.T) {
 
 		claimCut(t, s, bot)
 		claimCut(t, s, bot)
-		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID == 0 || c.Waits != 2 {
+		if c, err := s.Claim(t.Context(), bot, KindChat); err != nil || c.RunID == 0 || c.Waits != 2 {
 			t.Errorf("Claim after two waits and two crashes = %+v, %v, want a run with 2 waits", c, err)
 		}
 	})
@@ -393,7 +395,7 @@ func TestServerErrorWaits(t *testing.T) {
 		}
 		claimCut(t, s, bot)
 		claimCut(t, s, bot)
-		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID == 0 || c.Waits != 0 {
+		if c, err := s.Claim(t.Context(), bot, KindChat); err != nil || c.RunID == 0 || c.Waits != 0 {
 			t.Errorf("Claim after two crashes = %+v, %v, want a run with no waits", c, err)
 		}
 	})
@@ -405,7 +407,7 @@ func TestRecoverRuns(t *testing.T) {
 	ctx := t.Context()
 	cut := func() {
 		t.Helper()
-		if _, err := s.Claim(ctx, bot); err != nil {
+		if _, err := s.Claim(ctx, bot, KindChat); err != nil {
 			t.Fatal(err)
 		}
 		if err := recoverRuns(ctx, s.db); err != nil {
@@ -467,7 +469,7 @@ func TestChat_orderMidRun(t *testing.T) {
 	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(ctx, bot)
+	c, err := s.Claim(ctx, bot, KindChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +533,7 @@ func TestChat_notices(t *testing.T) {
 	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
 		t.Fatal(err)
 	}
-	cut, err := s.Claim(ctx, bot)
+	cut, err := s.Claim(ctx, bot, KindChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +543,7 @@ func TestChat_notices(t *testing.T) {
 	if err := s.Defer(ctx, cut.RunID, Wait{Until: time.Now().Add(-time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(ctx, bot)
+	c, err := s.Claim(ctx, bot, KindChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +579,7 @@ func TestChat_noticesBehindNewerMessage(t *testing.T) {
 		if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
 			t.Fatal(err)
 		}
-		waiting, err := s.Claim(ctx, bot)
+		waiting, err := s.Claim(ctx, bot, KindChat)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -593,7 +595,7 @@ func TestChat_noticesBehindNewerMessage(t *testing.T) {
 		if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
 			t.Fatal(err)
 		}
-		newer, err := s.Claim(ctx, bot)
+		newer, err := s.Claim(ctx, bot, KindChat)
 		if err != nil || len(newer.Events) != 1 || newer.Events[0].Text != "second" {
 			t.Fatalf("Claim = %+v, %v, want m2 alone", newer, err)
 		}
@@ -606,7 +608,7 @@ func TestChat_noticesBehindNewerMessage(t *testing.T) {
 		if _, err := s.db.ExecContext(ctx, "UPDATE events SET not_before = NULL"); err != nil {
 			t.Fatal(err)
 		}
-		late, err := s.Claim(ctx, bot)
+		late, err := s.Claim(ctx, bot, KindChat)
 		if err != nil || len(late.Events) != 1 || late.Events[0].Text != "first" {
 			t.Fatalf("Claim = %+v, %v, want m1 alone", late, err)
 		}
@@ -649,7 +651,7 @@ func TestCommit_together(t *testing.T) {
 		if err := s.AddMessage(t.Context(), bot, "m1", "hi"); err != nil {
 			t.Fatal(err)
 		}
-		c, err := s.Claim(t.Context(), bot)
+		c, err := s.Claim(t.Context(), bot, KindChat)
 		if err != nil {
 			t.Fatal(err)
 		}
