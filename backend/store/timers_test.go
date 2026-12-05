@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -165,4 +167,49 @@ func TestCommitTimer_blankName(t *testing.T) {
 	if bots[0].LastBrief.IsZero() {
 		t.Error("LastBrief is zero after a brief")
 	}
+}
+
+func TestChat_briefsWithOneSeq(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.32 briefs written with no event between sit in the order written, the last as the preview", func(t *testing.T) {
+		s, bot := openBot(t)
+		now := time.Now()
+		for _, name := range []string{"First", "Second"} {
+			if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+				Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 { // one run at a time, with no event between their commits
+			c, err := s.Claim(t.Context(), bot)
+			if err != nil || c.Timer == nil {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			if err := s.CommitTimer(t.Context(), c.RunID, "", &Said{Reply: fmt.Sprintf("Brief %d.", i)},
+				Wrote{}, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		chat, err := s.Chat(t.Context(), bot, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range chat.Messages {
+			got = append(got, m.Text)
+		}
+		if want := []string{"Brief 0.", "Brief 1."}; !slices.Equal(got, want) {
+			t.Errorf("the chat has %q, want the brief written first first, %q", got, want)
+		}
+		bots, err := s.Bots(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bots[0].Preview != "Brief 1." {
+			t.Errorf("preview %q, want the brief written last, %q", bots[0].Preview, "Brief 1.")
+		}
+	})
 }

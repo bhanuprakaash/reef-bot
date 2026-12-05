@@ -973,16 +973,16 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
 			       r.error AS error, e.created_at AS at,
 			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
-			       '' AS label, NULL AS brief, e.id AS seq
+			       '' AS label, NULL AS brief, e.id AS seq, 0 AS id
 			FROM events e LEFT JOIN runs r ON r.id = e.run_id
 			WHERE e.bot_id = ? AND e.source = 'chat'
 			UNION ALL
 			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief,
 			       COALESCE(o.seq, (SELECT max(id) FROM events
-			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer')), 0)
+			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer')), 0), o.id
 			FROM outbox o WHERE o.bot_id = ?
-			ORDER BY seq DESC, from_bot DESC LIMIT ?
-		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
+			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
+		) ORDER BY seq, from_bot, id`, nowMs(), botID, botID, limit)
 		if err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}
@@ -1073,15 +1073,15 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 // listBots reads the bot with this id, or every bot when id is 0, in sidebar order.
 func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 	rows, err := tx.QueryContext(ctx, `WITH lines AS (
-			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq
+			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
 			FROM events WHERE source = 'chat'
 			UNION ALL SELECT bot_id, CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END,
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
-			                      AND source IN ('chat', 'timer')), 0) FROM outbox
+			                      AND source IN ('chat', 'timer')), 0), id FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
-			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC) AS n
+			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n
 			FROM lines
 		)
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,

@@ -429,7 +429,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   repeated for each missed day says the same thing three times.
   A brief sorts in the chat where it was written, just after the newest event then, not where its fire was
   queued. Why: owner messages are claimed before a fire, so a brief sorted by its fire would land above
-  messages and replies written before it.
+  messages and replies written before it. Two briefs written with no event between them share that
+  place, so the outbox id breaks the tie: the chat and the sidebar preview both put the one written
+  last last.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
   slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble, when it tells something. The
   run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
