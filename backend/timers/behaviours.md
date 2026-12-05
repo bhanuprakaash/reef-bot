@@ -14,6 +14,7 @@ lives with the evals, not here.
 - `timers.7` A routine run gets its bot's connections and no others.
 - `timers.34` A timer run works unseen: the chat shows no dots, status or Stop for it, and the bot list doesn't show the bot running.
 - `timers.36` An owner message gets its reply while a timer run of the same bot is in progress; the brief the timer run writes sits after that message and its reply.
+- `timers.37` A timer run that hit the time limit doesn't hold up the bot's next due routine: it runs after the limit ends the first, and the failed fire is not retried.
 - `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first. Briefs written with no event between them keep the order they were written.
 - `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 

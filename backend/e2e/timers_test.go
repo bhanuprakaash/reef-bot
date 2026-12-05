@@ -34,18 +34,18 @@ type shelf struct {
 	tool int // notify_owner calls scripted so far
 }
 
-func newShelf(t *testing.T, cfg fakeslack.Config) *shelf {
+func newShelf(t *testing.T, cfg fakeslack.Config, env ...string) *shelf {
 	t.Helper()
 	fake := fakeapi.New(t)
 	fakeslack.New(t, fake, cfg)
-	return newShelfOn(t, fake)
+	return newShelfOn(t, fake, env...)
 }
 
 // newShelfOn is a shelf on this fake API, with whatever connector it has.
-func newShelfOn(t *testing.T, fake *fakeapi.Server) *shelf {
+func newShelfOn(t *testing.T, fake *fakeapi.Server, env ...string) *shelf {
 	t.Helper()
 	s := &shelf{t: t, home: t.TempDir(), fake: fake}
-	s.r = start(t, s.home, fake)
+	s.r = start(t, s.home, fake, env...)
 	s.r.connect(t, `["slack"]`)
 	if res := request(t, s.r.client, http.MethodPut, s.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)
