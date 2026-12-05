@@ -11,7 +11,7 @@ import (
 
 // _forgeScript is the gh and az these tests put first on reefd's PATH. A call logs its name, its
 // arguments one per line and GH_TOKEN to `calls` beside it, then prints a PR's URL, or exits 1 when
-// a file named fail is there. Only the account bhanupotteri has a token (gh auth token --user).
+// a file named fail is there, after sleeping the seconds a file named sleep holds. Only the account bhanupotteri has a token (gh auth token --user).
 const _forgeScript = `#!/bin/sh
 dir=$(dirname "$0")
 name=$(basename "$0")
@@ -21,6 +21,7 @@ if [ "$name $1 $2" = "gh auth token" ]; then
 	exit 1
 fi
 { echo "--- $name"; for a in "$@"; do echo "$a"; done; [ "$name" = gh ] && echo "GH_TOKEN=$GH_TOKEN"; } >> "$dir/calls"
+[ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
 if [ -f "$dir/fail" ]; then echo "fake $name: not allowed" >&2; exit 1; fi
 if [ "$name" = gh ]; then echo https://github.com/acme/widgets/pull/7; else echo https://dev.azure.com/acme/web/_git/widgets/pullrequest/9; fi
 `
@@ -102,10 +103,10 @@ type pushed struct {
 // (a URL that git then rewrites to the bare repo, once the job has started, as the owner's own
 // config could; "" for the bare repo's own path), with the fake gh and az first on reefd's PATH.
 // prep runs once the job has started, before it ends.
-func forgedJob(t *testing.T, marker, remote string, prep func(p pushed)) pushed {
+func forgedJob(t *testing.T, marker, remote string, prep func(p pushed), env ...string) pushed {
 	t.Helper()
 	dir, path := forge(t)
-	c := newCoder(t, path)
+	c := newCoder(t, append([]string{path}, env...)...)
 	bare := c.bareRemote()
 	origin := remote
 	if origin == "" {
@@ -248,6 +249,15 @@ func TestJobsPush(t *testing.T) {
 			equal(t, "the push jobs shows", p.shownPush(t, 3), _noPR)
 			equal(t, "gh's and az's calls", calls(p.forge), "")
 			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("stuck time passing while the PR opens keeps the push", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "S32", "https://github.com/acme/widgets.git", func(p pushed) {
+				if err := os.WriteFile(filepath.Join(p.forge, "sleep"), []byte("8"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}, "REEF_JOB_STUCK=5s")
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
 		})
 		t.Run("pr fails", func(t *testing.T) {
 			t.Parallel()

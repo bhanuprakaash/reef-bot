@@ -215,7 +215,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	}
 	watched, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
-	go r.watch(watched, s, b, &last)
+	watching := make(chan struct{})
+	go func() {
+		r.watch(watched, s, b, &last)
+		close(watching)
+	}()
 
 	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
 	if errors.Is(err, errStopped) || r.ctx.Err() != nil {
@@ -225,15 +229,24 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	if end.State == store.JobDone && j.Kind == KindCode {
 		var sha string
 		end, sha = r.verified(ctx, j, b, model, verifier, &last, end)
-		if end.State == store.JobDone && ctx.Err() == nil {
-			end.Push, end.PR = r.push(ctx, j, b, end, sha)
+		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
+			stopWatch()
+			<-watching
 		}
 		if cause := context.Cause(ctx); ctx.Err() != nil {
 			if errors.Is(cause, errStopped) || r.ctx.Err() != nil {
 				return
 			}
 			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
+		} else if end.State == store.JobDone {
+			end.Push, end.PR = r.push(ctx, j, b, end, sha)
+			if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {
+				return
+			}
 		}
+	}
+	if end.State == "" { // end could not read the job, and Run is ending for it
+		return
 	}
 	owner, err := r.st.OwnerName(write)
 	if err != nil {
