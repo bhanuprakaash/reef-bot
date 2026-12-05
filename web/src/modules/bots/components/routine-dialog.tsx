@@ -3,7 +3,6 @@ import { type FormEvent, useState } from "react";
 import type { Bot, Timer, UpdateRoutine } from "@/api.gen";
 import { Field } from "@/components/field";
 import { Segmented } from "@/components/segmented";
-import { outlineButton } from "@/components/settings-ui";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
 import { createRoutine, deleteTimer, runRoutine, updateRoutine } from "@/lib/api-client";
@@ -25,11 +24,12 @@ const intervals = [15, 30, 60, 120, 240];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
-const button = `${outlineButton} h-9`;
+const button =
+  "h-9 flex-none rounded-[10px] border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
 const chip = (on: boolean) =>
   `h-9 rounded-[9px] border text-[13px] tabular-nums ${on ? "border-accent bg-accent text-accent-ink" : "border-outline text-ink"}`;
 const pill = (on: boolean) =>
-  `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-ink text-ink" : "border-outline text-muted"}`;
+  `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-bot-sky text-bot-sky" : "border-outline text-muted"}`;
 
 type Draft = { name: string; repeat: string; hour: number; minute: number; every: number };
 
@@ -291,7 +291,7 @@ export function RoutineDialog({
             </button>
             <button
               type="submit"
-              className="h-9 rounded-full bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+              className="h-9 rounded-[10px] bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
               disabled={save.isPending}
             >
               {timer ? "Save" : "Create"}
