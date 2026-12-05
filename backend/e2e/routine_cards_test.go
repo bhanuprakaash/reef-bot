@@ -40,6 +40,18 @@ func slot(weekdaysOnly bool, hour, minute int) *int64 {
 	}
 }
 
+// weeklySlot is the first slot after now on this weekday at hour:minute in the bot's zone, as unix ms.
+func weeklySlot(day time.Weekday, hour, minute int) *int64 {
+	now := time.Now().In(tokyo())
+	for i := 0; ; i++ {
+		at := time.Date(now.Year(), now.Month(), now.Day()+i, hour, minute, 0, 0, tokyo())
+		if at.After(now) && at.Weekday() == day {
+			ms := at.UnixMilli()
+			return &ms
+		}
+	}
+}
+
 // routine is the bot's routine of this name in the chat snapshot, nil when it has none.
 func routine(s api.Snapshot, name string) *api.Timer {
 	for _, t := range s.Timers {
@@ -64,6 +76,9 @@ func (d *deck) wantRoutine(t *testing.T, want api.Timer) {
 		t.Fatalf("no routine %q", want.Name)
 	}
 	want.Kind, want.ID = api.TimerRoutine, got.ID
+	if want.Skills == nil {
+		want.Skills = []string{}
+	}
 	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("routine %+v (next %v), want %+v (next %v)", *got, deref(got.Next), want, deref(want.Next))
 	}
@@ -79,6 +94,14 @@ func deref(p *int64) any {
 // wantCard wants the card to be a pending routine card holding text and this change.
 func wantCard(t *testing.T, c api.Card, text string, change api.RoutineChange) {
 	t.Helper()
+	if change.Skills == nil {
+		change.Skills = []string{}
+	}
+	if change.Old != nil && change.Old.Skills == nil {
+		old := *change.Old
+		old.Skills = []string{}
+		change.Old = &old
+	}
 	if c.Kind != api.CardRoutine || c.State != api.CardPending || c.Text != text || c.Routine == nil ||
 		!reflect.DeepEqual(*c.Routine, change) {
 		t.Errorf("card %+v (routine %+v), want a pending routine card for %q holding %+v", c, c.Routine, text, change)
@@ -128,7 +151,7 @@ func TestRoutineCards(t *testing.T) {
 				setRoutine("Nope", "daily 09:00", "x", `,"rename_to":"Other"`),
 				setRoutine("  ", "daily 09:00", "x", ""))
 			got := d.results(t)
-			equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM" or "every Nm": "sometimes 9"`)
+			equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm": "sometimes 9"`)
 			equal(t, "remove with no routine", got[1], `no routine named "Nope"; <timers> lists them`)
 			equal(t, "rename with no routine", got[2], `no routine named "Nope"; <timers> lists them`)
 			equal(t, "a blank name", got[3], "name and prompt are required")
@@ -225,6 +248,17 @@ func TestRoutineCards(t *testing.T) {
 			if routine(snap, "Dawn brief") != nil || routine(snap, "Standup") == nil {
 				t.Errorf("timers %+v, want Standup only", snap.Timers)
 			}
+		})
+
+		t.Run("timers.38 set_routine with a weekly schedule makes a card, and Set it writes that schedule", func(t *testing.T) {
+			snap := d.ask(t, "brief me Fridays at 4", setRoutine("Friday brief", "fridays 16:00", _brief, ""))
+			card = newest(t, snap)
+			next := weeklySlot(time.Friday, 16, 0)
+			wantCard(t, card, _brief, api.RoutineChange{Name: "Friday brief", Schedule: "fridays 16:00", Next: next})
+			equal(t, "the answer", d.results(t)[0], _routineHeld)
+
+			d.set(t, card, `{"accept":true}`)
+			d.wantRoutine(t, api.Timer{Name: "Friday brief", Schedule: "fridays 16:00", Prompt: _brief, Next: next})
 		})
 	})
 

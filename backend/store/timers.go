@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -13,7 +14,10 @@ import (
 )
 
 // _timerColumns are the columns every timer read selects, in scan order.
-const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_run_at`
+const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_run_at, skills`
+
+// TimerSystem is the kind of a bot's nightly memory tidy: no tool, list or Work shows it.
+const TimerSystem = "system"
 
 var (
 	// ErrNoTimer is returned for a timer id that is not the bot's, or not of the kind asked.
@@ -26,12 +30,13 @@ var (
 type Timer struct {
 	ID       int64
 	Bot      int64
-	Kind     string // api.TimerRoutine or api.TimerFollowup
+	Kind     string // api.TimerRoutine, api.TimerFollowup or TimerSystem
 	Name     string
 	Prompt   string
 	Schedule string // "" for a follow-up
 	Paused   bool
 	Next     time.Time // its next slot; zero for a follow-up that fired or was cancelled
+	Skills   []string  // the bot's skills its run is given
 }
 
 // Fire is what a due timer says to its bot, as the payload of its `timer` event and as a timer run
@@ -41,6 +46,7 @@ type Fire struct {
 	Kind   string    `json:"kind"`
 	Name   string    `json:"name"`
 	Prompt string    `json:"prompt"`
+	Skills []string  `json:"skills"`
 	Due    time.Time `json:"due"`   // the slot it was due
 	Fired  time.Time `json:"fired"` // when reefd fired it
 }
@@ -75,6 +81,7 @@ type NewRoutine struct {
 	Prompt   string
 	Paused   bool
 	Next     time.Time
+	Skills   []string
 }
 
 // RoutinePatch is a partial update of a routine: nil fields stay. Next, when set, is its new next
@@ -85,6 +92,7 @@ type RoutinePatch struct {
 	Prompt   *string
 	Paused   *bool
 	Next     *time.Time
+	Skills   *[]string
 }
 
 // Label is how the chat names a timer run: `Routine "name"` or `Follow-up "name"`.
@@ -109,11 +117,12 @@ func (s *Store) Timezone(ctx context.Context, botID int64) (string, error) {
 	return zone, nil
 }
 
-// Timer returns the bot's timer. ErrNoTimer when it has none by this id.
+// Timer returns the bot's timer, its system timer aside. ErrNoTimer when it has none by this id.
 func (s *Store) Timer(ctx context.Context, botID, id int64) (Timer, error) {
 	var t Timer
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		found, err := timers(ctx, tx, "WHERE bot_id = ? AND id = ?", botID, id)
+		found, err := timers(ctx, tx, "WHERE bot_id = ? AND id = ? AND kind <> ?", botID, id,
+			TimerSystem)
 		if err != nil {
 			return err
 		}
@@ -140,10 +149,14 @@ func createRoutine(ctx context.Context, tx *sql.Tx, botID int64, n NewRoutine) (
 	if err := checkName(ctx, tx, botID, 0, n.Name); err != nil {
 		return Timer{}, err
 	}
+	skills, err := encodeNames(n.Skills)
+	if err != nil {
+		return Timer{}, fmt.Errorf("encode skills: %w", err)
+	}
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO timers (bot_id, kind, name, prompt, schedule,
-		paused, next_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		botID, api.TimerRoutine, n.Name, n.Prompt, n.Schedule, n.Paused, nullMs(n.Next), now, now)
+		paused, next_run_at, skills, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		botID, api.TimerRoutine, n.Name, n.Prompt, n.Schedule, n.Paused, nullMs(n.Next), skills, now, now)
 	if err != nil {
 		return Timer{}, fmt.Errorf("create routine: %w", err)
 	}
@@ -180,11 +193,20 @@ func updateRoutine(ctx context.Context, tx *sql.Tx, botID, id int64, p RoutinePa
 		ms := p.Next.UnixMilli()
 		next = &ms
 	}
+	var skills *string
+	if p.Skills != nil {
+		encoded, err := encodeNames(*p.Skills)
+		if err != nil {
+			return Timer{}, fmt.Errorf("encode skills: %w", err)
+		}
+		skills = &encoded
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE timers SET name = COALESCE(?, name),
 		schedule = COALESCE(?, schedule), prompt = COALESCE(?, prompt),
-		paused = COALESCE(?, paused), next_run_at = COALESCE(?, next_run_at), updated_at = ?
+		paused = COALESCE(?, paused), next_run_at = COALESCE(?, next_run_at),
+		skills = COALESCE(?, skills), updated_at = ?
 		WHERE bot_id = ? AND id = ? AND kind = ?`,
-		p.Name, p.Schedule, p.Prompt, p.Paused, next, nowMs(), botID, id, api.TimerRoutine)
+		p.Name, p.Schedule, p.Prompt, p.Paused, next, skills, nowMs(), botID, id, api.TimerRoutine)
 	if err != nil {
 		return Timer{}, fmt.Errorf("update routine: %w", err)
 	}
@@ -250,10 +272,12 @@ func (s *Store) RunNow(ctx context.Context, botID, id int64, now time.Time) erro
 	})
 }
 
-// reslotRoutines moves each unpaused routine of the bot to the slot reslot gives in zone.
+// reslotRoutines moves each unpaused routine of the bot, and its system timer, to the slot reslot
+// gives in zone.
 func reslotRoutines(ctx context.Context, tx *sql.Tx, botID int64, zone string, now time.Time,
 	reslot func(t Timer, zone string, now time.Time) (time.Time, error)) error {
-	routines, err := timers(ctx, tx, "WHERE bot_id = ? AND kind = ? AND paused = 0", botID, api.TimerRoutine)
+	routines, err := timers(ctx, tx, "WHERE bot_id = ? AND kind IN (?, ?) AND paused = 0", botID,
+		api.TimerRoutine, TimerSystem)
 	if err != nil {
 		return err
 	}
@@ -323,7 +347,8 @@ func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 // addFire stores the timer event for slot due, once per source id.
 func addFire(ctx context.Context, tx *sql.Tx, t Timer, sourceID string, due, fired time.Time) error {
 	payload, err := json.Marshal(Fire{
-		Timer: t.ID, Kind: t.Kind, Name: t.Name, Prompt: t.Prompt, Due: due, Fired: fired,
+		Timer: t.ID, Kind: t.Kind, Name: t.Name, Prompt: t.Prompt, Skills: t.Skills, Due: due,
+		Fired: fired,
 	})
 	if err != nil {
 		return fmt.Errorf("encode timer event: %w", err)
@@ -362,9 +387,14 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 	for rows.Next() {
 		var t Timer
 		var next sql.NullInt64
-		err := rows.Scan(&t.ID, &t.Bot, &t.Kind, &t.Name, &t.Prompt, &t.Schedule, &t.Paused, &next)
+		var skills string
+		err := rows.Scan(&t.ID, &t.Bot, &t.Kind, &t.Name, &t.Prompt, &t.Schedule, &t.Paused, &next,
+			&skills)
 		if err != nil {
 			return nil, fmt.Errorf("scan timer: %w", err)
+		}
+		if t.Skills, err = decodeNames(skills); err != nil {
+			return nil, fmt.Errorf("decode skills of timer %d: %w", t.ID, err)
 		}
 		if next.Valid {
 			t.Next = time.UnixMilli(next.Int64)
@@ -379,7 +409,8 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 
 // botTimers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
-	return timers(ctx, tx, `WHERE bot_id = ? AND (kind = 'routine' OR next_run_at IS NOT NULL)
+	return timers(ctx, tx, `WHERE bot_id = ? AND kind <> 'system'
+		AND (kind = 'routine' OR next_run_at IS NOT NULL)
 		ORDER BY kind = 'followup', (CASE kind WHEN 'routine' THEN name END) COLLATE NOCASE,
 		next_run_at`, botID)
 }
@@ -415,6 +446,33 @@ func routineNamed(ctx context.Context, tx *sql.Tx, botID int64, name string) (Ti
 	return found[0], nil
 }
 
+// EnsureTidy gives the bot its system timer, the nightly memory tidy, unless it has one: on
+// schedule, with its first slot as next says in the bot's zone.
+func (s *Store) EnsureTidy(ctx context.Context, botID int64, schedule string,
+	next func(zone string) (time.Time, error)) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var zone string
+		err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&zone)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoBot
+		} else if err != nil {
+			return fmt.Errorf("read time zone: %w", err)
+		}
+		first, err := next(zone)
+		if err != nil {
+			return fmt.Errorf("first slot of the tidy: %w", err)
+		}
+		now := nowMs()
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO timers (bot_id, kind, name, prompt, schedule,
+			next_run_at, created_at, updated_at) VALUES (?, ?, 'tidy-memory', '', ?, ?, ?, ?)`,
+			botID, TimerSystem, schedule, nullMs(first), now, now)
+		if err != nil {
+			return fmt.Errorf("add the tidy timer: %w", err)
+		}
+		return nil
+	})
+}
+
 // NewFollowup is a follow-up to store. A run's retry finds it again by Key and the run's events; a
 // follow-up a card sets has no Key.
 type NewFollowup struct {
@@ -422,6 +480,7 @@ type NewFollowup struct {
 	Prompt string
 	At     time.Time
 	Key    string
+	Skills []string
 }
 
 // AddFollowup stores a follow-up for the run unless the run already has it: one of the same key
@@ -453,11 +512,15 @@ func (s *Store) AddFollowup(ctx context.Context, runID int64, n NewFollowup) (t 
 
 // insertFollowup stores the follow-up; run is the run that set it, 0 for none.
 func insertFollowup(ctx context.Context, tx *sql.Tx, botID, run int64, n NewFollowup) (Timer, error) {
+	skills, err := encodeNames(n.Skills)
+	if err != nil {
+		return Timer{}, fmt.Errorf("encode skills: %w", err)
+	}
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO timers (bot_id, kind, name, prompt, schedule, paused,
-		next_run_at, key, after_event, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?,
-		(SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')), ?, ?)`,
-		botID, api.TimerFollowup, n.Name, n.Prompt, n.At.UnixMilli(), n.Key, run, now, now)
+		next_run_at, key, skills, after_event, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?,
+		?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')), ?, ?)`,
+		botID, api.TimerFollowup, n.Name, n.Prompt, n.At.UnixMilli(), n.Key, skills, run, now, now)
 	if err != nil {
 		return Timer{}, fmt.Errorf("add follow-up: %w", err)
 	}
@@ -477,6 +540,7 @@ type RoutineSettings struct {
 	Schedule string
 	Prompt   string
 	Paused   bool
+	Skills   []string
 }
 
 // RoutineSet is what Set on a routine card writes. Was is the routine as the card saw it, nil when
@@ -502,7 +566,8 @@ func (s *Store) SetRoutineCard(ctx context.Context, botID, id int64, w RoutineSe
 		}
 		found := err == nil
 		if (w.Was == nil && found) || (w.Was != nil && (!found || cur.Schedule != w.Was.Schedule ||
-			cur.Prompt != w.Was.Prompt || cur.Paused != w.Was.Paused)) {
+			cur.Prompt != w.Was.Prompt || cur.Paused != w.Was.Paused ||
+			!slices.Equal(cur.Skills, w.Was.Skills))) {
 			return "stale", "the routine changed since", nil
 		}
 		switch {
@@ -526,6 +591,65 @@ func (s *Store) SetFollowupCard(ctx context.Context, botID, id int64, n NewFollo
 		_, err := insertFollowup(ctx, tx, botID, 0, n)
 		return "done", "", err
 	})
+}
+
+// ReplaceSkill renames the skill in the skills of every timer of the bot that names it, or removes
+// it from them when to is "". was is the skills of each timer it changed, as they were, for
+// RestoreSkills.
+func (s *Store) ReplaceSkill(ctx context.Context, botID int64, from, to string) (was map[int64][]string,
+	err error) {
+	was = map[int64][]string{}
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		named, err := timers(ctx, tx, "WHERE bot_id = ? AND skills <> '[]'", botID)
+		if err != nil {
+			return err
+		}
+		for _, t := range named {
+			var skills []string
+			for _, name := range t.Skills {
+				switch {
+				case name != from:
+					skills = append(skills, name)
+				case to != "":
+					skills = append(skills, to)
+				}
+			}
+			if slices.Equal(skills, t.Skills) {
+				continue
+			}
+			if err := setSkills(ctx, tx, t.ID, skills); err != nil {
+				return err
+			}
+			was[t.ID] = t.Skills
+		}
+		return nil
+	})
+	return was, err
+}
+
+// RestoreSkills puts the skills ReplaceSkill changed back as they were.
+func (s *Store) RestoreSkills(ctx context.Context, was map[int64][]string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for id, skills := range was {
+			if err := setSkills(ctx, tx, id, skills); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func setSkills(ctx context.Context, tx *sql.Tx, id int64, skills []string) error {
+	encoded, err := encodeNames(skills)
+	if err != nil {
+		return fmt.Errorf("encode skills: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE timers SET skills = ?, updated_at = ? WHERE id = ?",
+		encoded, nowMs(), id)
+	if err != nil {
+		return fmt.Errorf("update skills of timer %d: %w", id, err)
+	}
+	return nil
 }
 
 // nullMs is t as unix ms, NULL for the zero time.

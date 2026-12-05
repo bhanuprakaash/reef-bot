@@ -21,20 +21,19 @@ import (
 // that is gone. A first message has no recent chat before it, so that part of the mock-up's prompt
 // can't appear.
 var _expected = map[string]string{
-	"tools: mcp__slack__list_channels missing":      "replaced by the connector's tools",
-	"tools: mcp__slack__read_channel missing":       "replaced by the connector's tools",
-	"tools: mcp__slack__search missing":             "replaced by the connector's tools",
-	"tools: mcp__slack__send_message missing":       "replaced by the connector's tools",
-	"tools: mcp__setup__set_persona unexpected":     "#43: set_persona stays for the bot's life; after setup it is a persona card",
-	"tools: mcp__routines__set_routine unexpected":  "slice 5: routines are set from chat, as a routine card",
-	"tools: mcp__timers__cancel_followup differs":   "slice 5: points to set_routine, not \"you can't change or cancel them\"",
-	"tools: mcp__timers__list_timers differs":       "slice 5: points to set_routine, not \"(read-only)\"",
-	"tools: mcp__timers__schedule_followup differs": "slice 7: no skills until then",
-	"tools: mcp__skills__read_skill missing":        "slice 7",
-	"tools: mcp__jobs__follow_up missing":           "slice 8",
-	"tools: mcp__jobs__jobs missing":                "slice 8",
-	"tools: mcp__jobs__start missing":               "slice 8",
-	"tools: mcp__jobs__stop missing":                "slice 8",
+	"tools: mcp__slack__list_channels missing":     "replaced by the connector's tools",
+	"tools: mcp__slack__read_channel missing":      "replaced by the connector's tools",
+	"tools: mcp__slack__search missing":            "replaced by the connector's tools",
+	"tools: mcp__slack__send_message missing":      "replaced by the connector's tools",
+	"tools: mcp__setup__set_persona unexpected":    "#43: set_persona stays for the bot's life; after setup it is a persona card",
+	"tools: mcp__routines__set_routine unexpected": "slice 5: routines are set from chat, as a routine card",
+	"tools: mcp__timers__cancel_followup differs":  "slice 5: points to set_routine, not \"you can't change or cancel them\"",
+	"tools: mcp__timers__list_timers differs":      "slice 5: points to set_routine, not \"(read-only)\"",
+	"tools: mcp__skills__set_skill unexpected":     "the bot makes skills, as a skill card after an outside read",
+	"tools: mcp__jobs__follow_up missing":          "slice 8",
+	"tools: mcp__jobs__jobs missing":               "slice 8",
+	"tools: mcp__jobs__start missing":              "slice 8",
+	"tools: mcp__jobs__stop missing":               "slice 8",
 }
 
 // TestPrompt checks what the model is sent for a bot of owner Sam. The fixture

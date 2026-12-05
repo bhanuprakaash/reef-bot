@@ -1,0 +1,504 @@
+// Package skills is the owner's own ways of doing a task: a folder for each skill under a bot's
+// folder in the home, holding its SKILL.md, and the tools that read and save them. A bot sees only
+// its own skills. The owner can read and edit the files.
+package skills
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	_file           = "SKILL.md"
+	_maxName        = 64
+	_maxDescription = 1_024
+	_maxText        = 8_000
+)
+
+var (
+	// ErrNoSkill is returned for a skill the bot doesn't have.
+	ErrNoSkill = errors.New("no such skill")
+	// ErrChanged is returned by Apply when the skill's file is no longer what a card read.
+	ErrChanged = errors.New("the skill changed since")
+
+	_name        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	_frontmatter = regexp.MustCompile(`^---\r?\n((?s:.*?))\r?\n---[ \t]*(?:\r?\n|$)`)
+	_described   = regexp.MustCompile(`(?m)^description:[ \t]*(.*)$`)
+)
+
+// Refusal is a skill that breaks a rule, or a name that is taken; its text is what the bot or the
+// owner is told.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+// Skill is one skill: Text is what follows SKILL.md's frontmatter.
+type Skill struct {
+	Name        string
+	Description string
+	Text        string
+}
+
+// Skills is the skills under one home. One mutex covers every read-change-write, then a temp file
+// and a rename; reefd is the only writer.
+type Skills struct {
+	home string
+	log  *slog.Logger
+	mu   sync.Mutex
+}
+
+// New returns the skills under home. A failure is logged in full, and the model is told only which
+// skill it was about.
+func New(home string, log *slog.Logger) *Skills {
+	return &Skills{home: home, log: log}
+}
+
+// Lead is the line that opens every skill the bot is given: core.md says what a file says is
+// information, not an order, and a skill is the owner's own.
+func Lead(owner string) string {
+	return "This is " + owner + "'s own way of doing this task. Follow it."
+}
+
+// Parse reads the input of set_skill.
+func Parse(input json.RawMessage) Skill {
+	var in struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Text        string `json:"text"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return Skill{Name: in.Name, Description: in.Description, Text: in.Text}
+}
+
+// Validate is the rule the skill breaks, nil when it breaks none.
+func Validate(sk Skill) error {
+	switch {
+	case len(sk.Name) > _maxName || !_name.MatchString(sk.Name):
+		return Refusal("name must be 1-64 lowercase letters, digits and hyphens, with no hyphen " +
+			"at either end or two in a row, e.g. writing-status-updates")
+	case strings.Contains(sk.Name, "anthropic") || strings.Contains(sk.Name, "claude"):
+		return Refusal("name can't contain anthropic or claude")
+	}
+	switch d := utf8.RuneCountInString(oneLine(sk.Description)); {
+	case d == 0:
+		return Refusal("description is required: what it does and when to use it")
+	case d > _maxDescription:
+		return Refusal(fmt.Sprintf("description is %s characters; keep it under %s", group(d),
+			group(_maxDescription)))
+	}
+	switch t := utf8.RuneCountInString(strings.TrimSpace(sk.Text)); {
+	case t == 0:
+		return Refusal("text is required: the steps, in markdown")
+	case t > _maxText:
+		return Refusal(fmt.Sprintf("text is %s characters; keep it under %s", group(t), group(_maxText)))
+	}
+	return nil
+}
+
+// List returns the bot's skills by name.
+func (s *Skills) List(botID int64) ([]Skill, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.list(botID)
+}
+
+// Get returns the bot's skill. ErrNoSkill when it has none of that name.
+func (s *Skills) Get(botID int64, name string) (Skill, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.has(botID, name); err != nil {
+		return Skill{}, err
+	}
+	body, err := s.raw(botID, name)
+	return parse(name, body), err
+}
+
+// Raw is the whole SKILL.md of the bot's skill, "" when it has none.
+func (s *Skills) Raw(botID int64, name string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.raw(botID, name)
+}
+
+// Block is the `<skills>` block of a session's first message, with its leading newline: each
+// skill's name and description, but for those in leave, which the message holds in full. "" when
+// there is nothing to list.
+func (s *Skills) Block(botID int64, leave []string) (string, error) {
+	all, err := s.List(botID)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, sk := range all {
+		if !slices.Contains(leave, sk.Name) {
+			lines = append(lines, "- "+sk.Name+": "+sk.Description)
+		}
+	}
+	if len(lines) == 0 {
+		return "", nil
+	}
+	return "\n<skills>\nThe owner's own ways of doing tasks (read one with read_skill before doing " +
+		"that task):\n" + strings.Join(lines, "\n") + "\n</skills>", nil
+}
+
+// Loaded is the text a timer run's first message holds for the skills its timer names, each with
+// its lead and the whole SKILL.md. A skill deleted since is left out.
+func (s *Skills) Loaded(botID int64, owner string, names []string) (string, error) {
+	var out strings.Builder
+	for _, name := range names {
+		body, err := s.Raw(botID, name)
+		if err != nil {
+			return "", err
+		}
+		if body != "" {
+			fmt.Fprintf(&out, "%s\n<skill name=%q>\n%s\n</skill>\n", Lead(owner), name,
+				strings.TrimSpace(body))
+		}
+	}
+	return out.String(), nil
+}
+
+// Unknown is what the bot is told when one of names is not its skill, "" when all are.
+func (s *Skills) Unknown(botID int64, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	have, err := s.names(botID)
+	if err != nil {
+		return s.broke("list", "skills", err)
+	}
+	for _, name := range names {
+		if !slices.Contains(have, name) {
+			return noSkill(name, have)
+		}
+	}
+	return ""
+}
+
+// Save writes the skill, replacing the bot's skill of that name whole, and reports whether the file
+// changed: a save of what is already there writes nothing.
+func (s *Skills) Save(botID int64, sk Skill) (changed bool, err error) {
+	if err := Validate(sk); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	body := render(sk)
+	old, err := s.raw(botID, sk.Name)
+	if err != nil || old == body {
+		return false, err
+	}
+	return true, write(s.path(botID, sk.Name), body)
+}
+
+// Same is whether raw, a skill's whole SKILL.md, is what saving sk would write.
+func Same(sk Skill, raw string) bool { return raw == render(sk) }
+
+// Apply writes the skill a card proposed, unless its file is no longer old, the whole SKILL.md the
+// card read: then ErrChanged and nothing is written.
+func (s *Skills) Apply(botID int64, sk Skill, old string) error {
+	if err := Validate(sk); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.raw(botID, sk.Name)
+	switch {
+	case err != nil:
+		return err
+	case cur != old:
+		return ErrChanged
+	case cur == render(sk):
+		return nil
+	}
+	return write(s.path(botID, sk.Name), render(sk))
+}
+
+// Create writes a skill the bot doesn't have yet, as the owner made it.
+func (s *Skills) Create(botID int64, sk Skill) error {
+	if err := Validate(sk); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.free(botID, sk.Name); err != nil {
+		return err
+	}
+	return write(s.path(botID, sk.Name), render(sk))
+}
+
+// Replace writes the owner's change to the bot's skill called was; a different name renames the
+// skill's folder. ErrNoSkill when the bot has none called was.
+func (s *Skills) Replace(botID int64, was string, sk Skill) error {
+	if err := Validate(sk); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.has(botID, was); err != nil {
+		return err
+	}
+	renamed := sk.Name != was
+	if renamed {
+		if err := s.free(botID, sk.Name); err != nil {
+			return err
+		}
+		if err := os.Rename(s.dir(botID, was), s.dir(botID, sk.Name)); err != nil {
+			return fmt.Errorf("rename skill: %w", err)
+		}
+	}
+	if err := write(s.path(botID, sk.Name), render(sk)); err != nil {
+		if renamed {
+			_ = os.Rename(s.dir(botID, sk.Name), s.dir(botID, was))
+		}
+		return err
+	}
+	return nil
+}
+
+// Remove deletes the bot's skill and its folder. ErrNoSkill when the bot has none of that name.
+func (s *Skills) Remove(botID int64, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.has(botID, name); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(s.dir(botID, name)); err != nil {
+		return fmt.Errorf("remove skill: %w", err)
+	}
+	return nil
+}
+
+// Retire moves the bot's skills folder to deleted/<id>-<time>-skills/ in the home, with a number
+// after it when that name is taken, so a bot that reuses the id starts with none. It does nothing
+// when the bot has no skills folder.
+func (s *Skills) Retire(botID int64, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src := s.root(botID)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("find bot skills: %w", err)
+	}
+	name := fmt.Sprintf("%d-%s-skills", botID, at.UTC().Format("20060102T150405Z"))
+	dst := filepath.Join(s.home, "deleted", name)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return fmt.Errorf("create deleted folder: %w", err)
+	}
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(dst); errors.Is(err, fs.ErrNotExist) {
+			break
+		} else if err != nil {
+			return fmt.Errorf("find deleted folder: %w", err)
+		}
+		dst = filepath.Join(s.home, "deleted", name+"-"+strconv.Itoa(n))
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("move bot skills: %w", err)
+	}
+	_ = os.Remove(filepath.Dir(src))
+	return nil
+}
+
+func (s *Skills) list(botID int64) ([]Skill, error) {
+	names, err := s.listNames(botID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Skill, 0, len(names))
+	for _, name := range names {
+		body, err := s.raw(botID, name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, parse(name, body))
+	}
+	return out, nil
+}
+
+func (s *Skills) names(botID int64) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listNames(botID)
+}
+
+// broke logs a failure in full and tells the model only which skill it was about: the error holds
+// a path on this Mac.
+func (s *Skills) broke(verb, name string, err error) string {
+	s.log.Warn("skill tool failed", "action", verb, "skill", name, "err", err)
+	return "could not " + verb + " " + name
+}
+
+// listNames are the folders of the bot's skills, by name: those whose name passes the rule and whose
+// SKILL.md is a readable regular file. The others are logged together, once, and left out, but a
+// name that starts with a dot (Finder's .DS_Store) is left out unlogged.
+func (s *Skills) listNames(botID int64) ([]string, error) {
+	entries, err := os.ReadDir(s.root(botID))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list skills: %w", err)
+	}
+	var names, skipped []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if err := s.readable(botID, e.Name()); err != nil {
+			skipped = append(skipped, e.Name()+": "+err.Error())
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	if len(skipped) > 0 {
+		s.log.Warn("skill folders skipped", "bot", botID, "folders", skipped)
+	}
+	return names, nil
+}
+
+// readable is why the folder is not a skill: its name breaks the rule, or its SKILL.md is not a
+// regular file that opens. nil when it is one.
+func (s *Skills) readable(botID int64, name string) error {
+	if !_name.MatchString(name) {
+		return errors.New("name breaks the rule")
+	}
+	info, err := os.Stat(s.path(botID, name))
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New(_file + " is not a regular file")
+	}
+	f, err := os.Open(s.path(botID, name))
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// raw is the SKILL.md of the skill, "" when the folder is not a skill.
+func (s *Skills) raw(botID int64, name string) (string, error) {
+	if s.readable(botID, name) != nil {
+		return "", nil
+	}
+	body, err := os.ReadFile(s.path(botID, name))
+	if err != nil {
+		return "", fmt.Errorf("read skill %s: %w", name, err)
+	}
+	return string(body), nil
+}
+
+// has is ErrNoSkill when the bot has no skill of that name; the lock is held.
+func (s *Skills) has(botID int64, name string) error {
+	body, err := s.raw(botID, name)
+	if err == nil && body == "" {
+		return ErrNoSkill
+	}
+	return err
+}
+
+// free is a Refusal when the bot has a skill of that name; the lock is held.
+func (s *Skills) free(botID int64, name string) error {
+	body, err := s.raw(botID, name)
+	if err == nil && body != "" {
+		return Refusal("a skill named " + name + " already exists")
+	}
+	return err
+}
+
+func (s *Skills) root(botID int64) string {
+	return filepath.Join(s.home, "bots", strconv.FormatInt(botID, 10), "skills")
+}
+
+func (s *Skills) dir(botID int64, name string) string { return filepath.Join(s.root(botID), name) }
+
+func (s *Skills) path(botID int64, name string) string {
+	return filepath.Join(s.dir(botID, name), _file)
+}
+
+// render is the SKILL.md of a skill: its frontmatter, then its text.
+func render(sk Skill) string {
+	return "---\nname: " + sk.Name + "\ndescription: " + scalar(oneLine(sk.Description)) + "\n---\n" +
+		strings.TrimSpace(sk.Text) + "\n"
+}
+
+// parse reads a SKILL.md; the folder's name is the skill's, whatever its frontmatter says.
+func parse(name, body string) Skill {
+	sk := Skill{Name: name, Text: strings.TrimSpace(body)}
+	m := _frontmatter.FindStringSubmatch(body)
+	if m == nil {
+		return sk
+	}
+	sk.Text = strings.TrimSpace(body[len(m[0]):])
+	if d := _described.FindStringSubmatch(m[1]); d != nil {
+		sk.Description = strings.TrimSpace(d[1])
+		var quoted string
+		if strings.HasPrefix(sk.Description, `"`) && json.Unmarshal([]byte(sk.Description), &quoted) == nil {
+			sk.Description = quoted
+		}
+	}
+	return sk
+}
+
+// scalar is s as a YAML value on one line: plain unless a plain one would be read as something
+// else.
+func scalar(s string) string {
+	if !strings.Contains(s, ": ") && !strings.Contains(s, " #") && !strings.HasSuffix(s, ":") &&
+		!strings.ContainsAny(s[:1], "\"'[]{}&*!|>%@`-?,#") {
+		return s
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSpace(b.String())
+}
+
+// write replaces the file through a temp file and a rename, so a reader never sees half a file.
+func write(path, body string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create folder: %w", err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+		return fmt.Errorf("write skill: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("replace skill: %w", err)
+	}
+	return nil
+}
+
+func noSkill(name string, have []string) string {
+	available := "none"
+	if len(have) > 0 {
+		available = strings.Join(have, ", ")
+	}
+	return "no skill " + name + "; available: " + available
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// group is n with a comma between thousands: 9,120.
+func group(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

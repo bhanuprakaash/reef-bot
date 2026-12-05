@@ -32,10 +32,12 @@ const (
 
 var _timerID = regexp.MustCompile(`^([fr])(\d+)$`)
 
-// Servers is the tools of every run: the mock-up's `schedule_followup` (without `skills`, which
-// come with slice 7), `list_timers` and `cancel_followup`, and `set_routine`. The two that said
-// routines are the owner's alone now point to set_routine. Their schemas stay literal JSON so their
-// key order reaches the model unchanged.
+// _skillsWords is the description of the `skills` parameter of both tools that take them, as JSON.
+const _skillsWords = `"names from <skills> this run needs; their SKILL.md is put in its first message"`
+
+// Servers is the tools of every run: the mock-up's `schedule_followup`, `list_timers` and
+// `cancel_followup`, and `set_routine`. The two that said routines are the owner's alone now point
+// to set_routine. Their schemas stay literal JSON so their key order reaches the model unchanged.
 func Servers() []protocol.Server {
 	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "schedule_followup",
@@ -48,7 +50,8 @@ func Servers() []protocol.Server {
 			`"description":"short label, e.g. check-ravi-reply"},"at":{"type":"string","description":` +
 			`"when: owner's local time as YYYY-MM-DD HH:MM, or ISO with a zone"},"prompt":` +
 			`{"type":"string","description":"what to check and what to tell the owner, written so ` +
-			`you understand it later without this chat"}},"required":["name","at","prompt"],` +
+			`you understand it later without this chat"},"skills":{"description":` + _skillsWords +
+			`,"type":"array","items":{"type":"string"}}},"required":["name","at","prompt"],` +
 			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name: "list_timers",
@@ -69,19 +72,21 @@ func Servers() []protocol.Server {
 			"whole routine each call. A different ask is a new routine with its own name, even when " +
 			"routines exist. Change an existing routine (<timers> lists them) only when the owner names " +
 			"it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep " +
-			"it without running it, `remove` to delete it, or `rename_to` to rename it. It shows the " +
-			"owner a card and " +
+			"it without running it, `remove` to delete it, or `rename_to` to rename it. Name the " +
+			"skills from <skills> the routine's task uses. It shows the owner a card and " +
 			`returns "not set yet": the routine changes when they click Set it, after your turn. ` +
 			"Don't retry, and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
-			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\" or ` +
-			`\"every Nm\", in the owner's time zone, e.g. weekdays 08:30"},"prompt":{"type":"string",` +
+			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\", ` +
+			`\"fridays HH:MM\" (any one weekday, plural) or \"every Nm\", in the owner's time zone, ` +
+			`e.g. weekdays 08:30"},"prompt":{"type":"string",` +
 			`"description":"what each run does and what it tells the owner, written so you ` +
 			`understand it later without this chat"},"paused":{"type":"boolean","description":` +
 			`"true to keep the routine without running it; leave out to run it"},"remove":` +
 			`{"type":"boolean","description":"true to delete the routine"},"rename_to":` +
-			`{"type":"string","description":"a new name for the routine"}},` +
+			`{"type":"string","description":"a new name for the routine"},"skills":` +
+			`{"description":` + _skillsWords + `,"type":"array","items":{"type":"string"}}},` +
 			`"required":["name","schedule","prompt"],` +
 			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
@@ -92,15 +97,19 @@ type Followup struct {
 	Name   string
 	Prompt string
 	At     time.Time
+	Skills []string
 }
 
 // ParseFollowup reads a call of schedule_followup with its time in the bot's zone. why is what the
-// model is told when it can't be set, "" when it can: the time can't be read or has passed.
-func ParseFollowup(input json.RawMessage, zone string, now time.Time) (f Followup, why string) {
+// model is told when it can't be set, "" when it can: the time can't be read or has passed, or
+// unknown says one of its skills is not the bot's.
+func ParseFollowup(input json.RawMessage, zone string, now time.Time,
+	unknown func(names []string) string) (f Followup, why string) {
 	var in struct {
-		Name   string `json:"name"`
-		At     string `json:"at"`
-		Prompt string `json:"prompt"`
+		Name   string   `json:"name"`
+		At     string   `json:"at"`
+		Prompt string   `json:"prompt"`
+		Skills []string `json:"skills"`
 	}
 	_ = json.Unmarshal(input, &in)
 	loc := location(zone)
@@ -111,16 +120,21 @@ func ParseFollowup(input json.RawMessage, zone string, now time.Time) (f Followu
 	case !at.After(now):
 		return Followup{}, fmt.Sprintf("%s has passed; it's %s", in.At, prompt.Stamp(now, loc))
 	}
-	return Followup{Name: strings.TrimSpace(in.Name), Prompt: strings.TrimSpace(in.Prompt), At: at}, ""
+	if why := unknown(in.Skills); why != "" {
+		return Followup{}, why
+	}
+	return Followup{Name: strings.TrimSpace(in.Name), Prompt: strings.TrimSpace(in.Prompt), At: at,
+		Skills: in.Skills}, ""
 }
 
 // Call answers the model's call of one of the timers server's tools. A non-nil error is a failure
-// to log, and the result then tells the model only that the call failed.
+// to log, and the result then tells the model only that the call failed. unknown says which of
+// the skills a follow-up names are not the bot's, "" when all are.
 func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim, p protocol.CallToolParams,
-	now time.Time) (protocol.CallToolResult, error) {
+	now time.Time, unknown func(names []string) string) (protocol.CallToolResult, error) {
 	switch p.Tool {
 	case "schedule_followup":
-		return schedule(ctx, st, c, p.Input, now)
+		return schedule(ctx, st, c, p.Input, now, unknown)
 	case "list_timers":
 		return list(ctx, st, botID, c.Timezone)
 	case "cancel_followup":
@@ -130,15 +144,15 @@ func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim, p pr
 }
 
 func schedule(ctx context.Context, st *store.Store, c store.Claim, input json.RawMessage,
-	now time.Time) (protocol.CallToolResult, error) {
-	f, why := ParseFollowup(input, c.Timezone, now)
+	now time.Time, unknown func(names []string) string) (protocol.CallToolResult, error) {
+	f, why := ParseFollowup(input, c.Timezone, now, unknown)
 	if why != "" {
 		return fail(why), nil
 	}
 	name := strings.Join(strings.Fields(f.Name), " ")
 	key := sha256.Sum256([]byte(name))
 	t, _, err := st.AddFollowup(ctx, c.RunID, store.NewFollowup{
-		Name: f.Name, Prompt: f.Prompt, At: f.At, Key: hex.EncodeToString(key[:]),
+		Name: f.Name, Prompt: f.Prompt, At: f.At, Key: hex.EncodeToString(key[:]), Skills: f.Skills,
 	})
 	if err != nil {
 		return fail("could not set the follow-up"), err

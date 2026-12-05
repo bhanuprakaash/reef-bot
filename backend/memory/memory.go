@@ -42,6 +42,7 @@ var (
 		{"loops.md", "# Loops: open promises and people waiting\n"},
 		{"done.md", "# Done: closed loops and how they closed\n"},
 	}
+	_archived   = regexp.MustCompile(`(?i)^done/(\d{4}-\d{2})(?:\.md)?$`)
 	_blankLines = regexp.MustCompile(`\n\n+`)
 	_heading    = regexp.MustCompile(`^#\s*`)
 	_digits     = regexp.MustCompile(`^\d+$`)
@@ -78,6 +79,12 @@ func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams,
 	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.call(botID, zone, p, seen)
+}
+
+// call is Call with the lock held.
+func (m *Memory) call(botID int64, zone string, p protocol.CallToolParams,
+	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	if err := m.ensure(botID); err != nil {
 		return m.broke("open", "memory", err), ""
 	}
@@ -108,7 +115,9 @@ func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams,
 // Snapshot is a bot's memory as a run begins: the text of its <known> block, and a hash of every
 // memory file and progress item (progress items are named progress/<id>.md).
 type Snapshot struct {
-	Known  string
+	Known string
+	// Files is Known without its <progress> block.
+	Files  string
 	Hashes map[string]string
 }
 
@@ -124,11 +133,11 @@ func (m *Memory) Snapshot(botID int64) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	known, err := m.known(botID)
+	files, progress, err := m.known(botID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Known: known, Hashes: hashes}, nil
+	return Snapshot{Known: files + progress, Files: files, Hashes: hashes}, nil
 }
 
 // Retire moves the bot's memory folder to deleted/<id>-<time>/ in the home, with a number after it
@@ -396,15 +405,15 @@ func (m *Memory) drop(botID int64, in json.RawMessage, c *change) protocol.CallT
 }
 
 // known is the inside of a run's <known> block: me.md in full, then one line for each other memory
-// file and for each progress item, as the mock-up writes it. The lock is held.
-func (m *Memory) known(botID int64) (string, error) {
+// file, as the mock-up writes it; and apart, the block for each progress item. The lock is held.
+func (m *Memory) known(botID int64) (memory, progress string, err error) {
 	names, err := m.fileNames(botID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	me, err := readFile(filepath.Join(m.shared(), "me.md"))
 	if err != nil {
-		return "", fmt.Errorf("read me.md: %w", err)
+		return "", "", fmt.Errorf("read me.md: %w", err)
 	}
 	var files []string
 	for _, name := range names {
@@ -414,31 +423,31 @@ func (m *Memory) known(botID int64) (string, error) {
 		path, _, _ := m.file(botID, name)
 		about, err := firstLine(path)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		files = append(files, "- "+name+": "+about)
 	}
-	known := "<file name=\"me.md\">\n" + strings.TrimSpace(me) + "\n</file>"
+	memory = "<file name=\"me.md\">\n" + strings.TrimSpace(me) + "\n</file>"
 	if len(files) > 0 {
-		known += "\nMemory files (read with read_memory):\n" + strings.Join(files, "\n")
+		memory += "\nMemory files (read with read_memory):\n" + strings.Join(files, "\n")
 	}
 	ids, err := m.progressIDs(botID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(ids) == 0 {
-		return known, nil
+		return memory, "", nil
 	}
 	var items []string
 	for _, id := range ids {
 		path, _ := m.item(botID, id)
 		about, err := firstLine(path)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		items = append(items, "- "+id+": "+about)
 	}
-	return known + "\n<progress>\nUnfinished work, one item each (read one with read_progress " +
+	return memory, "\n<progress>\nUnfinished work, one item each (read one with read_progress " +
 		"before acting on it):\n" + strings.Join(items, "\n") + "\n</progress>", nil
 }
 
@@ -492,6 +501,9 @@ func (m *Memory) ensure(botID int64) error {
 // whatever their case. ok is false for
 // anything but a plain file name, so nothing outside the memory folders is reached.
 func (m *Memory) file(botID int64, name string) (path, base string, ok bool) {
+	if a := _archived.FindStringSubmatch(name); a != nil {
+		return filepath.Join(m.own(botID), "done", a[1]+".md"), "done/" + a[1] + ".md", true
+	}
 	base, ok = leaf(name)
 	if !ok {
 		return "", "", false
@@ -515,6 +527,15 @@ func (m *Memory) fileNames(botID int64) ([]string, error) {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") && isShared == inShared {
 				names = append(names, e.Name())
 			}
+		}
+	}
+	archives, err := os.ReadDir(filepath.Join(m.own(botID), "done"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("list done archive: %w", err)
+	}
+	for _, e := range archives {
+		if !e.IsDir() && _archive.MatchString(e.Name()) {
+			names = append(names, "done/"+e.Name())
 		}
 	}
 	slices.Sort(names)

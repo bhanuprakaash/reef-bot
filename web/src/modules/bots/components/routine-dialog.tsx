@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import type { Bot, Timer, UpdateRoutine } from "@/api.gen";
+import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
 import { Field } from "@/components/field";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
@@ -11,8 +11,10 @@ import { nextSlot, when } from "@/utils/time";
 const repeats = [
   { value: "daily", label: "Daily" },
   { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
   { value: "every", label: "Every" },
 ];
+const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const minutes = [0, 15, 30, 45];
 const presets: [number, number][] = [
   [7, 0],
@@ -31,20 +33,32 @@ const chip = (on: boolean) =>
 const pill = (on: boolean) =>
   `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-bot-sky text-bot-sky" : "border-outline text-muted"}`;
 
-type Draft = { name: string; repeat: string; hour: number; minute: number; every: number };
+type Draft = {
+  name: string;
+  repeat: string;
+  day: number;
+  hour: number;
+  minute: number;
+  every: number;
+};
 
-// draftOf splits a routine's schedule ("daily HH:MM", "weekdays HH:MM" or "every Nm") into the
-// picker's parts; a new routine starts as Weekdays 9:00.
+// draftOf splits a routine's schedule ("daily HH:MM", "weekdays HH:MM", "fridays HH:MM" or
+// "every Nm") into the picker's parts; a new routine starts as Weekdays 9:00.
 function draftOf(timer?: Timer): Draft {
-  const [repeat, arg = ""] = (timer?.schedule ?? "weekdays 09:00").split(" ");
+  const [word, arg = ""] = (timer?.schedule ?? "weekdays 09:00").split(" ");
   const [hour, minute] = arg.split(":").map(Number);
-  return repeat === "every"
-    ? { name: timer?.name ?? "", repeat, hour: 9, minute: 0, every: Number.parseInt(arg, 10) }
-    : { name: timer?.name ?? "", repeat, hour, minute, every: 60 };
+  const name = timer?.name ?? "";
+  const day = days.findIndex((d) => `${d.toLowerCase()}s` === word);
+  if (day >= 0) return { name, repeat: "weekly", day, hour, minute, every: 60 };
+  return word === "every"
+    ? { name, repeat: word, day: 4, hour: 9, minute: 0, every: Number.parseInt(arg, 10) }
+    : { name, repeat: word, day: 4, hour, minute, every: 60 };
 }
 
 const scheduleOf = (d: Draft) =>
-  d.repeat === "every" ? `every ${d.every}m` : `${d.repeat} ${pad(d.hour)}:${pad(d.minute)}`;
+  d.repeat === "every"
+    ? `every ${d.every}m`
+    : `${d.repeat === "weekly" ? `${days[d.day].toLowerCase()}s` : d.repeat} ${pad(d.hour)}:${pad(d.minute)}`;
 
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
@@ -112,27 +126,32 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
 export function RoutineDialog({
   bot,
   timer,
+  skills: available,
   onClose,
 }: {
   bot: Bot;
   timer?: Timer;
+  skills: Skill[];
   onClose: () => void;
 }) {
   const [base] = useState(timer);
   const [draft, setDraft] = useState(() => draftOf(timer));
   const [prompt, setPrompt] = useState(timer?.prompt ?? "");
   const [paused, setPaused] = useState(timer?.paused ?? false);
+  const [skills, setSkills] = useState(timer?.skills ?? []);
   const [confirming, setConfirming] = useState(false);
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const schedule = scheduleOf(draft);
   const save = useMutation({
     mutationFn: () => {
-      if (!base) return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused });
+      if (!base)
+        return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused, skills });
       const req: UpdateRoutine = {};
       if (draft.name !== base.name) req.name = draft.name;
       if (schedule !== base.schedule) req.schedule = schedule;
       if (prompt !== base.prompt) req.prompt = prompt;
       if (paused !== base.paused) req.paused = paused;
+      if (skills.join() !== base.skills.join()) req.skills = skills;
       return updateRoutine(bot.id, base.id, req);
     },
     onSuccess: onClose,
@@ -146,12 +165,18 @@ export function RoutineDialog({
   const runs =
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
-      : `Runs ${draft.repeat === "daily" ? "every day" : "Mon to Fri"} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+  const allowed =
+    draft.repeat === "weekdays"
+      ? [1, 2, 3, 4, 5]
+      : draft.repeat === "weekly"
+        ? [(draft.day + 1) % 7]
+        : undefined;
   const next = paused
     ? ""
     : draft.repeat === "every"
       ? ` · next in ${interval(draft.every)}`
-      : ` · next ${when(nextSlot(draft.hour, draft.minute, draft.repeat === "weekdays", bot.timezone), bot.timezone)}`;
+      : ` · next ${when(nextSlot(draft.hour, draft.minute, allowed, bot.timezone), bot.timezone)}`;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -192,7 +217,7 @@ export function RoutineDialog({
               value={draft.repeat}
               choices={repeats}
               onChange={(repeat) => set({ repeat })}
-              className="grid grid-cols-3 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
+              className="grid grid-cols-4 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
               choiceClass={(on) =>
                 `h-8 rounded-[9px] text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
               }
@@ -218,7 +243,31 @@ export function RoutineDialog({
                 ))}
               </div>
             ) : (
-              <TimePicker draft={draft} set={set} />
+              <>
+                {draft.repeat === "weekly" && (
+                  <div
+                    role="radiogroup"
+                    aria-label="Day"
+                    className="grid grid-cols-7 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
+                  >
+                    {days.map((d, i) => (
+                      // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
+                      <button
+                        key={d}
+                        type="button"
+                        role="radio"
+                        aria-checked={draft.day === i}
+                        aria-label={d}
+                        className={chip(draft.day === i)}
+                        onClick={() => set({ day: i })}
+                      >
+                        {d.slice(0, 3)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <TimePicker draft={draft} set={set} />
+              </>
             )}
             <span className="pl-1 text-xs text-muted">
               {runs}
@@ -237,6 +286,29 @@ export function RoutineDialog({
               />
             )}
           </Field>
+          {available.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="pl-1 text-xs text-label">Follows skills</span>
+              <div className="flex flex-wrap gap-1.5">
+                {available.map((s) => {
+                  const on = skills.includes(s.name);
+                  return (
+                    <button
+                      key={s.name}
+                      type="button"
+                      aria-pressed={on}
+                      className={`h-7.5 rounded-full border px-3 text-[13px] ${on ? "border-claude/50 bg-claude-bg text-claude" : "border-outline text-muted"}`}
+                      onClick={() =>
+                        setSkills(on ? skills.filter((n) => n !== s.name) : [...skills, s.name])
+                      }
+                    >
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {timer && (
             <div className="flex h-12 items-center gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 text-sm">
               <span className="flex-1 text-muted">Paused</span>

@@ -25,6 +25,15 @@
 //	                               follow-up -> 204; 404
 //	POST /api/bots/{bot}/timers/{timer}/run  Run now: one run of the routine at once, its next slot
 //	                               unchanged -> 202; 404
+//	GET  /api/bots/{bot}/memory?file=<name>  MemoryText of one of the bot's own files the snapshot
+//	                               lists (loops.md, done.md, progress/<id>.md, done/YYYY-MM.md); 400
+//	                               for any other name; 404
+//	POST /api/bots/{bot}/skills    SkillRequest -> 201 Skill; 400 Error whose text is the rule it
+//	                               breaks (name, description or text), or the name is the bot's
+//	PUT  /api/bots/{bot}/skills/{name}  SkillRequest -> 200 Skill; a different name renames the
+//	                               skill and the timers naming it; 400 as above; 404
+//	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
+//	                               404
 //	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 //	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
 //	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
@@ -165,28 +174,33 @@ type Timer struct {
 	ID   int64  `json:"id"`
 	Kind string `json:"kind"`
 	Name string `json:"name"`
-	// Schedule is a routine's "daily HH:MM", "weekdays HH:MM" or "every Nm", in the bot's time
-	// zone; "" for a follow-up.
+	// Schedule is a routine's "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (or another
+	// weekday) or "every Nm", in the bot's time zone; "" for a follow-up.
 	Schedule string `json:"schedule"`
 	Prompt   string `json:"prompt"`
 	Paused   bool   `json:"paused"`
 	Next     *int64 `json:"next"` // unix ms of its next run; null when paused
+	// Skills are the names of the bot's skills its run gets in its first message.
+	Skills []string `json:"skills"`
 }
 
-// NewRoutine makes a routine in Work. Schedule is as Timer's.
+// NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the
+// bot's skills.
 type NewRoutine struct {
-	Name     string `json:"name"`
-	Schedule string `json:"schedule"`
-	Prompt   string `json:"prompt"`
-	Paused   bool   `json:"paused"`
+	Name     string   `json:"name"`
+	Schedule string   `json:"schedule"`
+	Prompt   string   `json:"prompt"`
+	Paused   bool     `json:"paused"`
+	Skills   []string `json:"skills"`
 }
 
 // UpdateRoutine changes the fields that are set, at once, with no card.
 type UpdateRoutine struct {
-	Name     *string `json:"name,omitempty"`
-	Schedule *string `json:"schedule,omitempty"`
-	Prompt   *string `json:"prompt,omitempty"`
-	Paused   *bool   `json:"paused,omitempty"`
+	Name     *string   `json:"name,omitempty"`
+	Schedule *string   `json:"schedule,omitempty"`
+	Prompt   *string   `json:"prompt,omitempty"`
+	Paused   *bool     `json:"paused,omitempty"`
+	Skills   *[]string `json:"skills,omitempty"`
 }
 
 // Notice is one memory, progress or persona save: a quiet line after the owner message its run answered, in
@@ -198,15 +212,49 @@ type Notice struct {
 	At    int64  `json:"at"`    // unix ms
 }
 
+// Skill is one of the bot's skills: the owner's own way of doing a task, which the bot reads before
+// doing it. Text is what follows SKILL.md's frontmatter; UsedBy are the names of the routines and
+// follow-ups that name it.
+type Skill struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Text        string   `json:"text"`
+	UsedBy      []string `json:"usedBy"`
+}
+
+// SkillRequest is the owner's own save of a skill, at once, with no card.
+type SkillRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Text        string `json:"text"`
+}
+
+// MemoryFile is one of the bot's own memory files for the Memory tab: its first line without the
+// heading mark, and how many lines it has.
+type MemoryFile struct {
+	Name  string `json:"name"` // "loops.md", "done.md", "progress/p1.md", "done/2026-10.md"
+	About string `json:"about"`
+	Lines int    `json:"lines"`
+}
+
+// MemoryText is the whole text of one of the bot's memory files.
+type MemoryText struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
-// after them, the run in progress, and the bot's routines and follow-ups for Work.
+// after them, the run in progress, the bot's routines and follow-ups for Work, and its skills and
+// own memory files for the Memory tab.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
 	Cards    []Card    `json:"cards"`
 	Running  *Running  `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
-	Timers []Timer `json:"timers"`
+	Timers []Timer      `json:"timers"`
+	Skills []Skill      `json:"skills"`
+	Files  []MemoryFile `json:"files"`
 }
 
 // Card kinds.
@@ -218,6 +266,8 @@ const (
 	CardRoutine = "routine"
 	// CardFollowup is a follow-up the bot set after an outside read: Set or Discard.
 	CardFollowup = "followup"
+	// CardSkill is a skill the bot saved after an outside read: Save it, Edit first or Discard.
+	CardSkill = "skill"
 )
 
 // Card states. A card is pending until the owner answers it; answered while its action runs; then
@@ -255,6 +305,17 @@ type Card struct {
 	Routine *RoutineChange `json:"routine,omitempty"`
 	// Followup is a follow-up card's name and time; Text is its instruction.
 	Followup *FollowupChange `json:"followup,omitempty"`
+	// Skill is a skill card's change; Text is the skill's text, which Edit first edits.
+	Skill *SkillChange `json:"skill,omitempty"`
+}
+
+// SkillChange is what a skill card saves: the whole skill as the bot proposed it, and Old, the
+// whole SKILL.md as it was then, "" for a new skill.
+type SkillChange struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Text        string `json:"text"`
+	Old         string `json:"old"`
 }
 
 // RoutineChange is what a routine card sets: the whole routine as the bot proposed it, and the
@@ -265,22 +326,25 @@ type RoutineChange struct {
 	Paused   bool     `json:"paused"`
 	Remove   bool     `json:"remove"`
 	RenameTo string   `json:"renameTo,omitempty"`
+	Skills   []string `json:"skills"`
 	Old      *Routine `json:"old"`
 	Next     *int64   `json:"next"` // unix ms of its first run if it were set now; null when paused or removed
 }
 
 // Routine is a routine's settings, as a routine card shows what it changes.
 type Routine struct {
-	Name     string `json:"name"`
-	Schedule string `json:"schedule"`
-	Prompt   string `json:"prompt"`
-	Paused   bool   `json:"paused"`
+	Name     string   `json:"name"`
+	Schedule string   `json:"schedule"`
+	Prompt   string   `json:"prompt"`
+	Paused   bool     `json:"paused"`
+	Skills   []string `json:"skills"`
 }
 
 // FollowupChange is the follow-up a follow-up card sets.
 type FollowupChange struct {
-	Name string `json:"name"`
-	At   int64  `json:"at"` // unix ms when it runs
+	Name   string   `json:"name"`
+	At     int64    `json:"at"` // unix ms when it runs
+	Skills []string `json:"skills"`
 }
 
 // AnswerCard is the owner's click. Accept sends, applies or sets the card (Text, when set, is the

@@ -284,6 +284,50 @@ test("timers.29 Delete asks in place and removes the routine", async ({ page }) 
   await expect(drawer(page).getByRole("switch")).toHaveCount(0);
 });
 
+test("timers.38 a routine set to Weekly on Friday at 16:00 saves as fridays 16:00 and reopens as set", async ({
+  page,
+}) => {
+  await open(page);
+  const reef = await botId(page, "Reef");
+  await makeRoutine(page, reef);
+  await openWork(page);
+  await row(page, /Morning brief/).click();
+
+  await editor(page).getByRole("radio", { name: "Weekly" }).click();
+  await expect(editor(page).getByRole("radio", { name: "Friday" })).toBeChecked();
+  for (let i = 0; i < 8; i++)
+    await editor(page).getByRole("button", { name: "Hour later" }).click();
+  await editor(page).getByRole("radio", { name: ":00" }).click();
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("16:00");
+  await expect(
+    editor(page).getByText(
+      /^Runs every Friday at 16:00 · next (today|Fri|Sat|Sun|Mon|Tue|Wed|Thu) 16:00$/,
+    ),
+  ).toBeVisible();
+  await editor(page).getByRole("button", { name: "Save" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, /Morning brief/)).toContainText("Fridays 16:00");
+  await expect(row(page, /Morning brief/)).toContainText(/next (today|Fri) 16:00$/);
+
+  const saved = await page.evaluate(
+    (id) =>
+      new Promise<{ schedule: string }[]>((resolve) => {
+        const events = new EventSource(`/api/bots/${id}/stream`);
+        events.addEventListener("snapshot", (e) => {
+          events.close();
+          resolve(JSON.parse(e.data).timers);
+        });
+      }),
+    reef,
+  );
+  expect(saved.map((t) => t.schedule)).toEqual(["fridays 16:00"]);
+
+  await row(page, /Morning brief/).click();
+  await expect(editor(page).getByRole("radio", { name: "Weekly" })).toBeChecked();
+  await expect(editor(page).getByRole("radio", { name: "Friday" })).toBeChecked();
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("16:00");
+});
+
 test("timers.30 Work lists a follow-up with when it runs, and Cancel removes it with no card", async ({
   page,
 }) => {

@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { type Bot, type Timer, TimerFollowup, TimerRoutine } from "@/api.gen";
+import { type Bot, type Skill, type Timer, TimerFollowup, TimerRoutine } from "@/api.gen";
 import { outlineButton, RowText, rowClass } from "@/components/settings-ui";
 import { Switch } from "@/components/switch";
 import { deleteTimer, updateRoutine } from "@/lib/api-client";
@@ -115,11 +115,13 @@ function Lists({
 export function WorkTab({
   bot,
   timers,
+  skills,
   routine,
   onRoutine,
 }: {
   bot: Bot;
   timers: Timer[];
+  skills: Skill[];
   routine?: number | "new";
   onRoutine: (routine?: number | "new") => void;
 }) {
@@ -135,7 +137,13 @@ export function WorkTab({
         onOpen={onRoutine}
       />
       {(routine === "new" || open) && (
-        <RoutineDialog key={open?.id ?? "new"} bot={bot} timer={open} onClose={back} />
+        <RoutineDialog
+          key={open?.id ?? "new"}
+          bot={bot}
+          timer={open}
+          skills={skills}
+          onClose={back}
+        />
       )}
     </>
   );

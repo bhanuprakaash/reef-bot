@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -835,6 +836,7 @@ func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said 
 }
 
 // addBrief stores the run's outbox row; the timer, the slot and the fire time come from its event.
+// A system timer's run leaves none, however it ended.
 func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said Said, m Meta) error {
 	var payload string
 	err := tx.QueryRowContext(ctx,
@@ -845,6 +847,9 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 	}
 	if err != nil {
 		return fmt.Errorf("read timer event: %w", err)
+	}
+	if fire.Kind == TimerSystem {
+		return nil
 	}
 	brief, err := json.Marshal(fire.Brief(said))
 	if err != nil {
@@ -1023,16 +1028,18 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			return fmt.Errorf("list messages: %w", err)
 		}
 		_ = rows.Close()
+		// With no message only the cards still waiting show: a tidy's me.md card can be a bot's first.
+		since := int64(math.MaxInt64)
 		if len(c.Messages) > 0 {
+			since = c.Messages[0].At.UnixMilli()
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
 				return err
 			}
-			c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
-				AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`,
-				botID, c.Messages[0].At.UnixMilli())
-			if err != nil {
-				return err
-			}
+		}
+		c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
+			AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`, botID, since)
+		if err != nil {
+			return err
 		}
 		err = tx.QueryRowContext(ctx,
 			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL AND kind = 'chat'", botID).Scan(&c.OpenRun)

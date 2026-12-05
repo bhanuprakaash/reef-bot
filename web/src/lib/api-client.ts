@@ -5,9 +5,12 @@ import type {
   Card,
   Connection,
   CreateBot,
+  MemoryText,
   NewRoutine,
   Owner,
   SendRequest,
+  Skill,
+  SkillRequest,
   StopRequest,
   Timer,
   UpdateBot,
@@ -86,6 +89,24 @@ export async function deleteTimer(botId: number, timerId: number): Promise<void>
 
 export async function runRoutine(botId: number, timerId: number): Promise<void> {
   await request("POST", `/api/bots/${botId}/timers/${timerId}/run`);
+}
+
+export async function getMemoryFile(botId: number, name: string): Promise<MemoryText> {
+  return (
+    await request("GET", `/api/bots/${botId}/memory?file=${encodeURIComponent(name)}`)
+  ).json();
+}
+
+export async function createSkill(botId: number, req: SkillRequest): Promise<Skill> {
+  return (await request("POST", `/api/bots/${botId}/skills`, req)).json();
+}
+
+export async function updateSkill(botId: number, name: string, req: SkillRequest): Promise<Skill> {
+  return (await request("PUT", `/api/bots/${botId}/skills/${name}`, req)).json();
+}
+
+export async function deleteSkill(botId: number, name: string): Promise<void> {
+  await request("DELETE", `/api/bots/${botId}/skills/${name}`);
 }
 
 export const streamUrl = (botId: number): string => `/api/bots/${botId}/stream`;

@@ -1,0 +1,574 @@
+package e2e
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+)
+
+const (
+	_meHead     = "# Me: who the owner is and how they like things\n"
+	_peopleHead = "# People: who's who and how to reach them\n"
+	_loopsHead  = "# Loops: open promises and people waiting\n"
+	_doneHead   = "# Done: closed loops and how they closed\n"
+)
+
+// tidyBot is the seeded bot with the owner Sam, on a home a test can stop and start again: reefd not
+// running is the Mac asleep, and a tidy that comes due meanwhile runs when reefd wakes.
+type tidyBot struct {
+	t      *testing.T
+	home   string
+	fake   *fakeapi.Server
+	env    []string
+	r      *reefd
+	nights int       // tidies woken so far
+	base   time.Time // each night's slot is a minute before the last one's, so no two share a fire key
+}
+
+func newTidyBot(t *testing.T, env ...string) *tidyBot {
+	t.Helper()
+	fake := fakeapi.New(t)
+	b := &tidyBot{t: t, home: t.TempDir(), fake: fake, env: env, base: thisMinute()}
+	b.r = start(t, b.home, fake, env...)
+	if res := request(t, b.r.client, http.MethodPut, b.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("set owner: %d", res.StatusCode)
+	}
+	return b
+}
+
+// sleep stops reefd.
+func (b *tidyBot) sleep(t *testing.T) {
+	t.Helper()
+	b.r.quit(t)
+}
+
+// rouse starts reefd with the bot's tidy due, its slot a minute earlier each night.
+func (b *tidyBot) rouse(t *testing.T) {
+	t.Helper()
+	b.nights++
+	timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
+	setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
+	b.r = start(b.t, b.home, b.fake, b.env...)
+}
+
+// finished waits until the tidy has ended.
+func (b *tidyBot) finished(t *testing.T) {
+	t.Helper()
+	timerRunsEnded(t, b.home, b.nights)
+}
+
+// wake is a night: reefd starts with the tidy due and the tidy runs to its end.
+func (b *tidyBot) wake(t *testing.T) {
+	t.Helper()
+	b.rouse(t)
+	b.finished(t)
+}
+
+// night is reefd stopped, then woken with the tidy due.
+func (b *tidyBot) night(t *testing.T) {
+	t.Helper()
+	b.sleep(t)
+	b.wake(t)
+}
+
+func (b *tidyBot) shared(name string) string { return filepath.Join(b.home, "memory", name) }
+
+func (b *tidyBot) own(name string) string {
+	return filepath.Join(b.home, "bots", strconv.FormatInt(b.r.bot, 10), "memory", name)
+}
+
+// tidied is the last tidy having left these files as they are now: the memory folders' .tidy.json,
+// a SHA-256 for each file.
+func (b *tidyBot) tidied(t *testing.T, names ...string) {
+	t.Helper()
+	marks := map[string]map[string]string{}
+	for _, name := range names {
+		path := b.own(name)
+		if name == "me.md" || name == "people.md" {
+			path = b.shared(name)
+		}
+		dir := filepath.Dir(path)
+		if marks[dir] == nil {
+			marks[dir] = map[string]string{}
+		}
+		marks[dir][name] = fmt.Sprintf("%x", sha256.Sum256([]byte(readFile(t, path))))
+	}
+	for dir, saved := range marks {
+		body, _ := json.Marshal(saved)
+		writeFile(t, filepath.Join(dir, ".tidy.json"), string(body))
+	}
+}
+
+// nothingInChat wants the chat to show nothing of the tidy: no message, notice or unread mark, and no
+// outbox row.
+func (b *tidyBot) nothingInChat(t *testing.T, snap api.Snapshot) {
+	t.Helper()
+	if len(snap.Messages) != 0 || len(snap.Notices) != 0 {
+		t.Errorf("the chat has messages %+v and notices %+v, want none", snap.Messages, snap.Notices)
+	}
+	if n := number(t, b.home, "SELECT count(*) FROM outbox"); n != 0 {
+		t.Errorf("%d outbox rows, want none", n)
+	}
+	if bots := b.r.bots(t); bots[0].LastBrief != 0 || bots[0].Preview != "" {
+		t.Errorf("the bot list shows %+v, want no unread mark and no preview", bots[0])
+	}
+}
+
+// nextThree is the first 03:00 in zone after at, in unix ms.
+func nextThree(zone string, at time.Time) int64 {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		panic(err)
+	}
+	y, m, d := at.In(loc).Date()
+	slot := time.Date(y, m, d, 3, 0, 0, 0, loc)
+	if !slot.After(at) {
+		slot = time.Date(y, m, d+1, 3, 0, 0, 0, loc)
+	}
+	return slot.UnixMilli()
+}
+
+// tidySlot is the next slot of the bot's system timer in unix ms, and its schedule.
+func tidySlot(t *testing.T, home string, bot int64) (int64, string) {
+	t.Helper()
+	var next int64
+	var schedule string
+	err := openDB(t, home).QueryRow("SELECT next_run_at, schedule FROM timers WHERE kind = 'system' AND bot_id = ?",
+		bot).Scan(&next, &schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return next, schedule
+}
+
+func TestTidyTimer(t *testing.T) {
+	t.Parallel()
+	b := newTidyBot(t)
+	before := time.Now()
+
+	t.Run("memory.15 no list shows it and no tool or request changes or cancels it", func(t *testing.T) {
+		id := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
+		slot, _ := tidySlot(t, b.home, b.r.bot)
+		feed := b.r.watch(t)
+		c := &talk{r: b.r, fake: b.fake, feed: feed}
+		feed.until(t, "the first snapshot", first)
+
+		got := c.say(t,
+			call{"mcp__timers__list_timers", `{}`},
+			call{"mcp__timers__cancel_followup", fmt.Sprintf(`{"id":"f%d"}`, id)},
+			call{"mcp__routines__set_routine", fmt.Sprintf(`{"name":"r%d","schedule":"daily 04:00","prompt":"x","remove":true}`, id)},
+			call{"mcp__routines__set_routine", `{"name":"tidy-memory","schedule":"daily 04:00","prompt":"x","rename_to":"nap"}`},
+		)
+
+		want := []string{
+			"no routines or follow-ups",
+			fmt.Sprintf("no timer f%d", id),
+			fmt.Sprintf(`no routine named "r%d"; <timers> lists them`, id),
+			`no routine named "tidy-memory"; <timers> lists them`,
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("tool results %q, want %q", got, want)
+		}
+		if p := b.fake.Prompts()[0]; strings.Contains(p, "<timers>") {
+			t.Errorf("the first message lists timers:\n%s", p)
+		}
+		if snap := feed.until(t, "the snapshot", first); len(snap.Timers) != 0 || len(snap.Skills) != 0 {
+			t.Errorf("the snapshot has timers %+v and skills %+v, want none", snap.Timers, snap.Skills)
+		}
+		for _, req := range []struct{ method, path, body string }{
+			{http.MethodPatch, fmt.Sprintf("/%d", id), `{"paused":true}`},
+			{http.MethodDelete, fmt.Sprintf("/%d", id), ""},
+			{http.MethodPost, fmt.Sprintf("/%d/run", id), ""},
+		} {
+			if res := b.r.timerCall(t, req.method, req.path, req.body); res.StatusCode != http.StatusNotFound {
+				t.Errorf("%s %s: %d, want 404", req.method, req.path, res.StatusCode)
+			}
+		}
+		if next, _ := tidySlot(t, b.home, b.r.bot); next != slot {
+			t.Errorf("the system timer moved to %d from %d", next, slot)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM events WHERE source = 'timer'"); n != 0 {
+			t.Errorf("%d timer events, want none", n)
+		}
+	})
+
+	t.Run("memory.15 each bot has a system tidy timer at 03:00 in its zone, new bots at create and bots from before when reefd starts, and a zone change moves it", func(t *testing.T) {
+		next, schedule := tidySlot(t, b.home, b.r.bot)
+		if after := time.Now(); schedule != "daily 03:00" ||
+			!slices.Contains([]int64{nextThree("Asia/Tokyo", before), nextThree("Asia/Tokyo", after)}, next) {
+			t.Errorf("the bot's system timer is %q next at %d, want daily 03:00 in Asia/Tokyo, at %d", schedule, next, nextThree("Asia/Tokyo", after))
+		}
+
+		second := b.r.create(t, "Second")
+		if next, schedule := tidySlot(t, b.home, second); schedule != "daily 03:00" || next != nextThree("Asia/Tokyo", time.Now()) {
+			t.Errorf("a new bot's system timer is %q next at %d, want daily 03:00", schedule, next)
+		}
+
+		if res := b.r.patch(t, b.r.bot, `{"timezone":"America/New_York"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		if next, _ := tidySlot(t, b.home, b.r.bot); next != nextThree("America/New_York", time.Now()) {
+			t.Errorf("after the zone changed the system timer is next at %d, want %d", next, nextThree("America/New_York", time.Now()))
+		}
+
+		b.sleep(t)
+		if _, err := openDB(t, b.home).Exec("DELETE FROM timers WHERE kind = 'system'"); err != nil {
+			t.Fatal(err)
+		}
+		b.r = start(t, b.home, b.fake)
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND schedule = 'daily 03:00'"); n != 2 {
+			t.Errorf("%d system timers after reefd started on bots without one, want 2", n)
+		}
+	})
+
+	t.Run("memory.15 reefd starts when a bot's tidy timer can't be made", func(t *testing.T) {
+		b.sleep(t)
+		if _, err := openDB(t, b.home).Exec("DELETE FROM timers WHERE kind = 'system'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", b.r.bot); err != nil {
+			t.Fatal(err)
+		}
+		b.r = start(t, b.home, b.fake)
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot); n != 0 {
+			t.Errorf("%d system timers for the bot whose zone is none, want 0", n)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system'"); n != 1 {
+			t.Errorf("%d system timers in all, want the other bot's one", n)
+		}
+	})
+}
+
+func TestTidyCodePass(t *testing.T) {
+	t.Parallel()
+	b := newTidyBot(t)
+	b.sleep(t)
+	day := func(n int) string { return time.Now().In(tokyo()).AddDate(0, 0, -n).Format(time.DateOnly) }
+	me := _meHead + "- Sam wants times in IST.\n- Sam wants times in IST.\n- Sam reviews PRs in the morning.\n"
+	writeFile(t, b.shared("me.md"), me)
+	writeFile(t, b.shared("people.md"), _peopleHead+"- 2026-11-01: Ravi Kumar: payments.\n"+
+		"- 2026-11-01: Ravi Kumar: payments.\n- Priya Shah: infra lead.\n")
+	writeFile(t, b.own("loops.md"), _loopsHead+
+		"- "+day(15)+": Marta is waiting on Sam's sign-off.\n"+
+		"- "+day(14)+": Ines is waiting on the forecast.\n"+
+		"- "+day(14)+": Ines is waiting on the forecast.\n")
+	writeFile(t, b.own("done.md"), _doneHead+
+		"- "+day(40)+": Closed the schema review with Bruno.\n"+
+		"- "+day(31)+": Chen got the on-call swap.\n"+
+		"a line with no date\n"+
+		"- "+day(29)+": Elif got the dashboard access.\n")
+	b.tidied(t, "me.md", "people.md", "loops.md", "done.md")
+	oldFolder := filepath.Join(b.home, "deleted", "2-20250101T000000Z")
+	newFolder := filepath.Join(b.home, "deleted", "2-"+time.Now().UTC().AddDate(0, 0, -5).Format("20060102T150405Z"))
+	writeFile(t, filepath.Join(oldFolder, "loops.md"), "old\n")
+	writeFile(t, filepath.Join(newFolder, "loops.md"), "new\n")
+	b.wake(t)
+	feed := b.r.watch(t)
+	snap := feed.until(t, "the first snapshot", first)
+
+	archive := func(month string, lines ...string) string {
+		return "# Done in " + month + ": closed loops archived from done.md\n" + strings.Join(lines, "\n") + "\n"
+	}
+	old40, old31 := "- "+day(40)+": Closed the schema review with Bruno.", "- "+day(31)+": Chen got the on-call swap."
+	archives := map[string]string{}
+	var months []string
+	for _, line := range []string{old40, old31} {
+		month := line[2:9]
+		if _, ok := archives[month]; !ok {
+			months = append(months, month)
+			archives[month] = ""
+		}
+		archives[month] += line + "\n"
+	}
+	wantArchives := func() {
+		t.Helper()
+		for _, month := range months {
+			equal(t, "done/"+month+".md", readFile(t, b.own("done/"+month+".md")),
+				archive(month, strings.Split(strings.TrimSuffix(archives[month], "\n"), "\n")...))
+		}
+	}
+
+	t.Run("memory.19 with no tidied file changed since the last tidy there is no model call", func(t *testing.T) {
+		if n := len(b.fake.Requests()); n != 0 {
+			t.Errorf("%d model calls, want none", n)
+		}
+	})
+
+	t.Run("memory.16 a code pass with no model call drops exact repeats, marks a loop dated 15 days ago once and deletes no loop", func(t *testing.T) {
+		equal(t, "people.md", readFile(t, b.shared("people.md")),
+			_peopleHead+"- 2026-11-01: Ravi Kumar: payments.\n- Priya Shah: infra lead.\n")
+		wantLoops := _loopsHead +
+			"- " + day(15) + ": Marta is waiting on Sam's sign-off. [stale: open since " + day(15) + "]\n" +
+			"- " + day(14) + ": Ines is waiting on the forecast.\n"
+		equal(t, "loops.md", readFile(t, b.own("loops.md")), wantLoops)
+		b.night(t)
+		equal(t, "loops.md the next night", readFile(t, b.own("loops.md")), wantLoops)
+		if n := len(b.fake.Requests()); n != 0 {
+			t.Errorf("%d model calls over two nights, want none", n)
+		}
+	})
+
+	t.Run("memory.17 done.md keeps 30 days, older lines move to done/YYYY-MM.md, and a second roll the same day moves nothing", func(t *testing.T) {
+		equal(t, "done.md", readFile(t, b.own("done.md")),
+			_doneHead+"a line with no date\n- "+day(29)+": Elif got the dashboard access.\n")
+		wantArchives()
+		var names []string
+		for _, f := range snap.Files {
+			names = append(names, f.Name)
+		}
+		want := []string{"loops.md", "done.md"}
+		for _, month := range months {
+			want = append(want, "done/"+month+".md")
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("the Memory tab lists %q, want %q", names, want)
+		}
+	})
+
+	t.Run("memory.18 exact repeats in me.md make one card and no write, and no second card while it waits or after it was discarded", func(t *testing.T) {
+		wantCard := api.Card{Kind: api.CardMemory, State: api.CardPending, File: "me.md",
+			Old:  "- Sam wants times in IST.\n- Sam wants times in IST.\n- Sam reviews PRs in the morning.",
+			Text: "- Sam wants times in IST.\n- Sam reviews PRs in the morning."}
+		cards := func(snap api.Snapshot) []api.Card {
+			var out []api.Card
+			for _, c := range snap.Cards {
+				out = append(out, api.Card{Kind: c.Kind, State: c.State, File: c.File, Old: c.Old, Text: c.Text})
+			}
+			return out
+		}
+		if got := cards(snap); len(got) != 1 || got[0] != wantCard {
+			t.Fatalf("cards %+v, want %+v", got, wantCard)
+		}
+		equal(t, "me.md", readFile(t, b.shared("me.md")), me)
+		// The first night's card still waits; the second night made none.
+		if got := cards(feed.until(t, "the snapshot", first)); len(got) != 1 {
+			t.Errorf("cards after the second night %+v, want the one", got)
+		}
+
+		id := snap.Cards[0].ID
+		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, b.r.bot, id), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+		b.night(t)
+		if got := b.r.watch(t).until(t, "the snapshot", first).Cards; len(got) != 0 {
+			t.Errorf("cards after a discard and a night %+v, want none", got)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM cards WHERE kind = 'memory'"); n != 1 {
+			t.Errorf("%d memory cards stored after a discard and a night, want the one", n)
+		}
+		equal(t, "me.md", readFile(t, b.shared("me.md")), me)
+		wantArchives()
+	})
+
+	t.Run("memory.20 the chat shows nothing of the tidy but the me.md card", func(t *testing.T) {
+		b.nothingInChat(t, snap)
+	})
+
+	t.Run("memory.24 the nightly pass removes a folder in deleted/ 30 days after the time in its name and leaves newer ones", func(t *testing.T) {
+		if exists(oldFolder) || !exists(newFolder) {
+			t.Errorf("deleted/ after the tidy: the old folder exists %v, the new one %v, want false and true",
+				exists(oldFolder), exists(newFolder))
+		}
+	})
+}
+
+func TestTidyModelPass(t *testing.T) {
+	t.Parallel()
+	b := newTidyBot(t)
+	b.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	b.sleep(t)
+	day := func(n int) string { return time.Now().In(tokyo()).AddDate(0, 0, -n).Format(time.DateOnly) }
+	const (
+		before = "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n"
+		after  = "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"
+	)
+	me := _meHead + "- Sam prefers meetings before noon.\n- Sam now prefers meetings after 2pm.\n"
+	writeFile(t, b.shared("me.md"), me)
+	writeFile(t, b.shared("people.md"), _peopleHead+before+"- Priya Shah: infra lead.\n")
+	writeFile(t, b.own("loops.md"), _loopsHead)
+	writeFile(t, b.own("done.md"), _doneHead+"- "+day(40)+": Closed the schema review.\n")
+	writeFile(t, b.own("progress/p1.md"), "# Draft DM to Sam Kumar\nOn-call schedule by Monday.\n")
+	skill := filepath.Join(b.home, "bots", strconv.FormatInt(b.r.bot, 10), "skills", "morning", "SKILL.md")
+	const skillText = "---\ndescription: Morning checks for the platform team\n---\nDo the morning checks.\n"
+	writeFile(t, skill, skillText)
+	b.tidied(t, "me.md", "loops.md", "done.md")
+
+	edit := func(file, old, with string) *fakeapi.ToolUse {
+		input, _ := json.Marshal(map[string]string{"file": file, "old": old, "new": with})
+		return &fakeapi.ToolUse{ID: "toolu_" + file, Name: "mcp__memory__edit_memory", Input: string(input)}
+	}
+	release := make(chan struct{})
+	b.fake.Queue(
+		fakeapi.Reply{Text: "Reading.", Pause: release, Tool: edit("people.md", before, after)},
+		fakeapi.Reply{Tool: edit("me.md", "- Sam prefers meetings before noon.\n", "")},
+		fakeapi.Reply{Text: "Tidied."},
+	)
+	b.rouse(t)
+	feed := b.r.watch(t)
+	answering(t, b.fake, 1)
+
+	t.Run("memory.20 the model pass has a new session with the 5-minute cache and the memory tools only", func(t *testing.T) {
+		if env := claudeEnvs(t, b.r.bin); !strings.Contains(env, "CLAUDE_CODE_PROMPT_CACHE_TTL=5m") ||
+			!strings.Contains(env, "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m") {
+			t.Errorf("the tidy's processes lack the 5-minute cache variables: %s", env)
+		}
+		req := b.fake.Requests()[0]
+		got := slices.DeleteFunc(toolNames(t, req), func(name string) bool { return name == "DeferredToolPlaceholder" })
+		slices.Sort(got)
+		if want := []string{"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember"}; !slices.Equal(got, want) {
+			t.Errorf("tools %q, want %q", got, want)
+		}
+		texts := userTexts(t, req)
+		if len(texts) != 1 || !strings.HasPrefix(texts[0], "<known>\n") {
+			t.Fatalf("messages %q, want one new session's", texts)
+		}
+		known, rest, _ := strings.Cut(texts[0], "\n</known>\n\n[Now: ")
+		_, message, _ := strings.Cut(rest, "]\n")
+		equal(t, "the tidy's message", message, tidyMessage("Sam", "people.md"))
+		for _, block := range []string{"<progress>", "<timers>", "<skills>", "<recent_chat>", "Standup"} {
+			if strings.Contains(known+rest, block) {
+				t.Errorf("the first message has %s", block)
+			}
+		}
+	})
+
+	t.Run("memory.22 the tidy never reads or writes skills", func(t *testing.T) {
+		if body := string(b.fake.Requests()[0]); strings.Contains(body, "Morning checks") || strings.Contains(body, "skill") {
+			t.Errorf("the model was told of skills:\n%s", body)
+		}
+		equal(t, "SKILL.md", readFile(t, skill), skillText)
+	})
+
+	t.Run("a tidy wakes the bot's watchers after the code pass, while the model works", func(t *testing.T) {
+		got := feed.until(t, "the archive shows", func(s api.Snapshot) bool {
+			return slices.ContainsFunc(s.Files, func(f api.MemoryFile) bool { return strings.HasPrefix(f.Name, "done/") })
+		})
+		if got.Running != nil {
+			t.Errorf("the chat shows a run: %+v", got.Running)
+		}
+	})
+
+	close(release)
+	b.finished(t)
+	snap := b.r.watch(t).until(t, "the first snapshot", first)
+
+	t.Run("memory.20 the model pass tidies the changed file only, and nothing shows in the chat but a me.md card", func(t *testing.T) {
+		if n := len(b.fake.Requests()); n != 3 {
+			t.Errorf("%d model calls, want 3", n)
+		}
+		equal(t, "people.md", readFile(t, b.shared("people.md")), _peopleHead+after+"- Priya Shah: infra lead.\n")
+		equal(t, "me.md", readFile(t, b.shared("me.md")), me)
+		if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardMemory || snap.Cards[0].State != api.CardPending ||
+			snap.Cards[0].Old != "- Sam prefers meetings before noon.\n" || snap.Cards[0].Text != "" {
+			t.Errorf("cards %+v, want one pending me.md card removing the line before noon", snap.Cards)
+		}
+		snap.Cards = nil
+		b.nothingInChat(t, snap)
+	})
+
+	t.Run("memory.19 the next night has no model call: what the model changed counts as tidied", func(t *testing.T) {
+		b.night(t)
+		if n := len(b.fake.Requests()); n != 3 {
+			t.Errorf("%d model calls after the second night, want 3", n)
+		}
+	})
+}
+
+func TestTidyFails(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		env   []string
+		first fakeapi.Reply
+		stop  bool
+		error string
+	}{
+		{"a model error", _retryEnv, fakeapi.Reply{Status: http.StatusInternalServerError}, false, ""},
+		{"Stop", nil, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, true, "stopped"},
+		{"the time limit", []string{"REEF_TIMER_LIMIT=3s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
+	} {
+		t.Run("memory.23 a failed tidy ("+tt.name+") leaves nothing in the chat, isn't retried, and the next night's tidy runs as usual", func(t *testing.T) {
+			t.Parallel()
+			b := newTidyBot(t, tt.env...)
+			b.sleep(t)
+			b.fake.Queue(tt.first)
+			b.rouse(t)
+			if tt.first.Pause != nil {
+				answering(t, b.fake, 1)
+			}
+			if tt.stop {
+				b.r.stop(t, number(t, b.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
+			}
+			b.finished(t)
+			var reason string
+			if err := openDB(t, b.home).QueryRow("SELECT COALESCE(error, '') FROM runs WHERE kind = 'timer'").Scan(&reason); err != nil {
+				t.Fatal(err)
+			}
+			if reason == "" || (tt.error != "" && reason != tt.error) {
+				t.Errorf("the run's error is %q, want %q", reason, cmpOr(tt.error, "a model error"))
+			}
+			time.Sleep(time.Second) // longer than reefd's first retry wait of 300ms
+			if n, runs := len(b.fake.Requests()), number(t, b.home, "SELECT count(*) FROM runs WHERE kind = 'timer'"); n != 1 || runs != 1 {
+				t.Errorf("%d model calls and %d tidy runs after the failure, want one each: it is not retried", n, runs)
+			}
+			b.nothingInChat(t, b.r.watch(t).until(t, "the first snapshot", first))
+
+			b.fake.Queue(fakeapi.Reply{Text: "Tidied."})
+			b.night(t)
+			if n := len(b.fake.Requests()); n != 2 {
+				t.Errorf("%d model calls over two nights, want 2: one each", n)
+			}
+			if n := number(t, b.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND error IS NULL"); n != 1 {
+				t.Errorf("%d tidies ended without an error, want the second", n)
+			}
+			b.nothingInChat(t, b.r.watch(t).until(t, "the first snapshot", first))
+		})
+	}
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// tidyMessage is the mock-up's tidy prompt, word for word, for this owner and these files.
+func tidyMessage(owner, files string) string {
+	text := "[Memory tidy. {owner} isn't in the chat and nothing you write is shown to them: the result of this\n" +
+		"run is the files themselves.]\n\n" +
+		"Tidy these memory files: {files}. Read each before changing it.\n\n" +
+		"Every later run reads these files, so each line should say one thing, once, in the fewest words that\n" +
+		"keep it useful.\n\n" +
+		"- Merge lines that say the same thing into one. Keep the newest fact, and the earliest date of a\n" +
+		"  promise or request: the wait is counted from it.\n" +
+		"- Where a line copies something that can be looked up again (a message, a thread), keep what it is,\n" +
+		"  who, by when, and its link.\n" +
+		"- people.md holds one line per person: `- Full name: role or team; how to reach them; what they\n" +
+		"  own.` When two lines disagree, the later date wins. Remove a temporary note whose end date has\n" +
+		"  passed. Two people who share a name stay two lines.\n" +
+		"- Change wording, not meaning. Every open promise, name, date, link and `[stale …]` mark stays. You\n" +
+		"  can't check Slack in this run, so don't decide that something is finished.\n" +
+		"- me.md is {owner}'s own: a change there becomes a proposal they approve. Propose one only for a\n" +
+		"  repeated line or two lines that contradict each other.\n\n" +
+		"A file that is already tidy is left as it is."
+	return strings.NewReplacer("{owner}", owner, "{files}", files).Replace(text)
+}

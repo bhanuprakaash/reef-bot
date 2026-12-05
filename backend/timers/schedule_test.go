@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"reefbot/store"
 )
 
 func TestSchedule(t *testing.T) {
@@ -49,9 +51,56 @@ func TestSchedule(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.38 a weekly schedule runs once a week at that wall time in the bot's zone", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name     string
+			schedule string
+			loc      *time.Location
+			after    string
+			want     string
+		}{
+			{"later the same day", "fridays 16:00", tokyo, "2026-12-04 10:00", "2026-12-04 16:00"},
+			{"at the slot is past it", "fridays 16:00", tokyo, "2026-12-04 16:00", "2026-12-11 16:00"},
+			{"across a week boundary", "mondays 09:00", tokyo, "2026-12-06 23:00", "2026-12-07 09:00"},
+			{"across a year boundary", "fridays 16:00", tokyo, "2026-12-30 08:00", "2027-01-01 16:00"},
+			{"the day before", "sundays 00:00", tokyo, "2026-12-05 23:59", "2026-12-06 00:00"},
+			{"across a DST change", "sundays 08:30", york, "2026-10-25 08:30", "2026-11-01 08:30"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				s, err := Parse(tt.schedule)
+				if err != nil {
+					t.Fatal(err)
+				}
+				after := at(tt.loc, tt.after)
+				if got := s.Next(after, after, tt.loc); !got.Equal(at(tt.loc, tt.want)) {
+					t.Errorf("Next(%s) = %s, want %s", tt.after, got.In(tt.loc).Format("2006-01-02 15:04 Mon"), tt.want)
+				}
+			})
+		}
+
+		s, _ := Parse("fridays 16:00")
+		if got := s.Interval(); got != 7*24*time.Hour {
+			t.Errorf("Interval = %s, want 168h", got)
+		}
+		slot, fire, next := s.Due(at(tokyo, "2026-12-04 16:00"), at(tokyo, "2026-12-08 03:59"), tokyo)
+		if !slot.Equal(at(tokyo, "2026-12-04 16:00")) || !fire || !next.Equal(at(tokyo, "2026-12-11 16:00")) {
+			t.Errorf("Due just inside half a week = %s %v %s", slot, fire, next)
+		}
+		if _, fire, _ := s.Due(at(tokyo, "2026-12-04 16:00"), at(tokyo, "2026-12-08 04:01"), tokyo); fire {
+			t.Error("Due over half a week late fires, want it skipped")
+		}
+		got, err := Reslot(store.Timer{Schedule: "fridays 16:00", Next: at(tokyo, "2026-12-04 16:00")},
+			"America/New_York", at(tokyo, "2026-12-04 00:00"))
+		if err != nil || !got.Equal(at(york, "2026-12-04 16:00")) {
+			t.Errorf("Reslot = %s, %v, want 2026-12-04 16:00 in New York", got, err)
+		}
+	})
+
 	t.Run("a schedule that is none of the three is refused", func(t *testing.T) {
 		t.Parallel()
-		for _, s := range []string{"", "daily 8:30", "daily 24:00", "hourly", "every 0m", "every 5", "weekdays 08:30 "} {
+		for _, s := range []string{"", "daily 8:30", "daily 24:00", "hourly", "every 0m", "every 5", "weekdays 08:30 ", "friday 16:00", "Fridays 16:00", "fridays 4:00"} {
 			if _, err := Parse(s); !errors.Is(err, ErrSchedule) {
 				t.Errorf("Parse(%q) = %v, want ErrSchedule", s, err)
 			}
