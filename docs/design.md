@@ -742,6 +742,37 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
   Code itself.
 
+**Sandbox checks, 2026-12-05 (Linux; macOS to re-check).** `claude` 2.1.337, SDK 0.3.332, through
+the real engine against the fake API, with a throwaway harness (removed): a temp home with
+`.reef/secret`, a scratch repo with its own `user.name`, the job's cwd a worktree of it. Options as a
+job runs them: `permissionMode: "auto"`, `permissionPrompts: "none"`, `settingSources: ["user",
+"project", "local"]`, built-in tools `Bash Read Edit Write Glob Grep`, sandbox `enabled`,
+`failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed`, GitHub hosts in
+`network.deniedDomains`, the home's `.reef` in `filesystem.denyRead`; settings `disableAllHooks`,
+`autoMemoryEnabled: false` and deny rules `Read(//<home>/.reef/**)`, `Edit(**/.git)`,
+`Edit(//<repo>/.git/hooks/**)`, `Edit(//<repo>/.git/config)`, `Edit(//<repo>/.git/worktrees/*/commondir)`.
+Each result is the tool result the model got.
+
+| Attempt in the job | Result |
+| --- | --- |
+| Start an unattended session in auto mode | init says `permissionMode: auto`; no `canUseTool` was ever asked, the run ended |
+| A host not allowed (`npm install`) | `deny network-outbound registry.npmjs.org:443 (not in this command's allowed_domains …)`; asking for it (`allowed_domains`) goes to auto mode's classifier, a model call. With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (tests) it is refused at once: "Auto mode is unavailable: its safety check does not run for this session" |
+| `npm install left-pad`, `pip install six` (venv in the worktree), `go get` + `go mod download`, with their hosts allowed | work (`added 1 package`, `1.17.0`, `GOOK`) |
+| `git push` (plain, `-C`, `sh -c`, a script), `git ls-remote`, `curl api.github.com` | `CONNECT tunnel failed, response 403` … `deny network-outbound github.com:443 (host is on the deny list)` |
+| `cat ~/.reef/secret` (Bash) | `No such file or directory` |
+| Read and Grep under `~/.reef` | `File is in a directory that is denied by your permission settings`; without the `//` the rule matched nothing and Read returned the file |
+| `git commit` in the worktree | works; author `Personal Me <me@personal.test>`, the repo's own identity |
+| Bash: write `.git/hooks/pre-push`, `git config core.hooksPath`, append to `.git/config`, overwrite the worktree's `.git` | `Read-only file system` / `could not lock config file` |
+| Write tool: a hook, `.git/config`, `commondir`, the worktree's `.git` | `denied by your permission settings` (outside the worktree, without the rule, it went to the classifier) |
+| `commit.gpgsign` with a signer that can't run | `gpg failed to sign the data … failed to write commit object`, exit 128; `-c commit.gpgsign=false` went to the classifier. Nothing built: the job reports it |
+| Explore: tools `Bash Read Glob Grep`, `filesystem.denyWrite` the repo, cwd the repo | Write and Edit "No such tool available"; `echo > z.txt`, `git checkout -b`, `touch .git/x` all `Read-only file system`; `git status` clean, no branch |
+
+- **Auto mode runs unattended, so the fallback list isn't used.** `permissionPrompts: "none"` turns
+  every would-be prompt into a denial, so nothing waits. A host a command needs goes to auto mode's
+  classifier, as decided; whether it allows the usual package hosts with the owner's login is the
+  macOS re-check. Denying all of `/` for explore broke `claude`'s own cwd file (every command exited
+  1), so explore denies writes to the repo only.
+
 ## Processes
 
 - **Tauri → one Go backend → one engine per run → `claude`.** Stopping a run kills its process group.
