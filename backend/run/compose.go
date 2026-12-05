@@ -310,8 +310,8 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 }
 
 // commit ends a run that got a reply. A chat run leaves its reply and its session. A timer run
-// leaves only what notify_owner was told, with the status lines of its brief, or nothing at all
-// when it told the owner nothing.
+// leaves only what notify_owner was told, with the status lines of its brief. When it told the owner
+// nothing it leaves the failed-read line alone, or nothing at all.
 func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
 	pl prompt.Plan, outside bool, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
@@ -328,7 +328,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	}
 	failed, half, read := t.reads.Outcome(down)
 	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
-	if told.Reply == "" && len(briefs.Lines(c.Timer.Brief(*told), c.Timezone)) == 0 {
+	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || len(failed) == 0) {
 		told = nil
 	}
 	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}

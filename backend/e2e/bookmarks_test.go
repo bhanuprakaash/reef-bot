@@ -451,6 +451,14 @@ func TestFailedReads(t *testing.T) {
 		done(t, r, _mark.UnixMilli())
 	})
 
+	t.Run("briefs.15 a half read with nothing to tell leaves no message and no outbox row, and the bookmark stays", func(t *testing.T) {
+		r := fresh(t, true)
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`))
+		d.run(t, r.ID)
+		d.noBrief(t)
+		done(t, r, _mark.UnixMilli())
+	})
+
 	t.Run("briefs.15 paging to the end moves the bookmark and adds no line", func(t *testing.T) {
 		r := fresh(t, true)
 		page := fmt.Sprintf(`{"channel_id":"eng","limit":%d`, pages)

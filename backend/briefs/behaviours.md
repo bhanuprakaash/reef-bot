@@ -27,7 +27,7 @@ lives with the evals, not here.
 ## Failed and half reads
 
 - `briefs.14` A source whose server didn't connect, or with any tool error that isn't a known answer (matched at its start, `execution_failed: ` allowed), is failed: its bookmark stays (known answers: `execution_failed: channel_not_found`, `not_in_channel`, `thread_not_found`, as fake Slack serves them), and the brief starts with the failed-read status line, or the line goes alone. The fire is done, not retried.
-- `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read status line; paging to the end moves the bookmark and adds no line.
+- `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read status line (a run that tells nothing leaves no brief); paging to the end moves the bookmark and adds no line.
 - `briefs.16` A source both failed and half read gets only the failed line; a follow-up gets neither.
 
 ## Ledger

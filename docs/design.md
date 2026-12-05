@@ -424,8 +424,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   whatever its label: a follow-up the bot named "" is still a timer's. Why: the mock-up's rule; a brief
   repeated for each missed day says the same thing three times.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
-  slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble. The run's prompt has no
-  late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
+  slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble, when it tells something. The
+  run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
   `[Scheduled for …; running late …]` prompt line, a listed prompt-diff gap.
 - **Claim order:** every ready owner message, all together, with card outcomes riding along; else
   one timer fire, oldest first, alone. `runs.kind` records which (`chat` or `timer`; jobs come with
@@ -440,7 +440,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   stays the owner's. The cache lasts 5 minutes because nothing resumes the session after it.
 - **Only `notify_owner` reaches the owner from a timer run.** The `owner` server exists in timer
   runs only. Its text, word for word, is the brief; the model's own reply is dropped. A run that
-  calls nothing leaves no message and no outbox row: a quiet day shows nothing. The tool's
+  calls nothing leaves no message and no outbox row, whatever its late or half-read lines: a quiet
+  day shows nothing. Only a failed read leaves its line alone. The tool's
   description is the mock-up's. Why: a brief must be something the bot chose to say, never its
   thinking aloud.
 - **Briefs land in the bot's chat in the app only.** There is no Slack DM delivery and no delivery
@@ -546,7 +547,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   loses messages.
 - **A half read keeps the bookmark and says so.** A read whose result offers a next-page cursor in
   `pagination_info` that the run never follows is half read. The brief starts with "Slack had more
-  than I read this time; the next brief picks up the rest.". Paging to the end moves the bookmark
+  than I read this time; the next brief picks up the rest."; a run that tells nothing leaves no brief
+  for it. Paging to the end moves the bookmark
   and adds no line. A source both failed and half read gets only the failed line; a follow-up gets
   neither. The real connector pages by count with a cursor sentence, not `has_more` (#51).
 - **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`

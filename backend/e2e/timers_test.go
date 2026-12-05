@@ -373,9 +373,9 @@ func TestMissedSlots(t *testing.T) {
 	setNext(t, s.home, paused.ID, now.Add(-5*time.Minute))
 	slot := now.Add(-10 * time.Minute) // the latest slot Every thirty missed
 	s.tell(nil, "Ravi said yes.")
-	s.quiet()
+	s.tell(nil, "Two PRs wait.")
 	s.r = start(t, s.home, s.fake)
-	got := s.r.watch(t).until(t, "both runs end, the follow-up with a brief and Every thirty with its late line", hasBriefs(2))
+	got := s.r.watch(t).until(t, "both runs end, each with a brief, Every thirty's under its late line", hasBriefs(2))
 	runsEnded(t, s.home, 2)
 
 	t.Run("timers.8 a routine that missed several slots fires once, for the latest", func(t *testing.T) {
@@ -389,7 +389,7 @@ func TestMissedSlots(t *testing.T) {
 	})
 
 	t.Run("timers.9 a routine fired over 5 minutes late says so at the top of its brief, and its prompt doesn't", func(t *testing.T) {
-		wantBrief(t, briefs(got)[1], now, "", api.Brief{Timer: every.ID, Kind: api.TimerRoutine,
+		wantBrief(t, briefs(got)[1], now, "Two PRs wait.", api.Brief{Timer: every.ID, Kind: api.TimerRoutine,
 			Name: "Every thirty", Lines: []string{lateLine(slot)}})
 		want := `[Routine "Every thirty".` + " Sam" + _howToReach + "Poll Slack."
 		if prompt := said(s.fake.Prompts())[2]; prompt != want {
@@ -437,6 +437,33 @@ func TestMissedSlots(t *testing.T) {
 		decode(t, s.r.patchTimer(t, paused.ID, `{"paused":true}`), &tm)
 		if !tm.Paused || tm.Next != nil || tm.Name != "Paused" {
 			t.Fatalf("paused again %+v, want the row kept with no next run", tm)
+		}
+	})
+}
+
+func TestLateQuiet(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	slot := thisMinute().Add(-8 * time.Minute)
+	late := s.r.newRoutine(t, api.NewRoutine{Name: "Late", Schedule: dailyAt(slot), Prompt: "Read Slack."})
+	read := fakeapi.ToolUse{ID: "toolu_late", Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`}
+	s.fake.Queue(fakeapi.Reply{Tool: &read})
+	s.quiet()
+	s.asleepAt(t, late.ID, slot)
+	runsEnded(t, s.home, 1)
+
+	t.Run("briefs.3 a late run that tells nothing leaves no message and no outbox row, moves the bookmark and the fire is done", func(t *testing.T) {
+		if rows := column(t, s.home, "SELECT count(*) FROM outbox"); !slices.Equal(rows, []string{"0"}) {
+			t.Errorf("outbox rows %v, want 0: the late line alone is no brief", rows)
+		}
+		if got := s.r.watch(t).until(t, "the chat", hasBriefs(0)); len(got.Messages) != 0 {
+			t.Errorf("messages %+v, want none", got.Messages)
+		}
+		if got, want := markOf(t, s.home, late.ID), lastStart(t, s.home); got != want {
+			t.Errorf("Late's bookmark %d, want the run's start %d", got, want)
+		}
+		if open := column(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); !slices.Equal(open, []string{"0"}) {
+			t.Errorf("timer events waiting to run %v, want 0", open)
 		}
 	})
 }

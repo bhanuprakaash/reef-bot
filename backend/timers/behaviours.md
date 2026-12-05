@@ -16,7 +16,7 @@ lives with the evals, not here.
 ## Mac asleep
 
 - `timers.8` No backfill: a routine that missed several slots fires once, for the latest one.
-- `timers.9` A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief; the run's prompt has no late line.
+- `timers.9` A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief, when it tells something; the run's prompt has no late line.
 - `timers.10` A routine more than half its interval late is skipped to its next slot, with no run.
 - `timers.11` A follow-up missed while the Mac slept always fires, however late.
 - `timers.12` While anything is scheduled a bot checks at least every 10 s, by wall-clock time, so a clock jump fires what is due.
