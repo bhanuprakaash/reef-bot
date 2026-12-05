@@ -51,8 +51,8 @@ func jobsFlows() map[string]jobsFlow {
 					{repo: "payments-api", goal: "Job five", wake: "Job five is done.", hold: release},
 				}
 			},
-			// The verifier and the push are not built yet, so the flow has the newest job's row say what
-			// they will leave.
+			// The flow's jobs have no checks and nothing pushes them, so the flow has the newest job's
+			// row say what a verifier with checks and a push leave.
 			hook: func(t *testing.T, r *reefd) {
 				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET verdict = 'pass', checks = ?, push = ?
 					WHERE id = (SELECT id FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
@@ -106,7 +106,8 @@ func jobsFlows() map[string]jobsFlow {
 }
 
 // queueJobs makes each job's repo, a git repo in a temp folder, and queues the model's replies: the
-// bot's start and its words after it, the job's report, and the bot's words when it ends.
+// bot's start and its words after it, the job's report, and for a job that ends the verifier's pass
+// and the bot's words.
 func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -129,7 +130,9 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 			fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold},
 		)
 		if j.wake != "" {
-			fake.Queue(fakeapi.Reply{Match: _bot, Text: j.wake})
+			verdict := passes()
+			verdict.Match = "You verify another agent's work on this goal: " + j.goal
+			fake.Queue(verdict, fakeapi.Reply{Match: _bot, Text: j.wake})
 		}
 	}
 }
