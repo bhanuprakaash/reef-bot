@@ -682,7 +682,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   `<timers>`), and `read_skill` (server `skills`) before the task, with its `file` (another file
   `SKILL.md` names, inside the skill's folder) and `cursor`. The system prompt and tools are the
   same whatever skills exist, so adding one never re-bills core and persona. Status sentence
-  "Opening one of your skills…".
+  "Opening one of your skills…". The two skill tools changed every run's tool list, so every bot
+  started one new session after the upgrade (the session hash covers the tools).
 - **The bot makes and changes skills with `set_skill`, only when the owner asks.** Its description
   holds the interview: ask what's needed, one question at a time and at most four, skipping what
   the owner said; show a draft; save when they agree. It takes the whole skill each call; the same
