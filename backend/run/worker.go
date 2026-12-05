@@ -44,6 +44,8 @@ var (
 
 	// errStopped is the cause of a run the owner stopped; its text is the events' error.
 	errStopped = errors.New("stopped")
+	// errTooLong is the cause of a timer run that went past its time limit; its text is the error's.
+	errTooLong = errors.New("took too long")
 	// errDeleted is the cause of a bot's goroutine and run cancelled by its deletion.
 	errDeleted = errors.New("deleted")
 
@@ -71,6 +73,7 @@ type Worker struct {
 	store  *store.Store
 	engine engine.Config
 	waits  []time.Duration
+	limit  time.Duration // how long a timer run may work
 	memory *memory.Memory
 	conn   *connections.Connections
 	log    *slog.Logger
@@ -110,9 +113,9 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails.
+// waits, then fails. A timer run still working after limit is ended.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	mem *memory.Memory, log *slog.Logger) (*Worker, error) {
+	limit time.Duration, mem *memory.Memory, log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
 	}
@@ -121,7 +124,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, memory: mem, conn: connections.New(eng), log: log,
+		store: st, engine: eng, waits: waits, limit: limit, memory: mem, conn: connections.New(eng), log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -432,6 +435,10 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	if c.Timer != nil {
+		t := time.AfterFunc(wk.limit, func() { stop(errTooLong) })
+		defer t.Stop()
+	}
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
@@ -468,6 +475,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	case ctx.Err() != nil:
 		return nil // quit: the next start recovers and retries it
 	case err != nil:
+		if errors.Is(context.Cause(runCtx), errTooLong) {
+			err = errTooLong // not the "context canceled" a step before the engine returned
+		}
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:

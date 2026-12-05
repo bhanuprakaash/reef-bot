@@ -21,6 +21,7 @@ lives with the evals, not here.
 - `briefs.11` A follow-up's reads never move a bookmark.
 - `briefs.12` A failed, stopped or killed run moves no bookmark and writes no ledger.
 - `briefs.24` A routine run the owner stops ends like any failed run: its chat shows "Couldn't run: stopped".
+- `briefs.25` A routine run still working after the time limit is ended, its engine and claude gone; its chat shows "Couldn't run: took too long".
 - `briefs.23` A routine reads only the sources among its bot's connections: a source the bot has off gets no `<bookmarks>` line and no bookmark; turned on later, its first window is 24 hours before that run.
 - `briefs.13` On a first run, a source that failed or wasn't read keeps the window `<bookmarks>` showed, not a fresh 24 hours next time.
 - `briefs.21` Deleting a routine deletes its bookmarks.

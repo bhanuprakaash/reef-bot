@@ -453,6 +453,13 @@ Brief correctness, changed where Reef keeps every bot in one database.
   (Storage), the engine, working directory and config dir are the same for every run of every bot,
   and a timer run never resumes a session. Replaces one open run per bot (`runs_open` on
   `runs(bot_id)`) and the serial claim: owner messages before a fire, a fire only when none was ready.
+- **A timer run ends after 30 minutes.** A routine or follow-up run still working then is stopped
+  like Stop does (the engine and its `claude` killed), fails with "took too long", and the chat shows
+  "Couldn't run: took too long". It is not retried: the fire is consumed and the bot's next due timer
+  runs. Chat runs have no limit. Why: 30 minutes is well above `claude`'s own 5xx retries (about 3 minutes)
+  and a routine that reads Slack (minutes), yet short enough that the next routine isn't held for
+  hours behind a hung one, since timer runs go one at a time; every minute of limit is a minute the
+  next routine may wait. Replaces no limit.
 - **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
   chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
   only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
@@ -686,7 +693,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's. `claude` reports a reset time only to an OAuth login, so
+    read like `REEF_ENGINE`) to shorten Go's, and `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
+    time limit. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it
     again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.

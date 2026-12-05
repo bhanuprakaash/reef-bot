@@ -54,6 +54,7 @@ var (
 	}
 
 	_retryWaits = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
+	_timerLimit = 30 * time.Minute
 )
 
 func main() {
@@ -112,7 +113,11 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, waits, memory.New(*home, log), log)
+	limit, err := timerLimit()
+	if err != nil {
+		return err
+	}
+	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), log)
 	if err != nil {
 		return err
 	}
@@ -178,6 +183,18 @@ func retryWaits() ([]time.Duration, error) {
 		waits = append(waits, d)
 	}
 	return waits, nil
+}
+
+func timerLimit() (time.Duration, error) {
+	env := os.Getenv("REEF_TIMER_LIMIT")
+	if env == "" {
+		return _timerLimit, nil
+	}
+	limit, err := time.ParseDuration(env)
+	if err != nil {
+		return 0, fmt.Errorf("REEF_TIMER_LIMIT: %w", err)
+	}
+	return limit, nil
 }
 
 // engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.

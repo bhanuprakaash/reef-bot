@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,7 +44,9 @@ type diary struct {
 	calls  int // tool calls scripted so far
 }
 
-func newDiary(t *testing.T) *diary { return &diary{shelf: newShelf(t, fakeslack.Config{})} }
+func newDiary(t *testing.T, env ...string) *diary {
+	return &diary{shelf: newShelf(t, fakeslack.Config{}, env...)}
+}
 
 // slack is a model call of a Slack tool (its name without slack_).
 func (d *diary) slack(tool, input string) fakeapi.ToolUse {
@@ -386,6 +389,51 @@ func TestStoppedRoutine(t *testing.T) {
 		timerRunsEnded(t, d.home, 1)
 		if m := d.brief(t); m.Brief == nil || m.Brief.Error != "Couldn't run: stopped" {
 			t.Errorf("brief %+v, want the error box \"Couldn't run: stopped\"", m)
+		}
+	})
+}
+
+func TestTimerLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("briefs.25 a routine run still working at the limit is ended with no engine or claude left, and shows its error box", func(t *testing.T) {
+		t.Parallel()
+		d := newDiary(t, "REEF_TIMER_LIMIT=3s")
+		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		d.r.runNow(t, standup.ID)
+		answering(t, d.fake, 1)
+		ps := strings.Join(processes(t, d.r.bin), "\n")
+		for _, name := range []string{"reef-engine", "claude"} {
+			if !strings.Contains(ps, filepath.Join(d.r.bin, name)) {
+				t.Fatalf("no %s under %s while the run works: %q", name, d.r.bin, ps)
+			}
+		}
+		timerRunsEnded(t, d.home, 1)
+		if left := processes(t, d.r.bin); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+		if m := d.brief(t); m.Brief == nil || m.Brief.Error != "Couldn't run: took too long" {
+			t.Errorf("brief %+v, want the error box \"Couldn't run: took too long\"", m)
+		}
+	})
+
+	t.Run("timers.37 the next due routine runs once the limit has ended the run before it", func(t *testing.T) {
+		t.Parallel()
+		d := newDiary(t, "REEF_TIMER_LIMIT=3s")
+		stuck := d.r.newRoutine(t, api.NewRoutine{Name: "Stuck", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		next := d.r.newRoutine(t, api.NewRoutine{Name: "Next", Schedule: "weekdays 10:00", Prompt: "Summarise Slack."})
+		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		d.tell(nil, "Two PRs wait.")
+		d.r.runNow(t, stuck.ID)
+		answering(t, d.fake, 1)
+		d.r.runNow(t, next.ID)
+		timerRunsEnded(t, d.home, 2)
+		got := briefs(d.r.watch(t).until(t, "both briefs show", hasBriefs(2)))
+		if got[0].Brief.Error != "Couldn't run: took too long" || got[0].Brief.Name != "Stuck" {
+			t.Errorf("first brief %+v, want Stuck's error box \"Couldn't run: took too long\"", got[0])
+		}
+		if got[1].Text != "Two PRs wait." || got[1].Brief.Name != "Next" || got[1].Brief.Error != "" {
+			t.Errorf("second brief %+v, want Next's \"Two PRs wait.\"", got[1])
 		}
 	})
 }
