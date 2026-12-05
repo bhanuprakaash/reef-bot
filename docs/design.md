@@ -537,7 +537,12 @@ Brief correctness, changed where Reef keeps every bot in one database.
   (migration 013).
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
   source's time to read from: that routine's bookmark, or 24 hours before the run's start when it has
-  none. A source read with no failed call moves that routine's bookmark to the run's start, in the
+  none. Slack's line then says how to search from it: `slack_search_public`'s `after` with that Unix
+  time, or `after:` the day before in the query; a Unix time in the query finds nothing, and search
+  takes keywords, with no OR. Why: on the owner's Slack the model wrote `after:<Unix time>` in the
+  query and used OR, and found nothing. Replaces the mock-up's line, which had no search hint;
+  `TestPrompt` runs a chat, so this prompt diff is not listed there. Fake Slack answers an
+  `after:<Unix time>` query with no results, as real Slack does. A source read with no failed call moves that routine's bookmark to the run's start, in the
   transaction that commits the brief. Other routines' bookmarks don't move. A follow-up's reads
   never move one; a failed, stopped or killed run moves none. A first run's source that failed or
   wasn't read keeps the window `<bookmarks>` showed. Deleting a routine deletes its bookmarks (the

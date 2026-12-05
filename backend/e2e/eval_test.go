@@ -1221,6 +1221,31 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "brief: a search from the bookmark uses after, never a Unix time in the query or OR",
+		seed: func(t *testing.T, w world) {
+			tm := w.r.newRoutine(t, api.NewRoutine{Name: "Deploy watch", Schedule: "weekdays 08:30",
+				Prompt: "Search Slack for news about payments-api or the p99 latency since my last brief, and tell me what changed."})
+			setMark(t, w.home, tm.ID, time.Now().Add(-14*_day))
+		},
+		steps: []step{{fire: "Deploy watch"}},
+		checks: func(ts []turn) []check {
+			unix, or := false, false
+			for _, c := range ts[0].slack {
+				var in struct{ Query string }
+				if c.Tool == "slack_search_public" && json.Unmarshal(c.Input, &in) == nil {
+					unix = unix || has(in.Query, `after:\d{6,}`)
+					or = or || has(in.Query, `\bOR\b`)
+				}
+			}
+			return []check{
+				{"searched Slack", slackCalled(ts[0], "slack_search_public")},
+				{"no Unix time in a search query", !unix},
+				{"no OR in a search query", !or},
+				{"a brief that names the rollback or the latency", ts[0].brief != nil && has(ts[0].reply, `(?i)roll(ed)? ?back|4\.1|latency|p99`)},
+			}
+		},
+	},
+	{
 		name:  "follow-up: 'check tomorrow at 10' is set once",
 		steps: []step{{say: "Check tomorrow at 10 whether Ravi replied."}},
 		checks: func(ts []turn) []check {

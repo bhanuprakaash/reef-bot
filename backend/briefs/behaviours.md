@@ -15,7 +15,7 @@ lives with the evals, not here.
 
 ## Bookmarks
 
-- `briefs.8` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none. A late run reads from the routine's last brief, so nothing is skipped.
+- `briefs.8` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.
 - `briefs.9` A source read with no failed call moves that routine's bookmark to the run's start, in the transaction that commits the brief; other routines' bookmarks, in this bot or another, don't move.
 - `briefs.10` A source the run didn't read keeps its bookmark. Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`; `slack_search_channels` alone isn't one.
 - `briefs.11` A follow-up's reads never move a bookmark.
