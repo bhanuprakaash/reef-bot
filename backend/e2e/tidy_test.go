@@ -32,13 +32,14 @@ type tidyBot struct {
 	fake   *fakeapi.Server
 	env    []string
 	r      *reefd
-	nights int // tidies woken so far
+	nights int       // tidies woken so far
+	base   time.Time // each night's slot is a minute before the last one's, so no two share a fire key
 }
 
 func newTidyBot(t *testing.T, env ...string) *tidyBot {
 	t.Helper()
 	fake := fakeapi.New(t)
-	b := &tidyBot{t: t, home: t.TempDir(), fake: fake, env: env}
+	b := &tidyBot{t: t, home: t.TempDir(), fake: fake, env: env, base: thisMinute()}
 	b.r = start(t, b.home, fake, env...)
 	if res := request(t, b.r.client, http.MethodPut, b.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)
@@ -57,7 +58,7 @@ func (b *tidyBot) rouse(t *testing.T) {
 	t.Helper()
 	b.nights++
 	timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
-	setNext(t, b.home, timer, thisMinute().Add(-time.Duration(b.nights)*time.Minute))
+	setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
 	b.r = start(b.t, b.home, b.fake, b.env...)
 }
 

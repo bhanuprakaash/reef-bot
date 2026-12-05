@@ -138,7 +138,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
 		}},
 		{"bots.15", nil},
-		{"bots.16", nil},
+		{"bots.22", nil},
 		{"bots.18", nil},
 		{"bots.19", nil},
 		{"bots.20", nil},
