@@ -276,6 +276,7 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	defer wk.jobs.Released(id)
 	err = wk.jobs.RemoveBot(ctx, id)
 	if err == nil {
 		err = wk.memory.Retire(id, time.Now())

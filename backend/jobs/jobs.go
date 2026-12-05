@@ -50,6 +50,7 @@ type Runner struct {
 	wake   func(bot int64)
 	update func(bot int64)
 	active map[string]*session
+	gone   map[int64]bool // bots being deleted: no job of theirs starts or resumes
 	wg     sync.WaitGroup
 }
 
@@ -63,7 +64,7 @@ type session struct {
 // New makes a runner for the jobs in home, whose engines start as cfg says.
 func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration, log *slog.Logger) *Runner {
 	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, log: log, update: func(int64) {},
-		active: map[string]*session{}}
+		active: map[string]*session{}, gone: map[int64]bool{}}
 }
 
 // Run resumes the jobs a reefd that stopped left running, then starts queued jobs as slots free,
@@ -182,6 +183,8 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 	case j.Kind == KindCode && !r.holdsWorktree(id):
 		return fail(fmt.Sprintf("Job %s's worktree is gone (removed after its job ended), so it can't "+
 			"continue. Start a new job.", id))
+	case r.gone[bot]:
+		return fail("This bot is being deleted.")
 	case r.ctx == nil || r.ctx.Err() != nil:
 		return fail("Reef is quitting; try again in a moment.")
 	}
@@ -234,12 +237,10 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 // RemoveBot stops the bot's jobs, waits for their engines to be gone and removes the worktrees of
 // all of its jobs, branches kept. Its job rows are the store's to delete with the bot.
 func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
-	js, err := r.st.BotJobs(ctx, bot)
-	if err != nil {
-		return err
-	}
 	var ending []*session
 	r.mu.Lock()
+	r.gone[bot] = true
+	js, err := r.st.BotJobs(ctx, bot)
 	for _, j := range js {
 		s := r.active[j.ID]
 		if _, err = r.stop(ctx, j, "the bot was deleted"); err != nil {
@@ -268,9 +269,19 @@ func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
 	return nil
 }
 
+// Released ends RemoveBot's hold on the bot, once it is deleted or its delete failed: a bot that
+// stays, or a new bot given its id, may start jobs again.
+func (r *Runner) Released(bot int64) {
+	r.mu.Lock()
+	delete(r.gone, bot)
+	r.mu.Unlock()
+}
+
 // Tidy removes the worktrees of the bot's jobs that ended more than three days before now, branches
-// kept.
+// kept. It holds mu, so no follow-up resumes a job whose worktree it is removing.
 func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	js, err := r.st.EndedJobs(ctx, bot, now.Add(-_tidyAfter))
 	if err != nil {
 		return err

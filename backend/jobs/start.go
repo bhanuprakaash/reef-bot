@@ -61,7 +61,7 @@ func ParseBrief(input json.RawMessage) (Brief, error) {
 // messages the run holds. It returns the job's id at once, the job queued or running; a start the
 // run made already returns that job.
 func (r *Runner) Start(ctx context.Context, bot int64, mode string, owner []int64, b Brief) protocol.CallToolResult {
-	repo, why, err := r.check(ctx, mode, owner, b, true)
+	repo, why, err := r.check(ctx, mode, owner, b)
 	if err != nil || why != "" {
 		return r.refused(why, err)
 	}
@@ -102,7 +102,7 @@ func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json
 	if err != nil {
 		return said(err.Error(), nil)
 	}
-	repo, why, err := r.resolve(ctx, path, true)
+	repo, why, err := r.resolve(ctx, path)
 	if err != nil || why != "" {
 		return said(why, err)
 	}
@@ -158,12 +158,21 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 		remote, _ = git(ctx, repo.Path, "remote", "get-url", "--push", "origin")
 	}
 	brief, err := json.Marshal(b)
-	if err == nil {
+	r.mu.Lock()
+	gone := r.gone[bot]
+	if err == nil && !gone {
 		err = r.st.AddJob(ctx, store.NewJob{ID: id, Key: key, Bot: bot, Kind: b.Kind, Brief: string(brief),
 			Repo: repo.Path, Branch: branch, Base: strings.TrimSpace(base), Remote: strings.TrimSpace(remote)})
 	}
-	if err != nil {
+	if err == nil && !gone {
+		err = r.st.AddRepo(ctx, repo.Name, repo.Path) // a repo named by its path is saved once a job is made in it
+	}
+	r.mu.Unlock()
+	if err != nil || gone {
 		_ = removeWorktree(ctx, repo.Path, dir)
+		if gone {
+			return j, false, "This bot is being deleted.", nil
+		}
 		return j, false, "", err
 	}
 	r.pump()
@@ -177,10 +186,10 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 // Check says why the bot's start can't go, "" when it can, and which repo it names. It saves
 // nothing: a repo named by its path is saved when the job starts.
 func (r *Runner) Check(ctx context.Context, mode string, owner []int64, b Brief) (repo store.Repo, why string, err error) {
-	return r.check(ctx, mode, owner, b, false)
+	return r.check(ctx, mode, owner, b)
 }
 
-func (r *Runner) check(ctx context.Context, mode string, owner []int64, b Brief, save bool) (store.Repo, string, error) {
+func (r *Runner) check(ctx context.Context, mode string, owner []int64, b Brief) (store.Repo, string, error) {
 	switch {
 	case len(owner) == 0:
 		return store.Repo{}, "Can't start a job: this run has no message from the owner. Propose it in " +
@@ -189,12 +198,12 @@ func (r *Runner) check(ctx context.Context, mode string, owner []int64, b Brief,
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil
 	}
-	return r.resolve(ctx, b.Repo, save)
+	return r.resolve(ctx, b.Repo)
 }
 
 // resolve finds the repo a brief names: a known repo by its folder's name, or a full path to a git
-// repo, which is saved when save is set. why is what the model is told when it can't be used.
-func (r *Runner) resolve(ctx context.Context, name string, save bool) (repo store.Repo, why string, err error) {
+// repo. why is what the model is told when it can't be used.
+func (r *Runner) resolve(ctx context.Context, name string) (repo store.Repo, why string, err error) {
 	name = strings.TrimSpace(name)
 	known, err := r.st.Repos(ctx)
 	if err != nil {
@@ -217,13 +226,7 @@ func (r *Runner) resolve(ctx context.Context, name string, save bool) (repo stor
 		return store.Repo{}, fmt.Sprintf("%s is not the top folder of a git repository. Ask the owner "+
 			"for the repo's full path.", path), nil
 	}
-	repo = store.Repo{Name: filepath.Base(path), Path: path}
-	if save {
-		if err := r.st.AddRepo(ctx, repo.Name, repo.Path); err != nil {
-			return store.Repo{}, "", err
-		}
-	}
-	return repo, "", nil
+	return store.Repo{Name: filepath.Base(path), Path: path}, "", nil
 }
 
 // named picks the one repo called name among known, or says why not.

@@ -648,7 +648,7 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.8 an unknown name is refused with the known names, as is a path that isn't a git repo, and nothing starts", func(t *testing.T) {
+	t.Run("jobs.8 an unknown name is refused with the known names, as is a path that isn't a git repo, and nothing starts or is saved", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		seedRepo(t, c.home, "beta", newRepo(t))
@@ -661,10 +661,15 @@ func TestJobs(t *testing.T) {
 		if err := os.Mkdir(inside, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		fresh := newRepo(t)
 		c.say("try some", startCall("G8 x", "gamma"), startCall("G8 x", plain), startCall("G8 x", inside),
-			startCall("G8 x", "/no/such/folder"))
+			startCall("G8 x", "/no/such/folder"), startWith("G8 x", fresh, map[string]any{"ref": "nope"}))
 		c.ended(t, 2)
 		got := c.results(t)
+		if len(got) != 5 || !strings.HasPrefix(got[4], "can't use ref nope in "+fresh+": ") {
+			t.Fatalf("results %q, want the bad ref refused last", got)
+		}
+		got = got[:4]
 		want := []string{
 			"There is no repo named gamma. Known repos: alpha, beta. Ask the owner which one, or for the full path of a new one; don't use another repo.",
 			plain + " is not the top folder of a git repository. Ask the owner for the repo's full path.",
@@ -678,7 +683,7 @@ func TestJobs(t *testing.T) {
 			t.Errorf("jobs %v, want none", ids)
 		}
 		if got := repoList(t, c.r); len(got) != 2 {
-			t.Errorf("repos %+v, want only the two saved", got)
+			t.Errorf("repos %+v, want only the two saved: a refused start saves no repo", got)
 		}
 
 		d := newCoder(t)

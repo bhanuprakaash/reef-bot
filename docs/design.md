@@ -890,7 +890,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   end, with a `cursor`.
 - **Worktrees are tidied and removed.** The nightly tidy removes the worktree of a job 3 days after
   it last ended (`git worktree remove`; the branch stays in the repo), and a deleted bot's jobs
-  lose theirs at once (Storage).
+  lose theirs at once (Storage). While a bot is being deleted no job of its starts or resumes (a
+  Start click already in flight is refused), and the tidy holds the runner's lock, so a follow-up
+  never resumes a job whose worktree is being removed. Why: either race left a job running with no
+  row or no worktree, and a job that ends with no row stopped reefd.
 - **A job's sandbox is claude's own, with deny rules for what git and the home hold.** The checks
   below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
   `~/.config/gh`, `~/.git-credentials` and the GitHub token variables, which claude's sandbox

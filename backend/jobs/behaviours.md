@@ -15,7 +15,7 @@ lives with the evals, not here.
 ## Repos
 
 - `jobs.7` `start` with a full path to a git repo saves it in the repos table, named for its folder; a later `start` with that name finds it.
-- `jobs.8` An unknown name is refused, the result listing the known names; a path that isn't a git repo is refused; nothing starts.
+- `jobs.8` An unknown name is refused, the result listing the known names; a path that isn't a git repo is refused, as is a bad ref; nothing starts and no repo is saved.
 - `jobs.9` With two saved repos of one name, the name is refused and the path is asked for.
 - `jobs.10` `start`'s description is fixed text, the same whatever repos are saved.
 
