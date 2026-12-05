@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -50,12 +51,6 @@ var _status = regexp.MustCompile(`(?m)^## Status(?:\s+(\w+))?`)
 func prompt(j store.Job) string {
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
-	list := func(title string, items []string) string {
-		if len(items) == 0 {
-			return ""
-		}
-		return title + "\n- " + strings.Join(items, "\n- ")
-	}
 	var limits []string
 	if b.Limits != nil && b.Limits.Minutes > 0 {
 		limits = append(limits, fmt.Sprintf("%g minutes", b.Limits.Minutes))
@@ -76,21 +71,27 @@ func prompt(j store.Job) string {
 	parts := []string{
 		"Goal: " + b.Goal,
 		where,
-		list("Do not change these paths:", b.PathsForbidden),
-		list("Done when:", b.DoneWhen),
-		list("Check your work with:", b.Check),
+		bullets("Do not change these paths:", b.PathsForbidden),
+		bullets("Done when:", b.DoneWhen),
+		bullets("Check your work with:", b.Check),
 	}
 	if len(limits) > 0 {
 		parts = append(parts, "Limits: "+strings.Join(limits, ", ")+".")
 	}
-	parts = append(parts, reportRule(j.Kind))
-	var out []string
-	for _, p := range parts {
-		if p != "" {
-			out = append(out, p)
-		}
+	return paragraphs(append(parts, reportRule(j.Kind))...)
+}
+
+// bullets is a title and a line for each item, "" when there are none.
+func bullets(title string, items []string) string {
+	if len(items) == 0 {
+		return ""
 	}
-	return strings.Join(out, "\n\n")
+	return title + "\n- " + strings.Join(items, "\n- ")
+}
+
+// paragraphs joins the parts that aren't empty with a blank line between.
+func paragraphs(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), "\n\n")
 }
 
 // noReport is the report of a job that was cut off, in our code's words.
@@ -114,17 +115,13 @@ func age(d time.Duration) string {
 	return fmt.Sprintf("%dd", int((d+12*time.Hour).Hours()/24))
 }
 
-// spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
-// and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
-// and hooks, and none of the bot's tools or servers.
-func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+// sandbox is the sandbox every session of a job runs in: claude's own, denying reads of the home,
+// the GitHub hosts and credentials, and writes to the folders in denyWrite.
+func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 	owner, _ := os.UserHomeDir()
-	gitDir := j.Repo + "/.git"
-	dir, tools := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}
 	files := map[string]any{"denyRead": []string{r.home}}
-	if j.Kind == KindExplore {
-		dir, tools = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}
-		files["denyWrite"] = []string{j.Repo} // all of "/" breaks claude's own cwd file
+	if len(denyWrite) > 0 {
+		files["denyWrite"] = denyWrite
 	}
 	sandbox, err := json.Marshal(map[string]any{
 		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
@@ -146,7 +143,23 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 		},
 	})
 	if err != nil {
-		return engine.Spec{}, fmt.Errorf("encode sandbox: %w", err)
+		return nil, fmt.Errorf("encode sandbox: %w", err)
+	}
+	return sandbox, nil
+}
+
+// spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
+// and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
+// and hooks, and none of the bot's tools or servers.
+func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+	gitDir := j.Repo + "/.git"
+	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
+	if j.Kind == KindExplore {
+		dir, tools, readOnly = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}, []string{j.Repo} // all of "/" breaks claude's own cwd file
+	}
+	sandbox, err := r.sandbox(readOnly...)
+	if err != nil {
+		return engine.Spec{}, err
 	}
 	// A rule's path is absolute only with a second slash in front.
 	settings, err := json.Marshal(map[string]any{
@@ -177,7 +190,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	write := context.WithoutCancel(ctx)
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
-	model, _, err := r.st.CodingModels(write)
+	model, verifier, err := r.st.CodingModels(write)
 	if err != nil {
 		r.broke(err)
 		return
@@ -209,6 +222,15 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		return
 	}
 	end := r.end(write, j, s, b, res, err, subtype)
+	if end.State == store.JobDone && j.Kind == KindCode {
+		end = r.verified(ctx, j, b, model, verifier, &last, end)
+		if cause := context.Cause(ctx); ctx.Err() != nil {
+			if errors.Is(cause, errStopped) || r.ctx.Err() != nil {
+				return
+			}
+			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
+		}
+	}
 	owner, err := r.st.OwnerName(write)
 	if err != nil {
 		r.broke(err)
@@ -244,29 +266,45 @@ func (r *Runner) watch(ctx context.Context, s *session, b Brief, last *atomic.In
 	}
 }
 
+// message is the part of an SDK message the runner reads.
+type message struct {
+	Type, Subtype string
+	SessionID     string   `json:"session_id"`
+	Model         string   `json:"model"`
+	Mode          string   `json:"permissionMode"`
+	Tools         []string `json:"tools"`
+	USD           float64  `json:"total_cost_usd"`
+	Message       struct{ Content json.RawMessage }
+}
+
+// block is a content block of a message: a tool call, or the result of one.
+type block struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Content   json.RawMessage `json:"content"`
+}
+
+// parse reads an SDK message and its content blocks; ok is false when it isn't a message.
+func parse(raw json.RawMessage) (m message, blocks []block, ok bool) {
+	if json.Unmarshal(raw, &m) != nil {
+		return m, nil, false
+	}
+	_ = json.Unmarshal(m.Message.Content, &blocks) // a user message's content may be a string
+	return m, blocks, true
+}
+
 // read records what an SDK message of the session says: its id, the tool calls and their results in
 // the log, the latest call as the job's last activity, and the cost. It returns the subtype of a
 // result message, "" for any other.
 func (r *Runner) read(ctx context.Context, id string, raw json.RawMessage) (subtype string) {
-	var m struct {
-		Type, Subtype string
-		SessionID     string   `json:"session_id"`
-		Model         string   `json:"model"`
-		Mode          string   `json:"permissionMode"`
-		Tools         []string `json:"tools"`
-		USD           float64  `json:"total_cost_usd"`
-		Message       struct{ Content json.RawMessage }
-	}
-	if json.Unmarshal(raw, &m) != nil {
+	m, blocks, ok := parse(raw)
+	if !ok {
 		return ""
 	}
-	var blocks []struct {
-		Type    string          `json:"type"`
-		Name    string          `json:"name"`
-		Input   json.RawMessage `json:"input"`
-		Content json.RawMessage `json:"content"`
-	}
-	_ = json.Unmarshal(m.Message.Content, &blocks) // a user message's content may be a string
 	stored := func(err error) {
 		if err != nil {
 			r.broke(err)

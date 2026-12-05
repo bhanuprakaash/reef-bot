@@ -216,12 +216,26 @@ func describe(j store.Job) string {
 	} else {
 		lines = append(lines, "report: none yet")
 	}
-	for _, f := range []struct{ name, value string }{
-		{"verdict", j.Verdict}, {"checks", j.Checks}, {"verifier", j.Verifier}, {"push", j.Push},
-	} {
-		if f.value != "" {
-			lines = append(lines, f.name+": "+f.value)
+	if j.Verdict != "" {
+		lines = append(lines, "verdict: "+j.Verdict)
+	}
+	var checks []check
+	_ = json.Unmarshal([]byte(j.Checks), &checks) // stored by verified
+	if len(checks) > 0 {
+		lines = append(lines, "checks:")
+	}
+	for _, c := range checks {
+		result := "never ran"
+		if c.Exit != nil {
+			result = fmt.Sprintf("exit %d", *c.Exit)
 		}
+		lines = append(lines, "- "+c.Command+": "+result)
+	}
+	if j.Verifier != "" {
+		lines = append(lines, "verifier:\n"+j.Verifier)
+	}
+	if j.Push != "" {
+		lines = append(lines, "push: "+j.Push)
 	}
 	lines = append(lines, "Report to the owner only what this shows; don't claim more than the report and state say.")
 	return strings.Join(lines, "\n")

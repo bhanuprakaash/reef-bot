@@ -46,6 +46,15 @@ lives with the evals, not here.
 - `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
 - `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
 
+## Verifying
+
+- `jobs.24` A success report is verified: `done` with verdict `pass` and every check at exit 0, shown by `jobs`.
+- `jobs.25` A job whose check exits non-zero is `failed`, even when its report says success.
+- `jobs.26` A verifier that can't run a check gives `blocked`, never `done`.
+- `jobs.27` A verifier model equal to the job model gives `blocked`, said in `jobs`.
+- `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
+- `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
+
 ## Cards
 
 - `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs, even in the card's repo.

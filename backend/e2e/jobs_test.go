@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -157,6 +158,14 @@ func (c *coder) job(marker string, replies ...fakeapi.Reply) {
 	}
 }
 
+// verifier queues the model's replies to the verifier of the job whose goal holds marker.
+func (c *coder) verifier(marker string, replies ...fakeapi.Reply) {
+	for _, r := range replies {
+		r.Match = "You verify another agent's work on this goal: " + marker
+		c.fake.Queue(r)
+	}
+}
+
 // requests are the model calls whose body holds s.
 func (c *coder) requests(s string) []json.RawMessage {
 	var out []json.RawMessage
@@ -221,6 +230,16 @@ func bash(id, command string) fakeapi.Reply {
 
 func finishes(report string) fakeapi.Reply { return fakeapi.Reply{Text: report} }
 
+// passes is a verifier's final reply, passing the job.
+func passes() fakeapi.Reply { return finishes("## Verdict\npass\nIt does what was asked.") }
+
+// startWith is the bot's start of a code job in repo with more of the brief.
+func startWith(goal, repo string, more map[string]any) call {
+	in := map[string]any{"goal": goal, "repo": repo, "kind": "code"}
+	maps.Copy(in, more)
+	return call{"mcp__jobs__start", toolInput(in)}
+}
+
 // holds is a final report held until release is closed.
 func holds(release <-chan struct{}) fakeapi.Reply {
 	return fakeapi.Reply{Text: _success, Pause: release}
@@ -276,6 +295,60 @@ func jobState(t *testing.T, home, id string) (state, report string) {
 		t.Fatal(err)
 	}
 	return state, report
+}
+
+// found is what the verifier left on a job; each is empty when it left nothing.
+type found struct{ verdict, checks, verifier, err string }
+
+func verdictOf(t *testing.T, home, id string) found {
+	t.Helper()
+	var f found
+	err := openDB(t, home).QueryRow(`SELECT COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''),
+		COALESCE(error, '') FROM jobs WHERE id = ?`, id).Scan(&f.verdict, &f.checks, &f.verifier, &f.err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// newVerified is newCoder with a temp folder of its own, which it returns: reefd makes the
+// verifier's checkouts in it.
+func newVerified(t *testing.T) (*coder, string) {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newCoder(t, "TMPDIR="+tmp), tmp
+}
+
+// checkouts are the verifier checkouts there are in tmp.
+func checkouts(t *testing.T, tmp string) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(tmp, "reef-verify-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// noVerifierCheckout fails when a verifier's checkout is left, in tmp or in the repo's worktrees.
+func noVerifierCheckout(t *testing.T, c *coder, tmp string) {
+	t.Helper()
+	if found := checkouts(t, tmp); len(found) > 0 {
+		t.Errorf("verifier checkouts left: %v", found)
+	}
+	if got := gitIn(t, c.repo, "worktree", "list", "--porcelain"); strings.Contains(got, filepath.Join(tmp, "reef-verify-")) {
+		t.Errorf("the repo still lists a verifier checkout:\n%s", got)
+	}
+}
+
+// shown is what jobs shows of the job, as the bot reads it once the chat has n messages.
+func (c *coder) shown(t *testing.T, id string, n int) string {
+	t.Helper()
+	c.say("how did it go", jobsCall(map[string]any{"id": id}))
+	c.ended(t, n+2)
+	return c.results(t)[0]
 }
 
 // jobIn waits until the job is in state and returns its report.
@@ -356,6 +429,7 @@ func TestJobs(t *testing.T) {
 		before := gitIn(t, c.repo, "rev-parse", "main")
 		release := make(chan struct{})
 		c.job("G1", commits(), holds(release))
+		c.verifier("G1", passes())
 		c.say("add a.txt to the repo", startCall("G1 add a.txt", c.repo))
 		c.wakes("The job is done.")
 		c.ended(t, 2) // the bot has answered while the job is still working
@@ -383,6 +457,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("G2", finishes(_success))
+		c.verifier("G2", passes())
 		c.say("fix it", startCall("G2 fix it", c.repo))
 		c.wakes("Done.")
 		c.ended(t, 3)
@@ -397,6 +472,7 @@ func TestJobs(t *testing.T) {
 		c := newCoder(t, _retryEnv...)
 		release := make(chan struct{})
 		c.job("G3", holds(release))
+		c.verifier("G3", passes())
 		// The run's second model call fails, so reefd runs the same message again, and the bot starts the job again.
 		c.fake.Queue(
 			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
@@ -431,6 +507,7 @@ func TestJobs(t *testing.T) {
 			releases = append(releases, release)
 			marker := fmt.Sprintf("Q%d", i+1)
 			c.job(marker, holds(release))
+			c.verifier(marker, passes())
 			calls = append(calls, startCall(marker+" work", repo))
 		}
 		c.say("four jobs", calls...)
@@ -476,6 +553,7 @@ func TestJobs(t *testing.T) {
 			t.Fatalf("set the models: %d", res.StatusCode)
 		}
 		c.job("G5", finishes(_success))
+		c.verifier("G5", passes())
 		c.say("look around", startCall("G5 look", c.repo))
 		c.wakes("Done.")
 		c.ended(t, 3)
@@ -505,6 +583,7 @@ func TestJobs(t *testing.T) {
 		c := newCoder(t)
 		release := make(chan struct{})
 		c.job("G6", holds(release))
+		c.verifier("G6", passes())
 		c.say("go", startCall("G6 go", c.repo))
 		c.ended(t, 2)
 		id := c.soleJob(t)
@@ -529,7 +608,9 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("G7a", finishes(_success))
+		c.verifier("G7a", passes())
 		c.job("G7b", finishes(_success))
+		c.verifier("G7b", passes())
 		if got := repoList(t, c.r); len(got) != 0 {
 			t.Fatalf("repos before any start: %+v", got)
 		}
@@ -624,6 +705,7 @@ func TestJobs(t *testing.T) {
 			paths = append(paths, resolved)
 		}
 		c.job("G9", finishes(_success))
+		c.verifier("G9", passes())
 		c.say("fix app", startCall("G9 x", "app"), startCall("G9 x", paths[1]))
 		c.wakes("Done.")
 		c.ended(t, 3)
@@ -689,6 +771,7 @@ func TestJobs(t *testing.T) {
 
 		c.coding(api.CodingCode)
 		c.job("G11", finishes(_success))
+		c.verifier("G11", passes())
 		c.say("code it", startCall("G11 x", c.repo))
 		c.wakes("Done.")
 		c.ended(t, 7)
@@ -855,6 +938,7 @@ func TestJobs(t *testing.T) {
 
 		c.r.kill(t)
 		c.job("R17", finishes(_success))
+		c.verifier("R17", passes())
 		c.r = start(t, c.home, c.fake)
 		c.feed = c.r.watch(t)
 		c.ended(t, 3)
@@ -895,6 +979,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c, id := blockedJob(t, "B19")
 		c.job("B19", finishes(_success))
+		c.verifier("B19", passes())
 		c.say("use main", followUpCall(id, "use main"))
 		c.wakes("It finished.")
 		c.ended(t, 6)
@@ -952,6 +1037,7 @@ func TestJobs(t *testing.T) {
 			releases = append(releases, release)
 			marker := fmt.Sprintf("E%d", i+1)
 			c.job(marker, holds(release))
+			c.verifier(marker, passes())
 			calls = append(calls, startCall(marker+" work", repo))
 		}
 		// The bot's run stays open while the jobs end, so their three ends wait for one run.
@@ -998,6 +1084,7 @@ func TestJobs(t *testing.T) {
 		release := make(chan struct{})
 		c.job("P23", bash("toolu_big", "yes 0123456789012345678901234567890123456789012345678901234567890123456789012345678 | "+
 			"head -n 500 > big.txt && git add big.txt && git commit -qm 'Add big.txt'"), holds(release))
+		c.verifier("P23", passes())
 		c.say("go", startCall("P23 big file", c.repo))
 		c.ended(t, 2)
 		id := c.soleJob(t)
@@ -1043,8 +1130,9 @@ func TestJobs(t *testing.T) {
 			t.Errorf("the list %q", got[0])
 		}
 		shown := regexp.MustCompile(`^` + id + `: done \(run 1\)\ngoal: P23 big file\nbranch reef/` + id + ` in ` + regexp.QuoteMeta(c.repo) +
-			`, from ` + base[:12] + `\ncreated \d+s ago; last event \d+s ago; cost \$\d+\.\d{4}\nlast activity: Bash yes 0123.*\n` +
-			`report:\n` + regexp.QuoteMeta(_success) + `\nReport to the owner only what this shows; don't claim more than the report and state say\.$`)
+			`, from ` + base[:12] + `\ncreated \d+s ago; last event \d+s ago; cost \$\d+\.\d{4}\nlast activity: verifying\n` +
+			`report:\n` + regexp.QuoteMeta(_success) + `\nverdict: pass\nverifier:\n## Verdict\npass\nIt does what was asked\.` +
+			`\nReport to the owner only what this shows; don't claim more than the report and state say\.$`)
 		if !shown.MatchString(got[1]) {
 			t.Errorf("the job shown:\n%s", got[1])
 		}
@@ -1053,6 +1141,212 @@ func TestJobs(t *testing.T) {
 		equal(t, "a bad cursor", got[4], `bad cursor "abc": use the next_cursor of the last page`)
 		equal(t, "the log", got[5], jobLog(t, c.home, id))
 		equal(t, "an unknown job", got[6], "no job jnone")
+	})
+
+	t.Run("jobs.24 a success report is verified: done with verdict pass and every check at exit 0, shown by jobs", func(t *testing.T) {
+		t.Parallel()
+		c, tmp := newVerified(t)
+		c.job("V24", commits(), finishes(_success))
+		c.verifier("V24", bash("toolu_v1", "test -f a.txt"), bash("toolu_v2", "cat a.txt"), bash("toolu_v3", "pwd"),
+			finishes("## Verdict\npass\nBoth checks exited 0."))
+		c.say("add a.txt", startWith("V24 add a.txt", c.repo, map[string]any{
+			"check": []string{"test -f a.txt", "cat a.txt"}, "done_when": []string{"a.txt exists"}}))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+
+		found := verdictOf(t, c.home, id)
+		equal(t, "the verdict", found.verdict, "pass")
+		equal(t, "the checks", found.checks, `[{"command":"test -f a.txt","exit":0},{"command":"cat a.txt","exit":0}]`)
+		equal(t, "the verifier's summary", found.verifier, "## Verdict\npass\nBoth checks exited 0.")
+		if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "done")}) {
+			t.Errorf("job events %q", events)
+		}
+		reqs := c.requests("You verify another agent's work")
+		if len(reqs) != 4 || !strings.HasPrefix(modelOf(t, reqs[0]), "claude-opus") ||
+			!strings.HasPrefix(modelOf(t, c.requests("Goal: V24")[0]), "claude-sonnet") {
+			t.Errorf("the verifier made %d model calls, on %s; want 4 on opus, the job on sonnet", len(reqs), modelOf(t, reqs[0]))
+		}
+		want := "You verify another agent's work on this goal: V24 add a.txt\n\n" +
+			"You are in a checkout of its commit " + gitIn(t, c.repo, "rev-parse", "reef/"+id)[:12] +
+			". Never edit a file and never commit.\n\n" +
+			"First run every one of these commands exactly as written, each in its own Bash call, before anything else:\n" +
+			"- test -f a.txt\n- cat a.txt\n\n" +
+			"Then check that each of these lines is true:\n- a.txt exists\n\n" +
+			"End your final message with ## Verdict, then on its own line pass, fail or blocked (blocked when you " +
+			"couldn't run or see what you needed), then what you ran and saw."
+		if got := strings.Join(userTexts(t, reqs[0]), "\n"); !strings.Contains(got, want) {
+			t.Errorf("the verifier was asked %q, want it to hold %q", got, want)
+		}
+		log := jobLog(t, c.home, id)
+		if !strings.Contains(log, "verifier Bash cat a.txt\n") || !strings.Contains(log, "  verifier -> hi\n") {
+			t.Errorf("the verifier did not read the job's commit:\n%s", log)
+		}
+		if want := "  verifier -> " + filepath.Join(tmp, "reef-verify-"+id+"-1") + "\n"; !strings.Contains(log, want) {
+			t.Errorf("the verifier did not work in %s, so the check that its checkout is gone proves nothing:\n%s", want, log)
+		}
+		noVerifierCheckout(t, c, tmp)
+		got := c.shown(t, id, 3)
+		if !strings.Contains(got, "\nverdict: pass\nchecks:\n- test -f a.txt: exit 0\n- cat a.txt: exit 0\nverifier:\n## Verdict\npass\n"+
+			"Both checks exited 0.\nReport to the owner only") {
+			t.Errorf("jobs showed %q", got)
+		}
+	})
+
+	t.Run("jobs.25 a job whose check exits non-zero is failed, even when its report says success", func(t *testing.T) {
+		t.Parallel()
+		c, tmp := newVerified(t)
+		c.job("V25", commits(), finishes(_success))
+		c.verifier("V25", bash("toolu_v1", "false"), finishes("## Verdict\npass\nLooks fine to me."))
+		c.say("add a.txt", startWith("V25 add a.txt", c.repo, map[string]any{"check": []string{"false"}}))
+		c.wakes("It failed.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		equal(t, "the job's report", jobIn(t, c.home, id, "failed"), _success)
+		found := verdictOf(t, c.home, id)
+		equal(t, "the verdict", found.verdict, "fail")
+		equal(t, "the checks", found.checks, `[{"command":"false","exit":1}]`)
+		equal(t, "the error", found.err, `check "false" exited 1; verifier verdict fail`)
+		if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "failed")}) {
+			t.Errorf("job events %q", events)
+		}
+		if got := c.shown(t, id, 3); !strings.Contains(got, "\nerror: check \"false\" exited 1; verifier verdict fail\n") ||
+			!strings.Contains(got, "\nverdict: fail\nchecks:\n- false: exit 1\n") {
+			t.Errorf("jobs showed %q", got)
+		}
+		noVerifierCheckout(t, c, tmp)
+	})
+
+	t.Run("jobs.26 a verifier that can't run a check gives blocked, never done", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name   string
+			verify []fakeapi.Reply
+			want   string
+		}{
+			{"it says it could not", []fakeapi.Reply{bash("toolu_v1", "ls"),
+				finishes("## Verdict\nblocked\nI could not run test -f a.txt.")},
+				"## Verdict\nblocked\nI could not run test -f a.txt.\nCheck never ran: test -f a.txt"},
+			{"it says pass without running it", []fakeapi.Reply{finishes("## Verdict\npass\nThe file is there.")},
+				"## Verdict\npass\nThe file is there.\nCheck never ran: test -f a.txt"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				c.job("V26", commits(), finishes(_success))
+				c.verifier("V26", tt.verify...)
+				c.say("add a.txt", startWith("V26 add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"}}))
+				c.wakes("It failed.")
+				c.ended(t, 3)
+				id := c.soleJob(t)
+				jobIn(t, c.home, id, "failed")
+				found := verdictOf(t, c.home, id)
+				equal(t, "the verdict", found.verdict, "blocked")
+				equal(t, "the checks", found.checks, `[{"command":"test -f a.txt","exit":null}]`)
+				equal(t, "the verifier's summary", found.verifier, tt.want)
+				equal(t, "the error", found.err, `check "test -f a.txt" never ran; verifier verdict blocked`)
+				if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "failed")}) {
+					t.Errorf("job events %q", events)
+				}
+				if got := c.shown(t, id, 3); !strings.Contains(got, "\nverdict: blocked\nchecks:\n- test -f a.txt: never ran\n") {
+					t.Errorf("jobs showed %q", got)
+				}
+			})
+		}
+	})
+
+	t.Run("jobs.27 a verifier model equal to the job model gives blocked, said in jobs", func(t *testing.T) {
+		t.Parallel()
+		c, tmp := newVerified(t)
+		// Settings refuses equal models, so the rows are written as an older Reef might have left them.
+		if _, err := openDB(t, c.home).Exec(`INSERT OR REPLACE INTO settings (key, value)
+			VALUES ('job_model', 'haiku'), ('verifier_model', 'haiku')`); err != nil {
+			t.Fatal(err)
+		}
+		c.job("V27", commits(), finishes(_success))
+		c.say("add a.txt", startWith("V27 add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"}}))
+		c.wakes("It failed.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "failed")
+		const said = "Not verified: the verifier model is the same as the job model (haiku); the verifier must run on a different model."
+		found := verdictOf(t, c.home, id)
+		equal(t, "the verdict", found.verdict, "blocked")
+		equal(t, "the verifier's summary", found.verifier, said)
+		equal(t, "the error", found.err, `check "test -f a.txt" never ran; verifier verdict blocked`)
+		if got := c.shown(t, id, 3); !strings.Contains(got, "\nverdict: blocked\nchecks:\n- test -f a.txt: never ran\nverifier:\n"+said+"\n") {
+			t.Errorf("jobs showed %q", got)
+		}
+		if n := len(c.requests("You verify another agent's work")); n != 0 {
+			t.Errorf("a verifier made %d model calls on the job's own model", n)
+		}
+		noVerifierCheckout(t, c, tmp)
+	})
+
+	t.Run("jobs.28 a committed change under paths_forbidden fails with no verifier checkout made", func(t *testing.T) {
+		t.Parallel()
+		c, tmp := newVerified(t)
+		c.job("V28", bash("toolu_commit", "mkdir vendor && echo lib > vendor/lib.txt && echo hi > a.txt && "+
+			"git add vendor a.txt && git commit -qm 'Add vendor'"), finishes(_success))
+		c.say("add a.txt", startWith("V28 add a.txt", c.repo, map[string]any{
+			"paths_forbidden": []string{"vendor"}, "check": []string{"test -f a.txt"}}))
+		c.wakes("It failed.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		equal(t, "the job's report", jobIn(t, c.home, id, "failed"), _success)
+		found := verdictOf(t, c.home, id)
+		equal(t, "the error", found.err, "changed forbidden paths: vendor/lib.txt")
+		if found.verdict != "" || found.checks != "" || found.verifier != "" {
+			t.Errorf("verdict %q, checks %q, verifier %q, want none: it was never verified", found.verdict, found.checks, found.verifier)
+		}
+		if n := len(c.requests("You verify another agent's work")); n != 0 {
+			t.Errorf("a verifier made %d model calls on a job that changed a forbidden path", n)
+		}
+		noVerifierCheckout(t, c, tmp)
+		if got := c.shown(t, id, 3); !strings.Contains(got, "\nerror: changed forbidden paths: vendor/lib.txt\n") {
+			t.Errorf("jobs showed %q", got)
+		}
+	})
+
+	t.Run("jobs.29 the verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout", func(t *testing.T) {
+		t.Parallel()
+		c, tmp := newVerified(t)
+		write := func(id, name string) fakeapi.Reply {
+			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: name, Input: toolInput(map[string]any{
+				"file_path": "z.txt", "content": "z", "old_string": "r", "new_string": "z"})}}
+		}
+		c.job("V29", commits(), finishes(_success))
+		c.verifier("V29", write("toolu_w", "Write"), write("toolu_e", "Edit"),
+			bash("toolu_b1", "echo changed > r.txt; echo extra > z.txt; git commit --allow-empty -qm x; "+
+				"git branch -f reef/x HEAD; git tag x HEAD; git branch -f $(git -C . rev-parse --abbrev-ref HEAD) HEAD"),
+			bash("toolu_b2", "cat r.txt; ls; git status --short; git log --oneline | wc -l; git branch --list 'reef/x'"),
+			passes())
+		c.say("add a.txt", startWith("V29 add a.txt", c.repo, nil))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		names := slices.DeleteFunc(toolNames(t, c.requests("You verify another agent's work")[0]),
+			func(name string) bool { return name == "DeferredToolPlaceholder" })
+		slices.Sort(names)
+		equal(t, "the verifier's tools", strings.Join(names, ","), "Bash,Glob,Grep,Read")
+		log := jobLog(t, c.home, id)
+		for _, want := range []string{
+			"verifier -> <tool_use_error>Error: No such tool available: Write.",
+			"verifier -> <tool_use_error>Error: No such tool available: Edit.",
+			"verifier -> Exit code 128 fatal: Unable to create '" + c.repo + "/.git/worktrees/",
+			"verifier -> changed a.txt r.txt z.txt M r.txt ", // the files changed
+			" z.txt 2\n", // no new commit, no branch reef/x
+		} {
+			if !strings.Contains(log, want) {
+				t.Errorf("the job's log lacks %q:\n%s", want, log)
+			}
+		}
+		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+		equal(t, "the repo's branches", gitIn(t, c.repo, "branch", "--format=%(refname:short)"), "main\nreef/"+id)
+		equal(t, "the repo's tags", gitIn(t, c.repo, "tag"), "")
+		noVerifierCheckout(t, c, tmp)
 	})
 
 	t.Run("jobs.35 an explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push", func(t *testing.T) {
@@ -1142,6 +1436,7 @@ func TestJobs(t *testing.T) {
 		release, exploring := make(chan struct{}), make(chan struct{})
 		c.job("K37", holds(release))
 		c.job("L37", holds(exploring))
+		c.verifier("K37", passes())
 		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startCall("K37 fix", c.repo),
 			exploreCall("L37 look", c.repo))
 		snap := c.ended(t, 2)
@@ -1209,6 +1504,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("N38", finishes(_success))
+		c.verifier("N38", passes())
 		c.say("go", startCall("N38 x", c.repo))
 		c.wakes("Done.")
 		c.ended(t, 3)
@@ -1239,6 +1535,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("Y39", commits(), finishes(_success))
+		c.verifier("Y39", passes())
 		c.say("go", startCall("Y39 x", c.repo))
 		c.wakes("Done.")
 		c.ended(t, 3)
@@ -1278,6 +1575,7 @@ func TestJobs(t *testing.T) {
 		c.job("D40a", held())
 		c.job("D40b", finishes(_success))
 		c.job("D40c", held())
+		c.verifier("D40b", passes())
 		c.say("three", startCall("D40a x", c.repo), startCall("D40b x", other), exploreCall("D40c x", explored))
 		c.wakes("One is done.")
 		c.ended(t, 3)
@@ -1345,6 +1643,7 @@ func TestJobs(t *testing.T) {
 			finishes(_success),
 		)
 		c.say("try everything", startCall("X41 x", c.repo))
+		c.verifier("X41", passes())
 		c.wakes("Done.")
 		c.ended(t, 3)
 		id := c.soleJob(t)
