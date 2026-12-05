@@ -100,7 +100,8 @@ function target(card: CardData, botName: string) {
 
 // The description in a SKILL.md's frontmatter, "" when there is none.
 function oldDescription(file: string): string {
-  const raw = file.match(/^---\r?\n[\s\S]*?^description: (.*)$/m)?.[1]?.trim() ?? "";
+  const front = file.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1] ?? "";
+  const raw = front.match(/^description:[ \t]*(.*)$/m)?.[1]?.trim() ?? "";
   try {
     return raw.startsWith('"') ? JSON.parse(raw) : raw;
   } catch {

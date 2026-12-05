@@ -26,6 +26,7 @@ export function SkillDialog({
   const [name, setName] = useState(skill?.name ?? "");
   const [description, setDescription] = useState(skill?.description ?? "");
   const [text, setText] = useState(skill?.text ?? "");
+  const count = [...text.trim()].length;
   const [confirming, setConfirming] = useState<"delete" | "rename">();
   const save = useMutation({
     mutationFn: () => {
@@ -96,9 +97,9 @@ export function SkillDialog({
               )}
             </Field>
             <span
-              className={`pr-1 text-right text-xs tabular-nums ${text.length > limit ? "text-danger" : "text-hint"}`}
+              className={`pr-1 text-right text-xs tabular-nums ${count > limit ? "text-danger" : "text-hint"}`}
             >
-              {text.length.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
+              {count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
             </span>
           </div>
           {base && <SkillChips label="Used by" names={base.usedBy} />}
