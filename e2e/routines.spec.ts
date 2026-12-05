@@ -47,6 +47,25 @@ async function makeRoutine(page: Page, bot: number, name = "Morning brief"): Pro
   return (await res.json()).id;
 }
 
+async function expectNotWritten(page: Page, bot: number, timer: number) {
+  await page.waitForTimeout(1000);
+  const saved = await page.evaluate(
+    (id) =>
+      new Promise<{ id: number; name: string; schedule: string }[]>((resolve) => {
+        const events = new EventSource(`/api/bots/${id}/stream`);
+        events.addEventListener("snapshot", (e) => {
+          events.close();
+          resolve(JSON.parse(e.data).timers);
+        });
+      }),
+    bot,
+  );
+  expect(saved.filter((t) => t.id === timer)[0]).toMatchObject({
+    name: "Morning brief",
+    schedule: "weekdays 08:30",
+  });
+}
+
 async function runNow(page: Page, bot: number, timer: number) {
   const res = await page.request.post(api(`/api/bots/${bot}/timers/${timer}/run`));
   expect(res.status()).toBe(202);
@@ -128,7 +147,8 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   page,
 }) => {
   await open(page);
-  await makeRoutine(page, await botId(page, "Reef"));
+  const reef = await botId(page, "Reef");
+  const morning = await makeRoutine(page, reef);
   await openWork(page);
   await row(page, /Morning brief/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
@@ -139,12 +159,14 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
   await editor(page).getByRole("button", { name: "Cancel" }).click();
   await expect(editor(page)).toHaveCount(0);
+  await expectNotWritten(page, reef, morning);
   await expect(row(page, /Morning brief/)).toBeVisible();
 
   await row(page, /Morning brief/).click();
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
   await page.keyboard.press("Escape");
   await expect(editor(page)).toHaveCount(0);
+  await expectNotWritten(page, reef, morning);
   await expect(row(page, /Morning brief/)).toBeVisible();
 
   await row(page, /Morning brief/).click();
