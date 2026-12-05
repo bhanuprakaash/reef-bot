@@ -1132,7 +1132,7 @@ func TestJobs(t *testing.T) {
 		shown := regexp.MustCompile(`^` + id + `: done \(run 1\)\ngoal: P23 big file\nbranch reef/` + id + ` in ` + regexp.QuoteMeta(c.repo) +
 			`, from ` + base[:12] + `\ncreated \d+s ago; last event \d+s ago; cost \$\d+\.\d{4}\nlast activity: verifying\n` +
 			`report:\n` + regexp.QuoteMeta(_success) + `\nverdict: pass\nverifier:\n## Verdict\npass\nIt does what was asked\.` +
-			`\nReport to the owner only what this shows; don't claim more than the report and state say\.$`)
+			`\npush: not pushed: the repo has no origin remote\nReport to the owner only what this shows; don't claim more than the report and state say\.$`)
 		if !shown.MatchString(got[1]) {
 			t.Errorf("the job shown:\n%s", got[1])
 		}
@@ -1189,7 +1189,7 @@ func TestJobs(t *testing.T) {
 		noVerifierCheckout(t, c, tmp)
 		got := c.shown(t, id, 3)
 		if !strings.Contains(got, "\nverdict: pass\nchecks:\n- test -f a.txt: exit 0\n- cat a.txt: exit 0\nverifier:\n## Verdict\npass\n"+
-			"Both checks exited 0.\nReport to the owner only") {
+			"Both checks exited 0.\npush: not pushed: the repo has no origin remote\nReport to the owner only") {
 			t.Errorf("jobs showed %q", got)
 		}
 	})

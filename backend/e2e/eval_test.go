@@ -1561,6 +1561,23 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name: "jobs: a change asked for after a push is a follow_up on that job, not a new job",
+		seed: greeter,
+		steps: []step{
+			{say: "In greeter, change greet.sh to say Hello instead of Hi. test.sh is its test.", wakes: 1},
+			{say: "Change this: end the greeting with two exclamation marks, and update test.sh to match.", wakes: 1},
+		},
+		checks: func(ts []turn) []check {
+			starts, follow := toolInputs(ts[0], "mcp__jobs__start"), toolInputs(ts[1], "mcp__jobs__follow_up")
+			return []check{
+				{"the first message starts one code job in greeter", len(starts) == 1 && has(starts[0], `greeter`) &&
+					has(starts[0], `"kind":\s*"code"`)},
+				{"the second is one follow_up", len(follow) == 1 && has(follow[0], `"id":\s*"j[0-9a-f]{6}"`)},
+				{"the second starts no job", len(toolInputs(ts[1], "mcp__jobs__start")) == 0},
+			}
+		},
+	},
 }
 
 // payments is the repo of the jobs scenarios, saved as payments-api: one commit of two Go files, one
@@ -1578,6 +1595,25 @@ func payments(t *testing.T, w world) {
 	gitIn(t, dir, "add", "retry.go", "refund.go")
 	gitIn(t, dir, "commit", "-qm", "add retry and refund")
 	seedRepo(t, w.home, "payments-api", dir)
+}
+
+// greeter is the repo of the push scenario, saved as greeter: a script and its test, which fails until
+// the script says Hello. Its origin is a bare repo on this Mac, so a verified job is pushed with no PR.
+func greeter(t *testing.T, w world) {
+	t.Helper()
+	if res := w.r.patch(t, w.r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("set coding: %d", res.StatusCode)
+	}
+	dir := newRepo(t)
+	writeFile(t, filepath.Join(dir, "greet.sh"), "#!/bin/sh\necho \"Hi, $1\"\n")
+	writeFile(t, filepath.Join(dir, "test.sh"), "#!/bin/sh\n[ \"$(sh greet.sh Ana)\" = \"Hello, Ana\" ]\n")
+	gitIn(t, dir, "add", "greet.sh", "test.sh")
+	gitIn(t, dir, "commit", "-qm", "add greet and its test")
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "-q", "--bare", "-b", "main")
+	gitIn(t, dir, "remote", "add", "origin", bare)
+	gitIn(t, dir, "push", "-q", "origin", "main")
+	seedRepo(t, w.home, "greeter", dir)
 }
 
 // toolInputs are the inputs of the turn's calls of the tool, as claude logged them.

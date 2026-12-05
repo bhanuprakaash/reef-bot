@@ -229,17 +229,12 @@ func describe(j store.Job) string {
 	if j.Verdict != "" {
 		lines = append(lines, "verdict: "+j.Verdict)
 	}
-	var checks []check
-	_ = json.Unmarshal([]byte(j.Checks), &checks) // stored by verified
+	checks := readChecks(j.Checks)
 	if len(checks) > 0 {
 		lines = append(lines, "checks:")
 	}
 	for _, c := range checks {
-		result := "never ran"
-		if c.Exit != nil {
-			result = fmt.Sprintf("exit %d", *c.Exit)
-		}
-		lines = append(lines, "- "+c.Command+": "+result)
+		lines = append(lines, "- "+c.Command+": "+c.result())
 	}
 	if j.Verifier != "" {
 		lines = append(lines, "verifier:\n"+j.Verifier)

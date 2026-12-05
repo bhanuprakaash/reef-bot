@@ -105,8 +105,8 @@ users other than the owner.
   - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
-    for each follow-up), cost, last activity, report, error, the verifier's and push's columns, and
-    its times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
+    for each follow-up), cost, last activity, report, error, the verifier's columns, `remote` (the push
+    URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
     models the coding agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
     reply took (Coding).
   - **Deleting a bot is for good:** its runs are stopped, Go waits until its engine and `claude` are
@@ -335,7 +335,7 @@ users other than the owner.
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
-  first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`, `push`), the retry key, the
+  first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
   - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
     ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
@@ -745,7 +745,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 ## Coding
 
 - **The bot never codes; it delegates.** Jobs run Claude Code in a sandbox with their own worktree;
-  a verifier on a different model checks the work; a push card pushes only on the owner's click.
+  a verifier on a different model checks the work; Reef pushes a verified branch and opens a draft
+  PR itself, with no card.
 - **Repos are a table the bot fills.** `start` takes `repo` as a saved repo's folder name or the
   full path of a git repo's top folder. A path that code finds is a git repo is saved (name = the
   folder's name) and the job starts in it; a name finds the saved repo. An unknown name is refused
@@ -807,6 +808,38 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   command, whose order JSON in Go doesn't keep. The stuck watch and the limits keep running
   during the verifier, which beats the watch like the job does and is cut off with it; the job's
   last activity reads `verifying`.
+- **No push card: Reef pushes a done job and opens its draft PR.** Once the verifier passes a code
+  job, before the job ends (so the wake comes after the push, and `jobs` has the outcome), reefd
+  pushes `reef/<id>` from the owner repo: `git -c core.hooksPath=/dev/null push <remote>
+  <verified sha>:refs/heads/reef/<id>`, never main, never forced. `<remote>` is the URL `git remote
+  get-url --push origin` gave at `start`, stored in `jobs.remote`; it is not read again, so a
+  `pushurl` or any other config a job writes can't redirect it (the explicit URL ignores `pushurl`
+  anyway); hooks are off for the same reason, since one a job wrote would run outside its sandbox.
+  Before pushing, `reef/<id>` must still be at that sha; if it moved the job is not pushed and
+  `push` says "not pushed: reef/<id> moved after the verifier checked <sha>". No origin at start:
+  "not pushed: the repo has no origin remote". A failed push is "not pushed: <git's message>".
+  The PR kind comes from that stored URL: a GitHub URL (https, ssh, scp form) is `gh pr create
+  --draft --repo owner/repo --head reef/<id> --base <b>`, an Azure DevOps one (dev.azure.com https
+  or ssh) `az repos pr create --draft` with its organization, project and repository, and printing
+  the PR's web URL through `--query`; any other remote is "pushed, no PR (the remote isn't GitHub
+  or Azure DevOps)". `<b>` is the brief's `ref` when the remote has it as a branch, else the branch
+  the remote's HEAD names (`git ls-remote --symref`), as the mock-up. Title is the goal cut to 70
+  characters; the body is "Goal: …", "Verifier verdict: …" and the checks with their exit codes:
+  the job's own report and the verifier's words are never in it. The GitHub account is the repo
+  owner's when `gh auth token --user <owner>` has one (gh acts as it for that one call, through
+  `GH_TOKEN`; nothing is switched), else gh's active account; an organization is not an account. A
+  PR that fails is "pushed, PR not opened: <message>". Otherwise `push` is the PR's URL, and `pr`
+  keeps it. A follow-up on a job with a `pr` is verified again and pushed to the same branch, which
+  updates that PR, and opens none (`push` is the URL again); a job whose PR failed tries to open it
+  again. `jobs` shows `push:`, and the wake line is unchanged: the bot reads `jobs` and gives the
+  link. Why `pr` is a column of its own: a failed follow-up push replaces `push`, and the next
+  follow-up would then open a second PR. Why the end waits for the push: the bot must find the
+  outcome when it wakes. Replaces the push card on the owner's click: the owner reviews the draft
+  PR on GitHub or Azure DevOps, where nothing merges until they say so, so a card before it only
+  asked twice. Tests use a bare repo, and a `gh` and `az` first on reefd's PATH that log their
+  arguments; the PR kind is read from the stored URL, which a GitHub-shaped remote gets by git
+  rewriting it (`url.<bare>.insteadOf`) after the job has started: `git remote get-url` expands
+  such a rewrite, so one set before `start` would be the stored URL.
 - **The verifier can't change what it checks.** It has no edit tools (as the mock-up), and its
   sandbox is the job's plus `filesystem.denyWrite` on the owner repo's `.git`: without that,
   `git commit` and `git branch -f` from inside the checkout wrote the repo's refs (measured below).

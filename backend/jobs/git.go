@@ -1,7 +1,8 @@
 package jobs
 
-// git.go runs git. It runs only in an owner repo, never in a job's worktree: a job can point its
-// `.git` at a config of its own, and `core.fsmonitor` there would run outside the sandbox.
+// git.go runs git, and gh and az for the draft PR. git runs only in an owner repo, never in a job's
+// worktree: a job can point its `.git` at a config of its own, and `core.fsmonitor` there would run
+// outside the sandbox.
 
 import (
 	"context"
@@ -15,12 +16,18 @@ import (
 
 const _gitLimit = 2 * time.Minute
 
-// git runs `git -C repo args` and returns its output; an error carries git's own message.
+// git runs `git -C repo args` and returns its output.
 func git(ctx context.Context, repo string, args ...string) (string, error) {
+	return run(ctx, nil, "git", append([]string{"-C", repo}, args...)...)
+}
+
+// run runs the command with env added to ours and returns its output; an error carries its own
+// message.
+func run(ctx context.Context, env []string, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, _gitLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1"), env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
