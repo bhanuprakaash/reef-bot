@@ -106,9 +106,10 @@ users other than the owner.
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
     for each follow-up), cost, last activity, report, error, the verifier's columns, `remote` (the push
-    URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
+    URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its
+    times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
     models the coding agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
-    reply took (Coding).
+    reply took (Coding). Migration `019_jobs` adds them (010–018 were taken).
   - **Deleting a bot is for good:** its runs are stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs, outbox and notices go in one transaction. Runs cut short
     by the delete put their messages back to pending, so a delete that fails (the memory can't move, or
@@ -756,7 +757,13 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   repo; Settings › Coding agent lists the repos, each with Remove (a job keeps its own path). A
   `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
   repos: the owner never edits a list, and the bot learns the known names only when it names a
-  wrong one.
+  wrong one. Also replaces this file's earlier "No repo list", which was an allowlist: the table
+  gates nothing, it only names.
+- **The brief's guidance is in `start`'s description, not a skill.** The mock-up's delegation skill
+  (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
+  `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
+  every bot with Coding has it and none can lose it; the differences from the mock-up's tool texts
+  are listed in `TestPrompt`.
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
   Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
@@ -865,7 +872,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   words. The reply to a job end carries a badge per job it took (`outbox.jobs`, shown as "Job N ·
   state"); an owner message never does. A job-end run has no owner message, so `start` and
   `follow_up` in it are refused with the mock-up's text: the bot says what it would do, and the
-  owner's yes starts it in the next run.
+  owner's yes starts it in the next run. Replaces the mock-up's own session per wake run: in the
+  chat's session the bot remembers asking for the job.
 - **`follow_up` continues a job that isn't running** with the owner's words and the report rule, in
   its own session, as run N+1 (its end is event `<id>:N+1`). It is refused while the job is queued or
   running, when it has no session, when a code job's worktree is gone, or when 3 jobs already run. Why a
@@ -965,7 +973,11 @@ Each result is the tool result the model got.
   every would-be prompt into a denial, so nothing waits. A host a command needs goes to auto mode's
   classifier, as decided; whether it allows the usual package hosts with the owner's login is the
   macOS re-check. Denying all of `/` for explore broke `claude`'s own cwd file (every command exited
-  1), so explore denies writes to the repo only.
+  1), so explore denies writes to the repo only. Replaces the mock-up's npm-only `canUseTool`
+  allowlist: the owner's own network settings and the classifier decide hosts, and Reef adds only
+  the GitHub hosts denied (the job never needs GitHub; reefd pushes) and the home unreadable.
+- **Commit signing: nothing built.** A job whose repo signs commits and can't sign in the sandbox
+  ends with the reason in its report (measured above).
 
 ## Processes
 

@@ -48,7 +48,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Ledger:** what a bot's briefs reported, and what is still open.
 - **Connection:** a source a bot can read, turned on per bot in Profile. **Borrowed** from Claude
   (Slack: Claude's own connector), or **provided** by Reef.
-- **Job:** a coding task a bot hands off; it runs in a sandbox.
+- **Job:** a coding task a bot hands off with `start`; Claude Code works on it in a sandbox, in a
+  worktree of its own on `reef/<id>` (a code job), and Reef pushes it once the verifier passes it.
 - **Crab:** the coding agent's mark, in clay; it stands for the job and its work in the web.
 - **Job badge:** the chip over a job-end reply, "Job N · state", with the crab; it opens the job.
 - **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
@@ -60,7 +61,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   needed). Only `pass` makes a job `done`.
 - **Draft PR:** the pull request Reef opens, as a draft, for a job's pushed branch `reef/<id>` once
   the verifier has passed it, on GitHub (`gh`) or Azure DevOps (`az`).
-- **Explore job:** a read-only job that answers questions about a repo.
+- **Explore job:** a read-only job that answers a question about a repo, reading its folder as it is:
+  no worktree, verifier or push. A bot whose Coding is Explore only may start these alone.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
   (`~/.reef`; a temp folder in tests).
