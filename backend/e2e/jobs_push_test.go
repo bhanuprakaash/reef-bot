@@ -170,7 +170,7 @@ func TestJobsPush(t *testing.T) {
 		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		gitIn(t, filepath.Join(c.home, "worktrees", id), "config", "remote.origin.pushurl", "/nonexistent/evil.git")
+		gitIn(t, worktreeOf(c.home, id), "config", "remote.origin.pushurl", "/nonexistent/evil.git")
 		close(release)
 		c.ended(t, 3)
 		jobIn(t, c.home, id, "done")

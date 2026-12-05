@@ -773,7 +773,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
   `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
   and start as a slot frees. `start` returns the job at once. Its worktree is
-  `~/.reef/worktrees/<id>` on a new branch `reef/<id>` from the repo's HEAD (or the brief's `ref`);
+  `~/.reef-worktrees/<id>` (beside the home, not in it: the sandbox makes the home unreadable, and a
+  worktree inside it left the job only Bash) on a new branch `reef/<id>` from the repo's HEAD (or the
+  brief's `ref`);
   its log, a line per tool call and result, is `~/.reef/jobs/<id>.log`. Its session is the sandbox of
   the checks below on the job model (Settings, default Sonnet), with the owner's Claude Code settings
   and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to

@@ -274,8 +274,9 @@ func newID() (string, error) {
 	return "j" + hex.EncodeToString(b), nil
 }
 
-// worktree is the folder of the job's worktree.
-func (r *Runner) worktree(id string) string { return filepath.Join(r.home, "worktrees", id) }
+// worktree is the folder of the job's worktree: beside the home, not in it, as the sandbox makes the
+// home unreadable.
+func (r *Runner) worktree(id string) string { return filepath.Join(r.home+"-worktrees", id) }
 
 // holdsWorktree is true while the job's worktree folder is there.
 func (r *Runner) holdsWorktree(id string) bool {

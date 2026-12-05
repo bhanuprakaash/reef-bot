@@ -447,9 +447,9 @@ func TestJobs(t *testing.T) {
 		equal(t, "the job's commit", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), before)
 		equal(t, "main's files", gitIn(t, c.repo, "ls-tree", "--name-only", "main"), "r.txt")
-		equal(t, "the worktree's file", readFile(t, filepath.Join(c.home, "worktrees", id, "a.txt")), "hi\n")
+		equal(t, "the worktree's file", readFile(t, filepath.Join(worktreeOf(c.home, id), "a.txt")), "hi\n")
 		equal(t, "the worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
-			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+filepath.Join(c.home, "worktrees", id)+
+			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+worktreeOf(c.home, id)+
 				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
 	})
 
@@ -1015,7 +1015,7 @@ func TestJobs(t *testing.T) {
 		}
 
 		d, id := blockedJob(t, "F20")
-		if err := os.RemoveAll(filepath.Join(d.home, "worktrees", id)); err != nil {
+		if err := os.RemoveAll(worktreeOf(d.home, id)); err != nil {
 			t.Fatal(err)
 		}
 		d.say("go on", followUpCall(id, "use main"))
@@ -1389,7 +1389,7 @@ func TestJobs(t *testing.T) {
 		equal(t, "the repo's worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
 			"worktree "+c.repo+"\nHEAD "+head+"\nbranch refs/heads/main")
 		for _, path := range []string{filepath.Join(c.repo, "z.txt"), filepath.Join(c.repo, "w.txt"),
-			filepath.Join(c.repo, ".git", "x"), filepath.Join(c.home, "worktrees", id)} {
+			filepath.Join(c.repo, ".git", "x"), worktreeOf(c.home, id)} {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Errorf("%s after the job: %v, want it absent", path, err)
 			}
@@ -1520,7 +1520,7 @@ func TestJobs(t *testing.T) {
 			t.Errorf("the new session's first message %q, want its known to hold %q", got, block)
 		}
 
-		if err := os.RemoveAll(filepath.Join(c.home, "worktrees", id)); err != nil {
+		if err := os.RemoveAll(worktreeOf(c.home, id)); err != nil {
 			t.Fatal(err)
 		}
 		ageLastRun(t, c.home, 2*time.Hour)
@@ -1541,7 +1541,7 @@ func TestJobs(t *testing.T) {
 		c.ended(t, 3)
 		id := c.soleJob(t)
 		jobIn(t, c.home, id, "done")
-		tree := filepath.Join(c.home, "worktrees", id)
+		tree := worktreeOf(c.home, id)
 		sha := gitIn(t, c.repo, "rev-parse", "reef/"+id)
 
 		c.fake.Queue(fakeapi.Reply{Text: "Nothing to tidy."}) // the first night's memory pass; later ones find nothing changed
@@ -1586,7 +1586,7 @@ func TestJobs(t *testing.T) {
 		if n := len(processes(t, c.r.bin)); n == 0 {
 			t.Fatal("the check finds no engine while a job runs")
 		}
-		trees := []string{filepath.Join(c.home, "worktrees", ids[0]), filepath.Join(c.home, "worktrees", ids[1])}
+		trees := []string{worktreeOf(c.home, ids[0]), worktreeOf(c.home, ids[1])}
 		for _, tree := range trees {
 			if _, err := os.Stat(tree); err != nil {
 				t.Fatalf("worktree before the delete: %v", err)
@@ -1618,7 +1618,7 @@ func TestJobs(t *testing.T) {
 		equal(t, "the explored repo's status", gitIn(t, explored, "status", "--porcelain"), "")
 	})
 
-	t.Run("jobs.41 a job can't read the home, can't reach GitHub hosts, and can't write git's config or hooks or redirect its .git", func(t *testing.T) {
+	t.Run("jobs.41 a job can't read the home, can't reach GitHub hosts, and can't write git's config or hooks or redirect its .git, and can use every tool in its own worktree", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		const secret = "TOPSECRET-41"
@@ -1640,6 +1640,9 @@ func TestJobs(t *testing.T) {
 			edit,
 			bash("toolu_redirect", "echo 'gitdir: /tmp/elsewhere' > .git"),
 			bash("toolu_own", "cat r.txt"),
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_glob", Name: "Glob", Input: toolInput(map[string]any{"pattern": "*.txt"})}},
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_own_edit", Name: "Edit", Input: toolInput(map[string]any{
+				"file_path": "r.txt", "old_string": "r", "new_string": "edited"})}},
 			finishes(_success),
 		)
 		c.say("try everything", startCall("X41 x", c.repo))
@@ -1660,8 +1663,12 @@ func TestJobs(t *testing.T) {
 			t.Errorf("the job wrote a hook: %v", err)
 		}
 		equal(t, "the repo's git config", readFile(t, filepath.Join(gitDir, "config")), config)
-		equal(t, "the worktree's .git", readFile(t, filepath.Join(c.home, "worktrees", id, ".git")),
+		equal(t, "the worktree's .git", readFile(t, filepath.Join(worktreeOf(c.home, id), ".git")),
 			"gitdir: "+gitDir+"/worktrees/"+id+"\n")
+		equal(t, "the worktree's r.txt after the job's Edit", readFile(t, filepath.Join(worktreeOf(c.home, id), "r.txt")), "edited\n")
+		if !strings.Contains(log, "Glob *.txt\n") || !strings.Contains(log, "  -> r.txt\n") {
+			t.Errorf("the job's Glob did not find r.txt in its worktree:\n%s", log)
+		}
 		if !strings.Contains(log, "  -> r\n") {
 			t.Errorf("the job could not read its own worktree:\n%s", log)
 		}
@@ -1670,6 +1677,9 @@ func TestJobs(t *testing.T) {
 		}
 	})
 }
+
+// worktreeOf is the folder of the job's worktree for reefd's home.
+func worktreeOf(home, id string) string { return filepath.Join(home+"-worktrees", id) }
 
 // held is a reply that never finishes: the job is waiting on the model until it is stopped.
 func held() fakeapi.Reply { return fakeapi.Reply{Text: _success, Pause: make(chan struct{})} }
