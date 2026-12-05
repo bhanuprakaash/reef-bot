@@ -22,6 +22,9 @@
 //	                               in the lists or the same model for both
 //	GET  /api/repos                []Repo: the repos a coding job may work in
 //	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+//	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's coding jobs; 404
+//	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
+//	                               already ended; 404
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 //	                               pending comes back unchanged and nothing is done; 404
 //	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
@@ -56,6 +59,20 @@ package api
 const (
 	EventSnapshot = "snapshot"
 	EventBots     = "bots"
+)
+
+// Job states. A job is queued until a slot is free, running while its session works, then ends as
+// one of the others (interrupted is the moment after reefd restarted, before it resumes).
+const (
+	JobQueued      = "queued"
+	JobRunning     = "running"
+	JobNeedsInput  = "needs_input"
+	JobDone        = "done"
+	JobFailed      = "failed"
+	JobStuck       = "stuck"
+	JobLimited     = "limited"
+	JobInterrupted = "interrupted"
+	JobStopped     = "stopped"
 )
 
 // Message statuses. Only the owner's messages have one.
@@ -272,17 +289,57 @@ type MemoryText struct {
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
-// after them, the run in progress, the bot's routines and follow-ups for Work, and its skills and
-// own memory files for the Memory tab.
+// after them, the run in progress, the bot's routines, follow-ups and coding jobs for Work, and its
+// skills and own memory files for the Memory tab.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
 	Cards    []Card    `json:"cards"`
 	Running  *Running  `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
-	Timers []Timer      `json:"timers"`
+	Timers []Timer `json:"timers"`
+	// Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
+	// starting, ending or stopping then shows in Work and View all with no second request.
+	Jobs   []Job        `json:"jobs"`
 	Skills []Skill      `json:"skills"`
 	Files  []MemoryFile `json:"files"`
+}
+
+// Job is a coding job as Work lists it.
+type Job struct {
+	ID      string `json:"id"` // "j" and six hex digits
+	Goal    string `json:"goal"`
+	Kind    string `json:"kind"`    // "code" or "explore"
+	Repo    string `json:"repo"`    // the repo's folder name
+	State   string `json:"state"`   // one of the Job states
+	Created int64  `json:"created"` // unix ms
+	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
+	Ended int64 `json:"ended"`
+}
+
+// JobDetail is one job as its dialog shows it.
+type JobDetail struct {
+	Job    Job    `json:"job"`
+	Branch string `json:"branch"`
+	// Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+	Report string `json:"report"`
+	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
+	Verdict string `json:"verdict"`
+	// Checks are the commands the job was told to check its work with and the exit code each gave;
+	// in the order given.
+	Checks []JobCheck `json:"checks"`
+	// Push is the outcome of the push as stored, "" until there is one: "pushed, PR <link>",
+	// "pushed, PR not opened: …" or "not pushed: …". PR is the link in it, "" when none.
+	Push string  `json:"push"`
+	PR   string  `json:"pr"`
+	USD  float64 `json:"usd"`
+	Runs int     `json:"runs"` // 1, and one more for each follow-up
+}
+
+// JobCheck is one check of a job and its exit code; Exit is null when it never ran.
+type JobCheck struct {
+	Command string `json:"command"`
+	Exit    *int   `json:"exit"`
 }
 
 // Card kinds.

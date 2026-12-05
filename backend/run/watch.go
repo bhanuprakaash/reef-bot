@@ -7,6 +7,7 @@ import (
 	"reefbot/api"
 	"reefbot/briefs"
 	"reefbot/cards"
+	"reefbot/jobs"
 	"reefbot/store"
 )
 
@@ -168,6 +169,7 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 		Notices:  make([]api.Notice, 0, len(c.Notices)),
 		Cards:    make([]api.Card, 0, len(c.Cards)),
 		Timers:   make([]api.Timer, 0, len(c.Timers)),
+		Jobs:     make([]api.Job, 0, len(c.Jobs)),
 		Skills:   skills,
 		Files:    files,
 	}
@@ -202,6 +204,9 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 	}
 	for _, t := range c.Timers {
 		s.Timers = append(s.Timers, APITimer(t))
+	}
+	for _, j := range c.Jobs {
+		s.Jobs = append(s.Jobs, jobs.Row(j))
 	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}

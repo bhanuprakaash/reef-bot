@@ -45,6 +45,8 @@ var (
 	ErrNoSkill = skills.ErrNoSkill
 	// ErrNoRepo is returned for a repo id that doesn't exist.
 	ErrNoRepo = store.ErrNoRepo
+	// ErrNoJob is returned for a job id that is not the bot's.
+	ErrNoJob = jobs.ErrNoJob
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -162,7 +164,7 @@ func (wk *Worker) Run(ctx context.Context) error {
 		wk.start(b)
 	}
 	wk.wg.Go(func() {
-		if err := wk.jobs.Run(ctx, wk.wakeBot); err != nil {
+		if err := wk.jobs.Run(ctx, wk.wakeBot, wk.jobsChanged); err != nil {
 			cancel(fmt.Errorf("jobs: %w", err))
 		}
 	})
@@ -184,6 +186,13 @@ func (wk *Worker) Run(ctx context.Context) error {
 func (wk *Worker) wakeBot(id int64) {
 	if b, err := wk.bot(id); err == nil {
 		b.nudge()
+	}
+}
+
+// jobsChanged tells the bot's watchers that one of its jobs was made, started or stopped.
+func (wk *Worker) jobsChanged(id int64) {
+	if b, err := wk.bot(id); err == nil {
+		b.changed()
 	}
 }
 

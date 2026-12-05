@@ -162,6 +162,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 		return j, false, "", err
 	}
 	r.pump()
+	r.mu.Lock()
+	r.update(bot)
+	r.mu.Unlock()
 	j, _, err = r.st.Job(ctx, bot, id)
 	return j, true, "", err
 }

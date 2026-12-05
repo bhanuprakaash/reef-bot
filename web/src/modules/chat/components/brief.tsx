@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { type Brief as BriefData, TimerRoutine } from "@/api.gen";
-import { botBubble } from "@/modules/chat/components/bubble";
+import { badge, botBubble } from "@/modules/chat/components/bubble";
 import { clock } from "@/utils/time";
 
 function Icon({
@@ -52,7 +52,7 @@ export function Brief({
         aria-label={brief.kind === TimerRoutine ? `Open ${brief.name} routine` : "Open Work"}
         onClick={() => onOpen(brief.timer)}
         style={{ "--bot": colour } as CSSProperties}
-        className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-(--bot)/50 bg-(--bot)/15 pr-2.5 pl-2 text-xs font-medium text-(--bot)"
+        className={badge}
       >
         <Icon size={12}>
           <path d="M17 2l4 4-4 4" />

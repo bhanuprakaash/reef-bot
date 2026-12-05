@@ -27,6 +27,9 @@ generated from it.
 	                               in the lists or the same model for both
 	GET  /api/repos                []Repo: the repos a coding job may work in
 	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's coding jobs; 404
+	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
+	                               already ended; 404
 	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 	                               pending comes back unchanged and nothing is done; 404
 	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
@@ -65,6 +68,51 @@ export const EventSnapshot = "snapshot";
  * SSE event names.
  */
 export const EventBots = "bots";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobQueued = "queued";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobRunning = "running";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobNeedsInput = "needs_input";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobDone = "done";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobFailed = "failed";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobStuck = "stuck";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobLimited = "limited";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobInterrupted = "interrupted";
+/**
+ * Job states. A job is queued until a slot is free, running while its session works, then ends as
+ * one of the others (interrupted is the moment after reefd restarted, before it resumes).
+ */
+export const JobStopped = "stopped";
 /**
  * Message statuses. Only the owner's messages have one.
  */
@@ -337,8 +385,8 @@ export interface MemoryText {
 }
 /**
  * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
- * after them, the run in progress, the bot's routines and follow-ups for Work, and its skills and
- * own memory files for the Memory tab.
+ * after them, the run in progress, the bot's routines, follow-ups and coding jobs for Work, and its
+ * skills and own memory files for the Memory tab.
  */
 export interface Snapshot {
   messages: Message[];
@@ -349,8 +397,63 @@ export interface Snapshot {
    * Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
    */
   timers: Timer[];
+  /**
+   * Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
+   * starting, ending or stopping then shows in Work and View all with no second request.
+   */
+  jobs: Job[];
   skills: Skill[];
   files: MemoryFile[];
+}
+/**
+ * Job is a coding job as Work lists it.
+ */
+export interface Job {
+  id: string; // "j" and six hex digits
+  goal: string;
+  kind: string; // "code" or "explore"
+  repo: string; // the repo's folder name
+  state: string; // one of the Job states
+  created: number /* int64 */; // unix ms
+  /**
+   * Ended is unix ms when the job last stopped working; 0 while it works or waits.
+   */
+  ended: number /* int64 */;
+}
+/**
+ * JobDetail is one job as its dialog shows it.
+ */
+export interface JobDetail {
+  job: Job;
+  branch: string;
+  /**
+   * Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+   */
+  report: string;
+  /**
+   * Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
+   */
+  verdict: string;
+  /**
+   * Checks are the commands the job was told to check its work with and the exit code each gave;
+   * in the order given.
+   */
+  checks: JobCheck[];
+  /**
+   * Push is the outcome of the push as stored, "" until there is one: "pushed, PR <link>",
+   * "pushed, PR not opened: …" or "not pushed: …". PR is the link in it, "" when none.
+   */
+  push: string;
+  pr: string;
+  usd: number /* float64 */;
+  runs: number /* int */; // 1, and one more for each follow-up
+}
+/**
+ * JobCheck is one check of a job and its exit code; Exit is null when it never ran.
+ */
+export interface JobCheck {
+  command: string;
+  exit?: number /* int */;
 }
 /**
  * Card kinds.
