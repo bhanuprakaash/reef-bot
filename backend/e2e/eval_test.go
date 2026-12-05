@@ -1481,7 +1481,7 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.saved = append(tn.saved, n.File)
 			}
 		}
-		if err := db.QueryRow(`SELECT session_id, call_tokens FROM runs
+		if err := db.QueryRow(`SELECT COALESCE(session_id, ''), COALESCE(call_tokens, 0) FROM runs
 			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session, &tn.tokens); err != nil {
 			t.Fatal(err)
 		}
