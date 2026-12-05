@@ -11,7 +11,6 @@ import (
 	"reefbot/store"
 )
 
-
 // Row is j as Work lists it.
 func Row(j store.Job) api.Job {
 	out := api.Job{
