@@ -107,6 +107,8 @@ users other than the owner.
     the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
     go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
+    Its skills move the same way, to `deleted/<id>-<time>-skills/`, since SQLite reuses the id and a
+    new bot would otherwise inherit them; a delete whose skills can't move has already moved memory.
     Not the Trash: Finder automation asks for a macOS permission. The nightly tidy removes a
     folder in `deleted/` 30 days after the time in its name; the folder's own times are not used,
     since a rename keeps the memory folder's old ones. Replaces keeping deleted memory for ever.
