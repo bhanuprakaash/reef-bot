@@ -410,6 +410,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   unpaused `daily` and `weekdays` routine to its next slot in the new zone, in the same transaction;
   a follow-up is an absolute time and stays. Why: a slot is a wall time, so left alone it would fire
   at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
+  System timers arrive with the nightly tidy that needs them, so `kind` allows only `routine` and
+  `followup` now. Replaces "routine, follow-up or system".
 - **A bot fires its own due timers, on its own goroutine, before it claims.** A due timer becomes a
   `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same transaction, so a
   slot never fires twice, even across a restart. There is no scheduler goroutine. While the bot has
