@@ -147,7 +147,9 @@ users other than the owner.
     - What changed is a SHA-256 per tidied file kept after each tidy in `.tidy.json` next to the
       files, one per folder, as in the mock-up; no listing shows it. A shared file is claimed under
       the memory mutex when a tidy starts and stays claimed if that tidy then fails, so it is
-      tidied again only once it changes; the bot's own files are tidied again the next night.
+      tidied again only once it changes; the bot's own files are tidied again the next night. A tidy's own
+      writes move a file's hash with it (a shared one at once); a write by anyone else during the
+      tidy keeps the old hash, so the next tidy takes that file.
     - The model pass's first message is `<known>` (memory and the pending cards) then the prompt:
       no progress items, timers, skills, Slack line or recent chat. Its system prompt is core and
       persona. A rate limit or server error ends it like any failure: no wait, no retry, and Stop
