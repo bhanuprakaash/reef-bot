@@ -630,7 +630,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `r<id>` and `f<id>`. The mock-up listed follow-ups only; `TestPrompt`'s bot has no timers, so the
   block is empty there and no gap is listed for it.
 - **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
-  once") and Cancel: the owner's own action, no card. Coding jobs stays "Coming soon".
+  once") and Cancel: the owner's own action, no card. Coding jobs: Coding.
 - **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
   (migration 013).
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
@@ -757,7 +757,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
   Off. It applies from the bot's next run, since a run's tools are fixed when it starts. Explore jobs
-  themselves are a later slice: `start` with kind `explore` answers "not available yet".
+  themselves are a later slice: `start` with kind `explore` answers "not available yet". The owner
+  sets it in Profile, as a segmented control (Off, Explore only, Code and explore) with one line
+  under it saying what the choice allows; it saves at once like Model.
 - **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
   a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
   `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
@@ -811,6 +813,34 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
   `~/.config/gh`, `~/.git-credentials` and the GitHub token variables, which claude's sandbox
   schema has and these checks didn't exercise.
+- **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
+  in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
+  job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
+  when a job is made, started, resumed or stopped, and a job's end already does. Work › Coding jobs
+  lists the jobs that work or wait, then the last 3 that ended, with "View all N" for a dialog of
+  every job. A row opens the job dialog: goal, state, repo and kind, branch, each check and its exit
+  code, the verifier's verdict, the pull request link (or the push outcome), cost, and the report;
+  these come from `GET /api/bots/{bot}/jobs/{job}`, read again when the job's state changes. Stop
+  is there while the job works or waits (`POST /api/bots/{bot}/jobs/{job}/stop`, the same
+  `Runner.Stop` as the `stop` tool; no event, no wake). Why the detail is its own request: the
+  report and the checks are long and only one dialog shows them. The checks are stored as a JSON
+  object of command to exit code, in order; the push outcome as `pushed, PR <link>`, `pushed, PR
+  not opened: …` or `not pushed: …`, and the link is the first URL in it. The verifier and the push
+  that write them are later slices; until then a job's verdict, checks and push are empty and the
+  dialog leaves their rows out. Replaces "Coming soon".
+- **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief
+  badge: a chip centred above the reply, in the crab's clay, with the crab as its icon in the chip's
+  text colour. It opens the job's dialog in Work. Why the id, not a number: jobs have no other
+  number.
+- **The crab is the coding agent's mark:** clay `#d97757`, drawn in the creatures' 64-unit style,
+  in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Coding agent, small
+  before the titles of the jobs dialogs, and the badge's icon. It uses `currentColor`, so one
+  drawing serves every size and colour.
+- **Settings › Coding agent** sets the job model and the verifier model (a segmented control each,
+  saved at once; the server refuses the same model for both and the control stays at what is
+  saved, with the server's words under it) and lists the repos, each with Remove. A repo's row
+  starts with a branch icon in one of the nine creature colours, picked from a hash of its name, so
+  it is the same on every load and nothing is stored.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
   the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
@@ -938,8 +968,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
 
 - **Sidebar:** 300 px. Pinned bots as creature tiles, three a row, other bots as rows with a
-  preview; search and New bot as two round buttons on top; the owner and Settings at the bottom (the
-  gear does nothing until Settings exists). Search is the field itself, drawn as a round button
+  preview; search and New bot as two round buttons on top; the owner and, as a gear, Settings at the
+  bottom. Search is the field itself, drawn as a round button
   until it has focus or text, then widened: no open state to keep, and typing into it works at once.
   Replaces two tiles a row, which made wide tiles, and an always-open search field. It lists the bots as the stream
   sends them: the server decides the order, the browser only filters by name. A bot with a chat run
@@ -993,13 +1023,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
   button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
   one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
-  connections and coding jobs it can use (a Slack switch with the connector's status under it), pin,
-  delete), Work (routines, follow-ups, jobs), Memory
+  connections it can use (a Slack switch with the connector's status under it), how far it may code,
+  pin, delete), Work (routines, follow-ups, jobs), Memory
   (the bot's files, read-only, and its skills: Skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete; Work has routines and follow-ups (Routines and briefs), and its coding jobs say "Coming
-    soon"; Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
+    delete, and Coding (Coding); Work has routines and follow-ups (Routines and briefs) and coding jobs
+    (Coding); Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
     with its first line, opening in a read-only dialog, then the skills (Skills). `me.md` and
     `people.md` stay for Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
     setup in chat).
@@ -1017,8 +1047,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     text field sends one save at a time, each after the last settles: a blur right after the timer
     would otherwise put two `PATCH`es in flight that can land in the wrong order.
   - **Delete** asks in place of the two pills (Cancel, Delete), then goes to `/`.
-- **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
-  Connections, Coding agent, Shared memory, Usage.
+- **Settings:** a dialog the sidebar's gear opens, a list of pages on the left. General (data
+  folder, launch at login, updates, import from the mock-up), Claude, Connections, Coding agent,
+  Shared memory, Usage; only Coding agent exists so far, so it is the only page listed.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
   offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist so
   far: the name, Connect Slack and Your first bot; the layout shows them, with no sidebar, while
