@@ -19,6 +19,7 @@ export function Chat({
   colour,
   setup,
   onBrief,
+  onSkill,
 }: {
   chat: Snapshot;
   botId: number;
@@ -27,6 +28,7 @@ export function Chat({
   colour: string;
   setup: boolean;
   onBrief: (timer: number) => void;
+  onSkill: (name: string) => void;
 }) {
   // The notices and cards that follow the messages whose ids match; those of a message that is no
   // longer in the window go at the end.
@@ -34,11 +36,23 @@ export function Chat({
     <>
       {notices
         .filter((n) => match(n.after))
-        .map((n) => (
-          <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
-            ✎ {n.file}
-          </small>
-        ))}
+        .map((n) =>
+          n.file.startsWith("skill ") ? (
+            <button
+              key={n.id}
+              type="button"
+              data-notice
+              className="self-start px-2.5 text-xs text-muted hover:text-ink"
+              onClick={() => onSkill(n.file.slice("skill ".length))}
+            >
+              ✎ {n.file}
+            </button>
+          ) : (
+            <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
+              ✎ {n.file}
+            </small>
+          ),
+        )}
       {cards
         .filter((c) => match(c.after))
         .map((c) => (

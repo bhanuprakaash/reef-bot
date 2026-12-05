@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import type { Bot, Timer, UpdateBot } from "@/api.gen";
+import type { Bot, MemoryFile, Skill, Timer, UpdateBot } from "@/api.gen";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
 import { Field } from "@/components/field";
 import { outlineButton, solidButton } from "@/components/settings-ui";
@@ -11,6 +11,7 @@ import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
+import { MemoryTab } from "@/modules/bots/components/memory-tab";
 import { WorkTab } from "@/modules/bots/components/work-tab";
 import { useDraft } from "@/modules/bots/hooks/use-draft";
 import { saveDraft } from "@/utils/draft";
@@ -22,18 +23,26 @@ const zones = Intl.supportedValuesOf("timeZone");
 export function BotDrawer({
   bot,
   timers,
+  skills,
+  files,
   tab,
   onTab,
   routine,
   onRoutine,
+  skill,
+  onSkill,
   onClose,
 }: {
   bot: Bot;
   timers: Timer[];
+  skills: Skill[];
+  files: MemoryFile[];
   tab: string;
   onTab: (tab: string) => void;
   routine?: number | "new";
   onRoutine: (routine?: number | "new") => void;
+  skill?: string;
+  onSkill: (skill?: string) => void;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -224,9 +233,15 @@ export function BotDrawer({
             )}
           </>
         ) : tab === "Work" ? (
-          <WorkTab bot={bot} timers={timers} routine={routine} onRoutine={onRoutine} />
+          <WorkTab
+            bot={bot}
+            timers={timers}
+            skills={skills}
+            routine={routine}
+            onRoutine={onRoutine}
+          />
         ) : (
-          <p className="py-10 text-center text-sm text-muted">Coming soon</p>
+          <MemoryTab bot={bot} files={files} skills={skills} skill={skill} onSkill={onSkill} />
         )}
       </div>
     </aside>

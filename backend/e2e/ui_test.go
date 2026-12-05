@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
@@ -44,6 +45,16 @@ func TestUI(t *testing.T) {
 			Input: `{"text":"Sam is waiting on the on-call swap.","items":[]}`}
 		return []fakeapi.Reply{{Tool: &notify}, {Text: "Done.", Pause: release}}
 	}
+	// A skill flow's model script: the owner's status-update skill exists (the spec makes it); after
+	// an outside read the bot saves it with line 3 changed, so the change waits as a card.
+	skillCard := func(chan struct{}) []fakeapi.Reply {
+		read := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`}
+		set := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__skills__set_skill",
+			Input: `{"name":"status-update","description":"Writes Sam's weekly status update.",` +
+				`"text":"1. Read loops.md and done.md for this week.\n2. Shipped, Blocked, Next, in that order.\n` +
+				`3. One line per item, numbers first, with a link to its PR.\n4. Name who is blocked on whom."}`}
+		return []fakeapi.Reply{{Tool: &read}, {Tool: &set}, {Text: "Card's up."}}
+	}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -65,12 +76,23 @@ func TestUI(t *testing.T) {
 				}
 			}
 		},
-		"slack.8": func(*testing.T, *fakeslack.Server) {},
-		"slack.9": func(*testing.T, *fakeslack.Server) {},
+		"slack.8":   func(*testing.T, *fakeslack.Server) {},
+		"skills.11": func(*testing.T, *fakeslack.Server) {},
+		"skills.12": func(*testing.T, *fakeslack.Server) {},
+		"slack.9":   func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
+	}
+	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
+	seeded := map[string]map[string]string{
+		"memory.25": {
+			"loops.md":           "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
+			"progress/dm-sam.md": "# Draft DM to Sam Kumar\n\nHi Sam, the on-call swap is on for Monday.\n",
+			"done/2026-10.md":    "# Done in 2026-10\n\n- 2026-10-04 Booked the offsite\n",
+		},
 	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "slack.9": true}
@@ -142,6 +164,23 @@ func TestUI(t *testing.T) {
 		}},
 		{"briefs.4", brief},
 		{"briefs.6", brief},
+		{"skills.11", skillCard},
+		{"skills.12", skillCard},
+		{"skills.15", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__skills__set_skill",
+				Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets: Done, Next, Blocked."}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Saved it."}}
+		}},
+		{"skills.18", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
+				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["status-update"]}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+		}},
+		{"skills.20", nil},
+		{"skills.21", nil},
+		{"skills.22", nil},
+		{"skills.24", nil},
+		{"memory.25", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
@@ -175,7 +214,11 @@ func TestUI(t *testing.T) {
 			t.Cleanup(ans.Close)
 			// chat.26 needs a wait long enough to see.
 			env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
-			r := start(t, t.TempDir(), fake, env[f.id]...)
+			home := t.TempDir()
+			r := start(t, home, fake, env[f.id]...)
+			for name, body := range seeded[f.id] {
+				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
+			}
 			if slackOn {
 				r.connect(t, `["slack"]`)
 			}

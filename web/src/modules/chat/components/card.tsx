@@ -12,12 +12,15 @@ import {
   CardPersona,
   CardReplaced,
   CardSend,
+  CardSkill,
   CardStale,
   CardUnsure,
 } from "@/api.gen";
 import { outlineButton, solidButton } from "@/components/settings-ui";
+import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard } from "@/lib/api-client";
+import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { when } from "@/utils/time";
 
@@ -28,8 +31,9 @@ const accept = {
   persona: "Set",
   routine: "Set it",
   followup: "Set",
+  skill: "Save it",
 };
-const done = { send: "sent", memory: "saved", persona: "saved" };
+const done = { send: "sent", memory: "saved", persona: "saved", skill: "saved" };
 
 function outcome(card: CardData, zone: string): string {
   const edited = card.final && card.final !== card.text;
@@ -62,7 +66,9 @@ function outcome(card: CardData, zone: string): string {
           ? "May have been saved — check me.md"
           : card.kind === CardPersona
             ? "May have been set — check the persona"
-            : "May have been set — check Work";
+            : card.kind === CardSkill
+              ? "May have been saved — check the skill"
+              : "May have been set — check Work";
     case CardFailed:
       return `Not done — ${card.result}`;
     default:
@@ -131,6 +137,42 @@ function Proposal({ card, zone }: { card: CardData; zone: string }) {
         </span>
       )}
       {f && <span>{when(f.at, zone)} · once</span>}
+      <div className="pt-1.5">
+        <SkillChips label="Follows" names={(!r?.remove && (r?.skills ?? f?.skills)) || []} />
+      </div>
+    </div>
+  );
+}
+
+// A skill card's whole text; in a change, the lines it drops and adds are marked.
+function SkillText({ card, shown }: { card: CardData; shown: string }) {
+  const old = card.skill?.old.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, "").trim();
+  const lines: DiffLine[] = old
+    ? diffLines(old, shown.trim())
+    : shown.split("\n").map((text) => ({ text }));
+  return (
+    <div className="flex flex-col font-mono text-[12.5px] leading-[1.65] text-muted">
+      {lines.map(({ text, mark }, i) =>
+        mark === "del" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
+          <del key={i} className="whitespace-pre-wrap text-label">
+            {text}
+          </del>
+        ) : mark === "add" ? (
+          <ins
+            // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
+            key={i}
+            className="-mx-1 whitespace-pre-wrap rounded-sm bg-ok-bg px-1 text-ok no-underline"
+          >
+            {text}
+          </ins>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
+          <span key={i} className="whitespace-pre-wrap">
+            {text || " "}
+          </span>
+        ),
+      )}
     </div>
   );
 }
@@ -163,6 +205,14 @@ export function Card({
     >
       {timer ? (
         <Proposal card={card} zone={zone} />
+      ) : card.skill ? (
+        <div className="flex flex-col gap-0.5">
+          {pending && <span className="text-[13px] text-muted">Needs your OK</span>}
+          <b className="text-base font-medium">
+            {card.skill.old ? "Change skill" : "New skill"} · {card.skill.name}
+          </b>
+          <span className="text-muted">{card.skill.description}</span>
+        </div>
       ) : (
         <p className="text-muted [&_code]:rounded-md [&_code]:bg-box [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:text-ink">
           {target(card, botName)}
@@ -172,15 +222,19 @@ export function Card({
         <p className="text-xs text-muted">Replaces: {card.old}</p>
       )}
       {card.routine?.remove ? null : edit === undefined || !pending ? (
-        <p
-          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${timer ? "text-muted" : "font-mono text-[12.5px] leading-5"}`}
-        >
-          {card.routine?.old?.prompt === shown
-            ? "Instruction unchanged."
-            : timer
-              ? `“${shown}”`
-              : shown}
-        </p>
+        card.skill ? (
+          <SkillText card={card} shown={shown} />
+        ) : (
+          <p
+            className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${timer ? "text-muted" : "font-mono text-[12.5px] leading-5"}`}
+          >
+            {card.routine?.old?.prompt === shown
+              ? "Instruction unchanged."
+              : timer
+                ? `“${shown}”`
+                : shown}
+          </p>
+        )
       ) : (
         <TextArea
           aria-label="Card text"
@@ -207,7 +261,7 @@ export function Card({
               disabled={busy}
               onClick={() => setEdit(card.text)}
             >
-              {card.routine ? "Edit first" : "Edit"}
+              {card.routine || card.skill ? "Edit first" : "Edit"}
             </button>
           )}
           <button

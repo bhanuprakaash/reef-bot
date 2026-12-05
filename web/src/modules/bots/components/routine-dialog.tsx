@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import type { Bot, Timer, UpdateRoutine } from "@/api.gen";
+import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
 import { Field } from "@/components/field";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
@@ -112,27 +112,32 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
 export function RoutineDialog({
   bot,
   timer,
+  skills: available,
   onClose,
 }: {
   bot: Bot;
   timer?: Timer;
+  skills: Skill[];
   onClose: () => void;
 }) {
   const [base] = useState(timer);
   const [draft, setDraft] = useState(() => draftOf(timer));
   const [prompt, setPrompt] = useState(timer?.prompt ?? "");
   const [paused, setPaused] = useState(timer?.paused ?? false);
+  const [skills, setSkills] = useState(timer?.skills ?? []);
   const [confirming, setConfirming] = useState(false);
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const schedule = scheduleOf(draft);
   const save = useMutation({
     mutationFn: () => {
-      if (!base) return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused });
+      if (!base)
+        return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused, skills });
       const req: UpdateRoutine = {};
       if (draft.name !== base.name) req.name = draft.name;
       if (schedule !== base.schedule) req.schedule = schedule;
       if (prompt !== base.prompt) req.prompt = prompt;
       if (paused !== base.paused) req.paused = paused;
+      if (skills.join() !== base.skills.join()) req.skills = skills;
       return updateRoutine(bot.id, base.id, req);
     },
     onSuccess: onClose,
@@ -237,6 +242,29 @@ export function RoutineDialog({
               />
             )}
           </Field>
+          {available.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="pl-1 text-xs text-label">Follows skills</span>
+              <div className="flex flex-wrap gap-1.5">
+                {available.map((s) => {
+                  const on = skills.includes(s.name);
+                  return (
+                    <button
+                      key={s.name}
+                      type="button"
+                      aria-pressed={on}
+                      className={`h-7.5 rounded-full border px-3 text-[13px] ${on ? "border-claude/50 bg-claude-bg text-claude" : "border-outline text-muted"}`}
+                      onClick={() =>
+                        setSkills(on ? skills.filter((n) => n !== s.name) : [...skills, s.name])
+                      }
+                    >
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {timer && (
             <div className="flex h-12 items-center gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 text-sm">
               <span className="flex-1 text-muted">Paused</span>
