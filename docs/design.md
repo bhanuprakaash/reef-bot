@@ -423,6 +423,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   restart keeps the cards and notices its first try made. A brief is an outbox row with a `brief`,
   whatever its label: a follow-up the bot named "" is still a timer's. Why: the mock-up's rule; a brief
   repeated for each missed day says the same thing three times.
+  A brief sorts in the chat where it was written, just after the newest event then, not where its fire was
+  queued. Why: owner messages are claimed before a fire, so a brief sorted by its fire would land above
+  messages and replies written before it.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
   slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble, when it tells something. The
   run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's

@@ -827,8 +827,9 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 		return fmt.Errorf("encode brief: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO outbox
-		(bot_id, run_id, prompt, reply, meta, label, brief, created_at)
-		SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?, ?, ?
+		(bot_id, run_id, prompt, reply, meta, label, brief, created_at, seq)
+		SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?, ?, ?,
+		       (SELECT max(id) FROM events) + 0.5
 		FROM runs WHERE id = ?`,
 		prompt, said.Reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, fire.Name, string(brief),
 		nowMs(), runID)
@@ -947,7 +948,8 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		// Messages sort by event id. A reply takes the id of the last event of its run, so it sorts
-		// right after what it answered and before any message sent while the run worked.
+		// right after what it answered and before any message sent while the run worked. A brief
+		// sorts where it was written, just after the newest event then.
 		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at, retry_at,
 			label, brief FROM (
 			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
@@ -960,8 +962,8 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			WHERE e.bot_id = ? AND e.source = 'chat'
 			UNION ALL
 			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief,
-			       COALESCE((SELECT max(id) FROM events
-			                 WHERE run_id = o.run_id AND source IN ('chat', 'timer')), 0)
+			       COALESCE(o.seq, (SELECT max(id) FROM events
+			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer')), 0)
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC LIMIT ?
 		) ORDER BY seq, from_bot`, nowMs(), botID, botID, limit)
@@ -1059,8 +1061,8 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 			FROM events WHERE source = 'chat'
 			UNION ALL SELECT bot_id, CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END,
 			       created_at, 1,
-			       COALESCE((SELECT max(id) FROM events WHERE run_id = outbox.run_id
-			                 AND source IN ('chat', 'timer')), 0) FROM outbox
+			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
+			                      AND source IN ('chat', 'timer')), 0) FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC) AS n

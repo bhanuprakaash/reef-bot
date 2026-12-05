@@ -12,6 +12,7 @@ lives with the evals, not here.
 - `timers.5` A routine run never ends the chat's session: idle rollover counts chat runs only.
 - `timers.6` A paused routine doesn't fire; unpaused, it fires at its next slot after now, with no catch-up.
 - `timers.7` A routine run gets its bot's connections and no others.
+- `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first.
 
 ## Mac asleep
 

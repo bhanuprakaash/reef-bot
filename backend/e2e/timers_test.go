@@ -615,6 +615,30 @@ func TestClaimOrder(t *testing.T) {
 			t.Errorf("the runs were asked %q, want %q", prompts, want)
 		}
 	})
+
+	t.Run("timers.32 a brief sits after the owner messages that came after its fire, and their replies", func(t *testing.T) {
+		hold := make(chan struct{})
+		told := notify("toolu_c1", "All quiet.", "[]")
+		s.fake.Queue(fakeapi.Reply{Text: "Four.", Pause: hold}, fakeapi.Reply{Text: "Five."},
+			fakeapi.Reply{Tool: &told}, fakeapi.Reply{Text: "Told."})
+		s.r.send(t, "m4", "four")
+		answering(t, s.fake, 5)
+		s.r.runNow(t, standup.ID)
+		s.r.send(t, "m5", "five")
+		close(hold)
+		runsEnded(t, s.home, 7)
+
+		var texts []string
+		for _, m := range s.r.watch(t).until(t, "the chat", first).Messages {
+			texts = append(texts, m.Text)
+		}
+		if want := []string{"four", "Four.", "five", "Five.", "All quiet."}; !slices.Equal(texts[len(texts)-5:], want) {
+			t.Errorf("the chat ends %q, want %q", texts[len(texts)-5:], want)
+		}
+		if bots := s.r.bots(t); bots[0].Preview != "All quiet." {
+			t.Errorf("the sidebar preview %q, want the brief", bots[0].Preview)
+		}
+	})
 }
 
 func TestTimerTools(t *testing.T) {
