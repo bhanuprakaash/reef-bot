@@ -68,7 +68,7 @@ func Servers() []protocol.Server {
 		Description: "Set a routine: a run on the owner's schedule, like a morning brief. Give the " +
 			"whole routine each call. A different ask is a new routine with its own name, even when " +
 			"routines exist. Change an existing routine (<timers> lists them) only when the owner names " +
-			"it or says to change, move, pause or remove it; then give its name. Pass `paused` to keep " +
+			"it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep " +
 			"it without running it, `remove` to delete it, or `rename_to` to rename it. It shows the " +
 			"owner a card and " +
 			`returns "not set yet": the routine changes when they click Set it, after your turn. ` +

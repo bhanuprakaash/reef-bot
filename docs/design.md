@@ -514,7 +514,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   08:54) keeps it; the picker shows it with no chip lit.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
-  `rename_to`. It finds the routine by name, so the same name changes it. Its description says a
+  `rename_to`. It finds the routine by name, so the same name changes it; an `r<id>` from `<timers>`
+  as the name finds that routine too, and the card keeps its real name. Why: told to move "my
+  morning brief", the model passed `r1`, the id `<timers>` shows beside the name, and got a new
+  routine called "r1" beside the old one. Its description says a
   different ask is a new routine with its own name, and an existing routine changes only when the
   owner names it or says change, move, pause or remove. Why: with one routine set, "everyday 8:54
   am, list me the tech news" changed and merged that routine. Replaces "a name the owner already

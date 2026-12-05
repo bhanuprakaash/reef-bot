@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,7 +47,7 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 	}
 	p.Change = api.RoutineChange{Name: name, Schedule: schedule, Paused: in.Paused, Remove: in.Remove,
 		RenameTo: strings.TrimSpace(in.RenameTo)}
-	old, err := st.Routine(ctx, botID, name)
+	old, err := routineOf(ctx, st, botID, name)
 	switch {
 	case err == nil:
 		p.Change.Name = old.Name
@@ -74,6 +75,21 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 		p.Change.Next = &ms
 	}
 	return p, "", nil
+}
+
+// routineOf is the bot's routine called name, or whose id in <timers> (r3) is name.
+func routineOf(ctx context.Context, st *store.Store, botID int64, name string) (store.Timer, error) {
+	t, err := st.Routine(ctx, botID, name)
+	m := _timerID.FindStringSubmatch(name)
+	if !errors.Is(err, store.ErrNoTimer) || m == nil {
+		return t, err
+	}
+	row, _ := strconv.ParseInt(m[2], 10, 64)
+	t, err = st.Timer(ctx, botID, row)
+	if err == nil && (t.Kind != api.TimerRoutine || timerID(t) != name) {
+		return store.Timer{}, store.ErrNoTimer
+	}
+	return t, err
 }
 
 // Write is what Set it writes for a routine card's change, with final as the instruction, at now:

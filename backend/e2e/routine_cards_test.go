@@ -328,6 +328,25 @@ func TestRoutineCards(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.35 a routine's id from <timers> as the name means that routine, which keeps its name", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		morning := d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief})
+
+		snap := d.ask(t, "move my morning brief to 9",
+			setRoutine(fmt.Sprintf("r%d", morning.ID), "weekdays 09:00", _brief, ""))
+		card := newest(t, snap)
+		wantCard(t, card, _brief, api.RoutineChange{
+			Name: "Morning brief", Schedule: "weekdays 09:00", Next: slot(true, 9, 0),
+			Old: &api.Routine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief}})
+
+		d.set(t, card, `{"accept":true}`)
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 09:00", Prompt: _brief, Next: slot(true, 9, 0)})
+		if got := column(t, d.home, "SELECT name FROM timers WHERE kind = 'routine'"); len(got) != 1 {
+			t.Errorf("routines %v, want only Morning brief", got)
+		}
+	})
+
 	t.Run("timers.24 a newer set_routine for the same routine replaces its older pending card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
