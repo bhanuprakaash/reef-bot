@@ -118,6 +118,7 @@ export function RoutineDialog({
   timer?: Timer;
   onClose: () => void;
 }) {
+  const [base] = useState(timer);
   const [draft, setDraft] = useState(() => draftOf(timer));
   const [prompt, setPrompt] = useState(timer?.prompt ?? "");
   const [paused, setPaused] = useState(timer?.paused ?? false);
@@ -126,13 +127,13 @@ export function RoutineDialog({
   const schedule = scheduleOf(draft);
   const save = useMutation({
     mutationFn: () => {
-      if (!timer) return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused });
+      if (!base) return createRoutine(bot.id, { name: draft.name, schedule, prompt, paused });
       const req: UpdateRoutine = {};
-      if (draft.name !== timer.name) req.name = draft.name;
-      if (schedule !== timer.schedule) req.schedule = schedule;
-      if (prompt !== timer.prompt) req.prompt = prompt;
-      if (paused !== timer.paused) req.paused = paused;
-      return updateRoutine(bot.id, timer.id, req);
+      if (draft.name !== base.name) req.name = draft.name;
+      if (schedule !== base.schedule) req.schedule = schedule;
+      if (prompt !== base.prompt) req.prompt = prompt;
+      if (paused !== base.paused) req.paused = paused;
+      return updateRoutine(bot.id, base.id, req);
     },
     onSuccess: onClose,
   });

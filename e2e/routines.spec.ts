@@ -195,6 +195,33 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
 });
 
+test("timers.27 a save sends only what the owner changed, so an edit made elsewhere meanwhile stays", async ({
+  page,
+}) => {
+  await open(page);
+  const bot = await botId(page, "Reef");
+  const timer = await makeRoutine(page, bot, "Standup");
+  await openWork(page);
+  await row(page, /Standup/).click();
+  await expect(editor(page)).toHaveAccessibleName("Edit routine");
+
+  const res = await page.request.patch(api(`/api/bots/${bot}/timers/${timer}`), {
+    data: { prompt: "Read #ops since the last standup.", schedule: "daily 10:00" },
+  });
+  expect(res.status()).toBe(200);
+  await expect(row(page, /Standup/)).toContainText("Daily 10:00");
+
+  await editor(page).getByRole("textbox", { name: "Name" }).fill("Huddle");
+  await editor(page).getByRole("button", { name: "Save" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, /Huddle/)).toContainText("Daily 10:00");
+
+  await row(page, /Huddle/).click();
+  await expect(editor(page).getByRole("textbox", { name: "What to do" })).toHaveValue(
+    "Read #ops since the last standup.",
+  );
+});
+
 test("timers.28 Run now starts one run and the brief lands in the chat, the next slot unchanged", async ({
   page,
 }) => {
