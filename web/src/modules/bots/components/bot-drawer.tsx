@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import type { Bot, MemoryFile, Skill, Timer, UpdateBot } from "@/api.gen";
+import type { Bot, Job, MemoryFile, Skill, Timer, UpdateBot } from "@/api.gen";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
 import { Field } from "@/components/field";
 import { outlineButton, solidButton } from "@/components/settings-ui";
@@ -10,6 +10,7 @@ import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
+import { CodingCard } from "@/modules/bots/components/coding-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 import { MemoryTab } from "@/modules/bots/components/memory-tab";
 import { WorkTab } from "@/modules/bots/components/work-tab";
@@ -23,24 +24,30 @@ const zones = Intl.supportedValuesOf("timeZone");
 export function BotDrawer({
   bot,
   timers,
+  jobs,
   skills,
   files,
   tab,
   onTab,
   routine,
   onRoutine,
+  job,
+  onJob,
   skill,
   onSkill,
   onClose,
 }: {
   bot: Bot;
   timers: Timer[];
+  jobs: Job[];
   skills: Skill[];
   files: MemoryFile[];
   tab: string;
   onTab: (tab: string) => void;
   routine?: number | "new";
   onRoutine: (routine?: number | "new") => void;
+  job?: string;
+  onJob: (job?: string) => void;
   skill?: string;
   onSkill: (skill?: string) => void;
   onClose: () => void;
@@ -185,6 +192,7 @@ export function BotDrawer({
                 </div>
               )}
             </Field>
+            <CodingCard value={bot.coding} onChange={(coding) => update.mutate({ coding })} />
             {confirming ? (
               <div className="flex items-center gap-2 pt-1">
                 <span className="min-w-0 flex-1 truncate text-sm">Delete {bot.name}?</span>
@@ -236,9 +244,12 @@ export function BotDrawer({
           <WorkTab
             bot={bot}
             timers={timers}
+            jobs={jobs}
             skills={skills}
             routine={routine}
             onRoutine={onRoutine}
+            job={job}
+            onJob={onJob}
           />
         ) : (
           <MemoryTab bot={bot} files={files} skills={skills} skill={skill} onSkill={onSkill} />

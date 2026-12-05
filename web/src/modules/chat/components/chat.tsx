@@ -5,6 +5,7 @@ import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, bubble } from "@/modules/chat/components/bubble";
 import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
+import { JobReply } from "@/modules/chat/components/job-reply";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
@@ -19,6 +20,7 @@ export function Chat({
   colour,
   setup,
   onBrief,
+  onJob,
   onSkill,
 }: {
   chat: Snapshot;
@@ -28,6 +30,7 @@ export function Chat({
   colour: string;
   setup: boolean;
   onBrief: (timer: number) => void;
+  onJob: (job: string) => void;
   onSkill: (name: string) => void;
 }) {
   // The notices and cards that follow the messages whose ids match; those of a message that is no
@@ -89,6 +92,8 @@ export function Chat({
                 </div>
               ) : m.brief ? (
                 <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
+              ) : m.jobs?.length ? (
+                <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
               ) : (
                 <p data-from={m.from} className={botBubble}>
                   {m.text}
