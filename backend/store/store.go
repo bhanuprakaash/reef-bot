@@ -83,6 +83,7 @@ type Bot struct {
 	Running      bool      // it has an open chat run; a timer run works unseen
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
+	Coding       string    // what it may do with coding jobs: "off", "explore" or "code"
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
 	LastBrief time.Time
@@ -111,13 +112,14 @@ type BotPatch struct {
 	Pinned   *bool
 	// Connections replaces the bot's connections.
 	Connections *[]string
+	Coding      *string
 }
 
 // Event is an event a run took. Text is the owner's message, or for a card event the line that
 // tells the bot how the card ended; a timer event has none.
 type Event struct {
 	ID     int64
-	Source string // "chat", "card" or "timer"
+	Source string // "chat", "card", "job" or "timer"
 	Text   string
 }
 
@@ -143,6 +145,8 @@ type Claim struct {
 	Owner    string
 	// Connections are the connections the bot may use.
 	Connections []string
+	// Coding is what the bot may do with coding jobs.
+	Coding string
 }
 
 // Meta is what a committed run cost.
@@ -203,6 +207,14 @@ type Message struct {
 	// Brief is set on a timer run's row; Label is the timer's name.
 	Brief *Brief
 	Label string
+	// Jobs are the jobs a run took that ended, as its reply's badge shows them.
+	Jobs []JobBadge
+}
+
+// JobBadge is a job a run took and the state it ended in.
+type JobBadge struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
@@ -561,10 +573,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
 			timezone = COALESCE(?, timezone), connections = COALESCE(?, connections),
+			coding = COALESCE(?, coding),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
-			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, connections, p.Pinned,
-			nowMs(), id)
+			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, connections, p.Coding,
+			p.Pinned, nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
 		}
@@ -598,7 +611,7 @@ func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err != nil {
 		return fmt.Errorf("delete bot's notices: %w", err)
 	}
-	for _, table := range []string{"timers", "cards", "outbox", "events", "runs"} {
+	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
 			return fmt.Errorf("delete bot's %s: %w", table, err)
 		}
@@ -709,12 +722,12 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			return fmt.Errorf("list pending: %w", err)
 		}
 		_ = rows.Close()
-		isChat := func(e Event) bool { return e.Source == "chat" }
+		startsRun := func(e Event) bool { return e.Source == "chat" || e.Source == "job" }
 		switch {
-		case kind == KindChat && slices.ContainsFunc(events, isChat):
+		case kind == KindChat && slices.ContainsFunc(events, startsRun):
 			// The updates go before the messages, as the mock-up's do.
 			slices.SortStableFunc(events, func(a, b Event) int {
-				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat"
+				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat", "job" after
 			})
 		case kind == KindTimer && len(events) > 0:
 			first := events[0]
@@ -738,9 +751,9 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		}
 		c.Events = events
 		var connections string
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections,
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections, coding,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Coding, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
@@ -794,8 +807,10 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			return fmt.Errorf("record session: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO outbox
-			(bot_id, run_id, prompt, reply, meta, created_at)
-			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?
+			(bot_id, run_id, prompt, reply, meta, created_at, jobs)
+			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?,
+			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state'))
+			        FROM events WHERE run_id = runs.id AND source = 'job' HAVING count(*) > 0)
 			FROM runs WHERE id = ?`,
 			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)
 		if err != nil {
@@ -963,7 +978,7 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
 		(run_id, after_event, tool, file, created_at)
-		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')), ?, ?, ?)`,
+		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job')), ?, ?, ?)`,
 		runID, runID, tool, file, nowMs())
 	if err != nil {
 		return fmt.Errorf("add notice: %w", err)
@@ -980,19 +995,19 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		// right after what it answered and before any message sent while the run worked. A brief
 		// sorts where it was written, just after the newest event then.
 		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at, retry_at,
-			label, brief FROM (
+			label, brief, jobs FROM (
 			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
 			       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
 			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
 			       r.error AS error, e.created_at AS at,
 			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
-			       '' AS label, NULL AS brief, e.id AS seq, 0 AS id
+			       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id
 			FROM events e LEFT JOIN runs r ON r.id = e.run_id
 			WHERE e.bot_id = ? AND e.source = 'chat'
 			UNION ALL
-			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief,
+			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
 			       COALESCE(o.seq, (SELECT max(id) FROM events
-			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer')), 0), o.id
+			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer', 'job')), 0), o.id
 			FROM outbox o WHERE o.bot_id = ?
 			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
 		) ORDER BY seq, from_bot, id`, nowMs(), botID, botID, limit)
@@ -1005,11 +1020,16 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			var runErr sql.NullString
 			var at int64
 			var retryAt sql.NullInt64
-			var brief sql.NullString
+			var brief, badges sql.NullString
 			err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt, &m.Label,
-				&brief)
+				&brief, &badges)
 			if err != nil {
 				return fmt.Errorf("scan message: %w", err)
+			}
+			if badges.Valid {
+				if err := json.Unmarshal([]byte(badges.String), &m.Jobs); err != nil {
+					return fmt.Errorf("decode jobs: %w", err)
+				}
 			}
 			if brief.Valid {
 				m.Brief = new(Brief)
@@ -1093,7 +1113,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 			UNION ALL SELECT bot_id, CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END,
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
-			                      AND source IN ('chat', 'timer')), 0), id FROM outbox
+			                      AND source IN ('chat', 'timer', 'job')), 0), id FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n
@@ -1103,7 +1123,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL AND r.kind = 'chat'),
 		       COALESCE(l.at, b.created_at), b.connections,
-		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL)
+		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
@@ -1118,7 +1138,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var activity int64
 		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}

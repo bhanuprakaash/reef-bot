@@ -1,0 +1,407 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Job states. A job is queued until a slot is free, running while its session works, then ends as
+// one of the others; needs_input, done, failed, stuck, limited and stopped can be followed up.
+const (
+	JobQueued      = "queued"
+	JobRunning     = "running"
+	JobNeedsInput  = "needs_input"
+	JobDone        = "done"
+	JobFailed      = "failed"
+	JobStuck       = "stuck"
+	JobLimited     = "limited"
+	JobInterrupted = "interrupted"
+	JobStopped     = "stopped"
+)
+
+var (
+	// ErrNoRepo is returned for a repo id that doesn't exist.
+	ErrNoRepo = errors.New("no such repo")
+	// ErrBusy is returned by ResumeJob when the job is queued or running, or when the most jobs
+	// that may run at once are running.
+	ErrBusy = errors.New("job is busy")
+)
+
+const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
+	run_no, usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
+	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), COALESCE(push, ''),
+	created_at, last_event_at, COALESCE(ended_at, 0)`
+
+// Job is a coding job.
+type Job struct {
+	ID           string
+	Bot          int64
+	Kind         string // "code" or "explore"
+	Brief        string // the bot's brief, JSON
+	Repo         string // the repo's path
+	State        string
+	Session      string // the model session, "" until its init message
+	Branch       string
+	Base         string // the commit it started from
+	RunNo        int    // 1, and one more for each follow-up
+	USD          float64
+	LastActivity string
+	Report       string
+	Error        string
+	Verdict      string
+	Checks       string // JSON
+	Verifier     string
+	Push         string
+	Created      time.Time
+	LastEvent    time.Time
+	Ended        time.Time // zero while the job works or waits
+}
+
+// NewJob is a job a start makes. Key is what a retried run makes again.
+type NewJob struct {
+	ID, Key, Kind, Brief, Repo, Branch, Base string
+	Bot                                      int64
+}
+
+// JobEnd is how a run of a job ended.
+type JobEnd struct {
+	State  string
+	Report string
+	Error  string
+}
+
+// Repo is a repo a job may work in.
+type Repo struct {
+	ID   int64
+	Name string // the folder's name
+	Path string
+}
+
+// JobByKey returns the job a start with this key made, ok false when there is none.
+func (s *Store) JobByKey(ctx context.Context, key string) (j Job, ok bool, err error) {
+	jobs, err := s.jobs(ctx, "WHERE start_key = ?", key)
+	if err != nil || len(jobs) == 0 {
+		return Job{}, false, err
+	}
+	return jobs[0], true, nil
+}
+
+// Job returns the bot's job. ok is false when the bot has none by this id.
+func (s *Store) Job(ctx context.Context, bot int64, id string) (j Job, ok bool, err error) {
+	jobs, err := s.jobs(ctx, "WHERE bot_id = ? AND id = ?", bot, id)
+	if err != nil || len(jobs) == 0 {
+		return Job{}, false, err
+	}
+	return jobs[0], true, nil
+}
+
+// BotJobs returns the bot's jobs, oldest first.
+func (s *Store) BotJobs(ctx context.Context, bot int64) ([]Job, error) {
+	return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at, rowid", bot)
+}
+
+// EndedJobs returns the bot's jobs that last ended before t.
+func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, error) {
+	return s.jobs(ctx, "WHERE bot_id = ? AND ended_at IS NOT NULL AND ended_at < ?", bot, t.UnixMilli())
+}
+
+// AddJob stores a queued job.
+func (s *Store) AddJob(ctx context.Context, n NewJob) error {
+	now := nowMs()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
+		branch, base, created_at, updated_at, last_event_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
+		n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, now, now, now)
+	if err != nil {
+		return fmt.Errorf("add job: %w", err)
+	}
+	return nil
+}
+
+// StartQueued starts the oldest queued jobs while fewer than most jobs run, and returns them.
+func (s *Store) StartQueued(ctx context.Context, most int) ([]Job, error) {
+	var started []Job
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var running int
+		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE state = 'running'").Scan(&running)
+		if err != nil {
+			return fmt.Errorf("count running jobs: %w", err)
+		}
+		if running >= most {
+			return nil
+		}
+		started, err = jobs(ctx, tx, "WHERE state = 'queued' ORDER BY created_at, rowid LIMIT ?", most-running)
+		if err != nil {
+			return err
+		}
+		for _, j := range started {
+			if err := markRunning(ctx, tx, j.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return started, err
+}
+
+// ResumeJob starts the job's next run: ErrBusy when it is queued or running or when most jobs run.
+func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int) (Job, error) {
+	var j Job
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		found, err := jobs(ctx, tx, "WHERE bot_id = ? AND id = ?", bot, id)
+		if err != nil || len(found) == 0 {
+			return errors.Join(sql.ErrNoRows, err)
+		}
+		j = found[0]
+		var running int
+		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE state = 'running'").Scan(&running)
+		if err != nil {
+			return fmt.Errorf("count running jobs: %w", err)
+		}
+		if j.State == JobQueued || j.State == JobRunning || running >= most {
+			return ErrBusy
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET run_no = run_no + 1 WHERE id = ?", id); err != nil {
+			return fmt.Errorf("count job run: %w", err)
+		}
+		j.RunNo++
+		return markRunning(ctx, tx, id)
+	})
+	return j, err
+}
+
+// RunJob puts an interrupted job back to running.
+func (s *Store) RunJob(ctx context.Context, id string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return markRunning(ctx, tx, id) })
+}
+
+func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
+	now := nowMs()
+	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', error = NULL, ended_at = NULL,
+		last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, id)
+	if err != nil {
+		return fmt.Errorf("start job: %w", err)
+	}
+	return nil
+}
+
+// RecoverJobs ends every job a reefd that stopped left running as interrupted, and returns every
+// interrupted job.
+func (s *Store) RecoverJobs(ctx context.Context) ([]Job, error) {
+	var found []Job
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'interrupted', updated_at = ? WHERE state = 'running'",
+			nowMs())
+		if err != nil {
+			return fmt.Errorf("interrupt jobs: %w", err)
+		}
+		found, err = jobs(ctx, tx, "WHERE state = 'interrupted' ORDER BY created_at, rowid")
+		return err
+	})
+	return found, err
+}
+
+// SetJobSession records the model session the job works in.
+func (s *Store) SetJobSession(ctx context.Context, id, session string) error {
+	return s.setJob(ctx, "session_id = ?", id, session)
+}
+
+// SetJobActivity records the job's latest tool call.
+func (s *Store) SetJobActivity(ctx context.Context, id, activity string) error {
+	return s.setJob(ctx, "last_activity = ?", id, activity)
+}
+
+// SetJobUSD records what the job has cost.
+func (s *Store) SetJobUSD(ctx context.Context, id string, usd float64) error {
+	return s.setJob(ctx, "usd = ?", id, usd)
+}
+
+// JobBeat records that the job's session sent a message.
+func (s *Store) JobBeat(ctx context.Context, id string) error {
+	return s.setJob(ctx, "last_event_at = ?", id, nowMs())
+}
+
+func (s *Store) setJob(ctx context.Context, set, id string, arg any) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE jobs SET "+set+", updated_at = ? WHERE id = ?", arg, nowMs(), id)
+	if err != nil {
+		return fmt.Errorf("update job: %w", err)
+	}
+	return nil
+}
+
+// StopJob stops a queued or running job, with the report our code gives it, and returns the job's
+// state before; "" when it was neither, which it leaves alone. Nothing later overwrites stopped.
+func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was string, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT state FROM jobs WHERE bot_id = ? AND id = ?
+			AND state IN ('queued', 'running')`, bot, id).Scan(&was)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("read job: %w", err)
+		}
+		now := nowMs()
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', report = ?, ended_at = ?, updated_at = ?
+			WHERE id = ?`, report, now, now, id)
+		if err != nil {
+			return fmt.Errorf("stop job: %w", err)
+		}
+		return nil
+	})
+	return was, err
+}
+
+// EndJob ends a running job's run as end says, and stores the event that wakes the bot with wake as
+// its text, in the same transaction. A job that is not running, because it was stopped, is left as
+// it is: applied is false.
+func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) (applied bool, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		now := nowMs()
+		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, report = ?, error = NULLIF(?, ''),
+			ended_at = ?, updated_at = ? WHERE id = ? AND state = 'running'`,
+			end.State, end.Report, end.Error, now, now, id)
+		if err != nil {
+			return fmt.Errorf("end job: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		applied = true
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO events (bot_id, source, source_id, payload, created_at)
+			SELECT bot_id, 'job', id || ':' || run_no,
+			       json_object('job', id, 'state', state, 'text', ?), ? FROM jobs WHERE id = ?`, wake, now, id)
+		if err != nil {
+			return fmt.Errorf("tell the bot of job: %w", err)
+		}
+		return nil
+	})
+	return applied, err
+}
+
+func (s *Store) jobs(ctx context.Context, where string, args ...any) (out []Job, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		out, err = jobs(ctx, tx, where, args...)
+		return err
+	})
+	return out, err
+}
+
+func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+_jobColumns+" FROM jobs "+where, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Job
+	for rows.Next() {
+		var j Job
+		var created, beat, ended int64
+		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
+			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
+			&j.Push, &created, &beat, &ended)
+		if err != nil {
+			return nil, fmt.Errorf("scan job: %w", err)
+		}
+		j.Created, j.LastEvent = time.UnixMilli(created), time.UnixMilli(beat)
+		if ended != 0 {
+			j.Ended = time.UnixMilli(ended)
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// Repos returns the repos jobs may work in, oldest first.
+func (s *Store) Repos(ctx context.Context) ([]Repo, error) {
+	return s.repos(ctx, "ORDER BY id")
+}
+
+// ReposNamed returns the repos whose folder is called name.
+func (s *Store) ReposNamed(ctx context.Context, name string) ([]Repo, error) {
+	return s.repos(ctx, "WHERE name = ? ORDER BY id", name)
+}
+
+// AddRepo saves the repo at path, named for its folder, unless it is saved already.
+func (s *Store) AddRepo(ctx context.Context, name, path string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (path) DO NOTHING`, name, path, nowMs())
+	if err != nil {
+		return fmt.Errorf("add repo: %w", err)
+	}
+	return nil
+}
+
+// DeleteRepo forgets a repo; its jobs keep their paths. ErrNoRepo when there is none by this id.
+func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM repos WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("delete repo: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(ErrNoRepo, err)
+	}
+	return nil
+}
+
+func (s *Store) repos(ctx context.Context, tail string, args ...any) ([]Repo, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name, path FROM repos "+tail, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list repos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Repo{}
+	for rows.Next() {
+		var r Repo
+		if err := rows.Scan(&r.ID, &r.Name, &r.Path); err != nil {
+			return nil, fmt.Errorf("scan repo: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Defaults of the coding models: the job's and the verifier's, for the settings rows job_model and
+// verifier_model while they are unset.
+const (
+	DefaultJobModel      = "sonnet"
+	DefaultVerifierModel = "opus"
+)
+
+// CodingModels returns the job model and the verifier model.
+func (s *Store) CodingModels(ctx context.Context) (job, verifier string, err error) {
+	job, verifier = DefaultJobModel, DefaultVerifierModel
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT key, value FROM settings WHERE key IN ('job_model', 'verifier_model')")
+	if err != nil {
+		return "", "", fmt.Errorf("read coding models: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return "", "", fmt.Errorf("scan coding models: %w", err)
+		}
+		if k == "job_model" {
+			job = v
+		} else {
+			verifier = v
+		}
+	}
+	return job, verifier, rows.Err()
+}
+
+// SetCodingModels sets the job model and the verifier model.
+func (s *Store) SetCodingModels(ctx context.Context, job, verifier string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for k, v := range map[string]string{"job_model": job, "verifier_model": verifier} {
+			_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v)
+			if err != nil {
+				return fmt.Errorf("set %s: %w", k, err)
+			}
+		}
+		return nil
+	})
+}

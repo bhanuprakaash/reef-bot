@@ -12,7 +12,8 @@ generated from it.
 	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 	                               effort not in the lists
 	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
-	                               can't load; 404 for no such bot
+	                               can't load or a coding choice that is not one of the three; 404
+	                               for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
 	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
@@ -21,6 +22,11 @@ generated from it.
 	                               409 Error once the name is set
 	GET  /api/connections          []Connection, probed on the first call, then as last probed
 	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+	GET  /api/coding               CodingSettings: the job model and the verifier model
+	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
+	                               in the lists or the same model for both
+	GET  /api/repos                []Repo: the repos a coding job may work in
+	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
 	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 	                               pending comes back unchanged and nothing is done; 404
 	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
@@ -104,6 +110,11 @@ export interface Bot {
    */
   connections: string[];
   /**
+   * Coding is what the bot may do with coding jobs: CodingOff (no job tools), CodingExplore or
+   * CodingCode (explore and code jobs). A new bot has CodingOff.
+   */
+  coding: string;
+  /**
    * LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
    * the sidebar marks the bot unread when it is newer than the owner last opened its chat.
    */
@@ -137,7 +148,23 @@ export interface UpdateBot {
    * Connections replaces the bot's connections; each must be one Reef knows ("slack").
    */
   connections?: string[];
+  /**
+   * Coding is CodingOff, CodingExplore or CodingCode; it applies from the bot's next run.
+   */
+  coding?: string;
 }
+/**
+ * Coding choices of a bot.
+ */
+export const CodingOff = "off"; // no job tools
+/**
+ * Coding choices of a bot.
+ */
+export const CodingExplore = "explore"; // may start explore jobs only
+/**
+ * Coding choices of a bot.
+ */
+export const CodingCode = "code"; // may start code and explore jobs
 /**
  * Owner is the owner's name.
  */
@@ -184,6 +211,19 @@ export interface Message {
    * error box. Text is "" when it couldn't run.
    */
   brief?: Brief;
+  /**
+   * Jobs are the jobs a bot message took when they ended: its badges, "Job N · <state>", each
+   * opening the job. The bot's reply to a job end has them; an owner message has none.
+   */
+  jobs?: JobBadge[];
+}
+/**
+ * JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",
+ * "needs_input", "stuck" or "limited").
+ */
+export interface JobBadge {
+  id: string; // the job's id, "j" and six hex digits
+  state: string;
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -337,6 +377,10 @@ export const CardFollowup = "followup";
  */
 export const CardSkill = "skill";
 /**
+ * CardJob is a code job the bot started after an outside read: Start or Discard.
+ */
+export const CardJob = "job";
+/**
  * Card states. A card is pending until the owner answers it; answered while its action runs; then
  * done, failed or stale. Pending also ends as discarded (the owner's Discard) or replaced (a newer
  * send to the same channel and thread). Unsure is a card reefd stopped in while answered: it may
@@ -422,6 +466,32 @@ export interface Card {
    * Skill is a skill card's change; Text is the skill's text, which Edit first edits.
    */
   skill?: SkillChange;
+  /**
+   * Job is a job card's repo; Text is the job's goal.
+   */
+  job?: JobChange;
+}
+/**
+ * JobChange is the job a job card starts: the repo it works in, by name and path.
+ */
+export interface JobChange {
+  repo: string;
+  path: string;
+}
+/**
+ * CodingSettings are the models the coding agent runs on: they must differ.
+ */
+export interface CodingSettings {
+  jobModel: string; // the model a job runs on; sonnet, opus or haiku
+  verifierModel: string; // the model a verifier runs on
+}
+/**
+ * Repo is a repo a coding job may work in. Settings lists them, each with Remove.
+ */
+export interface Repo {
+  id: number /* int64 */;
+  name: string; // the folder's name
+  path: string;
 }
 /**
  * SkillChange is what a skill card saves: the whole skill as the bot proposed it, and Old, the
