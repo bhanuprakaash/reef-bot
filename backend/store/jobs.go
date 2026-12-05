@@ -66,11 +66,16 @@ type NewJob struct {
 	Bot                                      int64
 }
 
-// JobEnd is how a run of a job ended.
+// JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
+// found, empty when it did not run; USD is what it cost.
 type JobEnd struct {
-	State  string
-	Report string
-	Error  string
+	State    string
+	Report   string
+	Error    string
+	Verdict  string
+	Checks   string
+	Verifier string
+	USD      float64
 }
 
 // Repo is a repo a job may work in.
@@ -260,8 +265,9 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, report = ?, error = NULLIF(?, ''),
+			verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), usd = usd + ?,
 			ended_at = ?, updated_at = ? WHERE id = ? AND state = 'running'`,
-			end.State, end.Report, end.Error, now, now, id)
+			end.State, end.Report, end.Error, end.Verdict, end.Checks, end.Verifier, end.USD, now, now, id)
 		if err != nil {
 			return fmt.Errorf("end job: %w", err)
 		}
