@@ -842,10 +842,14 @@ func said(prompts []string) []string {
 // processes lists the running processes whose command line contains s.
 func processes(t *testing.T, s string) []string {
 	t.Helper()
-	out, _ := exec.Command("pgrep", "-fl", s).Output() // exits 1 when none match
+	// ps, not pgrep: Linux's pgrep -l prints the name alone, macOS's the whole command line.
+	out, err := exec.Command("ps", "-Ao", "pid=,args=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var ps []string
 	for _, l := range strings.Split(string(out), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = strings.TrimSpace(l); strings.Contains(l, s) && !strings.Contains(l, "ps -Ao") {
 			ps = append(ps, l)
 		}
 	}
