@@ -26,6 +26,7 @@ import (
 	"reefbot/memory"
 	"reefbot/prompt"
 	"reefbot/store"
+	"reefbot/timers"
 )
 
 var (
@@ -212,7 +213,7 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 		}
 		req.Connections = &names
 	}
-	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req))
+	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req), time.Now(), timers.Reslot)
 	if err == nil {
 		wk.listChanged()
 	}

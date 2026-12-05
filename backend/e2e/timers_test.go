@@ -355,6 +355,47 @@ func TestRoutinesFire(t *testing.T) {
 	})
 }
 
+func TestRoutineZone(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	if res := s.r.patch(t, s.r.bot, `{"timezone":"UTC"}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("set zone: %d", res.StatusCode)
+	}
+
+	t.Run("timers.33 a bot's new time zone moves its routines' next slots, and nothing else", func(t *testing.T) {
+		now := time.Now()
+		daily := s.r.newRoutine(t, api.NewRoutine{Name: "Daily", Schedule: "daily 09:00", Prompt: "Look."})
+		every := s.r.newRoutine(t, api.NewRoutine{Name: "Poll", Schedule: "every 45m", Prompt: "Poll."})
+		paused := s.r.newRoutine(t, api.NewRoutine{Name: "Paused", Schedule: "daily 09:00", Prompt: "Look.", Paused: true})
+		followupAt := now.Add(48 * time.Hour).Truncate(time.Minute)
+		followup := addFollowup(t, s.home, s.r.bot, "check-ravi", "Did Ravi reply?", followupAt)
+		everyNext, pausedNext := nextRun(t, s.home, every.ID), nextRun(t, s.home, paused.ID)
+
+		if res := s.r.patch(t, s.r.bot, `{"timezone":"Asia/Kolkata"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch zone: %d", res.StatusCode)
+		}
+
+		kolkata, _ := time.LoadLocation("Asia/Kolkata")
+		y, m, d := now.In(kolkata).Date()
+		want := time.Date(y, m, d, 9, 0, 0, 0, kolkata)
+		if !want.After(now) {
+			want = want.AddDate(0, 0, 1)
+		}
+		if next := nextRun(t, s.home, daily.ID); next != want.UnixMilli() {
+			t.Errorf("Daily's next_run_at %d, want 09:00 in Kolkata, %d", next, want.UnixMilli())
+		}
+		if next := nextRun(t, s.home, every.ID); next != everyNext {
+			t.Errorf("Poll's next_run_at %d, want it as it was, %d", next, everyNext)
+		}
+		if next := nextRun(t, s.home, paused.ID); next != pausedNext {
+			t.Errorf("Paused's next_run_at %d, want it as it was, %d", next, pausedNext)
+		}
+		if next := nextRun(t, s.home, followup); next != followupAt.UnixMilli() {
+			t.Errorf("the follow-up's next_run_at %d, want it as it was, %d", next, followupAt.UnixMilli())
+		}
+	})
+}
+
 func TestMissedSlots(t *testing.T) {
 	t.Parallel()
 	s := newShelf(t, fakeslack.Config{})

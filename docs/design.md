@@ -406,8 +406,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `weekdays HH:MM` or `every Nm`, in its bot's time zone; a follow-up has none and runs once. A
   routine's name is its bot's own, any case: the bot changes a routine by naming it. Why: Reef has
   one database for every bot. Replaces the mock-up's `timers` in one bot's `bot.db`, and its
-  routines in `bot.json`, which made a routine exist twice. Migration 012 because 009 to 011 went
-  to cards and connections.
+  routines in `bot.json`, which made a routine exist twice. Changing the bot's time zone moves each
+  unpaused `daily` and `weekdays` routine to its next slot in the new zone, in the same transaction;
+  a follow-up is an absolute time and stays. Why: a slot is a wall time, so left alone it would fire
+  at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
 - **A bot fires its own due timers, on its own goroutine, before it claims.** A due timer becomes a
   `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same transaction, so a
   slot never fires twice, even across a restart. There is no scheduler goroutine. While the bot has

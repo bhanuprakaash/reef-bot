@@ -533,8 +533,11 @@ func (s *Store) Persona(ctx context.Context, id int64) (string, error) {
 	return persona, nil
 }
 
-// UpdateBot applies the patch and returns the bot. ErrNoBot when there is none.
-func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error) {
+// UpdateBot applies the patch and returns the bot. ErrNoBot when there is none. A new time zone
+// moves each unpaused routine to its next slot after now, as reslot says for the new zone; a
+// follow-up is at an absolute time and stays.
+func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Time,
+	reslot func(t Timer, zone string, now time.Time) (time.Time, error)) (Bot, error) {
 	var connections *string
 	if p.Connections != nil {
 		names, err := encodeNames(*p.Connections)
@@ -545,6 +548,13 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 	}
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var was string
+		err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", id).Scan(&was)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoBot
+		} else if err != nil {
+			return fmt.Errorf("read time zone: %w", err)
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
@@ -558,6 +568,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch) (Bot, error
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return errors.Join(ErrNoBot, err)
+		}
+		if p.Timezone != nil && *p.Timezone != was {
+			if err := reslotRoutines(ctx, tx, id, *p.Timezone, now, reslot); err != nil {
+				return err
+			}
 		}
 		bots, err := listBots(ctx, tx, id)
 		if err != nil {

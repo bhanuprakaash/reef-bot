@@ -250,6 +250,27 @@ func (s *Store) RunNow(ctx context.Context, botID, id int64, now time.Time) erro
 	})
 }
 
+// reslotRoutines moves each unpaused routine of the bot to the slot reslot gives in zone.
+func reslotRoutines(ctx context.Context, tx *sql.Tx, botID int64, zone string, now time.Time,
+	reslot func(t Timer, zone string, now time.Time) (time.Time, error)) error {
+	routines, err := timers(ctx, tx, "WHERE bot_id = ? AND kind = ? AND paused = 0", botID, api.TimerRoutine)
+	if err != nil {
+		return err
+	}
+	for _, t := range routines {
+		next, err := reslot(t, zone, now)
+		if err != nil {
+			return fmt.Errorf("timer %d: %w", t.ID, err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE timers SET next_run_at = ?, updated_at = ? WHERE id = ?",
+			nullMs(next), nowMs(), t.ID)
+		if err != nil {
+			return fmt.Errorf("move timer %d: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
 // FireDue turns the bot's due timers (not paused, next slot at or before now) into timer events and
 // moves each on, in one transaction. rule decides each, in the bot's zone. A slot that already has
 // its event makes no second one.

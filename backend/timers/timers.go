@@ -31,6 +31,23 @@ func Rule(t store.Timer, zone string, now time.Time) (store.Due, error) {
 	return store.Due{Slot: slot, Fire: fire, Next: next}, nil
 }
 
+// Reslot is the rule store.UpdateBot asks of each unpaused routine when its bot's zone changes: its
+// next slot after now in the new zone; `every Nm` has no wall time, so it keeps its slot.
+func Reslot(t store.Timer, zone string, now time.Time) (time.Time, error) {
+	s, err := Parse(t.Schedule)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if s.every > 0 {
+		return t.Next, nil
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return s.Next(now, now, loc), nil
+}
+
 // Prompt is a timer run's message after the blocks every new session starts with: how this run
 // reaches the owner, then the timer's own prompt.
 func Prompt(owner string, f store.Fire) string {

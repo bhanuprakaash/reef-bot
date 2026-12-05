@@ -13,6 +13,7 @@ lives with the evals, not here.
 - `timers.6` A paused routine doesn't fire; unpaused, it fires at its next slot after now, with no catch-up.
 - `timers.7` A routine run gets its bot's connections and no others.
 - `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first.
+- `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 
 ## Mac asleep
 

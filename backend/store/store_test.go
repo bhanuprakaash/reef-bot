@@ -218,7 +218,7 @@ func TestTimezone(t *testing.T) {
 		t.Parallel()
 		s, bot := openBot(t)
 		zone := "Pacific/Auckland"
-		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}); err != nil {
+		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}, time.Now(), nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
