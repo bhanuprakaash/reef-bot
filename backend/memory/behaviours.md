@@ -17,3 +17,20 @@ lives with the evals, not here.
 - `memory.12` A tool that fails tells the model the file's name, never a path on this Mac.
 - `memory.13` A file name's `.md` suffix is lowercase whatever the model wrote.
 - `memory.14` A notice shows after the message its run answered, also when that message ran behind a newer one.
+
+## Nightly tidy
+
+- `memory.15` Each bot has a system tidy timer at 03:00 in its zone; it isn't in `<timers>`, `list_timers` or Work, and no tool changes or cancels it.
+- `memory.16` A code pass runs on every tidy with no model call: exact duplicate lines go from `people.md`, `loops.md` and `done.md`; a loop dated 15 or more days ago gets `[stale: open since <date>]`, once; no loop is deleted.
+- `memory.17` `done.md` keeps the last 30 days in the bot's zone; older dated lines move to `done/YYYY-MM.md` by their date, under its first line; undated lines stay; a second roll the same day moves nothing; `read_memory` reads `done/YYYY-MM.md`.
+- `memory.18` Exact repeats in `me.md` make one memory card (the whole file without them) and no write; the same repeats on a later night make no second card while it is pending or after it was discarded.
+- `memory.19` With no tidied file changed since the last tidy, there is no model call.
+- `memory.20` The model pass gets only the files changed since the last tidy, named in its message, memory tools only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.
+- `memory.21` A shared file one bot's tidy took is skipped by another bot's tidy until it changes; two tidies at once don't both take it.
+- `memory.22` The tidy never reads or writes skills.
+- `memory.23` A failed tidy is not retried; the next night's tidy runs as usual.
+- `memory.24` The nightly pass removes folders in `~/.reef/deleted/` older than 30 days and leaves newer ones.
+
+## Memory tab
+
+- `memory.25` The Memory tab lists the bot's `loops.md`, `done.md`, `progress/` items and `done/` archives, each with what it holds, and opens each in a read-only dialog.

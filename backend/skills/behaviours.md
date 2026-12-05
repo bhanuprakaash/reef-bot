@@ -1,0 +1,40 @@
+# Skill behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+## Reading
+
+- `skills.1` A skill is the folder `bots/<id>/skills/<name>/` with its `SKILL.md`; a bot sees only its own skills.
+- `skills.2` A new session's `<known>` lists each skill as `- <name>: <description>` under the mock-up's `<skills>` line; a bot with no skills gets no block.
+- `skills.3` The system prompt and tools are byte-identical before and after adding a skill and after editing one; `read_skill` is there before the first skill.
+- `skills.4` `read_skill` returns `SKILL.md` after `This is <owner>'s own way of doing this task. Follow it.`, or with `file` another file in the skill's folder; over 16k characters it pages.
+- `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with the mock-up's texts (`no skill X; available: …`).
+- `skills.6` `read_skill` has the mock-up's name, description and texts word for word.
+
+## Saving
+
+- `skills.7` `set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a `✎ skill <name>` notice, also after a reload; the next session's `<skills>` lists it.
+- `skills.8` `set_skill` with an existing name replaces that skill's description and text whole.
+- `skills.9` A name that breaks the spec rule or holds `anthropic` or `claude`, an empty description or one over 1,024 characters, or text over 8,000 characters is refused with the rule and an example; nothing is written.
+- `skills.10` After an outside read in the session, `set_skill` makes a skill card and writes nothing; Save it writes the skill once, and a second click changes nothing.
+- `skills.11` A skill card shows the whole text; for a change, the changed lines are marked.
+- `skills.12` Edit first saves the skill as edited.
+- `skills.13` A skill card whose skill changed after it was proposed is stale and writes nothing; a newer card for the same skill replaces the older pending one.
+- `skills.14` A retried run that saves the same skill writes once and makes one notice or one card.
+- `skills.15` Clicking a `✎ skill` notice opens that skill's dialog.
+
+## Routines and follow-ups
+
+- `skills.16` `set_routine` and `schedule_followup` take `skills`; an unknown name is refused with `no skill X; available: …`, and no card or timer is made.
+- `skills.17` A timer run naming skills gets each `SKILL.md` in its first message (the lead line, `<skill name="X">…</skill>`) before the timer's prompt; they're left out of `<skills>`, and the run makes no `read_skill` call for them.
+- `skills.18` The routine card and the routine dialog's picker show a routine's skills; Set it and Save write them.
+- `skills.19` Renaming a skill updates the routines and follow-ups naming it; deleting it removes it from them.
+
+## Memory tab
+
+- `skills.20` The Memory tab lists the bot's skills with their descriptions; + New skill opens an empty dialog that writes nothing until Create.
+- `skills.21` In the skill dialog Save writes at once; Cancel or Escape writes nothing; a refused save shows the rule in place.
+- `skills.22` Delete, after asking in place and naming the routines that use the skill, removes its folder.
+- `skills.23` An owner edit to a skill with a pending card makes the card stale.
+- `skills.24` A skill changed anywhere (`set_skill`, a card, the dialog, another tab) shows the change in every open tab.
