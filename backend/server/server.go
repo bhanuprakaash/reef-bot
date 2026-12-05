@@ -38,6 +38,10 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("PATCH /api/bots/{bot}/timers/{timer}", s.updateRoutine)
 	mux.HandleFunc("DELETE /api/bots/{bot}/timers/{timer}", s.deleteTimer)
 	mux.HandleFunc("POST /api/bots/{bot}/timers/{timer}/run", s.runTimer)
+	mux.HandleFunc("GET /api/bots/{bot}/memory", s.memoryFile)
+	mux.HandleFunc("POST /api/bots/{bot}/skills", s.createSkill)
+	mux.HandleFunc("PUT /api/bots/{bot}/skills/{name}", s.updateSkill)
+	mux.HandleFunc("DELETE /api/bots/{bot}/skills/{name}", s.deleteSkill)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
@@ -234,6 +238,57 @@ func (s *server) runTimer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// memoryFile answers with the text of the file the query names; run.ErrInvalid -> 400, run.ErrNoBot
+// -> 404.
+func (s *server) memoryFile(w http.ResponseWriter, r *http.Request) {
+	f, err := s.wk.MemoryFile(botID(r), r.URL.Query().Get("file"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+// createSkill decodes api.SkillRequest -> 201 with the skill; run.ErrInvalid -> 400, run.ErrNoBot ->
+// 404.
+func (s *server) createSkill(w http.ResponseWriter, r *http.Request) {
+	var req api.SkillRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	sk, err := s.wk.CreateSkill(r.Context(), botID(r), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, sk)
+}
+
+// updateSkill decodes api.SkillRequest -> 200 with the skill; run.ErrInvalid -> 400, run.ErrNoBot or
+// run.ErrNoSkill -> 404.
+func (s *server) updateSkill(w http.ResponseWriter, r *http.Request) {
+	var req api.SkillRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	sk, err := s.wk.UpdateSkill(r.Context(), botID(r), r.PathValue("name"), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sk)
+}
+
+func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.DeleteSkill(r.Context(), botID(r), r.PathValue("name")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // stop decodes api.StopRequest -> 204, also when the run already ended.
 func (s *server) stop(w http.ResponseWriter, r *http.Request) {
 	var req api.StopRequest
@@ -300,13 +355,14 @@ func timerID(r *http.Request) int64 {
 	return id
 }
 
-// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard and run.ErrNoTimer a 404,
-// run.ErrOwnerSet a 409, anything else a 500.
+// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer and
+// run.ErrNoSkill a 404, run.ErrOwnerSet a 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
-	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer):
+	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer),
+		errors.Is(err, run.ErrNoSkill):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, run.ErrOwnerSet):
 		writeError(w, http.StatusConflict, err)

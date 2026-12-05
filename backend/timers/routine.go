@@ -25,16 +25,18 @@ type Proposal struct {
 
 // Propose reads a call of set_routine for the bot, in zone, against the routine it names now. why
 // is what the model is told when there is nothing to propose: a schedule that is none of the three,
-// or a routine to remove or rename that isn't there. err is a failed read.
+// a routine to remove or rename that isn't there, or, from unknown, a skill that isn't the bot's.
+// err is a failed read.
 func Propose(ctx context.Context, st *store.Store, botID int64, zone string, input json.RawMessage,
-	now time.Time) (p Proposal, why string, err error) {
+	now time.Time, unknown func(names []string) string) (p Proposal, why string, err error) {
 	var in struct {
-		Name     string `json:"name"`
-		Schedule string `json:"schedule"`
-		Prompt   string `json:"prompt"`
-		Paused   bool   `json:"paused"`
-		Remove   bool   `json:"remove"`
-		RenameTo string `json:"rename_to"`
+		Name     string   `json:"name"`
+		Schedule string   `json:"schedule"`
+		Prompt   string   `json:"prompt"`
+		Paused   bool     `json:"paused"`
+		Remove   bool     `json:"remove"`
+		RenameTo string   `json:"rename_to"`
+		Skills   []string `json:"skills"`
 	}
 	_ = json.Unmarshal(input, &in)
 	name, schedule := strings.TrimSpace(in.Name), strings.TrimSpace(in.Schedule)
@@ -45,14 +47,17 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 	if _, err := Parse(schedule); err != nil {
 		return Proposal{}, err.Error(), nil
 	}
+	if why := unknown(in.Skills); why != "" {
+		return Proposal{}, why, nil
+	}
 	p.Change = api.RoutineChange{Name: name, Schedule: schedule, Paused: in.Paused, Remove: in.Remove,
-		RenameTo: strings.TrimSpace(in.RenameTo)}
+		RenameTo: strings.TrimSpace(in.RenameTo), Skills: append([]string{}, in.Skills...)}
 	old, err := routineOf(ctx, st, botID, name)
 	switch {
 	case err == nil:
 		p.Change.Name = old.Name
 		p.Change.Old = &api.Routine{Name: old.Name, Schedule: old.Schedule, Prompt: old.Prompt,
-			Paused: old.Paused}
+			Paused: old.Paused, Skills: old.Skills}
 	case !errors.Is(err, store.ErrNoTimer):
 		return Proposal{}, "", err
 	case p.Change.Remove || p.Change.RenameTo != "":
@@ -98,7 +103,7 @@ func Write(ch api.RoutineChange, final, zone string, now time.Time) (store.Routi
 	set := store.RoutineSet{Name: ch.Name, Remove: ch.Remove}
 	if ch.Old != nil {
 		set.Was = &store.RoutineSettings{Schedule: ch.Old.Schedule, Prompt: ch.Old.Prompt,
-			Paused: ch.Old.Paused}
+			Paused: ch.Old.Paused, Skills: ch.Old.Skills}
 	}
 	if ch.Remove {
 		return set, nil
@@ -113,10 +118,11 @@ func Write(ch api.RoutineChange, final, zone string, now time.Time) (store.Routi
 	}
 	if ch.Old == nil {
 		set.New = store.NewRoutine{Name: ch.Name, Schedule: ch.Schedule, Prompt: prompt,
-			Paused: ch.Paused, Next: next}
+			Paused: ch.Paused, Next: next, Skills: ch.Skills}
 		return set, nil
 	}
-	set.Patch = store.RoutinePatch{Schedule: &ch.Schedule, Prompt: &prompt, Paused: &ch.Paused}
+	set.Patch = store.RoutinePatch{Schedule: &ch.Schedule, Prompt: &prompt, Paused: &ch.Paused,
+		Skills: &ch.Skills}
 	if ch.RenameTo != "" {
 		set.Patch.Name = &ch.RenameTo
 	}

@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,8 +28,9 @@ const (
 		`"short label, e.g. check-ravi-reply"},"at":{"type":"string","description":"when: owner's ` +
 		`local time as YYYY-MM-DD HH:MM, or ISO with a zone"},"prompt":{"type":"string",` +
 		`"description":"what to check and what to tell the owner, written so you understand it ` +
-		`later without this chat"}},"required":["name","at","prompt"],` +
-		`"$schema":"http://json-schema.org/draft-07/schema#"}`
+		`later without this chat"},"skills":{"description":"names from <skills> this run needs; ` +
+		`their SKILL.md is put in its first message","type":"array","items":{"type":"string"}}},` +
+		`"required":["name","at","prompt"],"$schema":"http://json-schema.org/draft-07/schema#"}`
 	_listDescription = "List the owner's routines (change them with set_routine) and your follow-ups " +
 		"that haven't run yet."
 	_listSchema        = `{"type":"object","properties":{},"$schema":"http://json-schema.org/draft-07/schema#"}`
@@ -196,8 +198,8 @@ func TestFollowups(t *testing.T) {
 				scheduleCall(" check-ravi ", "2099-01-01 09:00", "Has Ravi replied yet?"))
 			card = newest(t, snap)
 			if len(snap.Cards) != 1 || card.Kind != api.CardFollowup || card.State != api.CardPending ||
-				card.Text != "Did Ravi reply?" || card.Followup == nil || *card.Followup != (api.FollowupChange{
-				Name: "check-ravi", At: at.UnixMilli()}) {
+				card.Text != "Did Ravi reply?" || !reflect.DeepEqual(card.Followup, &api.FollowupChange{
+				Name: "check-ravi", At: at.UnixMilli(), Skills: []string{}}) {
 				t.Errorf("cards %+v", snap.Cards)
 			}
 			got := d.results(t)

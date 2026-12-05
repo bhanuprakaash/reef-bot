@@ -32,6 +32,7 @@ import (
 	"reefbot/memory"
 	"reefbot/run"
 	"reefbot/server"
+	"reefbot/skills"
 	"reefbot/store"
 )
 
@@ -117,7 +118,7 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), log)
+	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), skills.New(*home, log), log)
 	if err != nil {
 		return err
 	}

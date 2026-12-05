@@ -49,11 +49,12 @@ func Reslot(t store.Timer, zone string, now time.Time) (time.Time, error) {
 }
 
 // Prompt is a timer run's message after the blocks every new session starts with: how this run
-// reaches the owner, then the timer's own prompt.
-func Prompt(owner string, f store.Fire) string {
+// reaches the owner, then the skills its timer names, as skills.Loaded wrote them, then the timer's
+// own prompt.
+func Prompt(owner string, f store.Fire, skills string) string {
 	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: call notify_owner " +
 		"only when there is something worth telling them; if nothing changed, finish without " +
-		"calling it.]\n" + f.Prompt
+		"calling it.]\n" + skills + f.Prompt
 }
 
 // Create makes the bot's routine, which first runs at its next slot after now unless it is made
@@ -72,7 +73,8 @@ func Create(ctx context.Context, st *store.Store, botID int64, req api.NewRoutin
 	if err != nil {
 		return store.Timer{}, err
 	}
-	n := store.NewRoutine{Name: name, Schedule: req.Schedule, Prompt: prompt, Paused: req.Paused}
+	n := store.NewRoutine{Name: name, Schedule: req.Schedule, Prompt: prompt, Paused: req.Paused,
+		Skills: req.Skills}
 	if !req.Paused {
 		loc, err := time.LoadLocation(zone)
 		if err != nil {
@@ -95,7 +97,7 @@ func Update(ctx context.Context, st *store.Store, botID, id int64, req api.Updat
 	if t.Kind != api.TimerRoutine {
 		return store.Timer{}, store.ErrNoTimer
 	}
-	patch := store.RoutinePatch{Schedule: req.Schedule, Paused: req.Paused}
+	patch := store.RoutinePatch{Schedule: req.Schedule, Paused: req.Paused, Skills: req.Skills}
 	if patch.Name, err = trimmed(req.Name); err != nil {
 		return store.Timer{}, err
 	}

@@ -23,6 +23,7 @@ import (
 	"reefbot/memory"
 	"reefbot/prompt"
 	"reefbot/protocol"
+	"reefbot/skills"
 	"reefbot/store"
 	"reefbot/timers"
 )
@@ -41,9 +42,9 @@ type toolset struct {
 	described []byte
 }
 
-// tools returns the tools of the claimed run: memory and progress, set_persona, the timer tools, the
-// connectors of the bot's connections, a send card tool for a bot with Slack, and in a timer run
-// notify_owner.
+// tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
+// timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, and in
+// a timer run notify_owner.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
@@ -148,7 +149,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
 // remember or edit_memory on me.md, set_persona once the persona is set or after Slack was read,
-// every set_routine, and schedule_followup after Slack was read. ok is false for any other call.
+// every set_routine, and schedule_followup and set_skill after Slack was read. ok is false for any
+// other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
@@ -162,7 +164,11 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		res, ok, err = wk.routineCard(ctx, b, c, p)
 	case timers.ScheduleFollowup:
 		if outside {
-			res, ok, err = wk.followupCard(ctx, c, p)
+			res, ok, err = wk.followupCard(ctx, b, c, p)
+		}
+	case skills.SetSkill:
+		if outside {
+			res, ok, err = wk.skillCard(ctx, b, c, p)
 		}
 	}
 	if err != nil {
@@ -231,7 +237,8 @@ func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
 
 func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
-	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now())
+	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now(),
+		wk.unknownSkills(b.id))
 	switch {
 	case err != nil:
 		return deny("could not read your routines"), true, err
@@ -242,15 +249,38 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
-func (wk *Worker) followupCard(ctx context.Context, c store.Claim,
+func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim,
 	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
-	f, why := timers.ParseFollowup(p.Input, c.Timezone, time.Now())
+	f, why := timers.ParseFollowup(p.Input, c.Timezone, time.Now(), wk.unknownSkills(b.id))
 	if why != "" {
 		return deny(why), true, nil
 	}
 	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner,
-		api.FollowupChange{Name: f.Name, At: f.At.UnixMilli()}, f.Prompt)
+		api.FollowupChange{Name: f.Name, At: f.At.UnixMilli(), Skills: append([]string{}, f.Skills...)},
+		f.Prompt)
 	return res, true, err
+}
+
+func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
+	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	sk := skills.Parse(p.Input)
+	if err := skills.Validate(sk); err != nil {
+		return deny(err.Error()), true, nil
+	}
+	old, err := wk.skills.Raw(b.id, sk.Name)
+	if err != nil {
+		return deny("could not read skill " + sk.Name), true, err
+	}
+	res, err := cards.ProposeSkill(ctx, wk.store, c.RunID, c.Owner, api.SkillChange{
+		Name: sk.Name, Description: strings.Join(strings.Fields(sk.Description), " "),
+		Text: strings.TrimSpace(sk.Text), Old: old})
+	return res, true, err
+}
+
+// unknownSkills is the check that names are the bot's skills, for the timer tools to refuse a
+// timer that names one it hasn't.
+func (wk *Worker) unknownSkills(botID int64) func(names []string) string {
+	return func(names []string) string { return wk.skills.Unknown(botID, names) }
 }
 
 func deny(message string) protocol.CanUseToolResult {
@@ -265,12 +295,20 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return staged.Call(c.Owner, p)
 		}
 		if p.Server == timers.Server {
-			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now())
+			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
+				wk.unknownSkills(b.id))
 			if err != nil {
 				wk.log.Warn("timer tool failed", "bot", b.id, "run", c.RunID, "tool", p.Tool, "err", err)
 			}
 			if p.Tool != "list_timers" {
 				b.nudge()
+			}
+			return res
+		}
+		if p.Server == skills.Server {
+			res, saved := wk.skills.Call(b.id, c.Owner, p)
+			if saved != "" {
+				wk.notice(ctx, b, c.RunID, p.Tool, "skill "+saved)
 			}
 			return res
 		}
@@ -290,12 +328,16 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 }
 
 // said is what the run's events say to the model: the owner's messages with the card updates, or a
-// timer's text.
-func said(c store.Claim) string {
-	if c.Timer != nil {
-		return timers.Prompt(c.Owner, *c.Timer)
+// timer's text with the skills it names.
+func (wk *Worker) said(c store.Claim) (string, error) {
+	if c.Timer == nil {
+		return eventsText(c.Events), nil
 	}
-	return eventsText(c.Events)
+	loaded, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
+	if err != nil {
+		return "", err
+	}
+	return timers.Prompt(c.Owner, *c.Timer, loaded), nil
 }
 
 // engineFor is the engine config for the run. A timer run starts a session nothing resumes, so its
@@ -391,6 +433,9 @@ func (wk *Worker) CreateRoutine(ctx context.Context, botID int64, req api.NewRou
 	if err != nil {
 		return store.Timer{}, err
 	}
+	if why := wk.skills.Unknown(botID, req.Skills); why != "" {
+		return store.Timer{}, ruleError{errors.New(why)}
+	}
 	t, err := timers.Create(ctx, wk.store, botID, req, time.Now())
 	if err != nil {
 		return store.Timer{}, routineError(err)
@@ -406,6 +451,11 @@ func (wk *Worker) UpdateRoutine(ctx context.Context, botID, id int64,
 	b, err := wk.bot(botID)
 	if err != nil {
 		return store.Timer{}, err
+	}
+	if req.Skills != nil {
+		if why := wk.skills.Unknown(botID, *req.Skills); why != "" {
+			return store.Timer{}, ruleError{errors.New(why)}
+		}
 	}
 	t, err := timers.Update(ctx, wk.store, botID, id, req, time.Now())
 	if err != nil {
@@ -496,9 +546,9 @@ func validConnections(names []string) ([]string, error) {
 	return slices.Compact(slices.Sorted(slices.Values(names))), nil
 }
 
-// memoryServers are the in-process tools: memory and progress, and set_persona.
+// memoryServers are the in-process tools: memory and progress, set_persona, and the skills.
 func memoryServers(c store.Claim) []protocol.Server {
-	return append(memory.Servers(), setupServer(c.Owner))
+	return append(append(memory.Servers(), setupServer(c.Owner)), skills.Servers(c.Owner)...)
 }
 
 // _sentences are the mock-up's status lines, word for word, by tool name without its server.
@@ -510,6 +560,8 @@ var _sentences = map[string]string{
 	"save_progress": "Saving a draft…",
 	"drop_progress": "Removing a draft…",
 	"set_persona":   "Saving your job…",
+	"read_skill":    "Opening one of your skills…",
+	"set_skill":     "Saving a skill…",
 	// The mock-up's, and set_routine's in the voice of send_message's.
 	"schedule_followup": "Setting a follow-up…",
 	"list_timers":       "Checking your routines and follow-ups…",
@@ -534,14 +586,22 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 }
 
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
-// Slack, how to link a message, then the bot's pending cards, then its routines and follow-ups.
-func (wk *Worker) known(ctx context.Context, botID int64, owner, zone string,
-	slack bool) (string, error) {
-	pending, err := wk.store.PendingCards(ctx, botID)
+// Slack, how to link a message, then the bot's pending cards, then its routines and follow-ups, then
+// its skills, but for those a timer run's timer names, which its message holds in full.
+func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
+	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
 		return "", err
 	}
-	ts, err := wk.store.Timers(ctx, botID)
+	ts, err := wk.store.Timers(ctx, c.Bot)
+	if err != nil {
+		return "", err
+	}
+	var loaded []string
+	if c.Timer != nil {
+		loaded = c.Timer.Skills
+	}
+	mine, err := wk.skills.Block(c.Bot, loaded)
 	if err != nil {
 		return "", err
 	}
@@ -556,7 +616,7 @@ func (wk *Worker) known(ctx context.Context, botID int64, owner, zone string,
 			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
 		}
 	}
-	return links + cards.Block(owner, pending) + timers.Block(ts, zone), nil
+	return links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine, nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The
@@ -596,6 +656,8 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 				return wk.applyPersona(ctx, botID, c, final)
 			case api.CardRoutine, api.CardFollowup:
 				return wk.applyTimer(ctx, b, c, final)
+			case api.CardSkill:
+				return wk.applySkill(botID, c, final)
 			}
 			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
 			if err != nil {
@@ -664,6 +726,24 @@ func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final st
 	return out
 }
 
+// applySkill saves the skill the owner approved, unless its file changed since the card was made.
+func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outcome {
+	ch := cards.SkillOf(c)
+	err := wk.skills.Apply(botID, skills.Skill{Name: ch.Name, Description: ch.Description, Text: final},
+		ch.Old)
+	var rule skills.Refusal
+	switch {
+	case errors.Is(err, skills.ErrChanged):
+		return cards.Outcome{State: api.CardStale, Result: "the skill changed since"}
+	case errors.As(err, &rule):
+		return cards.Outcome{State: api.CardFailed, Result: string(rule)}
+	case err != nil:
+		wk.log.Warn("skill not saved", "bot", botID, "skill", ch.Name, "err", err)
+		return cards.Outcome{State: api.CardFailed, Result: "the skill could not be saved"}
+	}
+	return cards.Outcome{State: api.CardDone}
+}
+
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was
 // made. The next run's system prompt then differs, so it starts a new session.
 func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
@@ -681,4 +761,122 @@ func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
 		return cards.Outcome{State: api.CardFailed, Result: "the persona could not be saved"}
 	}
 	return cards.Outcome{State: api.CardDone}
+}
+
+// ruleError is a skill's refusal as the owner's fault: it reads as its rule alone and is ErrInvalid.
+type ruleError struct{ error }
+
+func (ruleError) Is(target error) bool { return target == ErrInvalid }
+
+// skillError is err in the rule's own words and as ErrInvalid when a skill broke a rule.
+func skillError(err error) error {
+	var rule skills.Refusal
+	if errors.As(err, &rule) {
+		return ruleError{rule}
+	}
+	return err
+}
+
+// CreateSkill saves a skill the owner made in the Memory tab, at once, with no card. ErrInvalid,
+// in the rule's own words, when it breaks one or the bot has a skill of that name.
+func (wk *Worker) CreateSkill(ctx context.Context, botID int64, req api.SkillRequest) (api.Skill, error) {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return api.Skill{}, err
+	}
+	if err := wk.skills.Create(botID, skills.Skill(req)); err != nil {
+		return api.Skill{}, skillError(err)
+	}
+	b.changed()
+	return wk.skill(ctx, botID, req.Name)
+}
+
+// UpdateSkill saves the owner's change to the bot's skill; a new name renames it, and the timers
+// that name it follow. ErrInvalid as for CreateSkill; ErrNoBot or ErrNoSkill for no such bot or skill.
+func (wk *Worker) UpdateSkill(ctx context.Context, botID int64, name string,
+	req api.SkillRequest) (api.Skill, error) {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return api.Skill{}, err
+	}
+	if err := wk.skills.Replace(botID, name, skills.Skill(req)); err != nil {
+		return api.Skill{}, skillError(err)
+	}
+	defer b.changed()
+	if req.Name != name {
+		if err := wk.store.ReplaceSkill(ctx, botID, name, req.Name); err != nil {
+			return api.Skill{}, err
+		}
+	}
+	return wk.skill(ctx, botID, req.Name)
+}
+
+// DeleteSkill removes the bot's skill and its name from the timers that name it. ErrNoBot or
+// ErrNoSkill for no such bot or skill.
+func (wk *Worker) DeleteSkill(ctx context.Context, botID int64, name string) error {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
+	}
+	if err := wk.skills.Remove(botID, name); err != nil {
+		return err
+	}
+	defer b.changed()
+	return wk.store.ReplaceSkill(ctx, botID, name, "")
+}
+
+// MemoryFile is the text of one of the bot's own memory files the Memory tab lists. ErrInvalid for
+// any other name.
+func (wk *Worker) MemoryFile(botID int64, name string) (api.MemoryText, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return api.MemoryText{}, err
+	}
+	text, err := wk.memory.Text(botID, name)
+	if errors.Is(err, memory.ErrNoFile) {
+		return api.MemoryText{}, fmt.Errorf("%w: %q is not one of this bot's memory files", ErrInvalid, name)
+	}
+	return api.MemoryText{Name: name, Text: text}, err
+}
+
+// skill is the bot's skill as the web app sees it.
+func (wk *Worker) skill(ctx context.Context, botID int64, name string) (api.Skill, error) {
+	sk, err := wk.skills.Get(botID, name)
+	if err != nil {
+		return api.Skill{}, err
+	}
+	ts, err := wk.store.Timers(ctx, botID)
+	return apiSkill(sk, ts), err
+}
+
+// library is what the Memory tab shows: the bot's skills, each with the timers that name it, and
+// its own memory files. ts are the bot's timers.
+func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.MemoryFile, error) {
+	all, err := wk.skills.List(botID)
+	if err != nil {
+		return nil, nil, err
+	}
+	files, err := wk.memory.Files(botID)
+	if err != nil {
+		return nil, nil, err
+	}
+	outSkills := make([]api.Skill, 0, len(all))
+	for _, sk := range all {
+		outSkills = append(outSkills, apiSkill(sk, ts))
+	}
+	outFiles := make([]api.MemoryFile, 0, len(files))
+	for _, f := range files {
+		outFiles = append(outFiles, api.MemoryFile(f))
+	}
+	return outSkills, outFiles, nil
+}
+
+// apiSkill is sk as the web app sees it, with the timers among ts that name it.
+func apiSkill(sk skills.Skill, ts []store.Timer) api.Skill {
+	usedBy := []string{}
+	for _, t := range ts {
+		if slices.Contains(t.Skills, sk.Name) {
+			usedBy = append(usedBy, t.Name)
+		}
+	}
+	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy}
 }

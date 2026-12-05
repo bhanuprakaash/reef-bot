@@ -20,6 +20,10 @@ import (
 func RoutineOf(c store.Card) *api.RoutineChange {
 	var ch api.RoutineChange
 	_ = json.Unmarshal(c.Input, &ch)
+	ch.Skills = append([]string{}, ch.Skills...) // a card from before skills has none: a list, not null
+	if ch.Old != nil {
+		ch.Old.Skills = append([]string{}, ch.Old.Skills...)
+	}
 	return &ch
 }
 
@@ -27,6 +31,7 @@ func RoutineOf(c store.Card) *api.RoutineChange {
 func FollowupOf(c store.Card) *api.FollowupChange {
 	var f api.FollowupChange
 	_ = json.Unmarshal(c.Input, &f)
+	f.Skills = append([]string{}, f.Skills...)
 	return &f
 }
 
@@ -44,7 +49,7 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
 		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, fmt.Sprint(ch.Paused),
-			fmt.Sprint(ch.Remove), ch.RenameTo),
+			fmt.Sprint(ch.Remove), ch.RenameTo, strings.Join(ch.Skills, ",")),
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this routine change; don't propose it again.",
@@ -91,7 +96,8 @@ func SetFollowup(ctx context.Context, st *store.Store, c store.Card) (Outcome, e
 	}
 	f := FollowupOf(c)
 	ended, err := st.SetFollowupCard(ctx, c.Bot, c.ID,
-		store.NewFollowup{Name: f.Name, Prompt: c.Text, At: time.UnixMilli(f.At)}, Told(owner))
+		store.NewFollowup{Name: f.Name, Prompt: c.Text, At: time.UnixMilli(f.At), Skills: f.Skills},
+		Told(owner))
 	return Outcome{State: ended.State, Result: ended.Result}, err
 }
 

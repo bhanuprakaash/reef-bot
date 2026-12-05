@@ -71,7 +71,11 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		if err != nil {
 			return err
 		}
-		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status)}); err != nil {
+		mySkills, files, err := wk.library(b.id, c.Timers)
+		if err != nil {
+			return err
+		}
+		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, mySkills, files)}); err != nil {
 			return err
 		}
 		seen = version
@@ -157,12 +161,15 @@ func APIBot(b store.Bot) api.Bot {
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
 // added only when it belongs to that run.
-func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
+func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
+	files []api.MemoryFile) api.Snapshot {
 	s := api.Snapshot{
 		Messages: make([]api.Message, 0, len(c.Messages)),
 		Notices:  make([]api.Notice, 0, len(c.Notices)),
 		Cards:    make([]api.Card, 0, len(c.Cards)),
 		Timers:   make([]api.Timer, 0, len(c.Timers)),
+		Skills:   skills,
+		Files:    files,
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
@@ -206,6 +213,7 @@ func snapshot(c store.Chat, runID int64, status string) api.Snapshot {
 func APITimer(t store.Timer) api.Timer {
 	out := api.Timer{
 		ID: t.ID, Kind: t.Kind, Name: t.Name, Schedule: t.Schedule, Prompt: t.Prompt, Paused: t.Paused,
+		Skills: append([]string{}, t.Skills...),
 	}
 	if !t.Paused && !t.Next.IsZero() {
 		ms := t.Next.UnixMilli()
@@ -227,6 +235,9 @@ func apiCard(c store.Card) api.Card {
 		card.Routine = cards.RoutineOf(c)
 	case api.CardFollowup:
 		card.Followup = cards.FollowupOf(c)
+	case api.CardSkill:
+		ch := cards.SkillOf(c)
+		card.Skill = &ch
 	}
 	return card
 }

@@ -64,6 +64,9 @@ func (d *deck) wantRoutine(t *testing.T, want api.Timer) {
 		t.Fatalf("no routine %q", want.Name)
 	}
 	want.Kind, want.ID = api.TimerRoutine, got.ID
+	if want.Skills == nil {
+		want.Skills = []string{}
+	}
 	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("routine %+v (next %v), want %+v (next %v)", *got, deref(got.Next), want, deref(want.Next))
 	}
@@ -79,6 +82,14 @@ func deref(p *int64) any {
 // wantCard wants the card to be a pending routine card holding text and this change.
 func wantCard(t *testing.T, c api.Card, text string, change api.RoutineChange) {
 	t.Helper()
+	if change.Skills == nil {
+		change.Skills = []string{}
+	}
+	if change.Old != nil && change.Old.Skills == nil {
+		old := *change.Old
+		old.Skills = []string{}
+		change.Old = &old
+	}
 	if c.Kind != api.CardRoutine || c.State != api.CardPending || c.Text != text || c.Routine == nil ||
 		!reflect.DeepEqual(*c.Routine, change) {
 		t.Errorf("card %+v (routine %+v), want a pending routine card for %q holding %+v", c, c.Routine, text, change)

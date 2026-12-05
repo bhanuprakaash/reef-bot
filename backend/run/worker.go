@@ -26,6 +26,7 @@ import (
 	"reefbot/engine"
 	"reefbot/memory"
 	"reefbot/prompt"
+	"reefbot/skills"
 	"reefbot/store"
 	"reefbot/timers"
 )
@@ -39,6 +40,8 @@ var (
 	ErrNoCard = store.ErrNoCard
 	// ErrNoTimer is returned for a timer id that is not the bot's.
 	ErrNoTimer = store.ErrNoTimer
+	// ErrNoSkill is returned for a skill name that is not the bot's.
+	ErrNoSkill = skills.ErrNoSkill
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -75,6 +78,7 @@ type Worker struct {
 	waits  []time.Duration
 	limit  time.Duration // how long a timer run may work
 	memory *memory.Memory
+	skills *skills.Skills
 	conn   *connections.Connections
 	log    *slog.Logger
 
@@ -115,7 +119,7 @@ type bot struct {
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
 // waits, then fails. A timer run still working after limit is ended.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	limit time.Duration, mem *memory.Memory, log *slog.Logger) (*Worker, error) {
+	limit time.Duration, mem *memory.Memory, sk *skills.Skills, log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
 	}
@@ -124,7 +128,8 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, limit: limit, memory: mem, conn: connections.New(eng), log: log,
+		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk,
+		conn: connections.New(eng), log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -226,7 +231,7 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// moves its memory aside, then removes it and its messages. The runs it stopped put their events
+// moves its memory and skills aside, then removes it and its messages. The runs it stopped put their events
 // back to pending, so a delete that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
@@ -234,6 +239,9 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 		return err
 	}
 	err = wk.memory.Retire(id, time.Now())
+	if err == nil {
+		err = wk.skills.Retire(id, time.Now())
+	}
 	if err == nil {
 		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	}
@@ -278,6 +286,9 @@ func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error)
 		close(h.gone)
 		if err := wk.memory.Retire(h.id, time.Now()); err != nil {
 			wk.log.Warn("retire seeded bot's memory", "bot", h.id, "err", err)
+		}
+		if err := wk.skills.Retire(h.id, time.Now()); err != nil {
+			wk.log.Warn("retire seeded bot's skills", "bot", h.id, "err", err)
 		}
 	}
 	nb := newBot(wk, b.ID)
@@ -442,16 +453,19 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
-	events := said(c)
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
 	outside := false // the session has read Slack
 	names := map[string]string{}
-	tools, err := wk.tools(runCtx, c)
+	events, err := wk.said(c)
+	var tools toolset
+	if err == nil {
+		tools, err = wk.tools(runCtx, c)
+	}
 	if err == nil {
 		_, slack := tools.mcp[connections.Slack]
-		known, err = wk.known(runCtx, b.id, c.Owner, c.Timezone, slack)
+		known, err = wk.known(runCtx, c, slack)
 		known += tools.blocks
 	}
 	if err == nil {

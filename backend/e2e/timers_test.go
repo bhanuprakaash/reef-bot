@@ -884,10 +884,10 @@ func TestTimerTools(t *testing.T) {
 	reqs := s.fake.Requests()
 
 	t.Run("timers.7 a routine run gets its bot's connections and no others", func(t *testing.T) {
-		if got, want := servers(reqs[0]), []string{"memory", "owner", "progress", "routines", "setup", "timers"}; !slices.Equal(got, want) {
+		if got, want := servers(reqs[0]), []string{"memory", "owner", "progress", "routines", "setup", "skills", "timers"}; !slices.Equal(got, want) {
 			t.Errorf("the follow-up of a bot with no connections has tools of %v, want %v", got, want)
 		}
-		if got, want := servers(reqs[1]), []string{"memory", "owner", "progress", "routines", "send", "setup", "slack", "timers"}; !slices.Equal(got, want) {
+		if got, want := servers(reqs[1]), []string{"memory", "owner", "progress", "routines", "send", "setup", "skills", "slack", "timers"}; !slices.Equal(got, want) {
 			t.Errorf("the routine of a bot with Slack has tools of %v, want %v", got, want)
 		}
 	})
@@ -936,14 +936,14 @@ func TestWork(t *testing.T) {
 			t.Fatalf("timers %+v, want evening, Poll, Standup", got)
 		}
 		if want := (api.Timer{ID: evening.ID, Kind: api.TimerRoutine, Name: "evening", Schedule: "daily 18:00",
-			Prompt: "Wrap up.", Paused: true}); got[0] != want {
+			Prompt: "Wrap up.", Paused: true, Skills: []string{}}); !reflect.DeepEqual(got[0], want) {
 			t.Errorf("a paused routine %+v, want %+v", got[0], want)
 		}
 		if n := got[1].Next; n == nil || *n < from.Add(45*time.Minute).UnixMilli() || *n > after.Add(45*time.Minute).UnixMilli() {
 			t.Errorf("Poll's next %v, want 45 minutes on from its creation", n)
 		}
 		got[1].Next = nil
-		if want := (api.Timer{ID: poll.ID, Kind: api.TimerRoutine, Name: "Poll", Schedule: "every 45m", Prompt: "Poll."}); got[1] != want {
+		if want := (api.Timer{ID: poll.ID, Kind: api.TimerRoutine, Name: "Poll", Schedule: "every 45m", Prompt: "Poll.", Skills: []string{}}); !reflect.DeepEqual(got[1], want) {
 			t.Errorf("an active routine %+v, want %+v", got[1], want)
 		}
 		if got[2].Schedule != "weekdays 09:00" || got[2].Next == nil || got[2].Paused {
