@@ -30,10 +30,9 @@ var _expected = map[string]string{
 	"tools: mcp__timers__cancel_followup differs":  "slice 5: points to set_routine, not \"you can't change or cancel them\"",
 	"tools: mcp__timers__list_timers differs":      "slice 5: points to set_routine, not \"(read-only)\"",
 	"tools: mcp__skills__set_skill unexpected":     "the bot makes skills, as a skill card after an outside read",
-	"tools: mcp__jobs__follow_up missing":          "slice 8",
-	"tools: mcp__jobs__jobs missing":               "slice 8",
-	"tools: mcp__jobs__start missing":              "slice 8",
-	"tools: mcp__jobs__stop missing":               "slice 8",
+	"tools: mcp__jobs__start differs":              "adds kind, the repo by saved name or full path, and when to start a job; Reef pushes the branch",
+	"tools: mcp__jobs__jobs differs":               "Reef pushes a verified job and opens the draft pull request itself, so no push card",
+	"tools: mcp__jobs__follow_up differs":          "adds that more work on a job's repo and topic goes here, not in a new start",
 }
 
 // TestPrompt checks what the model is sent for a bot of owner Sam. The fixture
@@ -55,7 +54,7 @@ func TestPrompt(t *testing.T) {
 	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)
 	}
-	persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium","timezone":"UTC"}`
+	persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium","timezone":"UTC","coding":"code"}`
 	if res := r.patch(t, r.bot, persona); res.StatusCode != http.StatusOK {
 		t.Fatalf("set persona: %d", res.StatusCode)
 	}

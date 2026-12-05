@@ -58,7 +58,7 @@ $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
 test: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=300s ./...
 
 UI = backend/cmd/reefd/ui/index.html
 

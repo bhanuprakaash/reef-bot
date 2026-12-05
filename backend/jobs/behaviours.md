@@ -1,0 +1,64 @@
+# Job behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+## Starting
+
+- `jobs.1` A chat run's `start` returns the job id at once; the job runs in its own worktree on `reef/<id>` from the repo's HEAD and ends `done` with a commit there; the repo's own branch is untouched.
+- `jobs.2` `start`'s result names the repo and its path.
+- `jobs.3` A retried run (the same owner messages, the same repo) gets the same job back and starts no second one.
+- `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
+- `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
+- `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused with the mock-up's text, and start nothing.
+
+## Repos
+
+- `jobs.7` `start` with a full path to a git repo saves it in the repos table, named for its folder; a later `start` with that name finds it.
+- `jobs.8` An unknown name is refused, the result listing the known names; a path that isn't a git repo is refused; nothing starts.
+- `jobs.9` With two saved repos of one name, the name is refused and the path is asked for.
+- `jobs.10` `start`'s description is fixed text, the same whatever repos are saved.
+
+## Who may code
+
+- `jobs.11` A bot with Coding Off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
+- `jobs.12` A change of a bot's Coding applies from its next run.
+
+## Stop, stuck and limits
+
+- `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
+- `jobs.14` A job silent for the stuck time (15 minutes) is stopped and ends `stuck`.
+- `jobs.15` A job past its minutes or dollar limit ends `limited`.
+- `jobs.16` A job cut off (stuck, limited, stopped, or a session that can't resume) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
+
+## Recovery
+
+- `jobs.17` A reefd restart while a job runs gives `interrupted`, then the job resumes its same session and goes on to its end.
+
+## Needs input and follow-ups
+
+- `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with the mock-up's waiting line.
+- `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
+- `jobs.20` `follow_up` is refused while the job is running or queued, and for a code job whose worktree is gone.
+
+## Job events
+
+- `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
+- `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
+
+## Cards
+
+- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card.
+
+## Sessions
+
+- `jobs.38` A new session's `<known>` lists the jobs that still hold a worktree, one line each: id, kind, repo, state, goal.
+
+## Cleanup
+
+- `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
+- `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay.
+
+## Sandbox
+
+- `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`.
