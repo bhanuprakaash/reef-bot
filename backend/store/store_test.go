@@ -194,6 +194,8 @@ func TestHome(t *testing.T) {
 	})
 }
 
+func keepSlot(t Timer, _ string, _ time.Time) (time.Time, error) { return t.Next, nil }
+
 func TestTimezone(t *testing.T) {
 	t.Parallel()
 
@@ -218,7 +220,7 @@ func TestTimezone(t *testing.T) {
 		t.Parallel()
 		s, bot := openBot(t)
 		zone := "Pacific/Auckland"
-		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}, time.Now(), nil); err != nil {
+		if _, err := s.UpdateBot(t.Context(), bot, BotPatch{Timezone: &zone}, time.Now(), keepSlot); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.AddMessage(t.Context(), bot, "m1", "hello"); err != nil {
