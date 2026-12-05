@@ -110,8 +110,8 @@ function Lists({
   );
 }
 
-// routine is the one open in the editor: an id, or "new". An id that is no routine here (a
-// follow-up, or one deleted since) shows the lists.
+// routine is the one open in the editor, a modal over the lists: an id, or "new". An id that is no
+// routine here (a follow-up, or one deleted since) opens nothing.
 export function WorkTab({
   bot,
   timers,
@@ -126,14 +126,30 @@ export function WorkTab({
   const routines = timers.filter((t) => t.kind === TimerRoutine);
   const open = routines.find((t) => t.id === routine);
   const back = () => onRoutine(undefined);
-  if (routine === "new") return <NewRoutineEditor bot={bot} onBack={back} onCreated={onRoutine} />;
-  if (open) return <RoutineEditor key={open.id} bot={bot} timer={open} onBack={back} />;
   return (
-    <Lists
-      bot={bot}
-      routines={routines}
-      followups={timers.filter((t) => t.kind === TimerFollowup)}
-      onOpen={onRoutine}
-    />
+    <>
+      <Lists
+        bot={bot}
+        routines={routines}
+        followups={timers.filter((t) => t.kind === TimerFollowup)}
+        onOpen={onRoutine}
+      />
+      {(routine === "new" || open) && (
+        <dialog
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          aria-label="Routine"
+          onClose={back}
+          className="m-auto max-h-[calc(100vh-48px)] w-full max-w-md overflow-y-auto rounded-[22px] border border-composer-line bg-popover p-6 text-ink shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
+        >
+          {open ? (
+            <RoutineEditor key={open.id} bot={bot} timer={open} onBack={back} />
+          ) : (
+            <NewRoutineEditor bot={bot} onBack={back} onCreated={onRoutine} />
+          )}
+        </dialog>
+      )}
+    </>
   );
 }

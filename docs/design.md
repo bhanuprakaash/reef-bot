@@ -497,10 +497,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   bot's time zone and writes nothing until Create routine. Run now starts one run at once and
   leaves the next slot as it was; it is the owner's only, with no tool. There is no run history: a
   routine's briefs are in the chat, under its badge. A monitoring tab may come later. Replaces
-  "Work: Coming soon" and the mock-up's routines in `bot.json`. The editor opens in the drawer, in place of the
-  tab's lists, with the drawer's header and tabs kept: the canvas draws it as its own panel, but
-  the drawer already has close and tabs. Its header shows "Saving…" while a change is sent and
-  "Saved" after.
+  "Work: Coming soon" and the mock-up's routines in `bot.json`. The editor opens in a modal over the tab's
+  lists (a native `<dialog>`, as New bot), which stay under it; Close or Escape shuts it. Why: the
+  owner found going into a separate editor view jarring. Replaces the editor in the drawer in
+  place of the lists, which the canvas draws as its own panel. Its header shows "Saving…" while a
+  change is sent and "Saved" after.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
   `rename_to`. It finds the routine by name, so the same name changes it. Its description says a

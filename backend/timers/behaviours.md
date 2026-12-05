@@ -46,7 +46,7 @@ lives with the evals, not here.
 
 - `timers.25` Work › Routines lists each routine with its schedule, next run and a pause switch.
 - `timers.26` + New routine opens the empty editor (Weekdays 9:00, the bot's time zone) and writes nothing until Create routine.
-- `timers.27` In the editor each field saves on change, like Profile; an invalid schedule is refused, shown, and saves nothing.
+- `timers.27` The editor opens as a modal over the routine list (Close or Escape shuts it); in it each field saves on change, like Profile; an invalid schedule is refused, shown, and saves nothing.
 - `timers.28` Run now starts one run of the routine at once and leaves its next slot unchanged.
 - `timers.29` Delete routine removes it; it never fires again.
 - `timers.30` Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.

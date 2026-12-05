@@ -62,11 +62,13 @@ function Form({
   children: ReactNode;
 }) {
   return (
-    <section aria-label="Routine" className="flex flex-col gap-4.5">
+    <div className="flex flex-col gap-4.5">
       <div className="flex items-center gap-2">
+        <h2 className="min-w-0 flex-1 truncate text-base font-normal">{title}</h2>
+        <span className="text-[13px] text-label">{status}</span>
         <button
           type="button"
-          aria-label="Back to routines"
+          aria-label="Close"
           onClick={onBack}
           className="flex size-8.5 flex-none items-center justify-center rounded-[10px] text-muted hover:bg-field hover:text-ink"
         >
@@ -80,11 +82,9 @@ function Form({
             strokeWidth="2"
             strokeLinecap="round"
           >
-            <path d="M15 6l-6 6 6 6" />
+            <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-normal">{title}</h2>
-        <span className="text-[13px] text-label">{status}</span>
       </div>
       <Field label="Name">{(id) => <TextField id={id} {...name} />}</Field>
       <div className="flex flex-col gap-2">
@@ -150,7 +150,7 @@ function Form({
         </Row>
       </div>
       {children}
-    </section>
+    </div>
   );
 }
 
