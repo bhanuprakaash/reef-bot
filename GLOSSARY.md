@@ -13,19 +13,24 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   `people.md` are shared by every bot; the rest is the bot's own.
 - **Progress item:** unfinished work a bot saves (a draft, a half-done task) so a later session can
   pick it up; one file in the bot's `progress/` folder.
-- **Notice:** the quiet line a memory, progress or persona save leaves in the chat, after the owner
+- **Notice:** the quiet line a memory, progress, persona or skill save leaves in the chat, after the owner
   message its run answered. Stored, so a reload keeps it.
 - **Setup:** a bot's chat while its persona is empty: it asks what its job is and saves the owner's
   words as its persona.
 - **Greeting:** a new bot's first message, fixed text from Reef with no model call.
-- **Skill:** the owner's own way of doing a task, which a bot reads before doing it.
+- **Skill:** the owner's own way of doing a task, which a bot reads before doing it: a folder of
+  the bot's own with its `SKILL.md`.
+- **Skill card:** a skill the bot proposed with `set_skill` after an outside read, waiting for the
+  owner's Save it.
+- **Tidy:** the nightly pass over a bot's memory: code drops repeats, marks stale loops and rolls
+  `done.md`; the model rewords only the files changed since the last one.
 - **Event:** anything that should start a run: a message, a routine or follow-up coming due, a job
   ending. A card's outcome is an event too, but it waits for the next message.
 - **Run:** one short model call over pending events.
 - **Session:** the model's context across a burst of runs. A cache, never the record.
 - **Outbox:** what a bot said; the record the chat shows.
 - **Card:** an action waiting for the owner's click: a send, a `me.md` change, a persona change, a
-  routine, a follow-up, a job start, a push. The click does it at most once, with no model judgement.
+  routine, a follow-up, a skill, a job start, a push. The click does it at most once, with no model judgement.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading Slack (later email): after it, actions the bot could take
   alone wait for a card.

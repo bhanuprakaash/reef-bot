@@ -107,7 +107,9 @@ users other than the owner.
     the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
     go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
-    Not the Trash: Finder automation asks for a macOS permission.
+    Not the Trash: Finder automation asks for a macOS permission. The nightly tidy removes a
+    folder in `deleted/` 30 days after the time in its name; the folder's own times are not used,
+    since a rename keeps the memory folder's old ones. Replaces keeping deleted memory for ever.
     Why: one owner on one Mac, and an undo or a trash adds a state every query must skip. Replaces
     nothing; slice 1 had no delete.
   - Cards are rows: columns for what code queries (kind, state, ids, times), JSON for the rest, so a
@@ -122,6 +124,20 @@ users other than the owner.
   `progress/`. Each file's first line says what it is. Why: the mock-up's layout and its tested tool
   texts (`remember`, `edit_memory`, `read_memory`, `save_progress`, `read_progress`, `drop_progress`),
   word for word.
+  - **Memory is tidied each night at 03:00 in the bot's zone,** by a system timer, one per bot
+    (`timers.kind` `system`), never shown in `<timers>`, `list_timers` or Work and changed by no
+    tool. A code pass runs every time, with no model call: exact duplicate lines go from
+    `people.md`, `loops.md` and `done.md`; a loop dated 15 or more days ago gets `[stale: open
+    since <date>]`, once; no loop is deleted. `done.md` keeps 30 days in the bot's zone, and older
+    dated lines move to `done/YYYY-MM.md` by their date (undated lines stay). Exact repeats in
+    `me.md` make one memory card, never a write. Then a model pass, only when a tidied file changed
+    since the last tidy, on those files alone, with the mock-up's `tidyPrompt` word for word, memory
+    tools only, a new session with the 5-minute cache and no outbox row: nothing reaches the chat
+    but a `me.md` card. A shared file one bot's tidy took is skipped by the others until it
+    changes. The tidy never touches skills. A failed tidy is not retried and leaves nothing in the
+    chat; the next night's runs as usual. Why: the mock-up's tidy, where code owns facts and the
+    model owns wording, kept memory small over a week of use; a timer row puts it in the bot's own
+    timer loop. Replaces memory that only grew.
   - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
     only writer (it locks the home), so the mock-up's `.lock` file and dead-writer takeover add nothing.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
@@ -289,7 +305,7 @@ users other than the owner.
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
-  first): kind (`send`, `memory`, `persona`, `routine`, `followup`; later `start`, `push`), the retry key, the
+  first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`, `push`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
   - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
     ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
@@ -342,7 +358,7 @@ users other than the owner.
     the refusal still counted it. Replaces carrying only cards made since the window's first line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
     Slack (from slice 6, email) gets `set_persona` during setup as a card (later also
-    `schedule_followup` and `start`); sends, `me.md` and persona changes are cards anyway. The flag is
+    `start`), `schedule_followup` and `set_skill` as cards; sends, `me.md` and persona changes are cards anyway. The flag is
     set by the `PostToolUse` hook on a Slack result that isn't an error (an error fires
     `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on resume; a
     new session starts clear. Replaces the mock-up's per-run flag, which let a resumed session act on
@@ -412,8 +428,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   unpaused `daily` and `weekdays` routine to its next slot in the new zone, in the same transaction;
   a follow-up is an absolute time and stays. Why: a slot is a wall time, so left alone it would fire
   at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
-  System timers arrive with the nightly tidy that needs them, so `kind` allows only `routine` and
-  `followup` now. Replaces "routine, follow-up or system".
+  `kind` is `routine`, `followup` or `system`; the one system timer is each bot's nightly memory
+  tidy (Storage), which no tool, list or Work shows (migration 018 rebuilds the table for the
+  `kind` check, keeping bookmarks). Replaces `kind` allowing only `routine` and `followup` until the
+  tidy came.
 - **A bot fires its own due timers, in the loop that claims its timer runs, before it claims.** A due
   timer becomes a `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same
   transaction, so a slot never fires twice, even across a restart. There is no scheduler goroutine.
@@ -563,8 +581,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
 - **Follow-ups keep the mock-up's tools word for word:** `schedule_followup`, `list_timers` and
   `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
   they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
-  "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has no `skills`
-  until slice 7. A follow-up is keyed like a card: its kind, name and the events its run took, so a
+  "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has the mock-up's
+  `skills` (Skills). A follow-up is keyed like a card: its kind, name and the events its run took, so a
   retried run finds the one it set and sets none twice; it gets the same "set f3 for …" answer, with
   the first one's time. Why not the time or the instruction too: a retry can choose another minute or
   reword it, and the first one stands. Replaces "name and time". `list_timers` lists routines by
@@ -628,6 +646,54 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `slack:<channel id>:<Message TS>`: the real connector gives every message its ts (#51). Why per
   bot: one bot's open items must never reach another bot's runs, and a bot's routines share what it
   already reported. Replaces the mock-up's ledger in one bot's `bot.db`.
+
+## Skills
+
+A skill is the owner's own way of doing a task, which a bot reads before doing it. Source: the
+mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the bot now writes them.
+
+- **A skill is a folder of the bot's own:** `bots/<id>/skills/<name>/SKILL.md`, frontmatter `name`
+  and `description`, then the text. A bot sees only its own skills; there is no table, so no
+  migration. The name follows the Agent Skills spec: 1–64 of `a-z`, `0-9` and `-`, no hyphen at
+  either end or two in a row, the same as its folder, not `anthropic` or `claude`, unique per bot.
+  The description is required, at most 1,024 characters, in the third person: what it does and
+  when to use it. `SKILL.md` over 8,000 characters is refused, from the bot and from the app.
+  Only `SKILL.md` for now: scripts can add files later without moving anything. Why per bot: a
+  skill is how this bot does a task, and bots have different jobs. Replaces the mock-up's
+  start-up warning for a long `SKILL.md`, and its "kebab-case" and "one line" rules.
+- **Reading is the mock-up's, word for word:** `<skills>` in `<known>` (name and description, after
+  `<timers>`), and `read_skill` (server `skills`) before the task, with its `file` (another file
+  `SKILL.md` names, inside the skill's folder) and `cursor`. The system prompt and tools are the
+  same whatever skills exist, so adding one never re-bills core and persona. Status sentence
+  "Opening one of your skills…".
+- **The bot makes and changes skills with `set_skill`, only when the owner asks.** Its description
+  holds the interview: ask what's needed, one question at a time and at most four, skipping what
+  the owner said; show a draft; save when they agree. It takes the whole skill each call; the same
+  name changes it, the owner's skills too; it never deletes or renames one. The text of the tool
+  and its results is the #46 draft. Why in the tool, not `setup.md` or `core.md`: it applies only
+  when a skill is asked for, and bot setup in chat needs nothing of its own (`set_skill` is in
+  every run). Status sentence "Saving a skill…".
+- **A save is at once, with a notice; after an outside read it is a skill card.** Saved: `Saved.`
+  and a `✎ skill <name>` notice, which opens the skill's dialog when clicked. A save equal to the
+  file writes nothing and leaves no notice, so a retried run leaves one. After an outside read
+  the gate makes a skill card (`cards`, kind `skill`) that shows the whole text, changed lines
+  marked, with Save it and Edit first. It follows the card rules: a retried run finds its card, a
+  newer card for the same skill replaces the older, and a card whose skill changed since (any
+  write, the owner's included) is stale at the click. Why not always a card: in the normal flow the
+  owner just agreed in chat. Why a card after an outside read: a skill is injected as the owner's
+  own way, so a planted one would steer every later run.
+- **Routines and follow-ups name skills** (`skills` on `set_routine` and `schedule_followup`, a
+  picker in the routine dialog). A timer run gets each named `SKILL.md` in its first message after
+  the `[Routine …]` line and before its prompt, in the mock-up's words (the lead line, then
+  `<skill name="X">…</skill>`), and those skills are left out of its `<skills>`. An unknown name is
+  refused with `no skill X; available: …`, and no card or timer is made. `timers.skills` is a JSON
+  list (migration 017). The routine card and dialog show them as chips. Renaming a skill updates
+  the timers naming it; deleting it removes it from them, after the dialog says which. Replaces
+  `schedule_followup` without `skills`, a prompt-diff gap.
+- **The owner edits skills in the drawer's Memory tab:** a Skills list and + New skill; a row opens
+  the skill dialog (name, description, text; Save, Delete; Create for a new one). Save writes at
+  once and is never a card; Delete asks in place and names the routines that use it. The chat
+  snapshot carries the skills, so a change anywhere shows in every open tab.
 
 ## Coding
 
@@ -787,11 +853,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
   connections and coding jobs it can use (a Slack switch with the connector's status under it), pin,
   delete), Work (routines, follow-ups, jobs), Memory
-  (files, skills). Each field has its label above it; Model and Effort share one Brain card.
+  (the bot's files, read-only, and its skills: Skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete; Work has routines and follow-ups (Routines and briefs), its coding jobs and Memory say
-    "Coming soon". An empty persona means the bot is in setup (see Bot
+    delete; Work has routines and follow-ups (Routines and briefs), and its coding jobs say "Coming
+    soon"; Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
+    with its first line, opening in a read-only dialog, then the skills (Skills). `me.md` and
+    `people.md` stay for Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
     setup in chat).
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
@@ -892,7 +960,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   its channel and ts (the p-number, the ts without its dot) match a message a Slack call returned
   (a read, a search hit or a send), or its channel when it has no ts. Why: the connector's reads
   carry a ts, not a link, so the model builds the link itself and its host varies; the check
-  caught that as made-up links. Not ported yet: skills (28-31, 119-121, slice 7), jobs (32-35, 122-129, slice 8), and 24-25
+  caught that as made-up links. Skills since slice 7: tuning 28-31, held-out
+  119-121, the tidy held-out set 201-206 and the #46 skill evals. Not ported yet: jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
