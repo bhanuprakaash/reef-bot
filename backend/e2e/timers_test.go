@@ -365,6 +365,7 @@ func TestRoutineZone(t *testing.T) {
 	t.Run("timers.33 a bot's new time zone moves its routines' next slots, and nothing else", func(t *testing.T) {
 		now := time.Now()
 		daily := s.r.newRoutine(t, api.NewRoutine{Name: "Daily", Schedule: "daily 09:00", Prompt: "Look."})
+		weekdays := s.r.newRoutine(t, api.NewRoutine{Name: "Weekdays", Schedule: "weekdays 09:00", Prompt: "Look."})
 		every := s.r.newRoutine(t, api.NewRoutine{Name: "Poll", Schedule: "every 45m", Prompt: "Poll."})
 		paused := s.r.newRoutine(t, api.NewRoutine{Name: "Paused", Schedule: "daily 09:00", Prompt: "Look.", Paused: true})
 		followupAt := now.Add(48 * time.Hour).Truncate(time.Minute)
@@ -383,6 +384,13 @@ func TestRoutineZone(t *testing.T) {
 		}
 		if next := nextRun(t, s.home, daily.ID); next != want.UnixMilli() {
 			t.Errorf("Daily's next_run_at %d, want 09:00 in Kolkata, %d", next, want.UnixMilli())
+		}
+		wantWeekdays := want
+		for wd := wantWeekdays.Weekday(); wd == time.Saturday || wd == time.Sunday; wd = wantWeekdays.Weekday() {
+			wantWeekdays = wantWeekdays.AddDate(0, 0, 1)
+		}
+		if next := nextRun(t, s.home, weekdays.ID); next != wantWeekdays.UnixMilli() {
+			t.Errorf("Weekdays' next_run_at %d, want 09:00 on a weekday in Kolkata, %d", next, wantWeekdays.UnixMilli())
 		}
 		if next := nextRun(t, s.home, every.ID); next != everyNext {
 			t.Errorf("Poll's next_run_at %d, want it as it was, %d", next, everyNext)
