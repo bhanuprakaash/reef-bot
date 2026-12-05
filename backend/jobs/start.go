@@ -152,10 +152,15 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 			return j, false, fmt.Sprintf("can't make a worktree in %s: %v", repo.Path, err), nil
 		}
 	}
+	// Taken now, so nothing the job writes to git's config can redirect the push. A repo with no origin gives "".
+	remote := ""
+	if b.Kind == KindCode {
+		remote, _ = git(ctx, repo.Path, "remote", "get-url", "--push", "origin")
+	}
 	brief, err := json.Marshal(b)
 	if err == nil {
 		err = r.st.AddJob(ctx, store.NewJob{ID: id, Key: key, Bot: bot, Kind: b.Kind, Brief: string(brief),
-			Repo: repo.Path, Branch: branch, Base: strings.TrimSpace(base)})
+			Repo: repo.Path, Branch: branch, Base: strings.TrimSpace(base), Remote: strings.TrimSpace(remote)})
 	}
 	if err != nil {
 		_ = removeWorktree(ctx, repo.Path, dir)

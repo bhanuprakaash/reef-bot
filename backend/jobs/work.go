@@ -223,7 +223,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	}
 	end := r.end(write, j, s, b, res, err, subtype)
 	if end.State == store.JobDone && j.Kind == KindCode {
-		end = r.verified(ctx, j, b, model, verifier, &last, end)
+		var sha string
+		end, sha = r.verified(ctx, j, b, model, verifier, &last, end)
+		if end.State == store.JobDone && ctx.Err() == nil {
+			end.Push, end.PR = r.push(ctx, j, b, end, sha)
+		}
 		if cause := context.Cause(ctx); ctx.Err() != nil {
 			if errors.Is(cause, errStopped) || r.ctx.Err() != nil {
 				return

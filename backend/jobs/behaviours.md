@@ -55,6 +55,14 @@ lives with the evals, not here.
 - `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
 
+## Pushing
+
+- `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.
+- `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
+- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
+- `jobs.33` A follow-up on a pushed job is verified again and pushes the same branch; no second PR is opened.
+- `jobs.34` The GitHub account is the remote's owner when that is a `gh` account, else the active one.
+
 ## Cards
 
 - `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs, even in the card's repo.

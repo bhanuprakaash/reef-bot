@@ -42,6 +42,21 @@ type check struct {
 	Exit    *int   `json:"exit"`
 }
 
+// result is how the check went: "exit N", or "never ran".
+func (c check) result() string {
+	if c.Exit == nil {
+		return "never ran"
+	}
+	return fmt.Sprintf("exit %d", *c.Exit)
+}
+
+// readChecks is the checks the verifier stored, as JSON.
+func readChecks(stored string) []check {
+	var checks []check
+	_ = json.Unmarshal([]byte(stored), &checks) // stored by verified
+	return checks
+}
+
 // record takes the result of a Bash call that ran the check. A result that is no exit code (a
 // timeout, a denial) leaves the check as it was, and a non-zero exit stays once seen.
 func (c *check) record(out string, isError bool) {
@@ -63,21 +78,22 @@ type verification struct {
 	verdict string
 	checks  []check
 	summary string
+	sha     string // the commit it checked
 	usd     float64
 }
 
 // verified is end, the end of a job that reported success, once it is judged: it is done only when
-// the verifier passes it, else failed with why.
+// the verifier passes it, else failed with why. A done job comes with the sha the verifier checked.
 func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, verifier string,
-	last *atomic.Int64, end store.JobEnd) store.JobEnd {
+	last *atomic.Int64, end store.JobEnd) (store.JobEnd, string) {
 	files, err := touched(ctx, j, b.PathsForbidden)
 	switch {
 	case err != nil:
 		end.State, end.Error = store.JobFailed, "can't check the forbidden paths: "+err.Error()
-		return end
+		return end, ""
 	case len(files) > 0:
 		end.State, end.Error = store.JobFailed, "changed forbidden paths: "+strings.Join(files, ", ")
-		return end
+		return end, ""
 	}
 	v := r.verify(ctx, j, b, model, verifier, last)
 	end.Verdict, end.Verifier, end.USD = v.verdict, v.summary, v.usd
@@ -86,7 +102,7 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 		end.Checks = string(raw)
 	}
 	if v.verdict == _pass {
-		return end
+		return end, v.sha
 	}
 	var why []string
 	for _, c := range v.checks {
@@ -98,7 +114,7 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 		}
 	}
 	end.State, end.Error = store.JobFailed, strings.Join(append(why, "verifier verdict "+v.verdict), "; ")
-	return end
+	return end, ""
 }
 
 // touched is the files the job committed since its base that are in or under a forbidden path.
@@ -138,6 +154,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	sha, err := git(write, j.Repo, "rev-parse", "refs/heads/"+j.Branch)
 	if err == nil {
 		sha = strings.TrimSpace(sha)
+		v.sha = sha
 		err = removeWorktree(write, j.Repo, dir) // one a restart left
 	}
 	if err == nil {

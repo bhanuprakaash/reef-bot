@@ -32,8 +32,8 @@ var (
 
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
 	run_no, usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
-	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), COALESCE(push, ''),
-	created_at, last_event_at, COALESCE(ended_at, 0)`
+	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
+	COALESCE(pr, ''), created_at, last_event_at, COALESCE(ended_at, 0)`
 
 // Job is a coding job.
 type Job struct {
@@ -54,7 +54,9 @@ type Job struct {
 	Verdict      string
 	Checks       string // JSON
 	Verifier     string
-	Push         string
+	Remote       string // the push URL taken at start; "" for an explore job or a repo with no origin
+	Push         string // how the push went: the PR's URL, or why there is none
+	PR           string // the PR's URL once one is open, kept across runs
 	Created      time.Time
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
@@ -62,12 +64,13 @@ type Job struct {
 
 // NewJob is a job a start makes. Key is what a retried run makes again.
 type NewJob struct {
-	ID, Key, Kind, Brief, Repo, Branch, Base string
-	Bot                                      int64
+	ID, Key, Kind, Brief, Repo, Branch, Base, Remote string
+	Bot                                              int64
 }
 
 // JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
-// found, empty when it did not run; USD is what it cost.
+// found, empty when it did not run; USD is what it cost. Push and PR are what the push left, empty
+// when it did not run: they keep the job's earlier ones.
 type JobEnd struct {
 	State    string
 	Report   string
@@ -75,6 +78,8 @@ type JobEnd struct {
 	Verdict  string
 	Checks   string
 	Verifier string
+	Push     string
+	PR       string
 	USD      float64
 }
 
@@ -117,8 +122,9 @@ func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, e
 func (s *Store) AddJob(ctx context.Context, n NewJob) error {
 	now := nowMs()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
-		branch, base, created_at, updated_at, last_event_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
-		n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, now, now, now)
+		branch, base, remote, created_at, updated_at, last_event_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
+		n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, n.Remote, now, now, now)
 	if err != nil {
 		return fmt.Errorf("add job: %w", err)
 	}
@@ -265,9 +271,11 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, report = ?, error = NULLIF(?, ''),
-			verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), usd = usd + ?,
-			ended_at = ?, updated_at = ? WHERE id = ? AND state = 'running'`,
-			end.State, end.Report, end.Error, end.Verdict, end.Checks, end.Verifier, end.USD, now, now, id)
+			verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), push = COALESCE(NULLIF(?, ''), push),
+			pr = COALESCE(NULLIF(?, ''), pr), usd = usd + ?, ended_at = ?, updated_at = ?
+			WHERE id = ? AND state = 'running'`,
+			end.State, end.Report, end.Error, end.Verdict, end.Checks, end.Verifier, end.Push, end.PR, end.USD,
+			now, now, id)
 		if err != nil {
 			return fmt.Errorf("end job: %w", err)
 		}
@@ -306,7 +314,7 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 		var created, beat, ended int64
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Push, &created, &beat, &ended)
+			&j.Remote, &j.Push, &j.PR, &created, &beat, &ended)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
