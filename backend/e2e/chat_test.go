@@ -562,6 +562,7 @@ func TestRecovery(t *testing.T) {
 
 // reefd is one running reefd. Its stdin stays open until the test ends, as Tauri's pipe does.
 type reefd struct {
+	home   string
 	url    string
 	token  string
 	ready  string       // the first line it printed
@@ -612,7 +613,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	r := &reefd{token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
+	r := &reefd{home: home, token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
 	lines := bufio.NewScanner(stdout)
 	ok := lines.Scan()
 	go func() {

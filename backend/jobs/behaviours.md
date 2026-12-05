@@ -62,3 +62,12 @@ lives with the evals, not here.
 ## Sandbox
 
 - `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`.
+
+## Screens
+
+- `jobs.22` A job-end run's reply carries a badge "Job N · <state>" for each job it took; the badge opens that job's dialog and shows the crab.
+- `jobs.42` Work › Jobs lists running and queued jobs, then the last 3 that ended, live; View all lists every job, newest first; a row opens the job dialog: goal, kind, repo, state, report, verdict, checks, PR link.
+- `jobs.43` Stop in the job dialog stops a running job.
+- `jobs.44` Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove.
+- `jobs.45` Profile's Coding choice saves and changes the bot's tools from its next run.
+- `jobs.46` The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.
