@@ -220,5 +220,22 @@ func TestRoutineSlackDown(t *testing.T) {
 				t.Errorf("bookmark %d, want it unmoved at %d", got, _mark.UnixMilli())
 			}
 		})
+
+		t.Run("briefs.5 a routine whose Slack is "+c.name+" and whose model says nothing: the brief is the failed-read line alone", func(t *testing.T) {
+			t.Parallel()
+			fake := fakeapi.New(t)
+			if c.slack != nil {
+				fakeslack.New(t, fake, *c.slack)
+			}
+			s := newShelfOn(t, fake)
+			routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+			s.quiet()
+			from := time.Now()
+			s.r.runNow(t, routine.ID)
+
+			got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
+			wantBrief(t, briefs(got)[0], from, "", api.Brief{Timer: routine.ID,
+				Kind: api.TimerRoutine, Name: "Standup", Lines: []string{_failedLine}})
+		})
 	}
 }
