@@ -110,8 +110,8 @@ function Lists({
   );
 }
 
-// routine is the one open in the editor, a modal over the lists: an id, or "new". An id that is no
-// routine here (a follow-up, or one deleted since) opens nothing.
+// routine is the one open in the routine dialog: an id, or "new". An id that is no routine here (a
+// follow-up, or one deleted since) opens nothing.
 export function WorkTab({
   bot,
   timers,

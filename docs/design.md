@@ -509,8 +509,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   only, with no tool. There is no run history: a routine's briefs are in the chat, under its badge.
   A monitoring tab may come later. Why: the owner found the separate editor view, which replaced
   the drawer's lists, jarring, wanted one dialog for making and editing like New bot, and a time
-  picker in place of a text box. Replaces the editor in the drawer in place of the lists, with
-  each field saved on change and a typed time. A routine at a minute off the chips (from chat,
+  picker in place of a text box. Replaces the modal editor, with each field saved on change, a typed
+  time, a Close button and a "Saving…/Saved" header. A routine at a minute off the chips (from chat,
   08:54) keeps it; the picker shows it with no chip lit.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
