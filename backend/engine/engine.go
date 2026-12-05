@@ -70,6 +70,9 @@ type Spec struct {
 	// loads; nil is none.
 	Tools          []string
 	SettingSources []string
+	// Message, when set, gets each SDK message as the SDK yielded it, on the goroutine that called
+	// Run.
+	Message func(json.RawMessage)
 	// PermissionMode, PermissionPrompts, Sandbox, Settings and MaxBudgetUSD go to the SDK as given.
 	PermissionMode    string
 	PermissionPrompts string
@@ -149,6 +152,12 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 			case !ok:
 				lines = nil
 			case m.Method == protocol.MethodSDK:
+				if spec.Message != nil {
+					var p protocol.SDKParams
+					if json.Unmarshal(m.Params, &p) == nil {
+						spec.Message(p.Message)
+					}
+				}
 				for _, u := range updates(m.Params) {
 					on(u)
 				}
