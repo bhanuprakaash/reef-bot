@@ -441,11 +441,14 @@ Brief correctness, changed where Reef keeps every bot in one database.
 
 - **Timers are rows in `timers`** (migration 012): a routine or a follow-up, with its bot, name,
   instruction, schedule, paused flag and next slot. A routine's schedule is `daily HH:MM`,
-  `weekdays HH:MM` or `every Nm`, in its bot's time zone; a follow-up has none and runs once. A
+  `weekdays HH:MM`, a weekday such as `fridays HH:MM` (once a week) or `every Nm`, in its bot's
+  time zone; a follow-up has none and runs once. Why weekly: owners ask for "every Friday at 4",
+  and without it the bot made a weekdays routine that checks the day itself (eval 305). Replaces
+  the three kinds of slice 5. A
   routine's name is its bot's own, any case: the bot changes a routine by naming it. Why: Reef has
   one database for every bot. Replaces the mock-up's `timers` in one bot's `bot.db`, and its
   routines in `bot.json`, which made a routine exist twice. Changing the bot's time zone moves each
-  unpaused `daily` and `weekdays` routine to its next slot in the new zone, in the same transaction;
+  unpaused `daily`, `weekdays` and weekly routine to its next slot in the new zone, in the same transaction;
   a follow-up is an absolute time and stays. Why: a slot is a wall time, so left alone it would fire
   at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
   `kind` is `routine`, `followup` or `system`; the one system timer is each bot's nightly memory
@@ -710,7 +713,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **Routines and follow-ups name skills** (`skills` on `set_routine` and `schedule_followup`, a
   picker in the routine dialog). A timer run gets each named `SKILL.md` in its first message after
   the `[Routine …]` line and before its prompt, in the mock-up's words (the lead line, then
-  `<skill name="X">…</skill>`), and those skills are left out of its `<skills>`. An unknown name is
+  `<skill name="X">…</skill>`), then Reef's line `In this run, what a skill calls your reply goes to
+  notify_owner.`, and those skills are left out of its `<skills>`. Why the line: a skill written
+  for chat says to give the result as the reply, but only `notify_owner` reaches the owner from a
+  timer run, so the run ended with no brief (eval 307); no mock-up source. An unknown name is
   refused with `no skill X; available: …`, and no card or timer is made. `timers.skills` is a JSON
   list (migration 017). The routine card and dialog show them as chips; a change strikes removed
   ones. `set_routine` without `skills` keeps the routine's skills and `[]` clears them, so a
