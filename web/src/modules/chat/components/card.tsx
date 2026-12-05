@@ -98,6 +98,16 @@ function target(card: CardData, botName: string) {
   }
 }
 
+// The description in a SKILL.md's frontmatter, "" when there is none.
+function oldDescription(file: string): string {
+  const raw = file.match(/^---\r?\n[\s\S]*?^description: (.*)$/m)?.[1]?.trim() ?? "";
+  try {
+    return raw.startsWith('"') ? JSON.parse(raw) : raw;
+  } catch {
+    return raw;
+  }
+}
+
 // What a routine or follow-up card sets, under "Needs your OK".
 function Proposal({ card, zone }: { card: CardData; zone: string }) {
   const r = card.routine;
@@ -138,7 +148,13 @@ function Proposal({ card, zone }: { card: CardData; zone: string }) {
       )}
       {f && <span>{when(f.at, zone)} · once</span>}
       <div className="pt-1.5">
-        <SkillChips label="Follows" names={(!r?.remove && (r?.skills ?? f?.skills)) || []} />
+        <SkillChips
+          label="Follows"
+          names={(!r?.remove && (r?.skills ?? f?.skills)) || []}
+          removed={
+            r?.old && !r.remove ? (r.old.skills ?? []).filter((n) => !r.skills?.includes(n)) : []
+          }
+        />
       </div>
     </div>
   );
@@ -211,6 +227,10 @@ export function Card({
           <b className="text-base font-medium">
             {card.skill.old ? "Change skill" : "New skill"} · {card.skill.name}
           </b>
+          {oldDescription(card.skill.old) &&
+            oldDescription(card.skill.old) !== card.skill.description && (
+              <s className="text-label">{oldDescription(card.skill.old)}</s>
+            )}
           <span className="text-muted">{card.skill.description}</span>
         </div>
       ) : (

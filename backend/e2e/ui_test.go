@@ -50,7 +50,7 @@ func TestUI(t *testing.T) {
 	skillCard := func(chan struct{}) []fakeapi.Reply {
 		read := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`}
 		set := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__skills__set_skill",
-			Input: `{"name":"status-update","description":"Writes Sam's weekly status update.",` +
+			Input: `{"name":"status-update","description":"Writes Sam's weekly status update, with PR links.",` +
 				`"text":"1. Read loops.md and done.md for this week.\n2. Shipped, Blocked, Next, in that order.\n` +
 				`3. One line per item, numbers first, with a link to its PR.\n4. Name who is blocked on whom."}`}
 		return []fakeapi.Reply{{Tool: &read}, {Tool: &set}, {Text: "Card's up."}}
@@ -174,7 +174,11 @@ func TestUI(t *testing.T) {
 		{"skills.18", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["status-update"]}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+			drop := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__routines__set_routine",
+				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":[]}`}
+			swap := fakeapi.ToolUse{ID: "toolu_3", Name: "mcp__routines__set_routine",
+				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["weekly-notes"]}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}, {Tool: &drop}, {Text: "Card's up."}, {Tool: &swap}, {Text: "Card's up."}}
 		}},
 		{"skills.20", nil},
 		{"skills.21", nil},

@@ -26,7 +26,7 @@ export function SkillDialog({
   const [name, setName] = useState(skill?.name ?? "");
   const [description, setDescription] = useState(skill?.description ?? "");
   const [text, setText] = useState(skill?.text ?? "");
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"delete" | "rename">();
   const save = useMutation({
     mutationFn: () => {
       const req = { name, description, text };
@@ -43,7 +43,8 @@ export function SkillDialog({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate();
+    if (base && name !== base.name && base.usedBy.length > 0) setConfirming("rename");
+    else save.mutate();
   }
 
   return (
@@ -110,22 +111,37 @@ export function SkillDialog({
         {base && confirming ? (
           <div className="flex flex-col gap-2.5 rounded-[14px] bg-del-bg p-3.5">
             <span className="text-sm">
-              Delete {base.name}?
-              {base.usedBy.length > 0 &&
-                ` ${base.usedBy.join(", ")} ${base.usedBy.length > 1 ? "use it; they" : "uses it; it"} will run without it.`}
+              {confirming === "rename"
+                ? `Rename ${base.name} to ${name}? ${base.usedBy.join(", ")} will follow the new name.`
+                : `Delete ${base.name}?${
+                    base.usedBy.length > 0
+                      ? ` ${base.usedBy.join(", ")} ${base.usedBy.length > 1 ? "use it; they" : "uses it; it"} will run without it.`
+                      : ""
+                  }`}
             </span>
             <div className="flex justify-end gap-2">
-              <button type="button" className={button} onClick={() => setConfirming(false)}>
+              <button type="button" className={button} onClick={() => setConfirming(undefined)}>
                 Keep it
               </button>
-              <button
-                type="button"
-                className="h-9 rounded-[10px] bg-danger px-3.5 text-[13px] font-medium text-ink disabled:opacity-50"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(base.name)}
-              >
-                Delete
-              </button>
+              {confirming === "rename" ? (
+                <button
+                  type="button"
+                  className="h-9 rounded-[10px] bg-accent px-3.5 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+                  disabled={save.isPending}
+                  onClick={() => save.mutate()}
+                >
+                  Rename
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="h-9 rounded-[10px] bg-danger px-3.5 text-[13px] font-medium text-ink disabled:opacity-50"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(base.name)}
+                >
+                  Delete
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -134,7 +150,7 @@ export function SkillDialog({
               <button
                 type="button"
                 className="h-9 px-1.5 text-sm text-danger"
-                onClick={() => setConfirming(true)}
+                onClick={() => setConfirming("delete")}
               >
                 Delete
               </button>

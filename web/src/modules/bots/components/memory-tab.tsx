@@ -85,9 +85,7 @@ export function MemoryTab({
             </button>
           ))}
         </div>
-        <span className="px-1 text-xs text-hint">
-          me.md and people.md are shared by every bot, in Settings.
-        </span>
+        <span className="px-1 text-xs text-hint">me.md and people.md are shared by every bot.</span>
       </Section>
       <Section label="Skills">
         <div className={card}>

@@ -7,7 +7,9 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 //   skills.15: call 1 mcp__skills__set_skill for status-update (text "Three bullets: Done, Next,
 //     Blocked."), call 2 the text "Saved it."
 //   skills.18: call 1 mcp__routines__set_routine {"name":"Weekly status","schedule":"weekdays 16:00",
-//     "prompt":"Write my weekly status update.","skills":["status-update"]}, call 2 "Card's up."
+//     "prompt":"Write my weekly status update.","skills":["status-update"]}, call 2 "Card's up."; then
+//     the same routine with "skills":[] (call 3, call 4 "Card's up.") and with "skills":["weekly-notes"]
+//     (call 5, call 6 "Card's up.").
 // memory.25 finds loops.md, done.md, progress/dm-sam.md and done/2026-10.md written in the bot's
 // memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
 // unless it tests the Memory tab's own controls.
@@ -103,6 +105,8 @@ test("skills.11 a skill card shows the whole text and marks the lines it removes
   await expect(card).toContainText("Needs your OK");
   await expect(card).toContainText("Change skill · status-update");
   for (const line of [lines[0], lines[1], lines[3]]) await expect(card).toContainText(line);
+  await expect(card.locator("s")).toHaveText(described);
+  await expect(card).toContainText("Writes Sam's weekly status update, with PR links.");
   await expect(card.locator("del, ins")).toHaveCount(2);
   await expect(card.locator("del")).toHaveText(lines[2]);
   await expect(card.locator("ins")).toHaveText(
@@ -156,6 +160,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   const bot = await botId(page);
   await makeSkill(page, bot, "status-update");
   await makeSkill(page, bot, "delegate-code");
+  await makeSkill(page, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
 
   await expect(card).toContainText("New routine · Weekly status");
@@ -181,6 +186,22 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(picked("status-update", true)).toBeVisible();
   await expect(picked("delegate-code", true)).toBeVisible();
   expect((await snapshot(page, bot)).timers[0].skills).toEqual(["status-update", "delegate-code"]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  const cards = page.locator("[data-card]");
+  await ask(page, "Weekly status needs no skills now");
+  await expect(cards).toHaveCount(2);
+  const drop = cards.last();
+  await expect(drop).toContainText("Change routine · Weekly status");
+  await expect(drop.locator("s")).toHaveText(["status-update", "delegate-code"]);
+  await expect(drop.getByText("weekly-notes")).toHaveCount(0);
+
+  await ask(page, "Weekly status should follow my weekly notes");
+  await expect(cards).toHaveCount(3);
+  const swap = cards.last();
+  await expect(swap.locator("s")).toHaveText(["status-update", "delegate-code"]);
+  await expect(swap.getByText("weekly-notes", { exact: true })).toBeVisible();
 });
 
 test("skills.20 the Memory tab lists the skills and + New skill writes nothing until Create", async ({
@@ -284,10 +305,25 @@ test("skills.22 Delete asks in place, names the routines that use the skill and 
   await expect(dialog).not.toContainText("Delete status-update?");
   expect((await snapshot(page, bot)).skills.length).toBe(1);
 
+  await dialog.getByLabel("Name").fill("weekly-status");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toContainText(
+    "Rename status-update to weekly-status? Morning brief will follow the new name.",
+  );
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  expect((await snapshot(page, bot)).skills[0].name).toBe("status-update");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect(dialog).toBeHidden();
+  const renamed = await snapshot(page, bot);
+  expect(renamed.skills.map((s) => s.name)).toEqual(["weekly-status"]);
+  expect(renamed.timers[0].skills).toEqual(["weekly-status"]);
+
+  await panel.getByRole("button", { name: /^weekly-status/ }).click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toBeHidden();
-  await expect(panel.getByRole("button", { name: /^status-update/ })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /^weekly-status/ })).toHaveCount(0);
   const snap = await snapshot(page, bot);
   expect(snap.skills).toEqual([]);
   expect(snap.timers[0].skills).toEqual([]);
