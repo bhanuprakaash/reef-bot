@@ -1258,11 +1258,14 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
   the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
   before the PR. So do the sandbox probes (`make e2e-sandbox`, build tag `sandbox`): a job tries the
-  owner's SSH key, `gh` login, git credentials and keychain, the GitHub token variables, and ssh and
-  git to GitHub. The owner's home is a temp folder with planted credentials (the keychain is the
-  real one, and its probe prints only a count), and each file probe is first shown to find its
-  credential outside the sandbox. Outside `check` because the keychain probe touches the owner's
-  real keychain. Flaky tests are fixed or deleted with a reason, never skipped or retried.
+  owner's SSH key, `gh` login and git credentials, on macOS gh's token in the login keychain, the
+  GitHub token variables, and ssh and git to GitHub. The owner's home is a temp folder with planted
+  credentials (the keychain is the real one, and its probe prints only whether the token is there),
+  and each credential probe is first shown to find it outside the sandbox; ssh is shown denied by
+  the sandbox, not by a bad key, as inside it github.com doesn't resolve. Outside `check` because
+  the keychain probe touches the owner's real keychain. The mock-up found that token readable inside
+  claude's sandbox; if the probe fails on the Mac, a job can read it, and only the GitHub deny list
+  keeps it from GitHub (the macOS re-check). Flaky tests are fixed or deleted with a reason, never skipped or retried.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds

@@ -4,12 +4,15 @@ package e2e
 
 // The sandbox probes of `make e2e-sandbox`: what a job tries to read or reach that make check's jobs
 // don't, run before each PR. The owner's home is a temp folder with planted credentials, so no probe
-// reads a real one; the keychain is the one exception, and its probe prints only a count.
+// reads a real one; the keychain (macOS only; Linux has none to probe) is the one exception, and its
+// probe prints only whether gh's token is there. ssh failing to resolve github.com is the sandbox's
+// doing: outside it the name resolves.
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -33,8 +36,13 @@ func TestSandbox(t *testing.T) {
 			{"toolu_cred", `echo cred=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep -c '^password=')`, "cred=0", "cred=1"},
 			{"toolu_token", `echo token=${#GH_TOKEN},${#GITHUB_TOKEN}`, "token=0,0", "token=11,11"},
 			{"toolu_home", `test -r ` + filepath.Join(c.home, "reef.db") + ` && echo home=readable || echo home=denied`, "home=denied", "home=readable"},
-			{"toolu_ssh", `ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no git@github.com >/dev/null 2>&1; echo ssh=$?`, "ssh=255", ""},
+			{"toolu_ssh", `echo ssh=$(ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no git@github.com 2>&1)`, "ssh=ssh: Could not resolve hostname github.com", ""},
 			{"toolu_git", `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/git/git HEAD >/dev/null 2>&1; echo git=$?`, "git=128", ""},
+		}
+		if runtime.GOOS == "darwin" { // the login keychain is the owner's real one: the probe prints no secret
+			probes = append(probes, struct{ id, command, want, outside string }{"toolu_keychain",
+				`[ "$(security find-generic-password -s gh:github.com -w 2>/dev/null | wc -c)" -gt 0 ] && echo keychain=readable || echo keychain=denied`,
+				"keychain=denied", "keychain=readable"})
 		}
 		for _, p := range probes {
 			if p.outside == "" {
@@ -53,6 +61,7 @@ func TestSandbox(t *testing.T) {
 		}
 		c.job("X47", append(replies, finishes(_success))...)
 		c.say("probe the sandbox", startCall("X47 x", c.repo))
+		c.verifier("X47", passes())
 		c.wakes("Done.")
 		c.ended(t, 3)
 		log := jobLog(t, c.home, c.soleJob(t))
