@@ -696,7 +696,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   holds the interview: ask what's needed, one question at a time and at most four, skipping what
   the owner said; show a draft; save when they agree. It takes the whole skill each call; the same
   name changes it, the owner's skills too; it never deletes or renames one. The text of the tool
-  and its results is the #46 draft. Why in the tool, not `setup.md` or `core.md`: it applies only
+  and its results is the #46 draft, plus one closing sentence: a plain save returns "Saved." with no card, so the bot says it is saved. Why: with only the card case in the text, the bot hedged after a plain save ("it may show you a card"). Why in the tool, not `setup.md` or `core.md`: it applies only
   when a skill is asked for, and bot setup in chat needs nothing of its own (`set_skill` is in
   every run). Status sentence "Saving a skill…".
 - **A save is at once, with a notice; after an outside read it is a skill card.** Saved: `Saved.`

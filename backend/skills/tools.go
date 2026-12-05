@@ -54,7 +54,8 @@ func Servers(owner string) []protocol.Server {
 			"them) changes that skill. Write the text as short steps for yourself, with an example. After " +
 			"you have read Slack or email in this session, it shows " + owner + " a card and returns " +
 			`"not saved yet": the skill is saved when they click Save it. Don't retry, and don't say it ` +
-			"is saved.",
+			`is saved. Otherwise it returns "Saved.": the skill is saved and there is no card, so say ` +
+			"it is saved.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"1-64 lowercase letters, digits and hyphens, no hyphen at either end or two ` +
 			`in a row, e.g. writing-status-updates; an existing name changes that skill"},` +

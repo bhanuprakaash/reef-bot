@@ -42,7 +42,8 @@ const (
 		"after they agree. Give the whole skill each call; an existing name (<skills> lists them) " +
 		"changes that skill. Write the text as short steps for yourself, with an example. After you " +
 		"have read Slack or email in this session, it shows Sam a card and returns \"not saved yet\": " +
-		"the skill is saved when they click Save it. Don't retry, and don't say it is saved."
+		"the skill is saved when they click Save it. Don't retry, and don't say it is saved. Otherwise " +
+		"it returns \"Saved.\": the skill is saved and there is no card, so say it is saved."
 	_setSkillSchema = `{"type":"object","properties":{"name":{"type":"string","description":"1-64 ` +
 		`lowercase letters, digits and hyphens, no hyphen at either end or two in a row, e.g. ` +
 		`writing-status-updates; an existing name changes that skill"},"description":{"type":"string",` +
