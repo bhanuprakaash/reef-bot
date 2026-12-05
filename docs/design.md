@@ -501,7 +501,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   with the bot's name and time zone; Name; When (Daily, Weekdays or Every); What to do; Paused, in
   Edit only. The time is picked, not typed: a big HH:MM with ‹ › stepping the hour, minute chips
   :00 :15 :30 :45, and quick 7:00, 8:30, 9:00 and 18:00; Every picks 15 m, 30 m, 1 h, 2 h or 4 h. A
-  line under it says when it runs, with the next run while the schedule is the saved one. New has
+  line under it says when it runs, with the next run worked out in the browser from what is picked (and none while Paused): the mock-up always shows one, even for New and Every ("next in 1 h"). New has
   Cancel and Create and starts as Weekdays 9:00; Edit has Delete (asking in place), Run now, Cancel
   and Save. Nothing is written until Create or Save, at once, with no card: it is the owner's own
   action. Cancel or Escape writes nothing; a refused save shows the server's error and keeps the

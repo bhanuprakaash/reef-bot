@@ -7,7 +7,7 @@ import { outlineButton } from "@/components/settings-ui";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
 import { createRoutine, deleteTimer, runRoutine, updateRoutine } from "@/lib/api-client";
-import { when } from "@/utils/time";
+import { nextSlot, when } from "@/utils/time";
 
 const repeats = [
   { value: "daily", label: "Daily" },
@@ -147,10 +147,11 @@ export function RoutineDialog({
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
       : `Runs ${draft.repeat === "daily" ? "every day" : "Mon to Fri"} at ${pad(draft.hour)}:${pad(draft.minute)}`;
-  const next =
-    timer?.next && schedule === timer.schedule && !timer.paused
-      ? ` · next ${when(timer.next, bot.timezone)}`
-      : "";
+  const next = paused
+    ? ""
+    : draft.repeat === "every"
+      ? ` · next in ${interval(draft.every)}`
+      : ` · next ${when(nextSlot(draft.hour, draft.minute, draft.repeat === "weekdays", bot.timezone), bot.timezone)}`;
 
   function submit(e: FormEvent) {
     e.preventDefault();
