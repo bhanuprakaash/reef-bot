@@ -96,12 +96,12 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text
 type refusals struct{ held, waiting, declined string }
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
-// with the matching text. A retried run finds its own card, as for a send. A follow-up card counts
-// only in the run that took its events, as a follow-up is keyed; the others count from any run.
+// with the matching text. A retried run finds its own card, as for a send. A follow-up or job card
+// counts only in the run that took its events, as each is keyed; the others count from any run.
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
 	say refusals) (protocol.CanUseToolResult, error) {
 	lookup := st.SameCards
-	if n.Kind == api.CardFollowup {
+	if n.Kind == api.CardFollowup || n.Kind == api.CardJob {
 		lookup = st.SameRunCards
 	}
 	same, err := lookup(ctx, run, n.Kind, n.Key)
@@ -143,8 +143,11 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// describedOwn is how a memory, persona, routine, follow-up or skill card stands, in the mock-up's words where it has them.
+// describedOwn is how a memory, persona, routine, follow-up, skill or job card stands, in the mock-up's words where it has them.
 func describedOwn(owner string, c store.Card) string {
+	if c.Kind == api.CardJob {
+		return describedJob(owner, c)
+	}
 	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
 		return describedTimer(owner, c)
 	}
@@ -189,8 +192,11 @@ func describedOwn(owner string, c store.Card) string {
 	return fmt.Sprintf("%s clicked Approve on your change to %s; it is being written now", owner, MemoryFile)
 }
 
-// whatOwn is what a pending memory, persona, routine, follow-up or skill card would do, for the `<cards>` block.
+// whatOwn is what a pending memory, persona, routine, follow-up, skill or job card would do, for the `<cards>` block.
 func whatOwn(c store.Card) string {
+	if c.Kind == api.CardJob {
+		return whatJob(c)
+	}
 	if c.Kind == api.CardRoutine || c.Kind == api.CardFollowup {
 		return whatTimer(c)
 	}
