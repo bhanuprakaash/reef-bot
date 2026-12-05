@@ -772,11 +772,46 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   Two jobs from one message therefore need two repos; a second job in a repo is another message.
 - **A job ends with a report in four headings, and its Status says how.** The job is told to end
   with `## Status` (success, partial or blocked), `## What I did`, `## Verification`, `## Notes`,
-  and that it never pushes. `success` is `done`, `blocked` is `needs_input` (the question is in
-  Notes), anything else `failed`; no heading is `failed` with "no report". `done` is decided in one
-  place, which the verifier slice will put between the report and the state. A job cut off (stuck,
-  limited, stopped, a session that fails) has our own report: "No report from the job (why). Last
-  activity: …. This run took …", so `jobs` always has something to show.
+  and that it never pushes. `success` goes to the done check below and is `done` only if that
+  passes, `blocked` is `needs_input` (the question is in Notes), anything else `failed`; no heading
+  is `failed` with "no report". A job cut off (stuck, limited, stopped, a session that fails) has our
+  own report: "No report from the job (why). Last activity: …. This run took …", so `jobs` always has
+  something to show.
+- **A success report is verified before the job is done.** Our code decides, in this order:
+  1. *Forbidden paths.* `git diff --name-only base...reef/<id> -- <paths_forbidden>` in the owner's
+     repo, so a path is git's own pathspec (`vendor` is the folder, `*` crosses `/`). Any file there
+     is `failed` with "changed forbidden paths: …", and no checkout or verifier is made. Only
+     committed files count: nothing else is ever pushed.
+  2. *The verifier.* A fresh session on the verifier model (Settings) in a detached checkout of
+     `reef/<id>`'s tip, under the same sandbox as the job, tools `Bash Read Glob Grep` only. It is
+     told, in the mock-up's words, to run every `check` first, each in its own Bash call, then judge
+     `done_when`, and to end with `## Verdict` and `pass`, `fail` or `blocked`. Our code reads each
+     check's exit code from the Bash results (`Exit code N` on an error result, 0 otherwise; a
+     result that is no exit code leaves the check not run); the verifier's words give only the
+     verdict. A check never run makes the verdict `blocked`; `pass` with a non-zero check is `fail`;
+     no verdict heading, or a session that errors, is `blocked`. A verifier model equal to the job
+     model is `blocked` with "Not verified: the verifier model is the same as the job model (…); …"
+     and no session (Settings refuses equal models, but rows can still be equal).
+  3. *The state.* Only `pass` is `done`. Anything else is `failed` with `check "x" exited 1; check
+     "y" never ran; verifier verdict fail`, so `blocked` is a verdict, never a job state. The
+     verdict, the checks, the verifier's summary and its cost (added to the job's) are stored with
+     the end, in the transaction that stores the event, so the wake comes after the verdict.
+  `jobs <id>` shows `verdict:`, then `checks:` with `- <command>: exit N` or `never ran` per check,
+  then `verifier:` and its summary. The checks are stored as a JSON array in the brief's order,
+  `[{"command":…,"exit":0}]` with `null` for never run; replaces the mock-up's object keyed by
+  command, whose order JSON in Go doesn't keep. The stuck watch and the limits keep running
+  during the verifier, which beats the watch like the job does and is cut off with it; the job's
+  last activity reads `verifying`.
+- **The verifier can't change what it checks.** Its sandbox is the job's plus `filesystem.denyWrite`
+  on its checkout and on the owner repo's `.git`: with the checkout alone, `git commit` and
+  `git branch -f` from inside it still wrote the repo's refs and moved the checkout's HEAD
+  (measured below). The checkout is `$TMPDIR/reef-verify-<id>-<run>`, not under the home, which
+  the sandbox hides: a read-only checkout under a hidden folder fails every command with "Can't
+  create file at …/.gitconfig: Read-only file system". It is removed when the verifier ends (and
+  one a restart left, before the next is made). A check that writes into the checkout (a build
+  dir, a cache) fails there: a check must not need to write the repo. Replaces the mock-up's
+  checkout under its data dir with only the edit tools disabled, and its "branch moved during
+  verification" check, which a verifier that can't write the repo's refs makes unnecessary.
 - **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
   `stuck`; tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`). A job past its minutes
   ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a
@@ -840,6 +875,9 @@ Each result is the tool result the model got.
 | Write tool: a hook, `.git/config`, `commondir`, the worktree's `.git` | `denied by your permission settings` (outside the worktree, without the rule, it went to the classifier) |
 | `commit.gpgsign` with a signer that can't run | `gpg failed to sign the data … failed to write commit object`, exit 128; `-c commit.gpgsign=false` went to the classifier. Nothing built: the job reports it |
 | Explore: tools `Bash Read Glob Grep`, `filesystem.denyWrite` the repo, cwd the repo | Write and Edit "No such tool available"; `echo > z.txt`, `git checkout -b`, `touch .git/x` all `Read-only file system`; `git status` clean, no branch |
+| Verifier: the same tools, cwd a detached checkout of the job's commit under the home (`denyRead` the home), `denyWrite` the checkout | every command: `Exit code 1 bwrap: Can't create file at <checkout>/.gitconfig: Read-only file system` |
+| Verifier, checkout outside the home, `denyWrite` the checkout only | Write and Edit "No such tool available"; `echo > r.txt` `Read-only file system`; but `git commit --allow-empty` moved the checkout's HEAD and `git branch -f reef/x HEAD` made a branch in the owner's repo |
+| Verifier, checkout outside the home, `denyWrite` the checkout and the repo's `.git` | the same writes: `Read-only file system`, and `git commit` ends `fatal: Unable to create '…'`, exit 128; `cat r.txt`, `ls`, `git status`, `git log` read as they were; no new commit, branch or tag in the repo |
 
 - **Auto mode runs unattended, so the fallback list isn't used.** `permissionPrompts: "none"` turns
   every would-be prompt into a denial, so nothing waits. A host a command needs goes to auto mode's

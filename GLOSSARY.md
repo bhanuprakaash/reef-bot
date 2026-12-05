@@ -52,6 +52,10 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
   folder.
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
+- **Check:** a command in a job's brief that proves its work; the verifier runs each and our code
+  reads its exit code.
+- **Verdict:** what the verifier finds: `pass`, `fail` or `blocked` (it couldn't run or see what it
+  needed). Only `pass` makes a job `done`.
 - **Explore job:** a read-only job that answers questions about a repo.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
