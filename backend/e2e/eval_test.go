@@ -1885,7 +1885,7 @@ func repos(t *testing.T, w world) {
 func endJob(t *testing.T, home string, bot int64, j endedJob, dir string) {
 	t.Helper()
 	base := gitIn(t, dir, "rev-parse", "HEAD")
-	gitIn(t, dir, "worktree", "add", "-q", "-b", "reef/"+j.id, filepath.Join(home, "worktrees", j.id))
+	gitIn(t, dir, "worktree", "add", "-q", "-b", "reef/"+j.id, filepath.Join(home+"-worktrees", j.id))
 	body, err := json.Marshal(brief{Goal: j.goal, Repo: dir, Kind: "code"})
 	if err != nil {
 		t.Fatal(err)
