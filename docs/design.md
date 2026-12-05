@@ -141,7 +141,8 @@ users other than the owner.
     model owns wording, kept memory small over a week of use; a timer row puts it in the bot's own
     timer loop. Replaces memory that only grew.
     - Every bot gets its tidy row when reefd starts, and new bots at create, so each bot's timer loop
-      always has something scheduled and wakes every 10 s. Like a routine, a tidy more than half a
+      always has something scheduled and wakes every 10 s. A row that can't be made is logged and
+      reefd starts anyway. The model pass records its cost, time and turns like any timer run. Like a routine, a tidy more than half a
       day late is skipped to the next night.
     - What changed is a SHA-256 per tidied file kept after each tidy in `.tidy.json` next to the
       files, one per folder, as in the mock-up; no listing shows it. A shared file is claimed under
@@ -674,8 +675,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   migration. The name follows the Agent Skills spec: 1–64 of `a-z`, `0-9` and `-`, no hyphen at
   either end or two in a row, the same as its folder, not `anthropic` or `claude`, unique per bot.
   The description is required, at most 1,024 characters, in the third person: what it does and
-  when to use it. `SKILL.md` over 8,000 characters is refused, from the bot and from the app.
-  Only `SKILL.md` for now: scripts can add files later without moving anything. Why per bot: a
+  when to use it. Text (the part after the frontmatter) over 8,000 characters is refused, from the
+  bot and from the app. A folder that breaks these rules or has no readable `SKILL.md` is not a
+  skill: every listing skips it and reefd logs it, so one bad folder never fails a run or the chat
+  stream. Only `SKILL.md` for now: scripts can add files later without moving anything. Why per bot: a
   skill is how this bot does a task, and bots have different jobs. Replaces the mock-up's
   start-up warning for a long `SKILL.md`, and its "kebab-case" and "one line" rules.
 - **Reading is the mock-up's, word for word:** `<skills>` in `<known>` (name and description, after
@@ -696,7 +699,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   file writes nothing and leaves no notice, so a retried run leaves one. After an outside read
   the gate makes a skill card (`cards`, kind `skill`) that shows the whole text, changed lines
   marked (from the old `SKILL.md` without its frontmatter: a change of the description alone
-  marks no line, and the description shows under the title), with Save it and Edit first. An
+  marks no line; the description shows under the title, a changed one under the old one struck), with Save it and Edit first. An
   unsure skill card says "May have been saved — check the skill"; no mock-up source. It follows the card rules: a retried run finds its card, a
   newer card for the same skill replaces the older, and a card whose skill changed since (any
   write, the owner's included) is stale at the click. Why not always a card: in the normal flow the
@@ -707,12 +710,17 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   the `[Routine …]` line and before its prompt, in the mock-up's words (the lead line, then
   `<skill name="X">…</skill>`), and those skills are left out of its `<skills>`. An unknown name is
   refused with `no skill X; available: …`, and no card or timer is made. `timers.skills` is a JSON
-  list (migration 017). The routine card and dialog show them as chips. Renaming a skill updates
-  the timers naming it; deleting it removes it from them, after the dialog says which. Replaces
+  list (migration 017). The routine card and dialog show them as chips; a change strikes removed
+  ones. `set_routine` without `skills` keeps the routine's skills and `[]` clears them, so a
+  schedule change can't drop them unseen. Set it checks the names again: a skill renamed or
+  deleted since makes the card stale ("the skill changed since"). Renaming a skill updates the
+  timers naming it; deleting it removes it from them, after the dialog says which. Both write the
+  timers first and put them back if the folder can't move, so neither half-applies. Replaces
   `schedule_followup` without `skills`, a prompt-diff gap.
 - **The owner edits skills in the drawer's Memory tab:** a Skills list and + New skill; a row opens
   the skill dialog (name, description, text; Save, Delete; Create for a new one). Save writes at
-  once and is never a card; Delete asks in place and names the routines that use it. The chat
+  once and is never a card; Delete, and a rename of a skill routines use, ask in place and name
+  those routines. The chat
   snapshot carries the skills, so a change anywhere shows in every open tab.
 
 ## Coding
