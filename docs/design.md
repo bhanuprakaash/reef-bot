@@ -387,8 +387,9 @@ users other than the owner.
     pending card that scrolled out of the last 40 lines could never be answered, yet `<cards>` and
     the refusal still counted it. Replaces carrying only cards made since the window's first line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also
-    `start`), `schedule_followup` and `set_skill` as cards; sends, `me.md` and persona changes are cards anyway. The flag is
+    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also a code
+    `start`, never an explore one), `schedule_followup` and `set_skill` as cards; sends, `me.md` and
+    persona changes are cards anyway. The flag is
     set by the `PostToolUse` hook on a Slack result that isn't an error (an error fires
     `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on resume; a
     new session starts clear. Replaces the mock-up's per-run flag, which let a resumed session act on
@@ -752,12 +753,12 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   are refused and the path asked for; a path that isn't a repo's top folder is refused. The
   `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
   repo; Settings › Coding agent lists the repos, each with Remove (a job keeps its own path). A
-  `start` after reading Slack or email is a card. Replaces the mock-up's `coding.json` repos: the
-  owner never edits a list, and the bot learns the known names only when it names a wrong one.
+  `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
+  repos: the owner never edits a list, and the bot learns the known names only when it names a
+  wrong one.
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
-  Off. It applies from the bot's next run, since a run's tools are fixed when it starts. Explore jobs
-  themselves are a later slice: `start` with kind `explore` answers "not available yet".
+  Off. It applies from the bot's next run, since a run's tools are fixed when it starts.
 - **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
   a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
   `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
@@ -794,7 +795,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   owner's yes starts it in the next run.
 - **`follow_up` continues a job that isn't running** with the owner's words and the report rule, in
   its own session, as run N+1 (its end is event `<id>:N+1`). It is refused while the job is queued or
-  running, when it has no session, when its worktree is gone, or when 3 jobs already run. Why a
+  running, when it has no session, when a code job's worktree is gone, or when 3 jobs already run. Why a
   follow-up, not a new job, for more work on the same repo and topic: the session already knows it.
 - **A restart resumes jobs.** A quit leaves running jobs `running`; at start they become
   `interrupted` and each resumes its same session with "the server restarted, continue", or from its
@@ -815,6 +816,22 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
   Code itself.
+- **An explore job runs in the repo folder itself, as it is, uncommitted files included.** Its cwd
+  is the repo, its tools are `Bash Read Glob Grep` (no `Edit` or `Write`) and the sandbox denies
+  writes to the repo (all of `/` was tried and breaks `claude`; see the checks below). It gets no
+  worktree, branch, verifier or push, so its `branch` is `""` and its `base` is the repo's HEAD at
+  the start (the columns are NOT NULL; the brief's `ref` is ignored). A bot whose Coding is explore
+  or code may start one, and an explore `start` after an outside read is never a card: it only
+  reads, so nothing the owner hasn't seen can leave. It ends like a code job: the report is what
+  wakes the bot, which answers the owner from it. Its report headings are `## Status` (success,
+  partial or blocked, as for code), `## Answer` and `## Notes`, since "What I did" and
+  "Verification" mean nothing for an answer, and it is not told to commit. `follow_up` resumes its
+  session in the same folder; it has no worktree to be gone, so only the state, session and slots
+  refuse it. The tidy and a bot's deletion remove worktrees only: an explore job has none, so its
+  repo folder is never touched. `<known>` lists jobs that hold a worktree, so a new session doesn't
+  see an explore job there (it can read `jobs`). A card for a code job and an explore job started in
+  one message in one repo share a start key, so the second is "already started": use two repos or
+  two messages.
 
 **Sandbox checks, 2026-12-05 (Linux; macOS to re-check).** `claude` 2.1.337, SDK 0.3.332, through
 the real engine against the fake API, with a throwaway harness (removed): a temp home with

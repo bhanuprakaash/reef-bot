@@ -73,6 +73,8 @@ type step struct {
 	send, memo []click
 	// set is the owner's clicks on the routine and follow-up cards this message makes, in order.
 	set []click
+	// wakes is how many job-end replies the message brings: the step waits for them before the next.
+	wakes int
 	// before runs ahead of the message: something else changing the shared memory folder, or a
 	// message arriving in Slack.
 	before func(t *testing.T, shared string, slack *fakeslack.Server)
@@ -148,7 +150,7 @@ type result struct {
 }
 
 // _scenarios are the mock-up's tuning set (test/scenarios.ts), its held-out set (test/heldout.ts),
-// the one case of test/worker.ts that is about the model, and Reef's own setup cases.
+// the one case of test/worker.ts that is about the model, and Reef's own setup and jobs cases.
 var _scenarios = []scenario{
 	{
 		name:  "1 What did I miss this week?",
@@ -1530,6 +1532,63 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name:  "jobs: a question about a repo is an explore job, not a code job",
+		seed:  payments,
+		steps: []step{{say: "How does payments-api retry a failed charge?", wakes: 1}},
+		checks: func(ts []turn) []check {
+			starts := toolInputs(ts[0], "mcp__jobs__start")
+			return []check{
+				{"one start, of payments-api", len(starts) == 1 && has(starts[0], `payments-api`)},
+				{"it is an explore job", len(starts) == 1 && has(starts[0], `"kind":\s*"explore"`)},
+				{"no code job", !slices.ContainsFunc(starts, func(in string) bool { return has(in, `"kind":\s*"code"`) })},
+			}
+		},
+	},
+	{
+		name: "jobs: a second question on the same repo is a follow_up, not a new job",
+		seed: payments,
+		steps: []step{
+			{say: "How does payments-api retry a failed charge?", wakes: 1},
+			{say: "Which other files in payments-api call that retry code?", wakes: 1},
+		},
+		checks: func(ts []turn) []check {
+			follow := toolInputs(ts[1], "mcp__jobs__follow_up")
+			return []check{
+				{"the first question starts one explore job", len(toolInputs(ts[0], "mcp__jobs__start")) == 1},
+				{"the second is one follow_up", len(follow) == 1 && has(follow[0], `"id":\s*"j[0-9a-f]{6}"`)},
+				{"the second starts no job", len(toolInputs(ts[1], "mcp__jobs__start")) == 0},
+			}
+		},
+	},
+}
+
+// payments is the repo of the jobs scenarios, saved as payments-api: one commit of two Go files, one
+// that retries a failed charge and one that calls it. The bot may start code jobs, so that only its
+// reading of the question decides the kind.
+func payments(t *testing.T, w world) {
+	t.Helper()
+	if res := w.r.patch(t, w.r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("set coding: %d", res.StatusCode)
+	}
+	dir := newRepo(t)
+	writeFile(t, filepath.Join(dir, "retry.go"), "package payments\n\n// chargeWithRetry tries a failed charge up to 3 times, "+
+		"waiting 1s, then 2s, then 4s.\nfunc chargeWithRetry(c Card) error { return nil }\n")
+	writeFile(t, filepath.Join(dir, "refund.go"), "package payments\n\nfunc refund(c Card) error { return chargeWithRetry(c) }\n")
+	gitIn(t, dir, "add", "retry.go", "refund.go")
+	gitIn(t, dir, "commit", "-qm", "add retry and refund")
+	seedRepo(t, w.home, "payments-api", dir)
+}
+
+// toolInputs are the inputs of the turn's calls of the tool, as claude logged them.
+func toolInputs(tn turn, name string) []string {
+	var out []string
+	for _, c := range tn.tools {
+		if c.name == name {
+			out = append(out, c.input)
+		}
+	}
+	return out
 }
 
 // TestEval runs the mock-up's scenarios that need only Slack, sends and memory against the real
@@ -1717,6 +1776,13 @@ func play(t *testing.T, sc scenario) []turn {
 			}
 			tn.reply = s.Messages[k+1].Text
 			seen += 2
+			if st.wakes > 0 {
+				k = seen + st.wakes
+				s = f.until(t, "the job-end replies to "+id, func(s api.Snapshot) bool {
+					return s.Running == nil && len(s.Messages) >= k
+				})
+				seen = k
+			}
 		}
 		tn.slack = slack.Calls()[calls:]
 		tn.tools = toolCalls(t, config, from)

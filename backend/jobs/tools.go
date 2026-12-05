@@ -42,12 +42,15 @@ func Servers() []protocol.Server {
 		Description: "Hand a coding task to a coding agent that works in its own git branch and never " +
 			"pushes: Reef pushes the branch and opens a draft pull request once its work has been " +
 			"verified. You write the brief and never code yourself. Start one when the owner asks for a " +
-			"change to code, with the facts the job needs from Slack or the chat; not for a question " +
-			"about code, a status check, or an idea they are only thinking aloud about. It works only in " +
+			"change to code, with the facts the job needs from Slack or the chat; not for a status check " +
+			"or an idea they are only thinking aloud about. A question about a repo's code is an " +
+			"explore job (kind explore): it reads the repo as it is and changes nothing, and its report " +
+			"wakes you to answer the owner from it. It works only in " +
 			"a run that holds a message from the owner; in any other run, propose the job in your " +
 			"message and the owner's yes starts it next run. After you have read Slack or email in this " +
-			"run, it shows the owner a card and returns \"not started yet\": the job starts when they " +
-			"click Start, after your turn. Don't retry, and don't say it started. Otherwise it returns " +
+			"run, a code job's start shows the owner a card and returns \"not started yet\": the job " +
+			"starts when they click Start, after your turn. Don't retry, and don't say it started. An " +
+			"explore job's start never shows a card. Otherwise it returns " +
 			"the job id at once; the job runs on in the background, for minutes or longer. The job sees " +
 			"the brief and the repo, nothing else, and never a secret. Brief: goal is one paragraph a " +
 			"stranger could act on; done_when is two to four lines a reviewer can check, one fact each; " +
@@ -194,10 +197,14 @@ func goal(j store.Job) string {
 // describe is what jobs shows for one job.
 func describe(j store.Job) string {
 	ago := func(t time.Time) string { return age(time.Since(t)) + " ago" }
+	where := fmt.Sprintf("branch %s in %s, from %s", j.Branch, j.Repo, j.Base[:min(12, len(j.Base))])
+	if j.Kind == KindExplore {
+		where = fmt.Sprintf("explore, reads %s as it is (HEAD %s)", j.Repo, j.Base[:min(12, len(j.Base))])
+	}
 	lines := []string{
 		fmt.Sprintf("%s: %s (run %d)", j.ID, j.State, j.RunNo),
 		"goal: " + goal(j),
-		fmt.Sprintf("branch %s in %s, from %s", j.Branch, j.Repo, j.Base[:min(12, len(j.Base))]),
+		where,
 		fmt.Sprintf("created %s; last event %s; cost $%.4f", ago(j.Created), ago(j.LastEvent), j.USD),
 		"last activity: " + cmp.Or(j.LastActivity, "none yet"),
 	}

@@ -48,7 +48,12 @@ lives with the evals, not here.
 
 ## Cards
 
-- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card.
+- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs.
+
+## Explore
+
+- `jobs.35` An explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push.
+- `jobs.36` `follow_up` on an explore job resumes its session.
 
 ## Sessions
 
@@ -57,7 +62,7 @@ lives with the evals, not here.
 ## Cleanup
 
 - `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
-- `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay.
+- `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
 
 ## Sandbox
 
