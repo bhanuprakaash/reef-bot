@@ -307,7 +307,8 @@ const (
 	ConnectionMissing   = "missing"
 )
 
-// Running is the run in progress. Its reply shows only once committed, as a Message.
+// Running is the chat run in progress; a timer run is never shown. Its reply shows only once
+// committed, as a Message.
 // The web shows three soft dots in the bot's colour, then Status when set.
 type Running struct {
 	RunID  int64  `json:"runId"`

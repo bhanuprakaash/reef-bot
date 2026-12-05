@@ -79,7 +79,7 @@ type Bot struct {
 	Timezone     string    // an IANA name
 	PinnedAt     time.Time // zero when not pinned
 	Preview      string    // the text of the latest chat line, "" when none
-	Running      bool      // it has an open run
+	Running      bool      // it has an open chat run; a timer run works unseen
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
@@ -243,7 +243,8 @@ type Chat struct {
 	Timers []Timer
 	// Timezone is the bot's, which a brief's times are told in.
 	Timezone string
-	OpenRun  int64
+	// OpenRun is the open chat run, 0 when none; a timer run works unseen.
+	OpenRun int64
 }
 
 // Open locks home, backs up and migrates its database, and recovers runs left open by a reefd that
@@ -1026,7 +1027,7 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			}
 		}
 		err = tx.QueryRowContext(ctx,
-			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL", botID).Scan(&c.OpenRun)
+			"SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL AND kind = 'chat'", botID).Scan(&c.OpenRun)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("find open run: %w", err)
 		}
@@ -1085,7 +1086,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		)
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
-		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL),
+		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL AND r.kind = 'chat'),
 		       COALESCE(l.at, b.created_at), b.connections,
 		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL)
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1

@@ -887,3 +887,27 @@ func TestWork(t *testing.T) {
 		tabB.until(t, "tab B drops it", gone)
 	})
 }
+
+func TestTimerRunInBackground(t *testing.T) {
+	t.Parallel()
+	d := newDiary(t)
+	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	hold := make(chan struct{})
+	d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: hold})
+	calls := len(d.fake.Requests())
+	d.r.runNow(t, standup.ID)
+	answering(t, d.fake, calls+1)
+
+	t.Run("timers.34 a timer run shows no run in progress: no dots or Stop in the chat, not running in the list", func(t *testing.T) {
+		if got := d.r.watch(t).until(t, "the snapshot", first); got.Running != nil {
+			t.Errorf("the chat shows %+v, want no run in progress", got.Running)
+		}
+		for _, b := range d.r.bots(t) {
+			if b.Running {
+				t.Errorf("%s shows running, want a timer run in the background", b.Name)
+			}
+		}
+	})
+	close(hold)
+	timerRunsEnded(t, d.home, 1)
+}

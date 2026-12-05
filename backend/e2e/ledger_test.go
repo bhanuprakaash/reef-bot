@@ -98,24 +98,14 @@ func TestLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// The run resolves three items; its second call is held, to see the status of the first.
-		hold := make(chan struct{})
+		// The run resolves three items.
 		for i, id := range []string{lena, ops, "gmail:t_nobody"} {
 			use := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_x%d", i+1), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
-			reply := fakeapi.Reply{Tool: &use}
-			if i == 1 {
-				reply.Text, reply.Pause = "Closing.", hold
-			}
-			d.fake.Queue(reply)
+			d.fake.Queue(fakeapi.Reply{Tool: &use})
 		}
 		d.quiet()
 		calls := len(d.fake.Requests())
-		feed := d.r.watch(t)
 		d.r.runNow(t, standup.ID)
-		feed.until(t, "the status shows", func(s api.Snapshot) bool {
-			return s.Running != nil && s.Running.Status == "Closing an item…"
-		})
-		close(hold)
 		d.ended++
 		timerRunsEnded(t, d.home, d.ended)
 

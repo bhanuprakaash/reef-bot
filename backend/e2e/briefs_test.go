@@ -78,12 +78,11 @@ func TestBriefs(t *testing.T) {
 			fakeapi.Reply{Tool: &one},
 			fakeapi.Reply{Text: "One more.", Tool: &two, Pause: hold},
 			fakeapi.Reply{Text: "THIS REPLY MUST NOT SHOW"})
-		from := time.Now()
+		from, calls := time.Now(), len(s.fake.Requests())
 		s.r.runNow(t, standup.ID)
 
-		got := feed.until(t, "the status shows while the second call is held", func(snap api.Snapshot) bool {
-			return snap.Running != nil && snap.Running.Status == "Writing to you…"
-		})
+		answering(t, s.fake, calls+2)
+		got := s.r.watch(t).until(t, "the chat while the second call is held", first)
 		if len(briefs(got)) != 0 {
 			t.Errorf("a brief showed while the run works: %+v", got.Messages)
 		}

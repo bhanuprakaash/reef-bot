@@ -517,9 +517,6 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 	if line, ok := cards.Sentence(tool, input); ok {
 		return line
 	}
-	if line, ok := briefs.Sentence(tool); ok {
-		return line
-	}
 	_, name, _ := strings.Cut(tool, ".")
 	if s, ok := _sentences[name]; ok {
 		return s

@@ -81,18 +81,6 @@ func Servers(owner string) []protocol.Server {
 	}}}}
 }
 
-// Sentence is the status line for a call of an owner tool ("owner.notify_owner"), the mock-up's
-// words; ok is false for any other tool.
-func Sentence(tool string) (line string, ok bool) {
-	switch tool {
-	case Server + ".notify_owner":
-		return "Writing to you…", true
-	case Server + ".resolve_item":
-		return "Closing an item…", true
-	}
-	return "", false
-}
-
 // Call answers the model's call of an owner tool: notify_owner stages the text and the items,
 // resolve_item stages the close of an open item.
 func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallToolResult {

@@ -354,7 +354,7 @@ func TestUnfinishedRuns(t *testing.T) {
 				timerRunsEnded(t, d.home, 1)
 			case "stopped":
 				answering(t, d.fake, 3)
-				d.r.stop(t, feed.until(t, "the run shows", running).Running.RunID)
+				d.r.stop(t, number(t, d.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
 				timerRunsEnded(t, d.home, 1)
 			case "killed":
 				answering(t, d.fake, 3)

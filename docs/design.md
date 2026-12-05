@@ -445,6 +445,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   there is something worth telling them; if nothing changed, finish without calling it.]` and the
   routine's instruction. Why: a routine reads Slack the chat never asked for; the chat's session
   stays the owner's. The cache lasts 5 minutes because nothing resumes the session after it.
+- **A timer run works unseen.** The chat shows no dots, status line or Stop for it, and the bot list
+  doesn't show the bot running: `Running` is an open chat run only. An owner message sent meanwhile
+  waits for its run as it would behind any run. Why: a routine is background work, and the owner may
+  be chatting when it fires; the dots and "Working…" made the chat look busy. Replaces showing every
+  open run, which also drops the owner tools' status lines ("Writing to you…").
 - **Only `notify_owner` reaches the owner from a timer run.** The `owner` server exists in timer
   runs only. Its text, word for word, is the brief; the model's own reply is dropped. A run that
   calls nothing leaves no message and no outbox row, whatever its late or half-read lines: a quiet
@@ -690,8 +695,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   gear does nothing until Settings exists). Search is the field itself, drawn as a round button
   until it has focus or text, then widened: no open state to keep, and typing into it works at once.
   Replaces two tiles a row, which made wide tiles, and an always-open search field. It lists the bots as the stream
-  sends them: the server decides the order, the browser only filters by name. A running bot shows
-  as a working creature and three dots.
+  sends them: the server decides the order, the browser only filters by name. A bot with a chat run
+  open shows as a working creature and three dots; a timer run shows nothing.
 - **Each look is centred in its box:** a creature's view box is centred on the bounds of its still
   idle drawing, worked out once per look from the drawing's own path. Why: the shapes sit up to 3
   units off the middle of their 64-unit box, so at small sizes a look sat high or to one side in the
