@@ -472,7 +472,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   bot with Slack off runs without Slack and its brief has no status line. A connector the bot has on
   that isn't working (signed out, failing, or not set up in Claude Code) is a failed read: the brief
   plus the failed-read line, or the line alone, no bookmark moves. The run's own init message says
-  which, and a connector missing from it counts as down. "Couldn't run: …" is for model and run
+  which, and a connector missing from it counts as down. The init message lists a server only after
+  it has settled (claude 2.1.336, checked with a slow and a hung server, stdio and http): it says
+  `connected`, `needs-auth` or `failed`, never `pending`, so any status but `connected` is down; a
+  server that takes seconds to start is `connected`, one that never answers is `failed` after about
+  25 s. "Couldn't run: …" is for model and run
   failures only ("Couldn't run: Claude's servers kept failing; it runs again at its next time."),
   and only a run killed mid-way is retried. Why: a routine that needs no Slack must run on a bot
   with Slack off, and the cached probe goes stale (signed out at the probe, signed in later), while
