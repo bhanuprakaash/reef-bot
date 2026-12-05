@@ -92,16 +92,18 @@ users other than the owner.
   - **An event's status is derived from its run, never stored:** no run = pending, an open run
     (`ended_at` NULL) = running, a committed run = done, a failed run = failed with the run's error.
     Ending a run is one UPDATE, so a run and its events can't disagree; at most one open run per
-    bot is a unique index. Replaces the mock-up's `events.status`, which every run end wrote twice.
+    bot and kind (`chat` or `timer`) is a unique index, `runs_open` on `runs(bot_id, kind)`. Replaces
+    the mock-up's `events.status`, which every run end wrote twice, and an index on `runs(bot_id)`
+    alone: one open run per bot made an owner message wait for a routine.
   - Recovery at start-up ends each open run as `interrupted` and puts its events back to pending,
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
     `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
     `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
-  - **Deleting a bot is for good:** its run is stopped, Go waits until its engine and `claude` are
-    gone, then the bot and its events, runs, outbox and notices go in one transaction. A run cut short
-    by the delete puts its messages back to pending, so a delete that fails (the memory can't move, or
+  - **Deleting a bot is for good:** its runs are stopped, Go waits until its engine and `claude` are
+    gone, then the bot and its events, runs, outbox and notices go in one transaction. Runs cut short
+    by the delete put their messages back to pending, so a delete that fails (the memory can't move, or
     the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
     go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
@@ -166,7 +168,7 @@ users other than the owner.
   then the rest by last activity, newest first. The browser only filters by name. Why: one place for
   the rule, so every stream client agrees. Replaces slice 1's fixed id order.
 - **Bots are live in the worker:** a map under a mutex. Creating a bot starts its goroutine at once;
-  deleting one cancels it and waits for its run to stop. A run reads the bot's persona, model and
+  deleting one cancels it and waits for its runs to stop. A run reads the bot's persona, model and
   effort, and the owner's name, in the transaction that claims it, so a change applies from the
   next run and a run never mixes old and new settings. Replaces a bot list fixed at start-up.
 - **Each bot has a time zone,** an IANA name, this Mac's by default: read in Go from the
@@ -412,12 +414,13 @@ Brief correctness, changed where Reef keeps every bot in one database.
   at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
   System timers arrive with the nightly tidy that needs them, so `kind` allows only `routine` and
   `followup` now. Replaces "routine, follow-up or system".
-- **A bot fires its own due timers, on its own goroutine, before it claims.** A due timer becomes a
-  `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same transaction, so a
-  slot never fires twice, even across a restart. There is no scheduler goroutine. While the bot has
-  anything scheduled it sleeps at most 10 s, and each pass reads the wall clock, so a clock jump
-  fires what is due. Why: the bot's loop already sleeps until its next event; one more source of
-  events needs no new loop. Replaces the mock-up's 10 s `tick` over the whole bot.
+- **A bot fires its own due timers, in the loop that claims its timer runs, before it claims.** A due
+  timer becomes a `timer` event keyed `<timer id>:<slot>`, and its next slot moves on in the same
+  transaction, so a slot never fires twice, even across a restart. There is no scheduler goroutine.
+  While the bot has anything scheduled that loop sleeps at most 10 s, and each pass reads the wall
+  clock, so a clock jump fires what is due. Why: the bot's timer loop already sleeps until its next
+  event; one more source of events needs no new loop. Replaces the mock-up's 10 s `tick` over the
+  whole bot.
 - **A Mac that slept gets no backfill.** A routine that missed slots fires once, for the latest one.
   One more than half its interval late is skipped to its next slot, with no run (a morning brief
   waking at 11 pm). A follow-up always fires, however late. A slot that comes due while the
@@ -428,18 +431,28 @@ Brief correctness, changed where Reef keeps every bot in one database.
   whatever its label: a follow-up the bot named "" is still a timer's. Why: the mock-up's rule; a brief
   repeated for each missed day says the same thing three times.
   A brief sorts in the chat where it was written, just after the newest event then, not where its fire was
-  queued. Why: owner messages are claimed before a fire, so a brief sorted by its fire would land above
-  messages and replies written before it. Two briefs written with no event between them share that
-  place, so the outbox id breaks the tie: the chat and the sidebar preview both put the one written
-  last last.
+  queued. Why: a timer run works beside chat runs, so owner messages sent while it works, and their
+  replies, are written before its brief; a brief sorted by its fire would land above them. A reply
+  sorts by its message, so a reply that lands after a brief written during its chat run sits above
+  that brief: the brief was already on screen, and the reply appears above it. Two briefs written
+  with no event between them share that place, so the outbox id breaks the tie: the chat and the
+  sidebar preview both put the one written last last.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
   slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble, when it tells something. The
   run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
   `[Scheduled for …; running late …]` prompt line, a listed prompt-diff gap.
-- **Claim order:** every ready owner message, all together, with card outcomes riding along; else
-  one timer fire, oldest first, alone. `runs.kind` records which (`chat` or `timer`; jobs come with
-  slice 8). Why: the owner talking comes first, and a timer is not the owner talking, so it must not
-  join their messages. A card outcome rides only an owner message, never a timer run.
+- **Claim order, with at most one open run per bot and kind:** a chat run takes every ready owner
+  message, all together, with card outcomes riding along; a timer run takes the oldest ready timer
+  fire, alone. The two go side by side, each one at a time: an owner message never waits for a
+  routine, and fires go one at a time, oldest first. `runs.kind` records which (`chat` or `timer`; a
+  job will add its own). The bot's goroutine runs one loop for each kind, each with its own wake
+  channel, and returns when both have. A card outcome rides only an owner message, never a timer
+  run, and starts no run alone. Why: the owner talking comes first, and a timer is not the owner
+  talking, so it must not join their messages; and a routine that reads Slack for minutes left the
+  owner's message unanswered. Two runs of one bot collide on nothing: memory is under one Go mutex
+  (Storage), the engine, working directory and config dir are the same for every run of every bot,
+  and a timer run never resumes a session. Replaces one open run per bot (`runs_open` on
+  `runs(bot_id)`) and the serial claim: owner messages before a fire, a fire only when none was ready.
 - **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
   chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
   only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
@@ -448,10 +461,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   routine's instruction. Why: a routine reads Slack the chat never asked for; the chat's session
   stays the owner's. The cache lasts 5 minutes because nothing resumes the session after it.
 - **A timer run works unseen.** The chat shows no dots, status line or Stop for it, and the bot list
-  doesn't show the bot running: `Running` is an open chat run only. An owner message sent meanwhile
-  waits for its run as it would behind any run. Why: a routine is background work, and the owner may
-  be chatting when it fires; the dots and "Working…" made the chat look busy. Replaces showing every
-  open run, which also drops the owner tools' status lines ("Writing to you…").
+  doesn't show the bot running: `Running` is an open chat run only, and the status sentence and the
+  run Stop names are the chat run's. An owner message sent meanwhile gets its own chat run at once.
+  Why: a routine is background work, and the owner may be chatting when it fires; the dots and
+  "Working…" made the chat look busy. Replaces showing every open run, which also drops the owner
+  tools' status lines ("Writing to you…"), and an owner message waiting behind the timer run.
 - **Only `notify_owner` reaches the owner from a timer run.** The `owner` server exists in timer
   runs only. Its text, word for word, is the brief; the model's own reply is dropped. A run that
   calls nothing leaves no message and no outbox row, whatever its late or half-read lines: a quiet

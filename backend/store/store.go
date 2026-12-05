@@ -664,11 +664,18 @@ func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) er
 	return nil
 }
 
-// Claim starts a run: over every ready owner message of the bot, with the card events that wait for
-// one, else over its oldest ready timer event, alone. An event is ready when it is pending and not
-// waiting for its not_before. It returns a zero Claim, with Next set when an event is waiting, when
-// none is ready.
-func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
+// Run kinds, as runs.kind records them.
+const (
+	KindChat  = "chat"
+	KindTimer = "timer"
+)
+
+// Claim starts a run of the bot's kind and returns it. A chat run is over every ready owner message
+// with the card events that wait for one; a timer run is over the oldest ready timer event, alone.
+// An event is ready when it is pending and not waiting for its not_before. Next is the time an event
+// of this kind that waits becomes ready. It returns a zero Claim, with Next set when such an event
+// is waiting, when none is ready.
+func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
@@ -686,6 +693,9 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
+			if (e.Source == "timer") != (kind == KindTimer) {
+				continue
+			}
 			if notBefore.Int64 > now {
 				if next == 0 || notBefore.Int64 < next {
 					next = notBefore.Int64
@@ -698,18 +708,16 @@ func (s *Store) Claim(ctx context.Context, botID int64) (Claim, error) {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		_ = rows.Close()
-		isTimer := func(e Event) bool { return e.Source == "timer" }
-		kind := "chat"
+		isChat := func(e Event) bool { return e.Source == "chat" }
 		switch {
-		case slices.ContainsFunc(events, func(e Event) bool { return e.Source == "chat" }):
-			events = slices.DeleteFunc(events, isTimer)
+		case kind == KindChat && slices.ContainsFunc(events, isChat):
 			// The updates go before the messages, as the mock-up's do.
 			slices.SortStableFunc(events, func(a, b Event) int {
 				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat"
 			})
-		case slices.ContainsFunc(events, isTimer):
-			first := events[slices.IndexFunc(events, isTimer)]
-			events, kind = []Event{first}, "timer"
+		case kind == KindTimer && len(events) > 0:
+			first := events[0]
+			events = []Event{first}
 			var payload string
 			err := tx.QueryRowContext(ctx, "SELECT payload FROM events WHERE id = ?", first.ID).
 				Scan(&payload)

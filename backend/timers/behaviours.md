@@ -7,12 +7,13 @@ lives with the evals, not here.
 
 - `timers.1` A routine fires at its slot in its bot's time zone: `daily HH:MM` every day, `weekdays HH:MM` Monday to Friday, `every Nm` every N minutes.
 - `timers.2` A slot fires once: a slot that comes due again, or a reefd restart, makes no second run; a run killed mid-way is retried and posts one brief.
-- `timers.3` Ready owner messages are claimed first, all together; a timer fire waits until none are ready; fires go one at a time, oldest first. `runs.kind` records which.
+- `timers.3` Ready owner messages are claimed together, with card outcomes, never with a fire; fires go one at a time, oldest first, beside any chat run. `runs.kind` records which.
 - `timers.4` A timer run starts a new session with the 5-minute cache and is never resumed; the next chat message resumes the chat's own session.
 - `timers.5` A routine run never ends the chat's session: idle rollover counts chat runs only.
 - `timers.6` A paused routine doesn't fire; unpaused, it fires at its next slot after now, with no catch-up.
 - `timers.7` A routine run gets its bot's connections and no others.
 - `timers.34` A timer run works unseen: the chat shows no dots, status or Stop for it, and the bot list doesn't show the bot running.
+- `timers.36` An owner message gets its reply while a timer run of the same bot is in progress; the brief the timer run writes sits after that message and its reply.
 - `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first. Briefs written with no event between them keep the order they were written.
 - `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 

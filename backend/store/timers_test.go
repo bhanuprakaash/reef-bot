@@ -68,7 +68,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		if _, err := s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused}); err != nil {
 			t.Fatal(err)
 		}
-		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID != 0 {
+		if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID != 0 {
 			t.Errorf("Claim = run %d, %v; want nothing to run", c.RunID, err)
 		}
 	})
@@ -79,7 +79,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		if err := s.DeleteTimer(t.Context(), bot, r.ID); err != nil {
 			t.Fatal(err)
 		}
-		if c, err := s.Claim(t.Context(), bot); err != nil || c.RunID != 0 {
+		if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID != 0 {
 			t.Errorf("Claim = run %d, %v; want nothing to run", c.RunID, err)
 		}
 	})
@@ -91,14 +91,14 @@ func TestFireDue_queuedFire(t *testing.T) {
 			if err := s.AddMessage(t.Context(), bot, "m1", "hi"); err != nil {
 				t.Fatal(err)
 			}
-			hi, err := s.Claim(t.Context(), bot) // the owner's message goes before the fire
+			hi, err := s.Claim(t.Context(), bot, KindChat) // a chat run, then the fire
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := s.Commit(t.Context(), hi.RunID, "hi", "Hello.", Meta{}, Session{}); err != nil {
 				t.Fatal(err)
 			}
-			c, err := s.Claim(t.Context(), bot)
+			c, err := s.Claim(t.Context(), bot, KindTimer)
 			if err != nil || c.RunID == 0 {
 				t.Fatalf("Claim = %+v, %v", c, err)
 			}
@@ -134,6 +134,54 @@ func TestFireDue_queuedFire(t *testing.T) {
 	})
 }
 
+func TestClaim_kinds(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	now := time.Now()
+	for _, name := range []string{"First", "Second"} {
+		_, err := s.CreateRoutine(ctx, bot, NewRoutine{
+			Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
+		t.Fatal(err)
+	}
+
+	timer, err := s.Claim(ctx, bot, KindTimer)
+	if err != nil || timer.Timer == nil || timer.Timer.Name != "First" || len(timer.Events) != 1 {
+		t.Fatalf("timer Claim = %+v, %v, want the first fire alone", timer, err)
+	}
+	chat, err := s.Claim(ctx, bot, KindChat)
+	if err != nil || chat.Timer != nil || len(chat.Events) != 1 || chat.Events[0].Text != "hello" {
+		t.Fatalf("chat Claim = %+v, %v, want the owner's message alone", chat, err)
+	}
+	var open []string
+	rows, err := s.db.QueryContext(ctx, "SELECT kind FROM runs WHERE ended_at IS NULL ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			t.Fatal(err)
+		}
+		open = append(open, kind)
+	}
+	if !slices.Equal(open, []string{KindTimer, KindChat}) {
+		t.Errorf("open runs %v, want a timer run and a chat run at once", open)
+	}
+	if _, err := s.Claim(ctx, bot, KindTimer); err == nil {
+		t.Error("a second open timer run was allowed, want the index to refuse it")
+	}
+}
+
 func TestCommitTimer_blankName(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)
@@ -145,7 +193,7 @@ func TestCommitTimer_blankName(t *testing.T) {
 	if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(t.Context(), bot)
+	c, err := s.Claim(t.Context(), bot, KindTimer)
 	if err != nil || c.Timer == nil {
 		t.Fatalf("Claim = %+v, %v", c, err)
 	}
@@ -184,7 +232,7 @@ func TestChat_briefsWithOneSeq(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range 2 { // one run at a time, with no event between their commits
-			c, err := s.Claim(t.Context(), bot)
+			c, err := s.Claim(t.Context(), bot, KindTimer)
 			if err != nil || c.Timer == nil {
 				t.Fatalf("Claim = %+v, %v", c, err)
 			}

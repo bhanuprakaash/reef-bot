@@ -638,27 +638,38 @@ func TestClaimOrder(t *testing.T) {
 	s := newShelf(t, fakeslack.Config{})
 	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 	digest := s.r.newRoutine(t, api.NewRoutine{Name: "Digest", Schedule: "weekdays 17:00", Prompt: "Write the digest."})
-	release := make(chan struct{})
-	s.fake.Queue(fakeapi.Reply{Text: "One.", Pause: release}, fakeapi.Reply{Text: "Both."})
-	s.quiet()
-	s.quiet()
+	feed := s.r.watch(t)
+	feed.until(t, "the first snapshot", first)
 
-	t.Run("timers.3 ready owner messages are claimed first, together; timer fires wait and go one at a time, oldest first", func(t *testing.T) {
+	t.Run("timers.3 owner messages are claimed together, never with a fire; fires go one at a time, oldest first", func(t *testing.T) {
+		holdChat, holdFire := make(chan struct{}), make(chan struct{})
+		s.fake.Queue(fakeapi.Reply{Text: "One.", Pause: holdChat},
+			fakeapi.Reply{Text: "Nothing new.", Pause: holdFire},
+			fakeapi.Reply{Text: "Both."}, fakeapi.Reply{Text: "Nothing new."})
 		s.r.send(t, "m1", "one")
 		answering(t, s.fake, 1)
 		s.r.send(t, "m2", "two")
 		s.r.send(t, "m3", "three")
 		s.r.runNow(t, standup.ID)
+		answering(t, s.fake, 2) // the fire starts beside the chat run
 		s.r.runNow(t, digest.ID)
-		close(release)
+		close(holdChat)
+		feed.until(t, "the owner's messages are answered", committed(5))
+		waiting := number(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL")
+		open := number(t, s.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NULL")
+		if waiting != 1 || open != 1 {
+			t.Errorf("%d fires wait and %d timer runs are open, want the second fire waiting behind the first", waiting, open)
+		}
+		close(holdFire)
 		runsEnded(t, s.home, 4)
 
-		if got := column(t, s.home, "SELECT kind FROM runs ORDER BY id"); !slices.Equal(got, []string{"chat", "chat", "timer", "timer"}) {
-			t.Errorf("runs %v, want two chat runs, then two timer runs", got)
+		if got := column(t, s.home, "SELECT kind FROM runs ORDER BY id"); !slices.Equal(got, []string{"chat", "timer", "chat", "timer"}) {
+			t.Errorf("runs %v, want a chat run, the first fire, a chat run, the second fire", got)
 		}
 		prompts := said(s.fake.Prompts())
-		want := []string{"one", "two\n\nthree",
+		want := []string{"one",
 			`[Routine "Standup".` + " Sam" + _howToReach + "Summarise Slack.",
+			"two\n\nthree",
 			`[Routine "Digest".` + " Sam" + _howToReach + "Write the digest."}
 		if !slices.Equal(prompts, want) {
 			t.Errorf("the runs were asked %q, want %q", prompts, want)
@@ -666,15 +677,20 @@ func TestClaimOrder(t *testing.T) {
 	})
 
 	t.Run("timers.32 a brief sits after the owner messages that came after its fire, and their replies", func(t *testing.T) {
-		hold := make(chan struct{})
+		calls := len(s.fake.Requests())
+		holdChat, holdFire := make(chan struct{}), make(chan struct{})
 		told := notify("toolu_c1", "All quiet.", "[]")
-		s.fake.Queue(fakeapi.Reply{Text: "Four.", Pause: hold}, fakeapi.Reply{Text: "Five."},
-			fakeapi.Reply{Tool: &told}, fakeapi.Reply{Text: "Told."})
+		s.fake.Queue(fakeapi.Reply{Text: "Four.", Pause: holdChat},
+			fakeapi.Reply{Tool: &told, Text: "Reading Slack.", Pause: holdFire},
+			fakeapi.Reply{Text: "Five."}, fakeapi.Reply{Text: "Told."})
 		s.r.send(t, "m4", "four")
-		answering(t, s.fake, 5)
+		answering(t, s.fake, calls+1)
 		s.r.runNow(t, standup.ID)
+		answering(t, s.fake, calls+2)
 		s.r.send(t, "m5", "five")
-		close(hold)
+		close(holdChat)
+		feed.until(t, "both messages are answered", committed(9))
+		close(holdFire)
 		runsEnded(t, s.home, 7)
 
 		var texts []string
@@ -686,6 +702,138 @@ func TestClaimOrder(t *testing.T) {
 		}
 		if bots := s.r.bots(t); bots[0].Preview != "All quiet." {
 			t.Errorf("the sidebar preview %q, want the brief", bots[0].Preview)
+		}
+	})
+}
+
+func TestTimerBesideChat(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	feed := s.r.watch(t)
+	feed.until(t, "the first snapshot", first)
+	chatTexts := func(snap api.Snapshot) []string {
+		var texts []string
+		for _, m := range snap.Messages {
+			texts = append(texts, m.Text)
+		}
+		return texts
+	}
+	openRuns := func(kind string) int64 {
+		return number(t, s.home, "SELECT count(*) FROM runs WHERE kind = ? AND ended_at IS NULL", kind)
+	}
+
+	t.Run("timers.36 an owner message gets its reply while a timer run of the bot is open; the brief comes after it", func(t *testing.T) {
+		hold := make(chan struct{})
+		told := notify("toolu_b1", "All quiet.", "[]")
+		s.fake.Queue(fakeapi.Reply{Text: "Reading Slack.", Tool: &told, Pause: hold},
+			fakeapi.Reply{Text: "Hi Sam."}, fakeapi.Reply{Text: "Told."})
+		s.r.runNow(t, standup.ID)
+		answering(t, s.fake, 1)
+		s.r.send(t, "m1", "hello")
+
+		feed.until(t, "the reply lands while the timer run works", committed(2))
+		if n := openRuns("timer"); n != 1 {
+			t.Errorf("%d timer runs open when the reply landed, want the one still working", n)
+		}
+		close(hold)
+		got := feed.until(t, "the brief shows", hasBriefs(1))
+		if want := []string{"hello", "Hi Sam.", "All quiet."}; !slices.Equal(chatTexts(got), want) {
+			t.Errorf("the chat says %q, want %q", chatTexts(got), want)
+		}
+	})
+
+	t.Run("timers.36 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
+		calls := len(s.fake.Requests())
+		hold := make(chan struct{})
+		told := notify("toolu_b2", "Still quiet.", "[]")
+		s.fake.Queue(fakeapi.Reply{Text: "Sure.", Pause: hold},
+			fakeapi.Reply{Tool: &told}, fakeapi.Reply{Text: "Told."})
+		s.r.send(t, "m2", "again")
+		answering(t, s.fake, calls+1)
+		s.r.runNow(t, standup.ID)
+		got := feed.until(t, "the brief shows while the chat run works", func(snap api.Snapshot) bool {
+			return snap.Running != nil && len(briefs(snap)) == 2
+		})
+		if n := openRuns("chat"); n != 1 {
+			t.Errorf("%d chat runs open when the brief landed, want the one still working", n)
+		}
+		if want := []string{"hello", "Hi Sam.", "All quiet.", "again", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
+			t.Errorf("the chat says %q, want %q", chatTexts(got), want)
+		}
+		close(hold)
+		got = feed.until(t, "the reply lands", committed(6))
+		if want := []string{"hello", "Hi Sam.", "All quiet.", "again", "Sure.", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
+			t.Errorf("the chat says %q, want %q", chatTexts(got), want)
+		}
+	})
+}
+
+// openBoth is a shelf whose bot has a chat run and a timer run, both held in the model by hold.
+func openBoth(t *testing.T) (*shelf, chan struct{}) {
+	t.Helper()
+	s := newShelf(t, fakeslack.Config{})
+	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	hold := make(chan struct{})
+	s.fake.Queue(fakeapi.Reply{Text: "Talking.", Pause: hold}, fakeapi.Reply{Text: "Reading.", Pause: hold})
+	s.r.send(t, "m1", "talk")
+	answering(t, s.fake, 1)
+	s.r.runNow(t, standup.ID)
+	answering(t, s.fake, 2)
+	return s, hold
+}
+
+func TestBothRunsOpen(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.20 a chat run and a timer run cut off by a crash each run again once", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBoth(t)
+		s.r.kill(t)
+		s.fake.Queue(fakeapi.Reply{Text: "Back."}, fakeapi.Reply{Text: "Back."})
+		s.r = start(s.t, s.home, s.fake)
+		got := s.r.watch(t).until(t, "the chat run commits", committed(2))
+		runsEnded(t, s.home, 4)
+
+		if want := []string{"talk", "Back."}; got.Messages[0].Text != want[0] || got.Messages[1].Text != want[1] {
+			t.Errorf("the chat says %+v, want %q", got.Messages, want)
+		}
+		runs := column(t, s.home, "SELECT kind || ':' || COALESCE(error, '') FROM runs ORDER BY kind, error")
+		if want := []string{"chat:", "chat:interrupted", "timer:", "timer:interrupted"}; !slices.Equal(runs, want) {
+			t.Errorf("runs %q, want %q", runs, want)
+		}
+	})
+
+	t.Run("bots.12 deleting a bot with a chat run and a timer run working leaves no engine or claude", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBoth(t)
+		if n := len(processes(t, s.r.bin)); n < 4 {
+			t.Fatalf("found %d processes under %s while both runs work, want an engine and claude for each", n, s.r.bin)
+		}
+		url := fmt.Sprintf("%s/api/bots/%d", s.r.url, s.r.bot)
+		if res := request(t, s.r.client, http.MethodDelete, url, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		if left := processes(t, s.r.bin); len(left) != 0 {
+			t.Fatalf("left after delete: %q", left)
+		}
+	})
+
+	t.Run("chat.15 Stop on the chat run leaves the timer run working", func(t *testing.T) {
+		t.Parallel()
+		s, hold := openBoth(t)
+		feed := s.r.watch(t)
+		s.r.stop(t, feed.until(t, "the chat run shows", running).Running.RunID)
+		feed.until(t, "the chat run ends", func(snap api.Snapshot) bool { return snap.Running == nil })
+		if n := number(t, s.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NULL"); n != 1 {
+			t.Errorf("%d timer runs open after Stop, want the one still working", n)
+		}
+		close(hold)
+		runsEnded(t, s.home, 2)
+
+		runs := column(t, s.home, "SELECT kind || ':' || COALESCE(error, '') FROM runs ORDER BY kind")
+		if want := []string{"chat:stopped", "timer:"}; !slices.Equal(runs, want) {
+			t.Errorf("runs %q, want %q", runs, want)
 		}
 	})
 }
