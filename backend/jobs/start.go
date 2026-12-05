@@ -121,12 +121,12 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 }
 
 // begin makes the job of this brief in repo, a code job in a worktree of its own and an explore job
-// in the folder itself, and starts it when a slot is free. fresh is false when the owner's messages
+// in the folder itself, and starts it when a slot is free. fresh is false when the owner's messages, kind
 // and repo made a job already: that is returned and nothing starts. why says what the model is told
 // when it can't be made.
 func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, repo store.Repo) (j store.Job,
 	fresh bool, why string, err error) {
-	key := startKey(owner, repo.Path)
+	key := startKey(owner, b.Kind, repo.Path)
 	if j, found, err := r.st.JobByKey(ctx, key); found || err != nil {
 		return j, false, "", err
 	}
@@ -245,15 +245,15 @@ func named(known []store.Repo, name string) (repo store.Repo, why string) {
 		strings.Join(slices.Compact(names), ", "))
 }
 
-// startKey is what a retried run makes again: the owner's messages it held and the repo.
-func startKey(owner []int64, repo string) string {
+// startKey is what a retried run makes again: the owner's messages it held, the kind and the repo.
+func startKey(owner []int64, kind, repo string) string {
 	ids := slices.Clone(owner)
 	slices.Sort(ids)
 	parts := make([]string, len(ids))
 	for i, id := range ids {
 		parts[i] = strconv.FormatInt(id, 10)
 	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, ",") + "\n" + repo))
+	sum := sha256.Sum256([]byte(strings.Join(parts, ",") + "\n" + kind + "\n" + repo))
 	return hex.EncodeToString(sum[:])
 }
 

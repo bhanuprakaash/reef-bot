@@ -9,7 +9,7 @@ CREATE TABLE repos (
   created_at INTEGER NOT NULL
 );
 
--- A coding job. start_key is what a retried run starts again (the owner's messages and the repo).
+-- A coding job. start_key is what a retried run starts again (the owner's messages, the kind and the repo).
 -- brief is the bot's brief as JSON; repo is the repo's path. The worktree is under the home's
 -- worktrees/<id>. ended_at is when the job last stopped working, NULL while it works or waits.
 -- verdict, checks, verifier and push are what the verifier and the push leave.

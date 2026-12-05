@@ -769,8 +769,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to
   hours, and a bot's one open run per kind would make the bot wait on it.
 - **A retried run gets its job back.** The job's key is a hash of the owner messages the run held
-  and the repo's path; a second `start` with both returns "already started" and starts nothing.
-  Two jobs from one message therefore need two repos; a second job in a repo is another message.
+  and the job's kind and repo path; a second `start` with all three returns "already started" and
+  starts nothing. Two code jobs from one message therefore need two repos; a second one in a repo is
+  another message. The kind is in the key so a code job's card and an explore job from one message
+  in one repo don't meet: without it the card's click returned the explore job.
 - **A job ends with a report in four headings, and its Status says how.** The job is told to end
   with `## Status` (success, partial or blocked), `## What I did`, `## Verification`, `## Notes`,
   and that it never pushes. `success` is `done`, `blocked` is `needs_input` (the question is in
@@ -829,9 +831,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   session in the same folder; it has no worktree to be gone, so only the state, session and slots
   refuse it. The tidy and a bot's deletion remove worktrees only: an explore job has none, so its
   repo folder is never touched. `<known>` lists jobs that hold a worktree, so a new session doesn't
-  see an explore job there (it can read `jobs`). A card for a code job and an explore job started in
-  one message in one repo share a start key, so the second is "already started": use two repos or
-  two messages.
+  see an explore job there (it can read `jobs`).
 
 **Sandbox checks, 2026-12-05 (Linux; macOS to re-check).** `claude` 2.1.337, SDK 0.3.332, through
 the real engine against the fake API, with a throwaway harness (removed): a temp home with

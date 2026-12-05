@@ -1136,19 +1136,18 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.37 after an outside read a code start is a card and starts nothing; the click starts one job, however many clicks; an explore start is never a card and runs", func(t *testing.T) {
+	t.Run("jobs.37 after an outside read a code start is a card and starts nothing; the click starts one job, however many clicks; an explore start is never a card and runs, even in the card's repo", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
-		other := newRepo(t)
 		release, exploring := make(chan struct{}), make(chan struct{})
 		c.job("K37", holds(release))
 		c.job("L37", holds(exploring))
 		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startCall("K37 fix", c.repo),
-			exploreCall("L37 look", other))
+			exploreCall("L37 look", c.repo))
 		snap := c.ended(t, 2)
 		looking := c.soleJob(t)
 		got := c.results(t)
-		if len(got) != 3 || got[1] != _jobHeld || !strings.HasPrefix(got[2], "Job "+looking+" is running in "+filepath.Base(other)+" (") {
+		if len(got) != 3 || got[1] != _jobHeld || !strings.HasPrefix(got[2], "Job "+looking+" is running in "+filepath.Base(c.repo)+" (") {
 			t.Errorf("results %q, want the code start held as a card and the explore job running", got)
 		}
 		if len(snap.Cards) != 1 {

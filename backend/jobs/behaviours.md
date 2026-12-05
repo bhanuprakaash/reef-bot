@@ -7,7 +7,7 @@ lives with the evals, not here.
 
 - `jobs.1` A chat run's `start` returns the job id at once; the job runs in its own worktree on `reef/<id>` from the repo's HEAD and ends `done` with a commit there; the repo's own branch is untouched.
 - `jobs.2` `start`'s result names the repo and its path.
-- `jobs.3` A retried run (the same owner messages, the same repo) gets the same job back and starts no second one.
+- `jobs.3` A retried run (the same owner messages, kind and repo) gets the same job back and starts no second one.
 - `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
 - `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
 - `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused with the mock-up's text, and start nothing.
@@ -48,7 +48,7 @@ lives with the evals, not here.
 
 ## Cards
 
-- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs.
+- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs, even in the card's repo.
 
 ## Explore
 
