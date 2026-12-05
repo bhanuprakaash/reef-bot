@@ -365,6 +365,15 @@ func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error 
 	return wk.store.FailTimer(ctx, c.RunID, reason, store.Said{Error: text})
 }
 
+// stopped ends a run the owner stopped. A timer run leaves its error box, as fail does.
+func (wk *Worker) stopped(ctx context.Context, runID int64, timer bool) error {
+	reason := errStopped.Error()
+	if !timer {
+		return wk.store.Fail(ctx, runID, reason)
+	}
+	return wk.store.FailTimer(ctx, runID, reason, store.Said{Error: briefs.Error(reason)})
+}
+
 // fire turns the bot's due timers into events and tells watchers when a timer moved on. It reports
 // whether the bot has a timer that will come due.
 func (wk *Worker) fire(ctx context.Context, b *bot) (scheduled bool, err error) {

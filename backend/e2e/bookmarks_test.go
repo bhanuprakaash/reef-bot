@@ -374,6 +374,22 @@ func TestUnfinishedRuns(t *testing.T) {
 	}
 }
 
+func TestStoppedRoutine(t *testing.T) {
+	t.Parallel()
+	t.Run("briefs.24 a stopped routine run shows its error box, as any failed run does", func(t *testing.T) {
+		d := newDiary(t)
+		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		d.r.runNow(t, standup.ID)
+		answering(t, d.fake, 1)
+		d.r.stop(t, number(t, d.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
+		timerRunsEnded(t, d.home, 1)
+		if m := d.brief(t); m.Brief == nil || m.Brief.Error != "Couldn't run: stopped" {
+			t.Errorf("brief %+v, want the error box \"Couldn't run: stopped\"", m)
+		}
+	})
+}
+
 func TestFailedReads(t *testing.T) {
 	t.Parallel()
 	seed := fakeslack.Default(t)

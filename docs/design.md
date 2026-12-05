@@ -492,6 +492,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   server that takes seconds to start is `connected`, one that never answers is `failed` after about
   25 s. "Couldn't run: …" is for model and run
   failures only ("Couldn't run: Claude's servers kept failing; it runs again at its next time."),
+  a Stop included ("Couldn't run: stopped"; before, a stopped routine run left no row at all),
   and only a run killed mid-way is retried. Why: a routine that needs no Slack must run on a bot
   with Slack off, and the cached probe goes stale (signed out at the probe, signed in later), while
   the run's own init message is the truth. Replaces "a routine that can't start doesn't call the

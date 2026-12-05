@@ -354,7 +354,8 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 		return nil
 	}
 	// Recorded even if reefd starts quitting meanwhile: a Stop that was answered must stick.
-	switch err := wk.store.Fail(context.WithoutCancel(ctx), runID, errStopped.Error()); {
+	timer := runID != b.runID // only the chat run is the one in progress
+	switch err := wk.stopped(context.WithoutCancel(ctx), runID, timer); {
 	case errors.Is(err, store.ErrRunEnded):
 		return nil // it ended on its own first
 	case err != nil:
