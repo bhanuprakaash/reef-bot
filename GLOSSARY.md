@@ -30,7 +30,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Session:** the model's context across a burst of runs. A cache, never the record.
 - **Outbox:** what a bot said; the record the chat shows.
 - **Card:** an action waiting for the owner's click: a send, a `me.md` change, a persona change, a
-  routine, a follow-up, a skill, a job start, a push. The click does it at most once, with no model judgement.
+  routine, a follow-up, a skill, a job start. The click does it at most once, with no model judgement.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading Slack (later email): after it, actions the bot could take
   alone wait for a card.
@@ -56,6 +56,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   reads its exit code.
 - **Verdict:** what the verifier finds: `pass`, `fail` or `blocked` (it couldn't run or see what it
   needed). Only `pass` makes a job `done`.
+- **Draft PR:** the pull request Reef opens, as a draft, for a job's pushed branch `reef/<id>` once
+  the verifier has passed it, on GitHub (`gh`) or Azure DevOps (`az`).
 - **Explore job:** a read-only job that answers questions about a repo.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
