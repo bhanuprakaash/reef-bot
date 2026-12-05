@@ -233,6 +233,20 @@ test("timers.27 a save sends only what the owner changed, so an edit made elsewh
   );
 });
 
+test("timers.27 in a short window the dialog's fields scroll and Save stays in view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await open(page);
+  await makeRoutine(page, await botId(page, "Reef"));
+  await openWork(page);
+  await row(page, /Morning brief/).click();
+  await expect(editor(page)).toHaveAccessibleName("Edit routine");
+  await expect(editor(page).getByRole("button", { name: "Save" })).toBeInViewport();
+  await expect(editor(page).getByRole("button", { name: "Cancel" })).toBeInViewport();
+  await expect(editor(page).getByRole("button", { name: "Delete" })).toBeInViewport();
+});
+
 test("timers.28 Run now starts one run and the brief lands in the chat, the next slot unchanged", async ({
   page,
 }) => {

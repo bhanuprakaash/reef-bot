@@ -165,83 +165,85 @@ export function RoutineDialog({
       }}
       aria-label={timer ? "Edit routine" : "New routine"}
       onClose={onClose}
-      className="m-auto max-h-[calc(100vh-48px)] w-full max-w-md overflow-y-auto rounded-[22px] border border-composer-line bg-popover p-6 text-ink shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
+      className="m-auto max-h-[calc(100vh-48px)] w-full max-w-md rounded-[22px] border border-composer-line bg-popover p-6 text-ink open:flex shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
     >
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-base">{timer ? "Edit routine" : "New routine"}</h2>
-          <span className="truncate text-xs text-label">
-            {bot.name} · {bot.timezone}
-          </span>
-        </div>
-        <Field label="Name">
-          {(id) => (
-            <TextField
-              id={id}
-              placeholder="Name the routine"
-              value={draft.name}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          )}
-        </Field>
-        <div className="flex flex-col gap-2">
-          <span className="pl-1 text-xs text-label">When</span>
-          <Segmented
-            label="Repeat"
-            value={draft.repeat}
-            choices={repeats}
-            onChange={(repeat) => set({ repeat })}
-            className="grid grid-cols-3 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
-            choiceClass={(on) =>
-              `h-8 rounded-[9px] text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
-            }
-          />
-          {draft.repeat === "every" ? (
-            <div
-              role="radiogroup"
-              aria-label="Every"
-              className="grid grid-cols-5 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
-            >
-              {intervals.map((m) => (
-                // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.every === m}
-                  className={chip(draft.every === m)}
-                  onClick={() => set({ every: m })}
-                >
-                  {m >= 60 ? `${m / 60} h` : `${m} m`}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <TimePicker draft={draft} set={set} />
-          )}
-          <span className="pl-1 text-xs text-muted">
-            {runs}
-            {next}
-          </span>
-        </div>
-        <Field label="What to do">
-          {(id) => (
-            <TextArea
-              id={id}
-              rows={4}
-              placeholder="Tell the bot what to check and what to tell you"
-              className="resize-none text-sm leading-[1.55]"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-          )}
-        </Field>
-        {timer && (
-          <div className="flex h-12 items-center gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 text-sm">
-            <span className="flex-1 text-muted">Paused</span>
-            <Switch aria-label="Paused" checked={paused} onChange={setPaused} />
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-5">
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-base">{timer ? "Edit routine" : "New routine"}</h2>
+            <span className="truncate text-xs text-label">
+              {bot.name} · {bot.timezone}
+            </span>
           </div>
-        )}
+          <Field label="Name">
+            {(id) => (
+              <TextField
+                id={id}
+                placeholder="Name the routine"
+                value={draft.name}
+                onChange={(e) => set({ name: e.target.value })}
+              />
+            )}
+          </Field>
+          <div className="flex flex-col gap-2">
+            <span className="pl-1 text-xs text-label">When</span>
+            <Segmented
+              label="Repeat"
+              value={draft.repeat}
+              choices={repeats}
+              onChange={(repeat) => set({ repeat })}
+              className="grid grid-cols-3 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
+              choiceClass={(on) =>
+                `h-8 rounded-[9px] text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
+              }
+            />
+            {draft.repeat === "every" ? (
+              <div
+                role="radiogroup"
+                aria-label="Every"
+                className="grid grid-cols-5 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
+              >
+                {intervals.map((m) => (
+                  // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.every === m}
+                    className={chip(draft.every === m)}
+                    onClick={() => set({ every: m })}
+                  >
+                    {m >= 60 ? `${m / 60} h` : `${m} m`}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <TimePicker draft={draft} set={set} />
+            )}
+            <span className="pl-1 text-xs text-muted">
+              {runs}
+              {next}
+            </span>
+          </div>
+          <Field label="What to do">
+            {(id) => (
+              <TextArea
+                id={id}
+                rows={4}
+                placeholder="Tell the bot what to check and what to tell you"
+                className="resize-none text-sm leading-[1.55]"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+            )}
+          </Field>
+          {timer && (
+            <div className="flex h-12 items-center gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 text-sm">
+              <span className="flex-1 text-muted">Paused</span>
+              <Switch aria-label="Paused" checked={paused} onChange={setPaused} />
+            </div>
+          )}
+        </div>
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error.message}
