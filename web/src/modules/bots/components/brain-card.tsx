@@ -1,20 +1,12 @@
 import type { ReactNode } from "react";
+import { choice, models } from "@/components/model-choice";
 import { Segmented } from "@/components/segmented";
-
-const models = [
-  { value: "sonnet", label: "Sonnet" },
-  { value: "opus", label: "Opus" },
-  { value: "haiku", label: "Haiku" },
-];
 
 const efforts = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
 ];
-
-export const choice = (on: boolean) =>
-  `h-6.5 rounded-[7px] px-2.5 text-xs ${on ? "bg-chip text-ink" : "text-muted hover:text-ink"}`;
 
 export function Row({ title, children }: { title: string; children: ReactNode }) {
   return (
