@@ -83,12 +83,13 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.13` A reply to a bot that is not open updates its sidebar line and running state with no reload.
 - `bots.14` Two bots can run at the same time.
 - `bots.15` Clicking the header island opens and closes the drawer.
-- `bots.16` The drawer's Memory tab, and the Coding jobs section of its Work tab, show "Coming soon".
+- `bots.16` ~~The drawer's Memory tab, and the Coding jobs section of its Work tab, show "Coming soon".~~ Retired: the Memory tab lists files and skills; replaced by `bots.22` and `memory.25`.
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
 - `bots.18` The drawer's Close button closes it.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.
+- `bots.22` The Coding jobs section of the drawer's Work tab shows "Coming soon".
 
 ## Setup
 

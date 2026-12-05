@@ -233,7 +233,7 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
   await expect(bots(page)).toHaveText(named("Reef"));
 });
 
-test("bots.16 Work's Coding jobs show Coming soon", async ({ page }) => {
+test("bots.22 Work's Coding jobs show Coming soon", async ({ page }) => {
   await open(page);
   await openDrawer(page, "Reef");
 

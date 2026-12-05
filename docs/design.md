@@ -679,7 +679,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   and a `✎ skill <name>` notice, which opens the skill's dialog when clicked. A save equal to the
   file writes nothing and leaves no notice, so a retried run leaves one. After an outside read
   the gate makes a skill card (`cards`, kind `skill`) that shows the whole text, changed lines
-  marked, with Save it and Edit first. It follows the card rules: a retried run finds its card, a
+  marked (from the old `SKILL.md` without its frontmatter: a change of the description alone
+  marks no line, and the description shows under the title), with Save it and Edit first. An
+  unsure skill card says "May have been saved — check the skill"; no mock-up source. It follows the card rules: a retried run finds its card, a
   newer card for the same skill replaces the older, and a card whose skill changed since (any
   write, the owner's included) is stale at the click. Why not always a card: in the normal flow the
   owner just agreed in chat. Why a card after an outside read: a skill is injected as the owner's
