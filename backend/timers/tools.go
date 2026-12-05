@@ -66,13 +66,15 @@ func Servers() []protocol.Server {
 	}}}, {Name: RoutineServer, Tools: []protocol.Tool{{
 		Name: "set_routine",
 		Description: "Set a routine: a run on the owner's schedule, like a morning brief. Give the " +
-			"whole routine each call. A name the owner already has is that routine, so use it to " +
-			"change one; <timers> lists them. Pass `paused` to keep it without running it, " +
-			"`remove` to delete it, or `rename_to` to rename it. It shows the owner a card and " +
+			"whole routine each call. A different ask is a new routine with its own name, even when " +
+			"routines exist. Change an existing routine (<timers> lists them) only when the owner names " +
+			"it or says to change, move, pause or remove it; then give its name. Pass `paused` to keep " +
+			"it without running it, `remove` to delete it, or `rename_to` to rename it. It shows the " +
+			"owner a card and " +
 			`returns "not set yet": the routine changes when they click Set it, after your turn. ` +
 			"Don't retry, and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
-			`"description":"the routine's name; a name the owner already has changes that routine"},` +
+			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
 			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\" or ` +
 			`\"every Nm\", in the owner's time zone, e.g. weekdays 08:30"},"prompt":{"type":"string",` +
 			`"description":"what each run does and what it tells the owner, written so you ` +

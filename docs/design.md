@@ -498,7 +498,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   "Saved" after.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
-  `rename_to`. It finds the routine by name, so the same name changes it. Every call is a routine
+  `rename_to`. It finds the routine by name, so the same name changes it. Its description says a
+  different ask is a new routine with its own name, and an existing routine changes only when the
+  owner names it or says change, move, pause or remove. Why: with one routine set, "everyday 8:54
+  am, list me the tech news" changed and merged that routine. Replaces "a name the owner already
+  has is that routine, so use it to change one". Every call is a routine
   card that shows the change (new; old → new; paused; removed; renamed) with Set it and Edit first;
   only the owner's click writes it, once, in the transaction that ends the card. Edit first edits
   the instruction. `<timers>` lists the routine names, so the bot changes the right one. Why a card
