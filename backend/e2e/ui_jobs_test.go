@@ -54,7 +54,7 @@ func jobsFlows() map[string]jobsFlow {
 			// The flow's jobs have no checks and nothing pushes them, so the flow has the newest job's
 			// row say what a verifier with checks and a push leave.
 			hook: func(t *testing.T, r *reefd) {
-				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET verdict = 'pass', checks = ?, push = ?, pr = push
+				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET verdict = 'pass', checks = ?1, push = ?2, pr = ?2
 					WHERE id = (SELECT id FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
 					`[{"command":"npm test","exit":0},{"command":"npm run lint","exit":0}]`, "https://github.com/acme/payments-api/pull/41")
 				if err != nil {
