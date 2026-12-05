@@ -896,8 +896,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   is there while the job works or waits (`POST /api/bots/{bot}/jobs/{job}/stop`, the same
   `Runner.Stop` as the `stop` tool; no event, no wake). Why the detail is its own request: the
   report and the checks are long and only one dialog shows them. The checks are the verifier's
-  stored list of command and exit code; the push outcome as `pushed, PR <link>`, `pushed, PR
-  not opened: …` or `not pushed: …`, and the link is the first URL in it. A job the verifier hasn't
+  stored list of command and exit code; the push outcome as the PR's URL, `pushed, no PR (…)`,
+  `pushed, PR not opened: …` or `not pushed: …`, and the link is the first URL in it. A job the verifier hasn't
   judged has no verdict or checks, and one not pushed no push outcome: the dialog leaves those rows
   out. Replaces "Coming soon".
 - **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief

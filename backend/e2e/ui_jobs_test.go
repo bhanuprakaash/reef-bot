@@ -56,7 +56,7 @@ func jobsFlows() map[string]jobsFlow {
 			hook: func(t *testing.T, r *reefd) {
 				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET verdict = 'pass', checks = ?, push = ?
 					WHERE id = (SELECT id FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
-					`[{"command":"npm test","exit":0},{"command":"npm run lint","exit":0}]`, "pushed, PR https://github.com/acme/payments-api/pull/41")
+					`[{"command":"npm test","exit":0},{"command":"npm run lint","exit":0}]`, "https://github.com/acme/payments-api/pull/41")
 				if err != nil {
 					t.Error(err)
 				}
