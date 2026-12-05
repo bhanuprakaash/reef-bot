@@ -140,6 +140,21 @@ users other than the owner.
     chat; the next night's runs as usual. Why: the mock-up's tidy, where code owns facts and the
     model owns wording, kept memory small over a week of use; a timer row puts it in the bot's own
     timer loop. Replaces memory that only grew.
+    - Every bot gets its tidy row when reefd starts, and new bots at create, so each bot's timer loop
+      always has something scheduled and wakes every 10 s. Like a routine, a tidy more than half a
+      day late is skipped to the next night.
+    - What changed is a SHA-256 per tidied file kept after each tidy in `.tidy.json` next to the
+      files, one per folder, as in the mock-up; no listing shows it. A shared file is claimed under
+      the memory mutex when a tidy starts and stays claimed if that tidy then fails, so it is
+      tidied again only once it changes; the bot's own files are tidied again the next night.
+    - The model pass's first message is `<known>` (memory and the pending cards) then the prompt:
+      no progress items, timers, skills, Slack line or recent chat. Its system prompt is core and
+      persona. A rate limit or server error ends it like any failure: no wait, no retry, and Stop
+      leaves no error row.
+    - `done/YYYY-MM.md` archives are memory files like the others: listed in `<known>` and the
+      Memory tab, read with `read_memory`. Each bot proposes its own `me.md` card, so two bots with
+      the same repeats show two cards.
+    - Clearing `deleted/` runs in every bot's tidy; an error there is logged and the tidy goes on.
   - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
     only writer (it locks the home), so the mock-up's `.lock` file and dead-writer takeover add nothing.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
