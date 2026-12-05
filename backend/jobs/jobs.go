@@ -31,6 +31,9 @@ var (
 	errStopped = errors.New("stopped")
 	errStuck   = errors.New("stuck")
 	errLimited = errors.New("limited")
+
+	// ErrNoJob is returned for a job id that is not the bot's.
+	ErrNoJob = errors.New("no such job")
 )
 
 // Runner runs jobs.
@@ -45,6 +48,7 @@ type Runner struct {
 	ctx    context.Context
 	abort  context.CancelCauseFunc
 	wake   func(bot int64)
+	update func(bot int64)
 	active map[string]*session
 	wg     sync.WaitGroup
 }
@@ -58,14 +62,16 @@ type session struct {
 
 // New makes a runner for the jobs in home, whose engines start as cfg says.
 func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration, log *slog.Logger) *Runner {
-	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, log: log, active: map[string]*session{}}
+	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, log: log, update: func(int64) {},
+		active: map[string]*session{}}
 }
 
 // Run resumes the jobs a reefd that stopped left running, then starts queued jobs as slots free,
 // until ctx is done; it then waits for every job's engine to be gone. Jobs it cut off this way stay
-// running in the store, so the next start resumes them. wake tells a bot an event is waiting. A store
-// write that fails ends Run with that error, so reefd exits and the next start recovers.
-func (r *Runner) Run(ctx context.Context, wake func(bot int64)) error {
+// running in the store, so the next start resumes them. wake tells a bot an event is waiting, and
+// update that one of its jobs was made, started or stopped. A store write that fails ends Run with
+// that error, so reefd exits and the next start recovers.
+func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	ctx, abort := context.WithCancelCause(ctx)
 	defer abort(nil)
 	err := os.MkdirAll(filepath.Join(r.home, "jobs"), 0o700)
@@ -73,7 +79,7 @@ func (r *Runner) Run(ctx context.Context, wake func(bot int64)) error {
 		return fmt.Errorf("create jobs folder: %w", err)
 	}
 	r.mu.Lock()
-	r.ctx, r.abort, r.wake = ctx, abort, wake
+	r.ctx, r.abort, r.wake, r.update = ctx, abort, wake, update
 	err = r.recover()
 	r.mu.Unlock()
 	if err != nil {
@@ -123,6 +129,7 @@ func (r *Runner) pump() {
 	}
 	for _, j := range js {
 		r.launch(j, prompt(j), "")
+		r.update(j.Bot)
 	}
 }
 
@@ -186,29 +193,28 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 		return r.failed("follow up", err)
 	}
 	r.launch(j, words+"\n\n"+_reportRule, j.Session)
+	r.update(bot)
 	return text(fmt.Sprintf("Job %s is running again (run %d) with your message.", id, j.RunNo))
 }
 
 // Stop stops a running or queued job. It stores no event and wakes nothing, and nothing later
-// overwrites the state.
-func (r *Runner) Stop(ctx context.Context, bot int64, id string) protocol.CallToolResult {
+// overwrites the state. j is the job as it was and was its state before, "" when it was neither
+// queued nor running, which Stop leaves alone. ErrNoJob when the bot has none by this id.
+func (r *Runner) Stop(ctx context.Context, bot int64, id string) (j store.Job, was string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
 	switch {
 	case err != nil:
-		return r.failed("stop", err)
+		return j, "", err
 	case !ok:
-		return fail("no job " + id)
+		return j, "", ErrNoJob
 	}
-	was, err := r.stop(ctx, j, "the owner stopped it")
-	switch {
-	case err != nil:
-		return r.failed("stop", err)
-	case was == "":
-		return text(fmt.Sprintf("Job %s is %s; nothing to stop.", id, j.State))
+	was, err = r.stop(ctx, j, "the owner stopped it")
+	if err == nil && was != "" {
+		r.update(bot)
 	}
-	return text(fmt.Sprintf("Job %s is stopped.", id))
+	return j, was, err
 }
 
 // stop stops the job if it is queued or running, giving its session the cause errStopped. was is

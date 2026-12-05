@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -136,7 +137,16 @@ func (r *Runner) Call(ctx context.Context, bot int64, mode string, owner []int64
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.Stop(ctx, bot, a.ID)
+		j, was, err := r.Stop(ctx, bot, a.ID)
+		switch {
+		case errors.Is(err, ErrNoJob):
+			return fail("no job " + a.ID)
+		case err != nil:
+			return r.failed("stop", err)
+		case was == "":
+			return text(fmt.Sprintf("Job %s is %s; nothing to stop.", a.ID, j.State))
+		}
+		return text(fmt.Sprintf("Job %s is stopped.", a.ID))
 	}
 	return fail("no tool " + p.Server + "." + p.Tool)
 }

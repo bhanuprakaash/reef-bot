@@ -1080,6 +1080,18 @@ func (wk *Worker) SetCodingSettings(ctx context.Context, req api.CodingSettings)
 	return req, wk.store.SetCodingModels(ctx, req.JobModel, req.VerifierModel)
 }
 
+// Job is one of the bot's coding jobs, as its dialog shows it. ErrNoJob when it has none by this id.
+func (wk *Worker) Job(ctx context.Context, botID int64, id string) (api.JobDetail, error) {
+	return wk.jobs.Detail(ctx, botID, id)
+}
+
+// StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.
+// ErrNoJob when it has none by this id.
+func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
+	_, _, err := wk.jobs.Stop(ctx, botID, id)
+	return err
+}
+
 // Repos are the repos a coding job may work in.
 func (wk *Worker) Repos(ctx context.Context) ([]api.Repo, error) {
 	repos, err := wk.store.Repos(ctx)

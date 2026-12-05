@@ -6,20 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"reefbot/api"
 )
 
-// Job states. A job is queued until a slot is free, running while its session works, then ends as
-// one of the others; needs_input, done, failed, stuck, limited and stopped can be followed up.
+// Job states, as the API names them. A job is queued until a slot is free, running while its session
+// works, then ends as one of the others; needs_input, done, failed, stuck, limited and stopped can
+// be followed up.
 const (
-	JobQueued      = "queued"
-	JobRunning     = "running"
-	JobNeedsInput  = "needs_input"
-	JobDone        = "done"
-	JobFailed      = "failed"
-	JobStuck       = "stuck"
-	JobLimited     = "limited"
-	JobInterrupted = "interrupted"
-	JobStopped     = "stopped"
+	JobQueued      = api.JobQueued
+	JobRunning     = api.JobRunning
+	JobNeedsInput  = api.JobNeedsInput
+	JobDone        = api.JobDone
+	JobFailed      = api.JobFailed
+	JobStuck       = api.JobStuck
+	JobLimited     = api.JobLimited
+	JobInterrupted = api.JobInterrupted
+	JobStopped     = api.JobStopped
 )
 
 var (

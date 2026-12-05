@@ -254,6 +254,8 @@ type Chat struct {
 	Cards    []Card
 	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer
+	// Jobs are all of the bot's coding jobs, newest first.
+	Jobs []Job
 	// Timezone is the bot's, which a brief's times are told in.
 	Timezone string
 	// OpenRun is the open chat run, 0 when none; a timer run works unseen.
@@ -1067,6 +1069,9 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			return fmt.Errorf("find open run: %w", err)
 		}
 		if c.Timers, err = botTimers(ctx, tx, botID); err != nil {
+			return err
+		}
+		if c.Jobs, err = jobs(ctx, tx, "WHERE bot_id = ? ORDER BY created_at DESC, rowid DESC", botID); err != nil {
 			return err
 		}
 		err = tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&c.Timezone)
