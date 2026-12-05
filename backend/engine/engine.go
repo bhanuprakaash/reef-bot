@@ -4,6 +4,7 @@ package engine
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,18 @@ type Spec struct {
 	// Run. Nil answers every hook with {}.
 	Hooks []protocol.HookMatcher
 	Hook  func(protocol.HookParams) protocol.HookResult
+	// Dir, when set, is claude's working directory in place of Config.Dir.
+	Dir string
+	// Tools are the built-in tools the model gets and SettingSources the settings files claude
+	// loads; nil is none.
+	Tools          []string
+	SettingSources []string
+	// PermissionMode, PermissionPrompts, Sandbox, Settings and MaxBudgetUSD go to the SDK as given.
+	PermissionMode    string
+	PermissionPrompts string
+	Sandbox           json.RawMessage
+	Settings          json.RawMessage
+	MaxBudgetUSD      float64
 }
 
 // Result is a run that ended with a reply.
@@ -307,13 +320,18 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 		Thinking:     protocol.Thinking{Type: "adaptive"},
 		SystemPrompt: spec.SystemPrompt,
 		Title:        "chat",
-		// [] not null: no built-in tools, no settings files.
-		Tools:                      []string{},
-		SettingSources:             []string{},
+		// [] not null: none.
+		Tools:                      append([]string{}, spec.Tools...),
+		SettingSources:             append([]string{}, spec.SettingSources...),
+		PermissionMode:             spec.PermissionMode,
+		PermissionPrompts:          spec.PermissionPrompts,
+		Sandbox:                    spec.Sandbox,
+		Settings:                   spec.Settings,
+		MaxBudgetUSD:               spec.MaxBudgetUSD,
 		StrictMCPConfig:            true,
 		MCPServers:                 spec.MCPServers,
 		DisallowedTools:            spec.DisallowedTools,
-		Cwd:                        cfg.Dir,
+		Cwd:                        cmp.Or(spec.Dir, cfg.Dir),
 		Env:                        envMap(cfg.Env),
 		PathToClaudeCodeExecutable: cfg.Claude,
 	}
