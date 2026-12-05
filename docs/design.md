@@ -490,18 +490,22 @@ Brief correctness, changed where Reef keeps every bot in one database.
 - **`<recent_chat>` includes briefs**, written as the mock-up writes them: `(Routine "Morning
   brief")` and the brief. Why: the chat must know what a routine already told the owner.
 - **Work › Routines** lists each routine: its name, schedule, next run, and a pause switch, with
-  "+ New routine" below. A row opens the editor: name, schedule (Daily, Weekdays or Every, then the
-  time in the bot's zone or the minutes), the instruction, Paused, Run now and Delete routine. Each
-  field saves on change, like Profile, with no card: it is the owner's own action. An invalid
-  schedule is refused and shown, and saves nothing. A new routine starts as Weekdays 9:00 in the
-  bot's time zone and writes nothing until Create routine. Run now starts one run at once and
-  leaves the next slot as it was; it is the owner's only, with no tool. There is no run history: a
-  routine's briefs are in the chat, under its badge. A monitoring tab may come later. Replaces
-  "Work: Coming soon" and the mock-up's routines in `bot.json`. The editor opens in a modal over the tab's
-  lists (a native `<dialog>`, as New bot), which stay under it; Close or Escape shuts it. Why: the
-  owner found going into a separate editor view jarring. Replaces the editor in the drawer in
-  place of the lists, which the canvas draws as its own panel. Its header shows "Saving…" while a
-  change is sent and "Saved" after.
+  "+ New routine" below. A row or + New routine opens the routine dialog, in the New bot modal's
+  style (a native `<dialog>` over the list, which stays under it): "New routine" or "Edit routine"
+  with the bot's name and time zone; Name; When (Daily, Weekdays or Every); What to do; Paused, in
+  Edit only. The time is picked, not typed: a big HH:MM with ‹ › stepping the hour, minute chips
+  :00 :15 :30 :45, and quick 7:00, 8:30, 9:00 and 18:00; Every picks 15 m, 30 m, 1 h, 2 h or 4 h. A
+  line under it says when it runs, with the next run while the schedule is the saved one. New has
+  Cancel and Create and starts as Weekdays 9:00; Edit has Delete (asking in place), Run now, Cancel
+  and Save. Nothing is written until Create or Save, at once, with no card: it is the owner's own
+  action. Cancel or Escape writes nothing; a refused save shows the server's error and keeps the
+  dialog open. Run now starts one run at once and leaves the next slot as it was; it is the owner's
+  only, with no tool. There is no run history: a routine's briefs are in the chat, under its badge.
+  A monitoring tab may come later. Why: the owner found the separate editor view, which replaced
+  the drawer's lists, jarring, wanted one dialog for making and editing like New bot, and a time
+  picker in place of a text box. Replaces the editor in the drawer in place of the lists, with
+  each field saved on change and a typed time. A routine at a minute off the chips (from chat,
+  08:54) keeps it; the picker shows it with no chip lit.
 - **The bot proposes routines as cards** (`set_routine`, server `routines`). One tool takes the
   whole routine each call: `name`, `schedule`, `prompt`, and optional `paused`, `remove` and
   `rename_to`. It finds the routine by name, so the same name changes it. Its description says a

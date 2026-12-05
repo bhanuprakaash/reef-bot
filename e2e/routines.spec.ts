@@ -53,7 +53,7 @@ async function runNow(page: Page, bot: number, timer: number) {
 }
 
 const drawer = (page: Page) => page.getByRole("complementary", { name: "Bot", exact: true });
-const editor = (page: Page) => page.getByRole("dialog", { name: "Routine" });
+const editor = (page: Page) => page.getByRole("dialog");
 const log = (page: Page) => page.getByRole("log", { name: "Messages" });
 const bots = (page: Page) => page.getByRole("navigation", { name: "Bots" }).getByRole("link");
 const row = (page: Page, name: string | RegExp) => drawer(page).getByRole("button", { name });
@@ -90,80 +90,87 @@ test("timers.25 Work lists each routine with its schedule and next run, and a sw
   await expect(morning).toContainText(nextRun);
 });
 
-test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Create routine", async ({
+test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Create", async ({
   page,
 }) => {
   await open(page);
   await openWork(page);
   await drawer(page).getByRole("button", { name: "+ New routine" }).click();
 
+  await expect(editor(page)).toHaveAccessibleName("New routine");
   await expect(editor(page).getByRole("radio", { name: "Weekdays" })).toBeChecked();
-  await expect(editor(page).getByRole("textbox", { name: "At", exact: true })).toHaveValue("09:00");
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("09:00");
   await expect(editor(page).getByRole("textbox", { name: "Name" })).toHaveValue("");
-  await expect(editor(page).getByText("Saved")).toHaveCount(0);
-  await expect(editor(page).getByText(/^Next:/)).toHaveCount(0);
   await expect(editor(page).getByRole("button", { name: "Run now" })).toHaveCount(0);
+  await expect(editor(page).getByRole("switch", { name: "Paused" })).toHaveCount(0);
 
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Morning brief");
-  await editor(page).getByRole("button", { name: "Close" }).click();
-  await expect(drawer(page).getByRole("switch")).toHaveCount(0);
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(editor(page)).toHaveCount(0);
   await page.waitForTimeout(1000);
   await expect(drawer(page).getByRole("switch")).toHaveCount(0);
 
   await drawer(page).getByRole("button", { name: "+ New routine" }).click();
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Morning brief");
+  await editor(page).getByRole("radio", { name: ":30" }).click();
   await editor(page)
     .getByRole("textbox", { name: "What to do" })
     .fill("Read #eng since the last brief.");
-  await editor(page).getByRole("button", { name: "Create routine" }).click();
+  await expect(editor(page).getByText("Runs Mon to Fri at 09:30")).toBeVisible();
+  await editor(page).getByRole("button", { name: "Create" }).click();
 
-  await expect(editor(page).getByRole("button", { name: "Run now" })).toBeVisible();
-  await expect(editor(page).getByRole("button", { name: "Delete routine" })).toBeVisible();
-  await expect(editor(page).getByRole("button", { name: "Create routine" })).toHaveCount(0);
-  await expect(editor(page).getByRole("heading", { name: "Morning brief" })).toBeVisible();
-  await expect(editor(page).getByText(/^Next:/)).toBeVisible();
-
-  await editor(page).getByRole("button", { name: "Close" }).click();
-  await expect(row(page, /Morning brief/)).toContainText("Weekdays 9:00");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, /Morning brief/)).toContainText("Weekdays 9:30");
+  await expect(row(page, /Morning brief/)).toContainText(nextRun);
 });
 
-test("timers.27 the editor opens as a modal over the list; an edit saves on change, a bad schedule shows the server's error and keeps what was typed", async ({
+test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel and Escape write nothing, a refused save shows why", async ({
   page,
 }) => {
   await open(page);
   await makeRoutine(page, await botId(page, "Reef"));
   await openWork(page);
   await row(page, /Morning brief/).click();
-  await expect(editor(page)).toBeVisible();
+  await expect(editor(page)).toHaveAccessibleName("Edit routine");
   await expect(drawer(page).getByRole("button", { name: "+ New routine" })).toBeVisible();
-  await expect(editor(page).getByText("Saved")).toHaveCount(0);
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:30");
+  await expect(editor(page).getByText(/^Runs Mon to Fri at 08:30 · next /)).toBeVisible();
 
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
-  await expect(editor(page).getByText("Saved")).toBeVisible();
-  await expect(editor(page).getByRole("heading", { name: "Dawn brief" })).toBeVisible();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, /Morning brief/)).toBeVisible();
 
+  await row(page, /Morning brief/).click();
+  await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, /Morning brief/)).toBeVisible();
+
+  await row(page, /Morning brief/).click();
+  await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
   await editor(page).getByRole("radio", { name: "Every" }).click();
-  await expect(editor(page).getByRole("radio", { name: "Every" })).toBeChecked();
-  await editor(page).getByRole("textbox", { name: "Every", exact: true }).fill("30");
-  await editor(page).getByRole("button", { name: "Close" }).click();
+  await editor(page).getByRole("radio", { name: "30 m" }).click();
+  await editor(page).getByRole("button", { name: "Save" }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect(row(page, /Dawn brief/)).toContainText("Every 30 min");
 
   await row(page, /Dawn brief/).click();
-  await page.keyboard.press("Escape");
-  await expect(editor(page)).toHaveCount(0);
+  await editor(page).getByRole("radio", { name: "Daily" }).click();
+  await editor(page).getByRole("button", { name: "7:00" }).click();
+  await editor(page).getByRole("button", { name: "Hour later" }).click();
+  await editor(page).getByRole("radio", { name: ":15" }).click();
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:15");
+  await editor(page).getByRole("button", { name: "Save" }).click();
+  await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
 
   await row(page, /Dawn brief/).click();
-  await editor(page).getByRole("radio", { name: "Daily" }).click();
-  const at = editor(page).getByRole("textbox", { name: "At", exact: true });
-  await at.fill("25:99");
+  await editor(page).getByRole("textbox", { name: "Name" }).fill(" ");
+  await editor(page).getByRole("button", { name: "Save" }).click();
   await expect(editor(page).getByRole("alert")).toBeVisible();
-  await expect(at).toHaveValue("25:99");
-
-  await at.fill("07:15");
-  await expect(editor(page).getByRole("alert")).toHaveCount(0);
-  await editor(page).getByRole("button", { name: "Close" }).click();
-  await expect(row(page, /Dawn brief/)).toContainText("Daily 7:15");
+  await expect(editor(page)).toBeVisible();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
 });
 
 test("timers.28 Run now starts one run and the brief lands in the chat, the next slot unchanged", async ({
@@ -180,22 +187,24 @@ test("timers.28 Run now starts one run and the brief lands in the chat, the next
   await expect(log(page).getByRole("button", { name: "Open Morning brief routine" })).toBeVisible();
   await expect(log(page)).toContainText(brief);
 
-  await editor(page).getByRole("button", { name: "Close" }).click();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
   expect(await row(page, /Morning brief/).textContent()).toBe(before);
 });
 
-test("timers.29 Delete routine asks in place and removes the routine", async ({ page }) => {
+test("timers.29 Delete asks in place and removes the routine", async ({ page }) => {
   await open(page);
   await makeRoutine(page, await botId(page, "Reef"));
   await openWork(page);
   await row(page, /Morning brief/).click();
 
-  await editor(page).getByRole("button", { name: "Delete routine" }).click();
+  await editor(page).getByRole("button", { name: "Delete" }).click();
+  await expect(editor(page).getByText("Delete Morning brief?")).toBeVisible();
   await editor(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(editor(page).getByRole("button", { name: "Delete routine" })).toBeVisible();
+  await expect(editor(page).getByRole("button", { name: "Save" })).toBeVisible();
 
-  await editor(page).getByRole("button", { name: "Delete routine" }).click();
+  await editor(page).getByRole("button", { name: "Delete" }).click();
   await editor(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
   await expect(drawer(page).getByRole("button", { name: "+ New routine" })).toBeVisible();
   await expect(row(page, /Morning brief/)).toHaveCount(0);
   await expect(drawer(page).getByRole("switch")).toHaveCount(0);
@@ -240,7 +249,8 @@ test("briefs.4 a brief sits under a badge in the bot's colour, and the badge ope
   await badge.click();
   await expect(drawer(page)).toBeVisible();
   await expect(drawer(page).getByRole("tab", { name: "Work", selected: true })).toBeVisible();
-  await expect(editor(page).getByRole("heading", { name: "Morning brief" })).toBeVisible();
+  await expect(editor(page)).toHaveAccessibleName("Edit routine");
+  await expect(editor(page).getByRole("textbox", { name: "Name" })).toHaveValue("Morning brief");
 });
 
 test("briefs.6 a brief in a bot that is not open marks it unread until its chat is opened", async ({

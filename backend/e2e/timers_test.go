@@ -732,7 +732,7 @@ func TestWork(t *testing.T) {
 
 	var standup api.Timer
 
-	t.Run("timers.26 a routine is written only by Create routine: a refused one writes nothing", func(t *testing.T) {
+	t.Run("timers.26 a routine is written only by Create: a refused one writes nothing", func(t *testing.T) {
 		if got := s.r.timers(t); len(got) != 0 {
 			t.Fatalf("a fresh bot has timers %+v", got)
 		}
@@ -782,7 +782,7 @@ func TestWork(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.27 a field saves on change; an invalid schedule is refused with its text and saves nothing", func(t *testing.T) {
+	t.Run("timers.27 a save writes at once; an invalid schedule is refused with its text and saves nothing", func(t *testing.T) {
 		poll := s.r.timers(t)[1]
 		var tm api.Timer
 		decode(t, s.r.patchTimer(t, poll.ID, `{"name":"Poller"}`), &tm)

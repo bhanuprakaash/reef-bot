@@ -4,7 +4,7 @@ import { type Bot, type Timer, TimerFollowup, TimerRoutine } from "@/api.gen";
 import { outlineButton, RowText, rowClass } from "@/components/settings-ui";
 import { Switch } from "@/components/switch";
 import { deleteTimer, updateRoutine } from "@/lib/api-client";
-import { NewRoutineEditor, RoutineEditor } from "@/modules/bots/components/routine-editor";
+import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { describeSchedule } from "@/utils/schedule";
 import { when } from "@/utils/time";
 
@@ -135,20 +135,7 @@ export function WorkTab({
         onOpen={onRoutine}
       />
       {(routine === "new" || open) && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
-          }}
-          aria-label="Routine"
-          onClose={back}
-          className="m-auto max-h-[calc(100vh-48px)] w-full max-w-md overflow-y-auto rounded-[22px] border border-composer-line bg-popover p-6 text-ink shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
-        >
-          {open ? (
-            <RoutineEditor key={open.id} bot={bot} timer={open} onBack={back} />
-          ) : (
-            <NewRoutineEditor bot={bot} onBack={back} onCreated={onRoutine} />
-          )}
-        </dialog>
+        <RoutineDialog key={open?.id ?? "new"} bot={bot} timer={open} onClose={back} />
       )}
     </>
   );

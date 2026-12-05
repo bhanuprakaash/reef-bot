@@ -45,9 +45,9 @@ lives with the evals, not here.
 ## Work tab
 
 - `timers.25` Work › Routines lists each routine with its schedule, next run and a pause switch.
-- `timers.26` + New routine opens the empty editor (Weekdays 9:00, the bot's time zone) and writes nothing until Create routine.
-- `timers.27` The editor opens as a modal over the routine list (Close or Escape shuts it); in it each field saves on change, like Profile; an invalid schedule is refused, shown, and saves nothing.
+- `timers.26` + New routine opens the routine dialog empty (Weekdays 9:00, the bot's time zone) and writes nothing until Create.
+- `timers.27` A routine edits in a dialog over the routine list, its time picked, not typed: Save writes the edits at once; Cancel or Escape writes nothing; a refused save (a blank name, an invalid schedule) is shown and saves nothing.
 - `timers.28` Run now starts one run of the routine at once and leaves its next slot unchanged.
-- `timers.29` Delete routine removes it; it never fires again.
+- `timers.29` Delete, after asking in place, removes the routine; it never fires again.
 - `timers.30` Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.
 - `timers.31` A routine changed anywhere (card, Work, another tab) shows the change in every open tab.
