@@ -176,6 +176,16 @@ func TestRoutineSlackOff(t *testing.T) {
 			t.Errorf("%d bookmarks, want none with Slack off", n)
 		}
 	})
+
+	t.Run("briefs.23 turned on later, a source's first window is 24 hours before that run", func(t *testing.T) {
+		timerRunsEnded(t, s.home, 1)
+		s.r.connect(t, `["slack"]`)
+		s.tell(nil, "Plan your day again.")
+		calls := len(s.fake.Requests())
+		s.r.runNow(t, routine.ID)
+		timerRunsEnded(t, s.home, 2)
+		wantMarks(t, userTexts(t, s.fake.Requests()[calls])[0], markLine(lastStart(t, s.home)-_day.Milliseconds()))
+	})
 }
 
 func TestRoutineSlackDown(t *testing.T) {
