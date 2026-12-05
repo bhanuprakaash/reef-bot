@@ -444,7 +444,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `weekdays HH:MM`, a weekday such as `fridays HH:MM` (once a week) or `every Nm`, in its bot's
   time zone; a follow-up has none and runs once. Why weekly: owners ask for "every Friday at 4",
   and without it the bot made a weekdays routine that checks the day itself (eval 305). Replaces
-  the three kinds of slice 5. A
+  a schedule of three kinds. A
   routine's name is its bot's own, any case: the bot changes a routine by naming it. Why: Reef has
   one database for every bot. Replaces the mock-up's `timers` in one bot's `bot.db`, and its
   routines in `bot.json`, which made a routine exist twice. Changing the bot's time zone moves each
