@@ -8,6 +8,7 @@ export function useChat(botId: number): Snapshot {
     notices: [],
     cards: [],
     timers: [],
+    jobs: [],
     skills: [],
     files: [],
   });

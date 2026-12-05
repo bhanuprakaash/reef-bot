@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui app
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -93,6 +93,9 @@ $(CHROMIUM): node_modules e2e/package.json
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags ui -count=1 -run TestUI ./e2e
+
+e2e-sandbox: $(ENGINE)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags sandbox -count=1 -run TestSandbox ./e2e
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')

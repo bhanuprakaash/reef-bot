@@ -25,6 +25,7 @@ function BotView({
   const chat = useChat(bot.id);
   const [tab, setTab] = useState("Profile");
   const [routine, setRoutine] = useState<number | "new">();
+  const [job, setJob] = useState<string>();
   const [skill, setSkill] = useState<string>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a brief that lands while the chat is open is seen too
   useEffect(() => saveSeen(bot.id, Date.now()), [bot.id, bot.lastBrief]);
@@ -49,18 +50,26 @@ function BotView({
             setRoutine(timer);
             setDrawer(true);
           }}
+          onJob={(id) => {
+            setTab("Work");
+            setJob(id);
+            setDrawer(true);
+          }}
         />
       </section>
       {drawer && (
         <BotDrawer
           bot={bot}
           timers={chat.timers}
+          jobs={chat.jobs}
           skills={chat.skills}
           files={chat.files}
           tab={tab}
           onTab={setTab}
           routine={routine}
           onRoutine={setRoutine}
+          job={job}
+          onJob={setJob}
           skill={skill}
           onSkill={setSkill}
           onClose={() => setDrawer(false)}

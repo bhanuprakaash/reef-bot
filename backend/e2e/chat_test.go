@@ -562,6 +562,7 @@ func TestRecovery(t *testing.T) {
 
 // reefd is one running reefd. Its stdin stays open until the test ends, as Tauri's pipe does.
 type reefd struct {
+	home   string
 	url    string
 	token  string
 	ready  string       // the first line it printed
@@ -612,7 +613,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	r := &reefd{token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
+	r := &reefd{home: home, token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
 	lines := bufio.NewScanner(stdout)
 	ok := lines.Scan()
 	go func() {
@@ -842,10 +843,14 @@ func said(prompts []string) []string {
 // processes lists the running processes whose command line contains s.
 func processes(t *testing.T, s string) []string {
 	t.Helper()
-	out, _ := exec.Command("pgrep", "-fl", s).Output() // exits 1 when none match
+	// ps, not pgrep: Linux's pgrep -l prints the name alone, macOS's the whole command line.
+	out, err := exec.Command("ps", "-Ao", "pid=,args=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var ps []string
 	for _, l := range strings.Split(string(out), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = strings.TrimSpace(l); strings.Contains(l, s) && !strings.Contains(l, "ps -Ao") {
 			ps = append(ps, l)
 		}
 	}

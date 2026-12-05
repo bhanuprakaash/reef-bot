@@ -519,7 +519,7 @@ func insertFollowup(ctx context.Context, tx *sql.Tx, botID, run int64, n NewFoll
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO timers (bot_id, kind, name, prompt, schedule, paused,
 		next_run_at, key, skills, after_event, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?,
-		?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')), ?, ?)`,
+		?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job')), ?, ?)`,
 		botID, api.TimerFollowup, n.Name, n.Prompt, n.At.UnixMilli(), n.Key, skills, run, now, now)
 	if err != nil {
 		return Timer{}, fmt.Errorf("add follow-up: %w", err)

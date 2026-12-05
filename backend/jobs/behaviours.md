@@ -1,0 +1,96 @@
+# Job behaviours
+
+One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+lives with the evals, not here.
+
+## Starting
+
+- `jobs.1` A chat run's `start` returns the job id at once; the job runs in its own worktree on `reef/<id>` from the repo's HEAD and ends `done` with a commit there; the repo's own branch is untouched.
+- `jobs.2` `start`'s result names the repo and its path.
+- `jobs.3` A retried run (the same owner messages, kind and repo) gets the same job back and starts no second one.
+- `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
+- `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
+- `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused with the mock-up's text, and start nothing.
+
+## Repos
+
+- `jobs.7` `start` with a full path to a git repo saves it in the repos table, named for its folder; a later `start` with that name finds it.
+- `jobs.8` An unknown name is refused, the result listing the known names; a path that isn't a git repo is refused, as is a bad ref; nothing starts and no repo is saved.
+- `jobs.9` With two saved repos of one name, the name is refused and the path is asked for.
+- `jobs.10` `start`'s description is fixed text, the same whatever repos are saved.
+
+## Who may code
+
+- `jobs.11` A bot with Coding Off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
+- `jobs.12` A change of a bot's Coding applies from its next run.
+
+## Stop, stuck and limits
+
+- `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
+- `jobs.14` A job silent for the stuck time (15 minutes) is stopped and ends `stuck`.
+- `jobs.15` A job past its minutes or dollar limit ends `limited`.
+- `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
+
+## Recovery
+
+- `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted) and the job goes on to its end.
+
+## Needs input and follow-ups
+
+- `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with the mock-up's waiting line.
+- `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
+- `jobs.20` `follow_up` is refused while the job is running or queued, and for a code job whose worktree is gone.
+
+## Job events
+
+- `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
+- `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
+
+## Verifying
+
+- `jobs.24` A success report is verified: `done` with verdict `pass` and every check at exit 0, shown by `jobs`.
+- `jobs.25` A job whose check exits non-zero is `failed`, even when its report says success.
+- `jobs.26` A verifier that can't run a check gives `blocked`, never `done`.
+- `jobs.27` A verifier model equal to the job model gives `blocked`, said in `jobs`.
+- `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
+- `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
+
+## Pushing
+
+- `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.
+- `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
+- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
+- `jobs.33` A follow-up on a pushed job is verified again and pushes the same branch; no second PR is opened.
+- `jobs.34` The GitHub account is the remote's owner when that is a `gh` account, else the active one.
+
+## Cards
+
+- `jobs.37` After an outside read, a code `start` is a start card and starts nothing; the click starts one job, however many clicks; an explore `start` is never a card and runs, even in the card's repo.
+
+## Explore
+
+- `jobs.35` An explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push.
+- `jobs.36` `follow_up` on an explore job resumes its session.
+
+## Sessions
+
+- `jobs.38` A new session's `<known>` lists the jobs that still hold a worktree, one line each: id, kind, repo, state, goal.
+
+## Cleanup
+
+- `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
+- `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
+
+## Sandbox
+
+- `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own worktree.
+- `jobs.47` A job can't read the owner's SSH keys, `gh` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git (`make e2e-sandbox`).
+
+## Screens
+
+- `jobs.22` A job-end run's reply carries a badge "Job N · <state>" for each job it took; the badge opens that job's dialog and shows the crab.
+- `jobs.42` Work › Jobs lists running and queued jobs, then the last 3 that ended, live; View all lists every job, newest first; a row opens the job dialog: goal, kind, repo, state, report, verdict, checks, PR link.
+- `jobs.43` Stop in the job dialog stops a running job.
+- `jobs.44` Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove.
+- `jobs.45` Profile's Coding choice saves and changes the bot's tools from its next run.
+- `jobs.46` The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.

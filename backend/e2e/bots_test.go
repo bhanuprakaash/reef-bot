@@ -115,7 +115,7 @@ func TestBots(t *testing.T) {
 		want := api.Bot{
 			ID: r.bot, Name: "Renamed", Persona: "Be brief.", Model: "haiku", Effort: "low",
 			Look: "octopus", Colour: "teal", Timezone: "Asia/Tokyo",
-			Connections: []string{},
+			Connections: []string{}, Coding: api.CodingOff,
 		}
 		check := func(when string, bots []api.Bot) {
 			t.Helper()

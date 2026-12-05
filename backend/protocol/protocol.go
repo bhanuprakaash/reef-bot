@@ -115,9 +115,17 @@ type RunOptions struct {
 	SystemPrompt string   `json:"systemPrompt"`
 	// Title set stops the SDK's own title-generation call.
 	Title string `json:"title"`
-	// Tools and SettingSources are sent as [] (never null): no built-in tools, no settings files.
-	Tools                      []string                   `json:"tools"`
-	SettingSources             []string                   `json:"settingSources"`
+	// Tools and SettingSources are sent as [] (never null) for no built-in tools, no settings files.
+	Tools          []string `json:"tools"`
+	SettingSources []string `json:"settingSources"`
+	// PermissionMode empty is the SDK's default. PermissionPrompts "none" denies whatever would ask
+	// canUseTool, so an unattended session never waits on one.
+	PermissionMode    string `json:"permissionMode,omitempty"`
+	PermissionPrompts string `json:"permissionPrompts,omitempty"`
+	// Sandbox and Settings are the SDK's SandboxSettings and Settings objects.
+	Sandbox                    json.RawMessage            `json:"sandbox,omitempty"`
+	Settings                   json.RawMessage            `json:"settings,omitempty"`
+	MaxBudgetUSD               float64                    `json:"maxBudgetUsd,omitempty"`
 	StrictMCPConfig            bool                       `json:"strictMcpConfig"`
 	MCPServers                 map[string]json.RawMessage `json:"mcpServers,omitempty"`
 	DisallowedTools            []string                   `json:"disallowedTools,omitempty"`

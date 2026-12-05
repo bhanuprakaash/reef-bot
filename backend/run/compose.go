@@ -20,6 +20,7 @@ import (
 	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/engine"
+	"reefbot/jobs"
 	"reefbot/memory"
 	"reefbot/prompt"
 	"reefbot/protocol"
@@ -48,8 +49,8 @@ type ruleError struct{ error }
 func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
-// timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, and in
-// a timer run notify_owner.
+// timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, the
+// job tools for a bot whose Coding isn't off, and in a timer run notify_owner.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
@@ -70,6 +71,9 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
+	}
+	if c.Coding != api.CodingOff {
+		t.servers = append(t.servers, jobs.Servers()...)
 	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
@@ -154,8 +158,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
 // remember or edit_memory on me.md, set_persona once the persona is set or after Slack was read,
-// every set_routine, and schedule_followup and set_skill after Slack was read. ok is false for any
-// other call.
+// every set_routine, and schedule_followup, set_skill and a code start after Slack was read. ok is
+// false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
@@ -174,6 +178,10 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case skills.SetSkill:
 		if outside {
 			res, ok, err = wk.skillCard(ctx, b, c, p)
+		}
+	case jobs.StartTool:
+		if outside {
+			res, ok, err = wk.jobCard(ctx, c, p)
 		}
 	}
 	if err != nil {
@@ -285,6 +293,39 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
+// jobCard makes the card of a code start, after the same checks the start makes. An explore start,
+// or an input that is no brief, is no card: the call itself answers it.
+func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
+	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	brief, err := jobs.ParseBrief(p.Input)
+	if err != nil || brief.Kind != jobs.KindCode {
+		return protocol.CanUseToolResult{}, false, nil
+	}
+	owner := ownerEvents(c)
+	repo, why, err := wk.jobs.Check(ctx, c.Coding, owner, brief)
+	switch {
+	case err != nil:
+		return deny("could not read your repos"), true, err
+	case why != "":
+		return deny(why), true, nil
+	}
+	res, err := cards.ProposeJob(ctx, wk.store, c.RunID, c.Owner, brief.Goal, cards.JobStart{
+		Brief: p.Input, Events: owner, Repo: repo.Name, Path: repo.Path})
+	return res, true, err
+}
+
+// ownerEvents are the ids of the owner's messages the run holds: what a job start is keyed by, and
+// what lets one start.
+func ownerEvents(c store.Claim) []int64 {
+	var ids []int64
+	for _, e := range c.Events {
+		if e.Source == "chat" {
+			ids = append(ids, e.ID)
+		}
+	}
+	return ids
+}
+
 // unknownSkills is the check that names are the bot's skills, for the timer tools to refuse a
 // timer that names one it hasn't.
 func (wk *Worker) unknownSkills(botID int64) func(names []string) string {
@@ -312,6 +353,9 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 				b.nudge()
 			}
 			return res
+		}
+		if p.Server == jobs.Server {
+			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, c.Coding, ownerEvents(c), p)
 		}
 		if p.Server == skills.Server {
 			res, saved := wk.skills.Call(b.id, c.Owner, p)
@@ -465,6 +509,9 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	if err := wk.memory.ClearDeleted(now); err != nil {
 		wk.log.Warn("deleted folders not cleared", "err", err)
+	}
+	if err := wk.jobs.Tidy(ctx, b.id, now); err != nil {
+		wk.log.Warn("job worktrees not removed", "bot", b.id, "err", err)
 	}
 	b.changed()
 	if len(files) > 0 {
@@ -680,7 +727,8 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
 // Slack, how to link a message, then the bot's pending cards, then its routines and follow-ups, then
-// its skills, but for those a timer run's timer names, which its message holds in full.
+// its skills, but for those a timer run's timer names, which its message holds in full, then for a
+// bot whose Coding isn't off its jobs that still hold a worktree.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
@@ -709,7 +757,13 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
 		}
 	}
-	return links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine, nil
+	coding := ""
+	if c.Coding != api.CodingOff {
+		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
+			return "", err
+		}
+	}
+	return links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The
@@ -751,6 +805,8 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 				return wk.applyTimer(ctx, b, c, final)
 			case api.CardSkill:
 				return wk.applySkill(botID, c, final)
+			case api.CardJob:
+				return wk.applyJob(ctx, botID, c)
 			}
 			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
 			if err != nil {
@@ -846,6 +902,16 @@ func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outc
 		return cards.Outcome{State: api.CardFailed, Result: "the skill could not be saved"}
 	}
 	return cards.Outcome{State: api.CardDone}
+}
+
+// applyJob starts the job the owner approved with Start. The same click twice makes one job.
+func (wk *Worker) applyJob(ctx context.Context, botID int64, c store.Card) cards.Outcome {
+	in := cards.JobOf(c)
+	result, ok := wk.jobs.Click(ctx, botID, in.Events, in.Brief, in.Path)
+	if !ok {
+		return cards.Outcome{State: api.CardFailed, Result: result}
+	}
+	return cards.Outcome{State: api.CardDone, Result: result}
 }
 
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was
@@ -993,4 +1059,50 @@ func apiSkill(sk skills.Skill, ts []store.Timer) api.Skill {
 		}
 	}
 	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy}
+}
+
+// CodingSettings are the models the coding agent runs on.
+func (wk *Worker) CodingSettings(ctx context.Context) (api.CodingSettings, error) {
+	job, verifier, err := wk.store.CodingModels(ctx)
+	return api.CodingSettings{JobModel: job, VerifierModel: verifier}, err
+}
+
+// SetCodingSettings sets the models the coding agent runs on. ErrInvalid for a model not in the
+// list, or the same model for both: a verifier on the job's own model would check nothing.
+func (wk *Worker) SetCodingSettings(ctx context.Context, req api.CodingSettings) (api.CodingSettings, error) {
+	switch {
+	case !slices.Contains(_models, req.JobModel), !slices.Contains(_models, req.VerifierModel):
+		return api.CodingSettings{}, fmt.Errorf("%w: models must be among %v", ErrInvalid, _models)
+	case req.JobModel == req.VerifierModel:
+		return api.CodingSettings{}, fmt.Errorf("%w: the verifier must run on a different model than the job",
+			ErrInvalid)
+	}
+	return req, wk.store.SetCodingModels(ctx, req.JobModel, req.VerifierModel)
+}
+
+// Job is one of the bot's coding jobs, as its dialog shows it. ErrNoJob when it has none by this id.
+func (wk *Worker) Job(ctx context.Context, botID int64, id string) (api.JobDetail, error) {
+	return wk.jobs.Detail(ctx, botID, id)
+}
+
+// StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.
+// ErrNoJob when it has none by this id.
+func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
+	_, _, err := wk.jobs.Stop(ctx, botID, id)
+	return err
+}
+
+// Repos are the repos a coding job may work in.
+func (wk *Worker) Repos(ctx context.Context) ([]api.Repo, error) {
+	repos, err := wk.store.Repos(ctx)
+	out := make([]api.Repo, len(repos))
+	for i, r := range repos {
+		out[i] = api.Repo(r)
+	}
+	return out, err
+}
+
+// DeleteRepo forgets a repo; its jobs keep their paths. ErrNoRepo for no such repo.
+func (wk *Worker) DeleteRepo(ctx context.Context, id int64) error {
+	return wk.store.DeleteRepo(ctx, id)
 }
