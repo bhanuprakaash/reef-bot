@@ -1,0 +1,370 @@
+package jobs
+
+// work.go is a job's session: the engine's spec (the sandbox it runs in), what its messages say, the
+// watch for stuck and limits, and how the session's end becomes the job's state.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"reefbot/engine"
+	"reefbot/store"
+)
+
+const (
+	_reportRule = "Commit your work on the current branch; never push (Reef pushes your branch after the " +
+		"verifier passes it). End your final message with a report under exactly these headings: ## Status " +
+		"(one of: success, partial, blocked), ## What I did, ## Verification, ## Notes. If you need the " +
+		"owner's answer to go on, set Status to blocked and put the question under Notes."
+	_restarted = "The server restarted while you were working. Continue where you left off. " + _reportRule
+)
+
+// _status finds the report's Status heading and the word after it.
+var _status = regexp.MustCompile(`(?m)^## Status(?:\s+(\w+))?`)
+
+// prompt is what a job's first run is told: its brief and the report rule.
+func prompt(j store.Job) string {
+	var b Brief
+	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
+	list := func(title string, items []string) string {
+		if len(items) == 0 {
+			return ""
+		}
+		return title + "\n- " + strings.Join(items, "\n- ")
+	}
+	var limits []string
+	if b.Limits != nil && b.Limits.Minutes > 0 {
+		limits = append(limits, fmt.Sprintf("%g minutes", b.Limits.Minutes))
+	}
+	if b.Limits != nil && b.Limits.USD > 0 {
+		limits = append(limits, fmt.Sprintf("$%g", b.Limits.USD))
+	}
+	ref := b.Ref
+	if ref == "" {
+		ref = "HEAD"
+	}
+	parts := []string{
+		"Goal: " + b.Goal,
+		fmt.Sprintf("You work in a git worktree of %s on branch %s, started from %s (%s).", j.Repo, j.Branch, ref,
+			j.Base[:min(12, len(j.Base))]),
+		list("Do not change these paths:", b.PathsForbidden),
+		list("Done when:", b.DoneWhen),
+		list("Check your work with:", b.Check),
+	}
+	if len(limits) > 0 {
+		parts = append(parts, "Limits: "+strings.Join(limits, ", ")+".")
+	}
+	parts = append(parts, _reportRule)
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// noReport is the report of a job that was cut off, in our code's words.
+func noReport(j store.Job, why string, took time.Duration) string {
+	activity := j.LastActivity
+	if activity == "" {
+		activity = "none"
+	}
+	return fmt.Sprintf("No report from the job (%s). Last activity: %s. This run took %s.", why, activity, age(took))
+}
+
+func age(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Round(time.Minute).Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Round(time.Hour).Hours()))
+	}
+	return fmt.Sprintf("%dd", int((d+12*time.Hour).Hours()/24))
+}
+
+// spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
+// and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
+// and hooks, and none of the bot's tools or servers.
+func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+	owner, _ := os.UserHomeDir()
+	gitDir := j.Repo + "/.git"
+	sandbox, err := json.Marshal(map[string]any{
+		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
+		"autoAllowBashIfSandboxed": true,
+		"network": map[string]any{"deniedDomains": []string{
+			"github.com", "*.github.com", "api.github.com", "*.githubusercontent.com", "ghcr.io"}},
+		"filesystem": map[string]any{"denyRead": []string{r.home}},
+		"credentials": map[string]any{
+			"files": []map[string]string{
+				{"path": owner + "/.ssh", "mode": "deny"},
+				{"path": owner + "/.config/gh", "mode": "deny"},
+				{"path": owner + "/.git-credentials", "mode": "deny"},
+			},
+			"envVars": []map[string]string{
+				{"name": "GH_TOKEN", "mode": "deny"}, {"name": "GITHUB_TOKEN", "mode": "deny"},
+				{"name": "GH_ENTERPRISE_TOKEN", "mode": "deny"},
+				{"name": "GITHUB_PERSONAL_ACCESS_TOKEN", "mode": "deny"},
+			},
+		},
+	})
+	if err != nil {
+		return engine.Spec{}, fmt.Errorf("encode sandbox: %w", err)
+	}
+	// A rule's path is absolute only with a second slash in front.
+	settings, err := json.Marshal(map[string]any{
+		"disableAllHooks": true, "autoMemoryEnabled": false,
+		"permissions": map[string]any{"deny": []string{
+			"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + gitDir + "/hooks/**)",
+			"Edit(/" + gitDir + "/config)", "Edit(/" + gitDir + "/worktrees/*/commondir)",
+		}},
+	})
+	if err != nil {
+		return engine.Spec{}, fmt.Errorf("encode settings: %w", err)
+	}
+	spec := engine.Spec{
+		Prompt: words, Model: model, Resume: resume, Dir: r.worktree(j.ID),
+		Tools:          []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"},
+		SettingSources: []string{"user", "project", "local"},
+		PermissionMode: "auto", PermissionPrompts: "none", Sandbox: sandbox, Settings: settings,
+	}
+	if b.Limits != nil {
+		spec.MaxBudgetUSD = b.Limits.USD
+	}
+	return spec, nil
+}
+
+// work runs one session of the job and ends the job as it ended, unless the owner stopped it
+// (Stop wrote that) or reefd is quitting (the job stays running for the next start to resume).
+func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
+	write := context.WithoutCancel(ctx)
+	var b Brief
+	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
+	model, _, err := r.st.CodingModels(write)
+	if err != nil {
+		r.broke(err)
+		return
+	}
+	spec, err := r.spec(j, b, model, words, resume)
+	if err != nil {
+		r.broke(err)
+		return
+	}
+
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+	var subtype string
+	spec.Message = func(raw json.RawMessage) {
+		last.Store(time.Now().UnixNano())
+		if err := r.st.JobBeat(write, j.ID); err != nil {
+			r.broke(err)
+		}
+		if st := r.read(write, j.ID, raw); st != "" {
+			subtype = st
+		}
+	}
+	watched, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go r.watch(watched, s, b, &last)
+
+	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
+	if errors.Is(err, errStopped) || r.ctx.Err() != nil {
+		return
+	}
+	end := r.end(write, j, s, b, res, err, subtype)
+	owner, err := r.st.OwnerName(write)
+	if err != nil {
+		r.broke(err)
+		return
+	}
+	applied, err := r.st.EndJob(write, j.ID, end, wakeLine(owner, j.ID, end.State))
+	switch {
+	case err != nil:
+		r.broke(err)
+	case applied:
+		r.wake(j.Bot)
+	}
+}
+
+// watch stops the session when it has sent no message for the stuck time, or has run past its
+// minutes limit.
+func (r *Runner) watch(ctx context.Context, s *session, b Brief, last *atomic.Int64) {
+	t := time.NewTicker(max(10*time.Millisecond, min(time.Second, r.stuck/4)))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			switch {
+			case time.Since(time.Unix(0, last.Load())) > r.stuck:
+				s.cancel(errStuck)
+			case b.Limits != nil && b.Limits.Minutes > 0 &&
+				time.Since(s.started) > time.Duration(b.Limits.Minutes*float64(time.Minute)):
+				s.cancel(errLimited)
+			}
+		}
+	}
+}
+
+// read records what an SDK message of the session says: its id, the tool calls and their results in
+// the log, the latest call as the job's last activity, and the cost. It returns the subtype of a
+// result message, "" for any other.
+func (r *Runner) read(ctx context.Context, id string, raw json.RawMessage) (subtype string) {
+	var m struct {
+		Type, Subtype string
+		SessionID     string   `json:"session_id"`
+		Model         string   `json:"model"`
+		Mode          string   `json:"permissionMode"`
+		Tools         []string `json:"tools"`
+		USD           float64  `json:"total_cost_usd"`
+		Message       struct{ Content json.RawMessage }
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	var blocks []struct {
+		Type    string          `json:"type"`
+		Name    string          `json:"name"`
+		Input   json.RawMessage `json:"input"`
+		Content json.RawMessage `json:"content"`
+	}
+	_ = json.Unmarshal(m.Message.Content, &blocks) // a user message's content may be a string
+	stored := func(err error) {
+		if err != nil {
+			r.broke(err)
+		}
+	}
+	switch {
+	case m.Type == "system" && m.Subtype == "init":
+		stored(r.st.SetJobSession(ctx, id, m.SessionID))
+		r.logLine(id, fmt.Sprintf("init model=%s mode=%s tools=%s", m.Model, m.Mode, strings.Join(m.Tools, ",")))
+	case m.Type == "assistant":
+		for _, b := range blocks {
+			if b.Type == "tool_use" {
+				line := b.Name + " " + short(argument(b.Input), 100)
+				stored(r.st.SetJobActivity(ctx, id, line))
+				r.logLine(id, line)
+			}
+		}
+	case m.Type == "user":
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				r.logLine(id, "  -> "+short(resultText(b.Content), 200))
+			}
+		}
+	case m.Type == "result":
+		stored(r.st.SetJobUSD(ctx, id, m.USD))
+		return m.Subtype
+	}
+	return ""
+}
+
+// argument is what a tool call acted on: its command, file, pattern or path, else its input.
+func argument(input json.RawMessage) string {
+	var in struct {
+		Command  string `json:"command"`
+		FilePath string `json:"file_path"`
+		Pattern  string `json:"pattern"`
+		Path     string `json:"path"`
+	}
+	_ = json.Unmarshal(input, &in)
+	for _, s := range []string{in.Command, in.FilePath, in.Pattern, in.Path} {
+		if s != "" {
+			return s
+		}
+	}
+	return string(input)
+}
+
+// resultText is a tool result's text, whether the SDK gave it as a string or as blocks.
+func resultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct{ Text string }
+	_ = json.Unmarshal(raw, &blocks)
+	var b strings.Builder
+	for _, x := range blocks {
+		b.WriteString(x.Text)
+	}
+	return b.String()
+}
+
+// short is s on one line, cut to n characters.
+func short(s string, n int) string {
+	runes := []rune(strings.Join(strings.Fields(s), " "))
+	return string(runes[:min(n, len(runes))])
+}
+
+// end is how the session ended, as the job's state and report.
+func (r *Runner) end(ctx context.Context, j store.Job, s *session, b Brief, res engine.Result, err error,
+	subtype string) store.JobEnd {
+	now, ok, e := r.st.Job(ctx, j.Bot, j.ID)
+	if e != nil || !ok {
+		r.broke(errors.Join(e, errors.New("job not found")))
+		return store.JobEnd{}
+	}
+	none := func(why string) string { return noReport(now, why, time.Since(s.started)) }
+	var apiErr *engine.APIError
+	switch {
+	case errors.Is(err, errStuck):
+		return store.JobEnd{State: store.JobStuck, Report: none(fmt.Sprintf("no message for %s, so it was stopped", age(r.stuck)))}
+	case errors.Is(err, errLimited):
+		return store.JobEnd{State: store.JobLimited,
+			Report: none(fmt.Sprintf("its %g minute limit passed", b.Limits.Minutes))}
+	case subtype == "error_max_budget_usd":
+		return store.JobEnd{State: store.JobLimited, Report: none("its cost limit was reached")}
+	case errors.As(err, &apiErr) && apiErr.Kind == "rate_limit":
+		return store.JobEnd{State: store.JobLimited, Report: none("the rate limit was reached")}
+	case err != nil:
+		return store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: none(err.Error())}
+	}
+	loc := _status.FindStringSubmatchIndex(res.Reply)
+	if loc == nil {
+		return store.JobEnd{State: store.JobFailed, Error: "no report",
+			Report: none("it ended without the report headings")}
+	}
+	report := strings.TrimSpace(res.Reply[loc[0]:])
+	word := ""
+	if loc[2] >= 0 {
+		word = strings.ToLower(res.Reply[loc[2]:loc[3]])
+	}
+	switch word {
+	case "success":
+		return store.JobEnd{State: store.JobDone, Report: report}
+	case "blocked":
+		return store.JobEnd{State: store.JobNeedsInput, Report: report}
+	}
+	return store.JobEnd{State: store.JobFailed, Report: report}
+}
+
+// wakeLine is what the bot is told of an ended job, the mock-up's words.
+func wakeLine(owner, id, state string) string {
+	if state == store.JobNeedsInput {
+		return fmt.Sprintf("[Job %s is waiting for %s's answer. Read it with jobs before telling %s.]", id, owner, owner)
+	}
+	return fmt.Sprintf("[Job %s ended: %s. Read it with jobs before telling %s.]", id, state, owner)
+}
+
+// logLine adds a line to the job's log, jobs/<id>.log in the home.
+func (r *Runner) logLine(id, line string) {
+	f, err := os.OpenFile(filepath.Join(r.home, "jobs", id+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		r.log.Warn("job log not written", "job", id, "err", err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = fmt.Fprintf(f, "%s %s\n", time.Now().Format("15:04:05"), line)
+}

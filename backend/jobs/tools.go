@@ -1,0 +1,292 @@
+package jobs
+
+// tools.go is what the bot sees of jobs: the four tools and what they answer, and the block of its
+// jobs in a new session's `<known>`.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"reefbot/protocol"
+	"reefbot/store"
+)
+
+// Server is the in-process server of the job tools and StartTool the tool the gate treats apart:
+// after an outside read it makes a card.
+const (
+	Server    = "jobs"
+	StartTool = "mcp__jobs__start"
+)
+
+const (
+	_pageChars = 16_000
+	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
+		"rest.\n"
+)
+
+var _digits = regexp.MustCompile(`^\d+$`)
+
+// Servers is the job tools, for a bot whose Coding isn't off. The schemas stay literal JSON so their
+// key order reaches the model unchanged; the descriptions are fixed text.
+func Servers() []protocol.Server {
+	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
+		Name: "start",
+		Description: "Hand a coding task to a coding agent that works in its own git branch and never " +
+			"pushes: Reef pushes the branch and opens a draft pull request once its work has been " +
+			"verified. You write the brief and never code yourself. Start one when the owner asks for a " +
+			"change to code, with the facts the job needs from Slack or the chat; not for a question " +
+			"about code, a status check, or an idea they are only thinking aloud about. It works only in " +
+			"a run that holds a message from the owner; in any other run, propose the job in your " +
+			"message and the owner's yes starts it next run. After you have read Slack or email in this " +
+			"run, it shows the owner a card and returns \"not started yet\": the job starts when they " +
+			"click Start, after your turn. Don't retry, and don't say it started. Otherwise it returns " +
+			"the job id at once; the job runs on in the background, for minutes or longer. The job sees " +
+			"the brief and the repo, nothing else, and never a secret. Brief: goal is one paragraph a " +
+			"stranger could act on; done_when is two to four lines a reviewer can check, one fact each; " +
+			"check is the commands that prove it, usually the repo's test command (npm test): without " +
+			"one the job can't be verified, so add one even when the owner didn't name it; " +
+			"paths_forbidden, ref and limits only when the owner said so. kind is code to change the " +
+			"repo and explore to answer a question about it. repo is the folder's name of a repo you " +
+			"have used, or its full path the first time; use the repo the owner named, and if more " +
+			"than one repo could fit, ask the owner.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string",` +
+			`"description":"what the job must achieve, written so it needs no other context"},` +
+			`"repo":{"type":"string","description":"the folder's name of a repo you have used, or its ` +
+			`full path the first time; the owner's repo, never a guess"},` +
+			`"kind":{"type":"string","enum":["code","explore"],"description":"code to change the repo, ` +
+			`explore to answer a question about it"},` +
+			`"ref":{"description":"branch, tag or commit to start from; default the repo's current HEAD",` +
+			`"type":"string"},` +
+			`"paths_forbidden":{"description":"paths the job must not change","type":"array",` +
+			`"items":{"type":"string"}},` +
+			`"done_when":{"description":"acceptance lines: what must be true when it is done",` +
+			`"type":"array","items":{"type":"string"}},` +
+			`"check":{"description":"commands that prove it, e.g. npm test","type":"array",` +
+			`"items":{"type":"string"}},` +
+			`"limits":{"description":"stop the job after this many minutes or dollars","type":"object",` +
+			`"properties":{"minutes":{"type":"number"},"usd":{"type":"number"}}}},` +
+			`"required":["goal","repo","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}, {
+		Name: "jobs",
+		Description: "With no id: one line per coding job. With an id: its state, repo, times, cost, last " +
+			"activity, report, the verifier's verdict and checks, and the outcome of its push (Reef " +
+			"pushes a verified job and opens the draft pull request itself). `part: \"diff\"` is what " +
+			"it committed, `part: \"log\"` its tool calls; both come in pages.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
+			`"part":{"type":"string","enum":["diff","log"]},` +
+			`"cursor":{"description":"next_cursor from the previous page, to read the rest",` +
+			`"type":"string"}},"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}, {
+		Name: "follow_up",
+		Description: "Send the owner's words to a coding job that isn't running (e.g. the answer to the " +
+			"question it ended on): its session continues with them. More work on the same repo and " +
+			"topic as a job you have goes here, not in a new start; answer from the job's report when " +
+			"that is enough. Same rule as start: only in a run with a message from the owner.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
+			`"text":{"type":"string"}},"required":["id","text"],` +
+			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}, {
+		Name:        "stop",
+		Description: "Stop a running or queued coding job when the owner asks. It does not wake you.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},` +
+			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}}}}
+}
+
+// Call runs one call of the job tools for the bot, whose Coding is mode and whose run holds the
+// owner's messages owner.
+func (r *Runner) Call(ctx context.Context, bot int64, mode string, owner []int64,
+	p protocol.CallToolParams) protocol.CallToolResult {
+	switch p.Tool {
+	case "start":
+		b, err := ParseBrief(p.Input)
+		if err != nil {
+			return fail("bad input: " + err.Error())
+		}
+		return r.Start(ctx, bot, mode, owner, b)
+	case "jobs":
+		var a struct {
+			ID     string  `json:"id"`
+			Part   string  `json:"part"`
+			Cursor *string `json:"cursor"`
+		}
+		if err := json.Unmarshal(p.Input, &a); err != nil {
+			return fail("bad input: " + err.Error())
+		}
+		if a.ID == "" {
+			return r.list(ctx, bot)
+		}
+		return r.show(ctx, bot, a.ID, a.Part, a.Cursor)
+	case "follow_up":
+		var a struct{ ID, Text string }
+		if err := json.Unmarshal(p.Input, &a); err != nil {
+			return fail("bad input: " + err.Error())
+		}
+		return r.FollowUp(ctx, bot, mode, owner, a.ID, a.Text)
+	case "stop":
+		var a struct{ ID string }
+		if err := json.Unmarshal(p.Input, &a); err != nil {
+			return fail("bad input: " + err.Error())
+		}
+		return r.Stop(ctx, bot, a.ID)
+	}
+	return fail("no tool " + p.Server + "." + p.Tool)
+}
+
+func (r *Runner) list(ctx context.Context, bot int64) protocol.CallToolResult {
+	js, err := r.st.BotJobs(ctx, bot)
+	if err != nil {
+		return r.failed("read the jobs", err)
+	}
+	if len(js) == 0 {
+		return text("no jobs")
+	}
+	lines := make([]string, len(js))
+	for i, j := range js {
+		lines[i] = fmt.Sprintf("- %s %s: %s (%s ago)", j.ID, j.State, short(goal(j), 80), age(time.Since(j.Created)))
+	}
+	return text(strings.Join(lines, "\n"))
+}
+
+func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *string) protocol.CallToolResult {
+	j, ok, err := r.st.Job(ctx, bot, id)
+	switch {
+	case err != nil:
+		return r.failed("read the job", err)
+	case !ok:
+		return fail("no job " + id)
+	}
+	switch part {
+	case "log":
+		body, err := os.ReadFile(filepath.Join(r.home, "jobs", id+".log"))
+		if err != nil {
+			return text("the job has no log yet")
+		}
+		return paged(string(body), cursor)
+	case "diff":
+		out, err := git(ctx, j.Repo, "diff", j.Base+"...refs/heads/"+j.Branch)
+		if err != nil {
+			return fail("can't read the diff: " + err.Error())
+		}
+		if out == "" {
+			out = "no committed changes yet"
+		}
+		return paged(out, cursor)
+	}
+	return text(describe(j))
+}
+
+// goal is the goal of the job's brief.
+func goal(j store.Job) string {
+	var b Brief
+	_ = json.Unmarshal([]byte(j.Brief), &b)
+	return b.Goal
+}
+
+// describe is what jobs shows for one job.
+func describe(j store.Job) string {
+	ago := func(t time.Time) string { return age(time.Since(t)) + " ago" }
+	lines := []string{
+		fmt.Sprintf("%s: %s (run %d)", j.ID, j.State, j.RunNo),
+		"goal: " + goal(j),
+		fmt.Sprintf("branch %s in %s, from %s", j.Branch, j.Repo, j.Base[:min(12, len(j.Base))]),
+		fmt.Sprintf("created %s; last event %s; cost $%.4f", ago(j.Created), ago(j.LastEvent), j.USD),
+		"last activity: " + cmp.Or(j.LastActivity, "none yet"),
+	}
+	if j.Error != "" {
+		lines = append(lines, "error: "+j.Error)
+	}
+	if j.Report != "" {
+		lines = append(lines, "report:\n"+j.Report)
+	} else {
+		lines = append(lines, "report: none yet")
+	}
+	for _, f := range []struct{ name, value string }{
+		{"verdict", j.Verdict}, {"checks", j.Checks}, {"verifier", j.Verifier}, {"push", j.Push},
+	} {
+		if f.value != "" {
+			lines = append(lines, f.name+": "+f.value)
+		}
+	}
+	lines = append(lines, "Report to the owner only what this shows; don't claim more than the report and state say.")
+	return strings.Join(lines, "\n")
+}
+
+// Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
+// jobs that still hold a worktree, so it can follow them up. "" when there are none.
+func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
+	js, err := r.st.BotJobs(ctx, bot)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, j := range js {
+		if j.Kind == KindCode && r.holdsWorktree(j.ID) {
+			lines = append(lines, fmt.Sprintf("- %s %s %s %s: %s", j.ID, j.Kind, filepath.Base(j.Repo), j.State,
+				short(goal(j), 80)))
+		}
+	}
+	if len(lines) == 0 {
+		return "", nil
+	}
+	return "\n<jobs>\nCoding jobs that still hold a worktree (read one with jobs, continue it with " +
+		"follow_up):\n" + strings.Join(lines, "\n") + "\n</jobs>", nil
+}
+
+// paged is body as the result of a read: one page, cut on a line end (a line longer than a page is
+// cut at the page size), with a paging line after it. A body that fits one page is returned as it
+// is. The cursor is a character offset as a string.
+func paged(body string, cursor *string) protocol.CallToolResult {
+	chars := []rune(body)
+	start := 0
+	if cursor != nil {
+		n, err := strconv.Atoi(*cursor)
+		if err != nil || !_digits.MatchString(*cursor) || n > len(chars) || (n > 0 && n == len(chars)) {
+			return fail(fmt.Sprintf(`bad cursor "%s": use the next_cursor of the last page`, *cursor))
+		}
+		start = n
+	}
+	end := min(len(chars), start+_pageChars)
+	if end < len(chars) {
+		for i := end - 1; i >= start; i-- {
+			if chars[i] == '\n' {
+				end = i + 1
+				break
+			}
+		}
+	}
+	page := string(chars[start:end])
+	if page == body {
+		return text(body)
+	}
+	var b strings.Builder
+	b.WriteString(page)
+	if !strings.HasSuffix(page, "\n") {
+		b.WriteString("\n")
+	}
+	if end < len(chars) {
+		b.WriteString(_more)
+		fmt.Fprintf(&b, `paging: {"has_more":true,"next_cursor":"%d","total_chars":%d}`, end, len(chars))
+	} else {
+		fmt.Fprintf(&b, `paging: {"has_more":false,"total_chars":%d}`, len(chars))
+	}
+	return text(b.String())
+}
+
+func text(s string) protocol.CallToolResult {
+	return protocol.CallToolResult{Content: []protocol.TextContent{{Type: "text", Text: s}}}
+}
+
+func fail(s string) protocol.CallToolResult {
+	r := text(s)
+	r.IsError = true
+	return r
+}
