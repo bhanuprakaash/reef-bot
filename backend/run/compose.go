@@ -52,7 +52,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		if err != nil {
 			return toolset{}, err
 		}
-		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads()
+		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads(briefs.Sources(c.Connections))
 		if t.blocks, err = wk.timerBlocks(ctx, c, open); err != nil {
 			return toolset{}, err
 		}
@@ -333,7 +333,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	}
 	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
 	if c.Timer.Kind == api.TimerRoutine {
-		wrote.Sources, wrote.Moved = briefs.Sources(), read
+		wrote.Sources, wrote.Moved = briefs.Sources(c.Connections), read
 	}
 	return wk.store.CommitTimer(ctx, c.RunID, events, told, wrote, meta)
 }
@@ -347,7 +347,7 @@ func (wk *Worker) timerBlocks(ctx context.Context, c store.Claim, open []store.R
 		if err != nil {
 			return "", err
 		}
-		blocks = briefs.Bookmarks(marks, c.Started, c.Timezone)
+		blocks = briefs.Bookmarks(briefs.Sources(c.Connections), marks, c.Started, c.Timezone)
 	}
 	return blocks + briefs.Ledger(open, c.Timezone), nil
 }

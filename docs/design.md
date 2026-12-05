@@ -472,7 +472,12 @@ Brief correctness, changed where Reef keeps every bot in one database.
   the run's own init message is the truth. Replaces "a routine that can't start doesn't call the
   model", which ended it with a red box from the cached status.
 - **A routine run uses its bot's connections** (Profile), like any run. A routine has none of its
-  own. Revisit with Gmail (slice 6).
+  own. Its sources (its `<bookmarks>` lines, its bookmarks and its read outcome) are the sources Reef
+  reads that its bot has on, not every source Reef reads. A source the bot turns on later has no
+  bookmark, so its first window starts 24 hours before that run; a bookmark left from before it was
+  turned off stays. Why: a Slack-off bot got a Slack bookmark and a Slack line it couldn't read, and
+  with Gmail every routine would get Gmail ones. Replaces every routine reading every source.
+  Revisit with Gmail (slice 6).
 - **The sidebar marks a bot unread** when a brief lands, or a routine fails, while its chat isn't
   open. Opening the chat clears it. The bot list carries `lastBrief`; the browser keeps when it last
   opened each chat in local storage, as it keeps drafts. Why: briefs arrive while the owner is

@@ -9,8 +9,17 @@ import (
 	"reefbot/protocol"
 )
 
-// Sources are what a routine reads.
-func Sources() []string { return []string{"slack"} }
+// Sources are what a routine of a bot with these connections reads: those Reef reads that the bot
+// has on.
+func Sources(connections []string) []string {
+	var on []string
+	for _, s := range []string{"slack"} {
+		if slices.Contains(connections, s) {
+			on = append(on, s)
+		}
+	}
+	return on
+}
 
 var (
 	// _answer is a tool error that is an answer, not a failure: the thing asked for isn't there.
@@ -24,6 +33,7 @@ var (
 // failed, and which results it left a next page of. It is used on one goroutine, the one that runs
 // the engine.
 type Reads struct {
+	sources      []string
 	read, failed map[string]bool
 	// more is whether the latest result of each call, ignoring its cursor, offered a next page.
 	more map[string]moreOf
@@ -34,9 +44,9 @@ type moreOf struct {
 	more   bool
 }
 
-// NewReads is a run that has read nothing.
-func NewReads() *Reads {
-	return &Reads{read: map[string]bool{}, failed: map[string]bool{}, more: map[string]moreOf{}}
+// NewReads is a run over these sources that has read nothing.
+func NewReads(sources []string) *Reads {
+	return &Reads{sources: sources, read: map[string]bool{}, failed: map[string]bool{}, more: map[string]moreOf{}}
 }
 
 // Hook takes a PostToolUse or PostToolUseFailure of a connector's tool.
@@ -51,7 +61,7 @@ func (r *Reads) Hook(p protocol.HookParams) {
 		return
 	}
 	parts := strings.SplitN(in.Tool, "__", 3)
-	if len(parts) != 3 || !slices.Contains(Sources(), parts[1]) {
+	if len(parts) != 3 || !slices.Contains(r.sources, parts[1]) {
 		return
 	}
 	source, tool := parts[1], parts[2]
@@ -72,11 +82,11 @@ func (r *Reads) Hook(p protocol.HookParams) {
 	r.more[in.Tool+" "+string(key)] = moreOf{source, offersNextPage(in.Response)}
 }
 
-// Outcome is what the run did with each source, in Sources' order: those failed (a server that
+// Outcome is what the run did with each of its sources, in order: those failed (a server that
 // didn't connect, down, or a call that failed), those half read, and those read fully, which a
 // routine moves its bookmark for. A source that failed or is half read is never moved.
 func (r *Reads) Outcome(down []string) (failed, half, read []string) {
-	for _, s := range Sources() {
+	for _, s := range r.sources {
 		switch {
 		case r.failed[s] || (slices.Contains(down, s) && !r.read[s]):
 			failed = append(failed, s)

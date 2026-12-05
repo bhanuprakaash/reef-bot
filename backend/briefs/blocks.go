@@ -19,11 +19,14 @@ var (
 
 // Bookmarks is the <bookmarks> block of a routine run's first message, with its leading newline:
 // each source's time to read from, in the bot's zone as well as UTC. A source with no bookmark reads
-// from FirstWindow before the run's start.
-func Bookmarks(marks map[string]time.Time, started time.Time, zone string) string {
+// from FirstWindow before the run's start. "" when it has no sources.
+func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, zone string) string {
+	if len(sources) == 0 {
+		return ""
+	}
 	loc := location(zone)
-	lines := make([]string, 0, len(Sources()))
-	for _, source := range Sources() {
+	lines := make([]string, 0, len(sources))
+	for _, source := range sources {
 		since, ok := marks[source]
 		if !ok {
 			since = started.Add(-store.FirstWindow)

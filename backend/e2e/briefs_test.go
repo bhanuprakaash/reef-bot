@@ -168,6 +168,15 @@ func TestRoutineSlackOff(t *testing.T) {
 			t.Error("no model call, want the routine to run")
 		}
 	})
+
+	t.Run("briefs.23 a routine reads only its bot's connections: Slack off gives no <bookmarks> line and no bookmark", func(t *testing.T) {
+		if text := userTexts(t, s.fake.Requests()[0])[0]; strings.Contains(text, "<bookmarks>") {
+			t.Errorf("the first message has <bookmarks>, want none with Slack off: %q", text)
+		}
+		if n := number(t, s.home, "SELECT count(*) FROM bookmarks WHERE timer_id = ?", routine.ID); n != 0 {
+			t.Errorf("%d bookmarks, want none with Slack off", n)
+		}
+	})
 }
 
 func TestRoutineSlackDown(t *testing.T) {
