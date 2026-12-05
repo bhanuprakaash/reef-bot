@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -638,6 +639,7 @@ func TestClaimOrder(t *testing.T) {
 	s := newShelf(t, fakeslack.Config{})
 	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 	digest := s.r.newRoutine(t, api.NewRoutine{Name: "Digest", Schedule: "weekdays 17:00", Prompt: "Write the digest."})
+	lunch := s.r.newRoutine(t, api.NewRoutine{Name: "Lunch", Schedule: "weekdays 12:00", Prompt: "Check lunch."})
 	feed := s.r.watch(t)
 	feed.until(t, "the first snapshot", first)
 
@@ -645,32 +647,34 @@ func TestClaimOrder(t *testing.T) {
 		holdChat, holdFire := make(chan struct{}), make(chan struct{})
 		s.fake.Queue(fakeapi.Reply{Text: "One.", Pause: holdChat},
 			fakeapi.Reply{Text: "Nothing new.", Pause: holdFire},
-			fakeapi.Reply{Text: "Both."}, fakeapi.Reply{Text: "Nothing new."})
+			fakeapi.Reply{Text: "Both."}, fakeapi.Reply{Text: "Nothing new."}, fakeapi.Reply{Text: "Nothing new."})
 		s.r.send(t, "m1", "one")
 		answering(t, s.fake, 1)
 		s.r.send(t, "m2", "two")
 		s.r.send(t, "m3", "three")
-		s.r.runNow(t, standup.ID)
+		s.r.runNow(t, lunch.ID)
 		answering(t, s.fake, 2) // the fire starts beside the chat run
-		s.r.runNow(t, digest.ID)
+		s.r.runNow(t, standup.ID)
+		s.r.runNow(t, digest.ID) // both ready while the timer lane is busy
 		close(holdChat)
 		feed.until(t, "the owner's messages are answered", committed(5))
 		waiting := number(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL")
 		open := number(t, s.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NULL")
-		if waiting != 1 || open != 1 {
-			t.Errorf("%d fires wait and %d timer runs are open, want the second fire waiting behind the first", waiting, open)
+		if waiting != 2 || open != 1 {
+			t.Errorf("%d fires wait and %d timer runs are open, want two waiting behind the one open", waiting, open)
 		}
 		close(holdFire)
-		runsEnded(t, s.home, 4)
+		runsEnded(t, s.home, 5)
 
-		if got := column(t, s.home, "SELECT kind FROM runs ORDER BY id"); !slices.Equal(got, []string{"chat", "timer", "chat", "timer"}) {
-			t.Errorf("runs %v, want a chat run, the first fire, a chat run, the second fire", got)
+		if got := column(t, s.home, "SELECT kind FROM runs ORDER BY id"); !slices.Equal(got, []string{"chat", "timer", "chat", "timer", "timer"}) {
+			t.Errorf("runs %v, want a chat run, a fire, a chat run, then the two fires", got)
+		}
+		fire := func(name, prompt string) string {
+			return `[Routine "` + name + `".` + " Sam" + _howToReach + prompt
 		}
 		prompts := said(s.fake.Prompts())
-		want := []string{"one",
-			`[Routine "Standup".` + " Sam" + _howToReach + "Summarise Slack.",
-			"two\n\nthree",
-			`[Routine "Digest".` + " Sam" + _howToReach + "Write the digest."}
+		want := []string{"one", fire("Lunch", "Check lunch."), "two\n\nthree",
+			fire("Standup", "Summarise Slack."), fire("Digest", "Write the digest.")}
 		if !slices.Equal(prompts, want) {
 			t.Errorf("the runs were asked %q, want %q", prompts, want)
 		}
@@ -691,7 +695,7 @@ func TestClaimOrder(t *testing.T) {
 		close(holdChat)
 		feed.until(t, "both messages are answered", committed(9))
 		close(holdFire)
-		runsEnded(t, s.home, 7)
+		runsEnded(t, s.home, 8)
 
 		var texts []string
 		for _, m := range s.r.watch(t).until(t, "the chat", first).Messages {
@@ -807,8 +811,17 @@ func TestBothRunsOpen(t *testing.T) {
 	t.Run("bots.12 deleting a bot with a chat run and a timer run working leaves no engine or claude", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBoth(t)
-		if n := len(processes(t, s.r.bin)); n < 4 {
-			t.Fatalf("found %d processes under %s while both runs work, want an engine and claude for each", n, s.r.bin)
+		ps := processes(t, s.r.bin)
+		for _, name := range []string{"reef-engine", "claude"} {
+			n := 0
+			for _, p := range ps {
+				if strings.Contains(p, filepath.Join(s.r.bin, name)) {
+					n++
+				}
+			}
+			if n < 2 {
+				t.Fatalf("found %d %s processes under %s while both runs work, want 2 in %q", n, name, s.r.bin, ps)
+			}
 		}
 		url := fmt.Sprintf("%s/api/bots/%d", s.r.url, s.r.bot)
 		if res := request(t, s.r.client, http.MethodDelete, url, ""); res.StatusCode != http.StatusNoContent {

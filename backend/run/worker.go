@@ -360,7 +360,8 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 	case err != nil:
 		return err
 	}
-	// No version bump: watchers see the stop with the run's end, once no engine or claude is left.
+	// No version bump here: the run's own end bumps once no engine or claude is left. The bot's other
+	// run may bump first, and a watcher then reads the stop already.
 	stop(errStopped)
 	return nil
 }

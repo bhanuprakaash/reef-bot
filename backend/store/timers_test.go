@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -136,50 +137,62 @@ func TestFireDue_queuedFire(t *testing.T) {
 
 func TestClaim_kinds(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	ctx := t.Context()
-	now := time.Now()
-	for _, name := range []string{"First", "Second"} {
-		_, err := s.CreateRoutine(ctx, bot, NewRoutine{
-			Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)})
+	t.Run("timers.3 a chat run takes the owner's message with the card outcome, a timer run only the oldest fire", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		now := time.Now()
+		first := claimed(t, s, bot, "m0", "tell eng")
+		card := proposed(t, s, first.RunID, "A")
+		if err := s.Commit(ctx, first.RunID, "tell eng", "Card's up.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, moved, err := s.MoveCard(ctx, bot, card.ID, "pending", "discarded", "", "", told); err != nil || !moved {
+			t.Fatalf("MoveCard = %v, %v", moved, err)
+		}
+		for _, name := range []string{"First", "Second"} {
+			_, err := s.CreateRoutine(ctx, bot, NewRoutine{
+				Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+
+		timer, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || timer.Timer == nil || timer.Timer.Name != "First" || len(timer.Events) != 1 {
+			t.Fatalf("timer Claim = %+v, %v, want the first fire alone", timer, err)
+		}
+		chat, err := s.Claim(ctx, bot, KindChat)
+		if err != nil || chat.Timer != nil || len(chat.Events) != 2 ||
+			chat.Events[0].Source != "card" || chat.Events[0].Text != "discarded A" ||
+			chat.Events[1].Text != "hello" {
+			t.Fatalf("chat Claim = %+v, %v, want the card outcome, then the message", chat, err)
+		}
+		var open []string
+		rows, err := s.db.QueryContext(ctx, "SELECT kind FROM runs WHERE ended_at IS NULL ORDER BY id")
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
-		t.Fatal(err)
-	}
-
-	timer, err := s.Claim(ctx, bot, KindTimer)
-	if err != nil || timer.Timer == nil || timer.Timer.Name != "First" || len(timer.Events) != 1 {
-		t.Fatalf("timer Claim = %+v, %v, want the first fire alone", timer, err)
-	}
-	chat, err := s.Claim(ctx, bot, KindChat)
-	if err != nil || chat.Timer != nil || len(chat.Events) != 1 || chat.Events[0].Text != "hello" {
-		t.Fatalf("chat Claim = %+v, %v, want the owner's message alone", chat, err)
-	}
-	var open []string
-	rows, err := s.db.QueryContext(ctx, "SELECT kind FROM runs WHERE ended_at IS NULL ORDER BY id")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var kind string
-		if err := rows.Scan(&kind); err != nil {
-			t.Fatal(err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var kind string
+			if err := rows.Scan(&kind); err != nil {
+				t.Fatal(err)
+			}
+			open = append(open, kind)
 		}
-		open = append(open, kind)
-	}
-	if !slices.Equal(open, []string{KindTimer, KindChat}) {
-		t.Errorf("open runs %v, want a timer run and a chat run at once", open)
-	}
-	if _, err := s.Claim(ctx, bot, KindTimer); err == nil {
-		t.Error("a second open timer run was allowed, want the index to refuse it")
-	}
+		if !slices.Equal(open, []string{KindTimer, KindChat}) {
+			t.Errorf("open runs %v, want a timer run and a chat run at once", open)
+		}
+		if _, err := s.Claim(ctx, bot, KindTimer); err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			t.Errorf("a second open timer run gave %v, want the unique index to refuse it", err)
+		}
+	})
 }
 
 func TestCommitTimer_blankName(t *testing.T) {
