@@ -321,13 +321,16 @@ func TestFollowupReads(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.16 a follow-up gets neither the failed nor the half-read line", func(t *testing.T) {
-		d.script(
-			d.slack("read_channel", `{"channel_id":"eng","limit":1}`),
-			d.slack("read_channel", `{"channel_id":"eng","oldest":"x"}`))
-		followup("once more")
-		d.noBrief(t)
-	})
+	for _, c := range []struct{ name, input string }{
+		{"failed", `{"channel_id":"eng","oldest":"x"}`},
+		{"half-read", `{"channel_id":"eng","limit":1}`},
+	} {
+		t.Run("briefs.16 a follow-up that tells something gets no "+c.name+" line", func(t *testing.T) {
+			d.script(d.slack("read_channel", c.input), d.owner("Nothing new.", `[]`))
+			followup(c.name)
+			wantLines(t, d.brief(t), "Nothing new.")
+		})
+	}
 }
 
 func TestUnfinishedRuns(t *testing.T) {
