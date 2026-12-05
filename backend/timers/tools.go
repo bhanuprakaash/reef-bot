@@ -78,8 +78,9 @@ func Servers() []protocol.Server {
 			"Don't retry, and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
-			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\" or ` +
-			`\"every Nm\", in the owner's time zone, e.g. weekdays 08:30"},"prompt":{"type":"string",` +
+			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\", ` +
+			`\"fridays HH:MM\" (any one weekday, plural) or \"every Nm\", in the owner's time zone, ` +
+			`e.g. weekdays 08:30"},"prompt":{"type":"string",` +
 			`"description":"what each run does and what it tells the owner, written so you ` +
 			`understand it later without this chat"},"paused":{"type":"boolean","description":` +
 			`"true to keep the routine without running it; leave out to run it"},"remove":` +

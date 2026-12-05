@@ -40,6 +40,18 @@ func slot(weekdaysOnly bool, hour, minute int) *int64 {
 	}
 }
 
+// weeklySlot is the first slot after now on this weekday at hour:minute in the bot's zone, as unix ms.
+func weeklySlot(day time.Weekday, hour, minute int) *int64 {
+	now := time.Now().In(tokyo())
+	for i := 0; ; i++ {
+		at := time.Date(now.Year(), now.Month(), now.Day()+i, hour, minute, 0, 0, tokyo())
+		if at.After(now) && at.Weekday() == day {
+			ms := at.UnixMilli()
+			return &ms
+		}
+	}
+}
+
 // routine is the bot's routine of this name in the chat snapshot, nil when it has none.
 func routine(s api.Snapshot, name string) *api.Timer {
 	for _, t := range s.Timers {
@@ -139,7 +151,7 @@ func TestRoutineCards(t *testing.T) {
 				setRoutine("Nope", "daily 09:00", "x", `,"rename_to":"Other"`),
 				setRoutine("  ", "daily 09:00", "x", ""))
 			got := d.results(t)
-			equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM" or "every Nm": "sometimes 9"`)
+			equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm": "sometimes 9"`)
 			equal(t, "remove with no routine", got[1], `no routine named "Nope"; <timers> lists them`)
 			equal(t, "rename with no routine", got[2], `no routine named "Nope"; <timers> lists them`)
 			equal(t, "a blank name", got[3], "name and prompt are required")
@@ -236,6 +248,17 @@ func TestRoutineCards(t *testing.T) {
 			if routine(snap, "Dawn brief") != nil || routine(snap, "Standup") == nil {
 				t.Errorf("timers %+v, want Standup only", snap.Timers)
 			}
+		})
+
+		t.Run("timers.38 set_routine with a weekly schedule makes a card, and Set it writes that schedule", func(t *testing.T) {
+			snap := d.ask(t, "brief me Fridays at 4", setRoutine("Friday brief", "fridays 16:00", _brief, ""))
+			card = newest(t, snap)
+			next := weeklySlot(time.Friday, 16, 0)
+			wantCard(t, card, _brief, api.RoutineChange{Name: "Friday brief", Schedule: "fridays 16:00", Next: next})
+			equal(t, "the answer", d.results(t)[0], _routineHeld)
+
+			d.set(t, card, `{"accept":true}`)
+			d.wantRoutine(t, api.Timer{Name: "Friday brief", Schedule: "fridays 16:00", Prompt: _brief, Next: next})
 		})
 	})
 

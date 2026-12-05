@@ -30,6 +30,7 @@ lives with the evals, not here.
 - `skills.17` A timer run naming skills gets each `SKILL.md` in its first message (the lead line, `<skill name="X">…</skill>`) before the timer's prompt; they're left out of `<skills>`, and the run makes no `read_skill` call for them.
 - `skills.18` The routine card and the routine dialog's picker show a routine's skills; Set it and Save write them.
 - `skills.19` Renaming a skill updates the routines and follow-ups naming it; deleting it removes it from them.
+- `skills.25` A timer run that names skills is told, on its own line after the skill blocks, that what a skill calls its reply goes to `notify_owner`; a timer run without skills has no such line.
 
 ## Memory tab
 

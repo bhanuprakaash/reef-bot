@@ -11,17 +11,26 @@ import (
 	"time"
 )
 
-// ErrSchedule is returned for a schedule that is not `daily HH:MM`, `weekdays HH:MM` or `every Nm`.
-var ErrSchedule = errors.New(`a schedule is "daily HH:MM", "weekdays HH:MM" or "every Nm"`)
+// ErrSchedule is returned for a schedule that is not `daily HH:MM`, `weekdays HH:MM`, a weekday
+// like `fridays HH:MM`, or `every Nm`.
+var ErrSchedule = errors.New(
+	`a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm"`)
 
 var (
-	_daily = regexp.MustCompile(`^(daily|weekdays) ([01]\d|2[0-3]):([0-5]\d)$`)
+	_daily = regexp.MustCompile(
+		`^(daily|weekdays|(?:sun|mon|tues|wednes|thurs|fri|satur)days) ([01]\d|2[0-3]):([0-5]\d)$`)
 	_every = regexp.MustCompile(`^every ([1-9]\d*)m$`)
+
+	_weekly = map[string]time.Weekday{"sundays": time.Sunday, "mondays": time.Monday,
+		"tuesdays": time.Tuesday, "wednesdays": time.Wednesday, "thursdays": time.Thursday,
+		"fridays": time.Friday, "saturdays": time.Saturday}
 )
 
 // Schedule is when a routine runs, in its bot's time zone.
 type Schedule struct {
 	weekdays bool
+	weekly   bool
+	day      time.Weekday // the day of a weekly schedule
 	hour     int
 	minute   int
 	every    time.Duration // set for `every Nm`; the others are 0
@@ -42,14 +51,19 @@ func Parse(s string) (Schedule, error) {
 	}
 	hour, _ := strconv.Atoi(m[2])
 	minute, _ := strconv.Atoi(m[3])
-	return Schedule{weekdays: m[1] == "weekdays", hour: hour, minute: minute}, nil
+	day, weekly := _weekly[m[1]]
+	return Schedule{weekdays: m[1] == "weekdays", weekly: weekly, day: day, hour: hour,
+		minute: minute}, nil
 }
 
-// Interval is the length of one slot: a day for daily and weekdays, N minutes for every Nm. A
-// routine more than half of it late is skipped.
+// Interval is the length of one slot: a day for daily and weekdays, a week for a weekday, N minutes
+// for every Nm. A routine more than half of it late is skipped.
 func (s Schedule) Interval() time.Duration {
 	if s.every > 0 {
 		return s.every
+	}
+	if s.weekly {
+		return 7 * 24 * time.Hour
 	}
 	return 24 * time.Hour
 }
@@ -63,7 +77,8 @@ func (s Schedule) Next(after, from time.Time, loc *time.Location) time.Time {
 	y, m, d := after.In(loc).Date()
 	for i := range 9 {
 		t := time.Date(y, m, d+i, s.hour, s.minute, 0, 0, loc)
-		if !t.After(after) || (s.weekdays && (t.Weekday() == time.Saturday || t.Weekday() == time.Sunday)) {
+		if !t.After(after) || (s.weekdays && (t.Weekday() == time.Saturday || t.Weekday() == time.Sunday)) ||
+			(s.weekly && t.Weekday() != s.day) {
 			continue
 		}
 		return t

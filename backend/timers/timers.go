@@ -60,6 +60,9 @@ func Reslot(t store.Timer, zone string, now time.Time) (time.Time, error) {
 // reaches the owner, then the skills its timer names, as skills.Loaded wrote them, then the timer's
 // own prompt.
 func Prompt(owner string, f store.Fire, skills string) string {
+	if skills != "" {
+		skills += "In this run, what a skill calls your reply goes to notify_owner.\n"
+	}
 	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: call notify_owner " +
 		"only when there is something worth telling them; if nothing changed, finish without " +
 		"calling it.]\n" + skills + f.Prompt

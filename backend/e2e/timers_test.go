@@ -909,7 +909,7 @@ func TestWork(t *testing.T) {
 			{`{"name":" ","schedule":"weekdays 09:00","prompt":"Look."}`, "name and prompt are required"},
 			{`{"name":"A","schedule":"weekdays 09:00","prompt":"  "}`, "name and prompt are required"},
 			{`{"name":"A","schedule":"hourly","prompt":"Look."}`,
-				`a schedule is "daily HH:MM", "weekdays HH:MM" or "every Nm": "hourly"`},
+				`a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm": "hourly"`},
 			{`not json`, "body"},
 		} {
 			refused(t, s.r.timerCall(t, http.MethodPost, "", c.body), c.want)
@@ -972,7 +972,7 @@ func TestWork(t *testing.T) {
 		}
 
 		refused(t, s.r.patchTimer(t, poll.ID, `{"schedule":"every 0m"}`),
-			`a schedule is "daily HH:MM", "weekdays HH:MM" or "every Nm"`)
+			`a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm"`)
 		refused(t, s.r.patchTimer(t, poll.ID, `{"name":"standup"}`), "already has a routine of that name")
 		refused(t, s.r.patchTimer(t, poll.ID, `{"prompt":""}`), "name and prompt are required")
 		var saved api.Timer

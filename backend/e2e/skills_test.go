@@ -19,6 +19,7 @@ import (
 
 const (
 	_skillLead  = "This is Sam's own way of doing this task. Follow it."
+	_skillReply = "In this run, what a skill calls your reply goes to notify_owner."
 	_skillsHead = "\n<skills>\nThe owner's own ways of doing tasks (read one with read_skill before doing that task):\n"
 	_statusDesc = "Writes Sam's weekly status update. Use when asked for a status or weekly update."
 	_statusText = "Three bullets: Done, Next, Blocked.\n\nExample:\n- Done: reviewed the retention change."
@@ -634,13 +635,35 @@ func TestSkills(t *testing.T) {
 			first := firstMessage(t, d.fake, n)
 			head := `[Routine "Friday brief".` + " Sam" + _howToReach
 			want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
-				"</skill>\n" + "Send my status."
+				"</skill>\n" + _skillReply + "\n" + "Send my status."
 			if got := said([]string{first})[0]; got != want {
 				t.Errorf("the run was asked:\n%s\nwant:\n%s", got, want)
 			}
 			if !strings.Contains(first, _skillsHead+"- standup: "+_standupSay+"\n</skills>\n<bookmarks>") ||
 				strings.Contains(first, "- status-update:") {
 				t.Errorf("the <skills> of a timer run:\n%s", first)
+			}
+		})
+
+		t.Run("skills.25 a timer run naming skills is told its skill's reply goes to notify_owner, and one without skills is not", func(t *testing.T) {
+			n := len(d.fake.Requests())
+			var ended int
+			if err := openDB(t, d.home).QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&ended); err != nil {
+				t.Fatal(err)
+			}
+			plain := d.r.newRoutine(t, api.NewRoutine{Name: "Plain brief", Schedule: "daily 09:00", Prompt: "Say hi."})
+			d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."}, fakeapi.Reply{Text: "Nothing to tell."})
+			d.r.runNow(t, friday.ID)
+			runsEnded(t, d.home, ended+1)
+			d.r.runNow(t, plain.ID)
+			runsEnded(t, d.home, ended+2)
+			d.deleteTimer(t, plain.ID)
+			with, without := firstMessage(t, d.fake, n), firstMessage(t, d.fake, n+1)
+			if !strings.Contains(with, "</skill>\n"+_skillReply+"\nSend my status.") {
+				t.Errorf("the run with a skill was asked:\n%s", with)
+			}
+			if !strings.Contains(without, "Say hi.") || strings.Contains(without, _skillReply) {
+				t.Errorf("the run without skills was asked:\n%s", without)
 			}
 		})
 

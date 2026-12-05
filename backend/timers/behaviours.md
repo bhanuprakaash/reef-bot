@@ -44,6 +44,7 @@ lives with the evals, not here.
 - `timers.23` A retried run that proposes the same change finds the existing card; no second card.
 - `timers.24` A newer `set_routine` for the same routine replaces its older pending card.
 - `timers.35` `set_routine` with a routine's id from `<timers>` (`r3`) as its name means that routine: the card changes it under its own name, and Set it leaves one routine, not a new one named `r3`.
+- `timers.38` A weekly schedule (`mondays HH:MM` … `sundays HH:MM`) runs once a week on that day at that wall time in the bot's zone, DST included; its slot is a week, so a run more than half of it late is skipped; a new zone moves it to its next slot; `set_routine` takes it and Set it writes it.
 
 ## Work tab
 

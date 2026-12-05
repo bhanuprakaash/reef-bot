@@ -217,8 +217,8 @@ export interface Timer {
   kind: string;
   name: string;
   /**
-   * Schedule is a routine's "daily HH:MM", "weekdays HH:MM" or "every Nm", in the bot's time
-   * zone; "" for a follow-up.
+   * Schedule is a routine's "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (or another
+   * weekday) or "every Nm", in the bot's time zone; "" for a follow-up.
    */
   schedule: string;
   prompt: string;
