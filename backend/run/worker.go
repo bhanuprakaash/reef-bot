@@ -24,6 +24,7 @@ import (
 	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/engine"
+	"reefbot/jobs"
 	"reefbot/memory"
 	"reefbot/prompt"
 	"reefbot/skills"
@@ -42,6 +43,8 @@ var (
 	ErrNoTimer = store.ErrNoTimer
 	// ErrNoSkill is returned for a skill name that is not the bot's.
 	ErrNoSkill = skills.ErrNoSkill
+	// ErrNoRepo is returned for a repo id that doesn't exist.
+	ErrNoRepo = store.ErrNoRepo
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -54,6 +57,7 @@ var (
 
 	_models  = []string{"sonnet", "opus", "haiku"}
 	_efforts = []string{"low", "medium", "high"}
+	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
 
@@ -79,6 +83,7 @@ type Worker struct {
 	limit  time.Duration // how long a timer run may work
 	memory *memory.Memory
 	skills *skills.Skills
+	jobs   *jobs.Runner
 	conn   *connections.Connections
 	log    *slog.Logger
 
@@ -119,7 +124,8 @@ type bot struct {
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
 // waits, then fails. A timer run still working after limit is ended.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	limit time.Duration, mem *memory.Memory, sk *skills.Skills, log *slog.Logger) (*Worker, error) {
+	limit time.Duration, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner,
+	log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
 	}
@@ -128,7 +134,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk,
+		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, jobs: jr,
 		conn: connections.New(eng), log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
@@ -142,10 +148,11 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	return wk, nil
 }
 
-// Run works every bot's events, those made while it runs too, until ctx is done, then waits for
-// runs in progress to stop. A run cut off this way stays open in the store, so the next start runs
-// it again. A store write that fails ends Run with that error: reefd exits and the next Open
-// recovers the run, instead of the bot sitting behind a run that never ends.
+// Run works every bot's events, those made while it runs too, and its coding jobs, until ctx is
+// done, then waits for runs and jobs in progress to stop. A run or job cut off this way stays open
+// in the store, so the next start runs it again. A store write that fails ends Run with that error:
+// reefd exits and the next Open recovers the run, instead of the bot sitting behind a run that never
+// ends.
 func (wk *Worker) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -154,6 +161,11 @@ func (wk *Worker) Run(ctx context.Context) error {
 	for _, b := range wk.bots {
 		wk.start(b)
 	}
+	wk.wg.Go(func() {
+		if err := wk.jobs.Run(ctx, wk.wakeBot); err != nil {
+			cancel(fmt.Errorf("jobs: %w", err))
+		}
+	})
 	wk.mu.Unlock()
 
 	<-ctx.Done()
@@ -166,6 +178,13 @@ func (wk *Worker) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// wakeBot wakes the bot's runs: a job of it ended and left an event.
+func (wk *Worker) wakeBot(id int64) {
+	if b, err := wk.bot(id); err == nil {
+		b.nudge()
+	}
 }
 
 // CreateBot validates and stores a new bot and starts working it. ErrInvalid when the name is
@@ -222,6 +241,9 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	if err := validate(req.Name, req.Model, req.Effort, req.Timezone); err != nil {
 		return store.Bot{}, err
 	}
+	if req.Coding != nil && !slices.Contains(_codings, *req.Coding) {
+		return store.Bot{}, fmt.Errorf("%w: coding %q is not one of %v", ErrInvalid, *req.Coding, _codings)
+	}
 	if req.Connections != nil {
 		names, err := validConnections(*req.Connections)
 		if err != nil {
@@ -237,14 +259,18 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// moves its memory and skills aside, then removes it and its messages. The runs it stopped put their events
-// back to pending, so a delete that fails leaves the bot working again.
+// stops its coding jobs and removes their worktrees, moves its memory and skills aside, then removes
+// it and its messages. The runs it stopped put their events back to pending, so a delete that fails
+// leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {
 		return err
 	}
-	err = wk.memory.Retire(id, time.Now())
+	err = wk.jobs.RemoveBot(ctx, id)
+	if err == nil {
+		err = wk.memory.Retire(id, time.Now())
+	}
 	if err == nil {
 		err = wk.skills.Retire(id, time.Now())
 	}
@@ -526,20 +552,30 @@ func (wk *Worker) finish(ctx, runCtx context.Context, b *bot, c store.Claim, err
 }
 
 // eventsText is what the run's events say to the model: the updates, one to a line, then the
-// owner's messages, a blank line between each, as the mock-up writes them.
+// owner's messages, a blank line between each, then the lines of the jobs that ended, one to a line,
+// as the mock-up writes them.
 func eventsText(events []store.Event) string {
-	var updates, messages []string
+	var updates, messages, jobs []string
 	for _, e := range events {
-		if e.Source == "card" {
+		switch e.Source {
+		case "card":
 			updates = append(updates, e.Text)
-		} else {
+		case "job":
+			jobs = append(jobs, e.Text)
+		default:
 			messages = append(messages, e.Text)
 		}
 	}
-	if len(updates) == 0 {
-		return strings.Join(messages, "\n\n")
+	var parts []string
+	for _, group := range []struct {
+		lines []string
+		sep   string
+	}{{updates, "\n"}, {messages, "\n\n"}, {jobs, "\n"}} {
+		if len(group.lines) > 0 {
+			parts = append(parts, strings.Join(group.lines, group.sep))
+		}
 	}
-	return strings.Join(updates, "\n") + "\n\n" + strings.Join(messages, "\n\n")
+	return strings.Join(parts, "\n\n")
 }
 
 // notice: the file is already saved, so a store error is logged, not told to the model.

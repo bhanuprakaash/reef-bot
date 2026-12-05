@@ -147,7 +147,7 @@ func APIBot(b store.Bot) api.Bot {
 	out := api.Bot{
 		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
-		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections,
+		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections, Coding: b.Coding,
 	}
 	if !b.LastBrief.IsZero() {
 		out.LastBrief = b.LastBrief.UnixMilli()
@@ -181,6 +181,9 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 		}
 		if !m.RetryAt.IsZero() {
 			msg.RetryAt = m.RetryAt.UnixMilli()
+		}
+		for _, j := range m.Jobs {
+			msg.Jobs = append(msg.Jobs, api.JobBadge(j))
 		}
 		if m.Brief != nil {
 			msg.Brief = &api.Brief{
@@ -238,6 +241,9 @@ func apiCard(c store.Card) api.Card {
 	case api.CardSkill:
 		ch := cards.SkillOf(c)
 		card.Skill = &ch
+	case api.CardJob:
+		in := cards.JobOf(c)
+		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path}
 	}
 	return card
 }
