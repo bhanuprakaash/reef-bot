@@ -16,6 +16,9 @@ import (
 // _timerColumns are the columns every timer read selects, in scan order.
 const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_run_at, skills`
 
+// TimerSystem is the kind of a bot's nightly memory tidy: no tool, list or Work shows it.
+const TimerSystem = "system"
+
 var (
 	// ErrNoTimer is returned for a timer id that is not the bot's, or not of the kind asked.
 	ErrNoTimer = errors.New("no such timer")
@@ -27,7 +30,7 @@ var (
 type Timer struct {
 	ID       int64
 	Bot      int64
-	Kind     string // api.TimerRoutine or api.TimerFollowup
+	Kind     string // api.TimerRoutine, api.TimerFollowup or TimerSystem
 	Name     string
 	Prompt   string
 	Schedule string // "" for a follow-up
@@ -114,11 +117,12 @@ func (s *Store) Timezone(ctx context.Context, botID int64) (string, error) {
 	return zone, nil
 }
 
-// Timer returns the bot's timer. ErrNoTimer when it has none by this id.
+// Timer returns the bot's timer, its system timer aside. ErrNoTimer when it has none by this id.
 func (s *Store) Timer(ctx context.Context, botID, id int64) (Timer, error) {
 	var t Timer
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		found, err := timers(ctx, tx, "WHERE bot_id = ? AND id = ?", botID, id)
+		found, err := timers(ctx, tx, "WHERE bot_id = ? AND id = ? AND kind <> ?", botID, id,
+			TimerSystem)
 		if err != nil {
 			return err
 		}
@@ -268,10 +272,12 @@ func (s *Store) RunNow(ctx context.Context, botID, id int64, now time.Time) erro
 	})
 }
 
-// reslotRoutines moves each unpaused routine of the bot to the slot reslot gives in zone.
+// reslotRoutines moves each unpaused routine of the bot, and its system timer, to the slot reslot
+// gives in zone.
 func reslotRoutines(ctx context.Context, tx *sql.Tx, botID int64, zone string, now time.Time,
 	reslot func(t Timer, zone string, now time.Time) (time.Time, error)) error {
-	routines, err := timers(ctx, tx, "WHERE bot_id = ? AND kind = ? AND paused = 0", botID, api.TimerRoutine)
+	routines, err := timers(ctx, tx, "WHERE bot_id = ? AND kind IN (?, ?) AND paused = 0", botID,
+		api.TimerRoutine, TimerSystem)
 	if err != nil {
 		return err
 	}
@@ -403,7 +409,8 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 
 // botTimers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
-	return timers(ctx, tx, `WHERE bot_id = ? AND (kind = 'routine' OR next_run_at IS NOT NULL)
+	return timers(ctx, tx, `WHERE bot_id = ? AND kind <> 'system'
+		AND (kind = 'routine' OR next_run_at IS NOT NULL)
 		ORDER BY kind = 'followup', (CASE kind WHEN 'routine' THEN name END) COLLATE NOCASE,
 		next_run_at`, botID)
 }
@@ -437,6 +444,33 @@ func routineNamed(ctx context.Context, tx *sql.Tx, botID int64, name string) (Ti
 		return Timer{}, ErrNoTimer
 	}
 	return found[0], nil
+}
+
+// EnsureTidy gives the bot its system timer, the nightly memory tidy, unless it has one: on
+// schedule, with its first slot as next says in the bot's zone.
+func (s *Store) EnsureTidy(ctx context.Context, botID int64, schedule string,
+	next func(zone string) (time.Time, error)) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var zone string
+		err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&zone)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoBot
+		} else if err != nil {
+			return fmt.Errorf("read time zone: %w", err)
+		}
+		first, err := next(zone)
+		if err != nil {
+			return fmt.Errorf("first slot of the tidy: %w", err)
+		}
+		now := nowMs()
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO timers (bot_id, kind, name, prompt, schedule,
+			next_run_at, created_at, updated_at) VALUES (?, ?, 'tidy-memory', '', ?, ?, ?, ?)`,
+			botID, TimerSystem, schedule, nullMs(first), now, now)
+		if err != nil {
+			return fmt.Errorf("add the tidy timer: %w", err)
+		}
+		return nil
+	})
 }
 
 // NewFollowup is a follow-up to store. A run's retry finds it again by Key and the run's events; a

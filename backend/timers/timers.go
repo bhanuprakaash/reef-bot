@@ -13,6 +13,14 @@ import (
 // ErrBlank is returned for a routine whose name or prompt is blank.
 var ErrBlank = errors.New("name and prompt are required")
 
+// TidySchedule is when each bot's system timer, the nightly memory tidy, comes due.
+const TidySchedule = "daily 03:00"
+
+// TidyNext is the first slot of the tidy after now, in zone.
+func TidyNext(zone string, now time.Time) (time.Time, error) {
+	return nextRun(TidySchedule, zone, now)
+}
+
 // Rule is the rule store.FireDue asks of each timer whose slot has come, in its bot's zone: a
 // follow-up always fires, once, at its time; a routine is Schedule.Due.
 func Rule(t store.Timer, zone string, now time.Time) (store.Due, error) {

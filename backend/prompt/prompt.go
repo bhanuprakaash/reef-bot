@@ -88,6 +88,23 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	return p, nil
 }
 
+// Tidy plans the nightly memory tidy's run at now: a new session whose first message is the memory
+// without its progress items and without recent chat (the tidy has no tool for either), known's
+// blocks, the time, and then instruction.
+func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction string,
+	now time.Time) (Plan, error) {
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return Plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
+	}
+	snap, err := mem.Snapshot(botID)
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{System: systemPrompt(c.Owner, c.Persona), Prompt: "<known>\n" + snap.Files + known +
+		"\n</known>\n\n[Now: " + Stamp(now, loc) + "]\n" + instruction}, nil
+}
+
 // resumes is the one rule for a chat run (a timer run always starts a new session): it continues
 // the bot's last session only when that run
 // committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was

@@ -134,6 +134,9 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {
+		if err := wk.ensureTidy(ctx, b.ID); err != nil {
+			return nil, err
+		}
 		wk.bots[b.ID] = newBot(wk, b.ID)
 	}
 	return wk, nil
@@ -180,6 +183,9 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req), greeting)
 	if err != nil {
 		return store.Bot{}, err
+	}
+	if err := wk.ensureTidy(ctx, b.ID); err != nil {
+		wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
 	}
 	nb := newBot(wk, b.ID)
 	wk.mu.Lock()
@@ -290,6 +296,9 @@ func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error)
 		if err := wk.skills.Retire(h.id, time.Now()); err != nil {
 			wk.log.Warn("retire seeded bot's skills", "bot", h.id, "err", err)
 		}
+	}
+	if err := wk.ensureTidy(ctx, b.ID); err != nil {
+		wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
 	}
 	nb := newBot(wk, b.ID)
 	wk.mu.Lock()
@@ -453,6 +462,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
+	if tidying(c) {
+		return wk.finish(ctx, runCtx, b, c, wk.tidy(runCtx, b, c), func(ctx context.Context) error {
+			return wk.store.CommitTimer(ctx, c.RunID, "", nil, store.Wrote{}, store.Meta{})
+		})
+	}
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
@@ -477,7 +491,15 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),
 			func(u engine.Update) { b.update(c.RunID, u, names) })
 	}
+	return wk.finish(ctx, runCtx, b, c, err, func(ctx context.Context) error {
+		return wk.commit(ctx, c, events, res, pl, outside, tools)
+	})
+}
 
+// finish ends the run as err says, in the store: commit when err is nil, else failed, or deferred
+// (see end), or left as it is when Stop or a quit already decided it.
+func (wk *Worker) finish(ctx, runCtx context.Context, b *bot, c store.Claim, err error,
+	commit func(context.Context) error) error {
 	write := context.WithoutCancel(ctx)
 	switch {
 	case errors.Is(context.Cause(runCtx), errStopped):
@@ -495,7 +517,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		wk.log.Warn("run failed", "bot", b.id, "run", c.RunID, "err", err)
 		err = wk.end(write, c, err)
 	default:
-		err = wk.commit(write, c, events, res, pl, outside, tools)
+		err = commit(write)
 	}
 	if errors.Is(err, store.ErrRunEnded) {
 		return nil // a Stop landed after the engine finished: the stop stands
@@ -532,7 +554,7 @@ func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file st
 func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 	reason := runErr.Error()
 	var apiErr *engine.APIError
-	if errors.As(runErr, &apiErr) {
+	if errors.As(runErr, &apiErr) && !tidying(c) {
 		now := time.Now()
 		switch {
 		case apiErr.Kind == _rateLimit:

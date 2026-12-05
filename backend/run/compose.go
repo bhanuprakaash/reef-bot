@@ -426,6 +426,90 @@ func (wk *Worker) fire(ctx context.Context, b *bot) (scheduled bool, err error) 
 	return f.Scheduled, err
 }
 
+// ensureTidy gives the bot its nightly memory tidy, a system timer, unless it has one.
+func (wk *Worker) ensureTidy(ctx context.Context, botID int64) error {
+	return wk.store.EnsureTidy(ctx, botID, timers.TidySchedule, func(zone string) (time.Time, error) {
+		return timers.TidyNext(zone, time.Now())
+	})
+}
+
+// tidying is whether the claimed run is a bot's nightly memory tidy.
+func tidying(c store.Claim) bool {
+	return c.Timer != nil && c.Timer.Kind == store.TimerSystem
+}
+
+// tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
+// pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
+// than 30 days go, and the model, with the memory tools alone, tidies the claimed files. Nothing
+// reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
+// happens, so a failed tidy is not retried.
+func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
+	now := time.Now()
+	files, err := wk.memory.TidyClaim(b.id)
+	if err != nil {
+		return err
+	}
+	if err := wk.memory.TidyCode(b.id, now, c.Timezone); err != nil {
+		return err
+	}
+	if err := wk.proposeRepeats(ctx, b, c, now); err != nil {
+		return err
+	}
+	if err := wk.memory.ClearDeleted(now); err != nil {
+		wk.log.Warn("deleted folders not cleared", "err", err)
+	}
+	b.changed()
+	if len(files) > 0 {
+		if err := wk.tidyModel(ctx, b, c, files); err != nil {
+			return err
+		}
+	}
+	return wk.memory.TidySave(b.id)
+}
+
+// proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
+func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
+	old, text, ok, err := wk.memory.MeRepeats(b.id)
+	if err != nil || !ok {
+		return err
+	}
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return err
+	}
+	ch := cards.MemoryChange{Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
+	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, memory.Unseen)
+	return err
+}
+
+// tidyModel runs the model over the files to tidy, in a new session with the memory server only.
+// Its writes to me.md become cards, as in any run; its other writes show nowhere.
+func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string) error {
+	pending, err := wk.store.PendingCards(ctx, c.Bot)
+	if err != nil {
+		return err
+	}
+	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending),
+		memory.TidyPrompt(c.Owner, files), time.Now())
+	if err != nil {
+		return err
+	}
+	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
+	outside := false
+	_, err = engine.Run(ctx, wk.engineFor(c), engine.Spec{
+		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, &outside),
+		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
+			res, saved := wk.memory.Call(b.id, c.Timezone, p, map[string]string{})
+			if saved != "" {
+				b.changed()
+			}
+			return res
+		},
+	}, func(engine.Update) {})
+	return err
+}
+
 // CreateRoutine makes a routine in Work. ErrInvalid for a blank name or prompt, a schedule that is
 // none of the three, or a name the bot's routine has; ErrNoBot for no such bot.
 func (wk *Worker) CreateRoutine(ctx context.Context, botID int64, req api.NewRoutine) (store.Timer, error) {
