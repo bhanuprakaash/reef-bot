@@ -507,12 +507,13 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
   they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
   "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has no `skills`
-  until slice 7. A follow-up is keyed by its name and time, so a retried run finds the one it set
-  and sets none twice; it gets the same "set f3 for …" answer. Why not the instruction too: a retry
-  rewords it, and the first one stands. `list_timers` lists routines by name, then follow-ups
-  soonest first, as Work does; a paused routine says ", paused" in place of its next run (the
-  mock-up hid paused routines). After an outside
-  read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click.
+  until slice 7. A follow-up is keyed like a card: its kind, name and the events its run took, so a
+  retried run finds the one it set and sets none twice; it gets the same "set f3 for …" answer, with
+  the first one's time. Why not the time or the instruction too: a retry can choose another minute or
+  reword it, and the first one stands. Replaces "name and time". `list_timers` lists routines by
+  name, then follow-ups soonest first, as Work does; a paused routine says ", paused" in place of
+  its next run (the mock-up hid paused routines). After an outside read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click;
+  its card is keyed the same way, so a retry with another time or wording finds the existing card.
   The prompt-diff gaps are listed in `TestPrompt`.
 - **`<timers>` joins `<known>` after `<cards>`:** "Routines (change with set_routine):" with each
   routine's id, name and schedule, then the active follow-ups as the mock-up lists them. Ids are

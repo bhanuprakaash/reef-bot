@@ -60,7 +60,7 @@ func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner stri
 	input, _ := json.Marshal(f)
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardFollowup, Text: prompt, Input: input,
-		Key: sameKey(api.CardFollowup, f.Name, fmt.Sprint(f.At), prompt),
+		Key: sameKey(api.CardFollowup, f.Name),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",

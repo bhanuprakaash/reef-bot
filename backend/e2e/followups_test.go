@@ -162,18 +162,20 @@ func TestFollowups(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=2s")
 		_, written, stamp := inDays(2)
+		_, later, _ := inDays(3)
 		set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
 			Input: fmt.Sprintf(`{"name":"check-ravi","at":%q,"prompt":"Did Ravi reply?"}`, written)}
 		again := set
 		again.ID = "toolu_2"
-		again.Input = fmt.Sprintf(`{"name":" check-ravi ","at":%q,"prompt":"Did Ravi reply, please?"}`, written)
+		again.Input = fmt.Sprintf(`{"name":" check-ravi ","at":%q,"prompt":"Did Ravi reply, please?"}`, later)
 		d.fake.Queue(fakeapi.Reply{Tool: &set}, fakeapi.Reply{Status: http.StatusInternalServerError},
 			fakeapi.Reply{Tool: &again}, fakeapi.Reply{Text: "Set."})
 		d.r.send(t, "m1", "check on Ravi")
 		snap := d.feed.until(t, "the retry commits", committed(2))
 
 		got := followups(snap)
-		if len(got) != 1 || got[0].Name != "check-ravi" || got[0].Prompt != "Did Ravi reply?" {
+		at, _, _ := inDays(2)
+		if len(got) != 1 || got[0].Name != "check-ravi" || got[0].Prompt != "Did Ravi reply?" || *got[0].Next != at.UnixMilli() {
 			t.Fatalf("follow-ups %+v, want the first only", got)
 		}
 		equal(t, "the retry was told", d.results(t)[0], fmt.Sprintf("set f%d for %s", got[0].ID, stamp))
@@ -190,7 +192,8 @@ func TestFollowups(t *testing.T) {
 			snap := d.ask(t, "read #eng, then check on Ravi", read,
 				scheduleCall("check-ravi", written, "Did Ravi reply?"),
 				scheduleCall("check-ravi", written, "Did Ravi reply?"),
-				scheduleCall("late", "2020-01-01 09:00", "x"))
+				scheduleCall("late", "2020-01-01 09:00", "x"),
+				scheduleCall(" check-ravi ", "2099-01-01 09:00", "Has Ravi replied yet?"))
 			card = newest(t, snap)
 			if len(snap.Cards) != 1 || card.Kind != api.CardFollowup || card.State != api.CardPending ||
 				card.Text != "Did Ravi reply?" || card.Followup == nil || *card.Followup != (api.FollowupChange{
@@ -203,6 +206,7 @@ func TestFollowups(t *testing.T) {
 			if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's `).MatchString(got[3]) {
 				t.Errorf("a time that passed: %q", got[3])
 			}
+			equal(t, "a reworded retry", got[4], "This follow-up is already waiting for Sam's answer.")
 			if len(snap.Timers) != 0 {
 				t.Errorf("timers %+v, want nothing set before the click", snap.Timers)
 			}

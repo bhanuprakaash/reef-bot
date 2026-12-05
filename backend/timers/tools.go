@@ -134,14 +134,14 @@ func schedule(ctx context.Context, st *store.Store, c store.Claim, input json.Ra
 		return fail(why), nil
 	}
 	name := strings.Join(strings.Fields(f.Name), " ")
-	key := sha256.Sum256([]byte(name + "\x00" + strconv.FormatInt(f.At.UnixMilli(), 10)))
+	key := sha256.Sum256([]byte(name))
 	t, _, err := st.AddFollowup(ctx, c.RunID, store.NewFollowup{
 		Name: f.Name, Prompt: f.Prompt, At: f.At, Key: hex.EncodeToString(key[:]),
 	})
 	if err != nil {
 		return fail("could not set the follow-up"), err
 	}
-	return text(fmt.Sprintf("set f%d for %s", t.ID, prompt.Stamp(f.At, location(c.Timezone)))), nil
+	return text(fmt.Sprintf("set f%d for %s", t.ID, prompt.Stamp(t.Next, location(c.Timezone)))), nil
 }
 
 func list(ctx context.Context, st *store.Store, botID int64, zone string) (protocol.CallToolResult, error) {
