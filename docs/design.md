@@ -453,14 +453,16 @@ Brief correctness, changed where Reef keeps every bot in one database.
   label and `brief`: when it was due and fired, the sources it failed or half read), never from the
   model's text. An on-time, full brief has none. Replaces the layout's "routine posts labelled" and
   the mock-up's lines appended to the reply.
-- **A routine that can't start doesn't call the model.** A routine whose bot has Slack off, or whose
-  Slack is signed out, missing or failing in the last probe, ends at once: the badge over a red box,
-  "Couldn't run: Slack is signed out. Sign in again in Claude Code (/mcp).". No model call, no
-  bookmark moves, and the fire is done until the next slot. Slack failing during a run is the
-  mock-up's way instead: the brief plus the failed-read line, or the line alone. Only a run killed
-  mid-way is retried. A timer run that fails otherwise shows the box with why ("Couldn't run:
-  Claude's servers kept failing; it runs again at its next time."). Why: a brief over a source that
-  was never there is no brief, and a call that can only fail costs tokens.
+- **A routine has no connector check before it runs.** It runs with the connectors that work. A
+  bot with Slack off runs without Slack and its brief has no status line. A connector the bot has on
+  that isn't working (signed out, failing, or not set up in Claude Code) is a failed read: the brief
+  plus the failed-read line, or the line alone, no bookmark moves. The run's own init message says
+  which, and a connector missing from it counts as down. "Couldn't run: …" is for model and run
+  failures only ("Couldn't run: Claude's servers kept failing; it runs again at its next time."),
+  and only a run killed mid-way is retried. Why: a routine that needs no Slack must run on a bot
+  with Slack off, and the cached probe goes stale (signed out at the probe, signed in later), while
+  the run's own init message is the truth. Replaces "a routine that can't start doesn't call the
+  model", which ended it with a red box from the cached status.
 - **A routine run uses its bot's connections** (Profile), like any run. A routine has none of its
   own. Revisit with Gmail (slice 6).
 - **The sidebar marks a bot unread** when a brief lands, or a routine fails, while its chat isn't

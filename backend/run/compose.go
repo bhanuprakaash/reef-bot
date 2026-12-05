@@ -42,14 +42,11 @@ type toolset struct {
 }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the timer tools, the
-// connectors of the bot's connections, a send card tool for a bot with Slack, and in a timer run notify_owner. A
-// routine that can't start gets an error that says why.
+// connectors of the bot's connections, a send card tool for a bot with Slack, and in a timer run
+// notify_owner.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
-		if err := wk.startable(ctx, c); err != nil {
-			return toolset{}, err
-		}
 		t.servers = append(t.servers, briefs.Servers(c.Owner)...)
 		open, err := wk.store.OpenItems(ctx, c.Bot)
 		if err != nil {
@@ -312,31 +309,6 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 	return cfg
 }
 
-// startable is nil unless the claimed run is a routine that can't start: its bot has no Slack, or
-// Slack isn't connected as last probed. The error is why.
-func (wk *Worker) startable(ctx context.Context, c store.Claim) error {
-	if c.Timer.Kind != api.TimerRoutine {
-		return nil
-	}
-	on := slices.Contains(c.Connections, connections.Slack)
-	status := ""
-	if on {
-		conns, err := wk.conn.List(ctx)
-		if err != nil {
-			return err
-		}
-		for _, k := range conns {
-			if k.Name == connections.Slack {
-				status = k.Status
-			}
-		}
-	}
-	if why := briefs.CantRun(on, status); why != "" {
-		return errors.New(why)
-	}
-	return nil
-}
-
 // commit ends a run that got a reply. A chat run leaves its reply and its session. A timer run
 // leaves only what notify_owner was told, with the status lines of its brief, or nothing at all
 // when it told the owner nothing.
@@ -349,7 +321,12 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
 				Outside: outside})
 	}
-	failed, half, read := t.reads.Outcome(res.Down)
+	// A connector that is on but missing never reaches the init message, so the run counts it down.
+	down := res.Down
+	if _, ok := t.mcp[connections.Slack]; !ok && slices.Contains(c.Connections, connections.Slack) {
+		down = append(down, connections.Slack)
+	}
+	failed, half, read := t.reads.Outcome(down)
 	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
 	if told.Reply == "" && len(briefs.Lines(c.Timer.Brief(*told), c.Timezone)) == 0 {
 		told = nil

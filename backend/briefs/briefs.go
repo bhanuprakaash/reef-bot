@@ -175,22 +175,6 @@ func Outage(kind string) string {
 	return Error("Claude's servers kept failing.")
 }
 
-// CantRun is why a routine can't start, "" when it can: Slack is off for its bot, or its connector
-// isn't connected. slack is the connector's status as last probed.
-func CantRun(slackOn bool, slack string) string {
-	switch {
-	case !slackOn:
-		return "Slack is off for this bot. Turn it on in Profile."
-	case slack == api.ConnectionNeedsAuth:
-		return "Slack is signed out. Sign in again in Claude Code (/mcp)."
-	case slack == api.ConnectionMissing:
-		return "Slack isn't set up in Claude Code."
-	case slack == api.ConnectionFailed:
-		return "Slack couldn't be reached."
-	}
-	return ""
-}
-
 // names is the sources as the lines say them: "Slack", "Slack and Gmail".
 func names(sources []string) string {
 	titled := make([]string, len(sources))

@@ -78,7 +78,7 @@ func (r *Reads) Hook(p protocol.HookParams) {
 func (r *Reads) Outcome(down []string) (failed, half, read []string) {
 	for _, s := range Sources() {
 		switch {
-		case r.failed[s] || slices.Contains(down, s):
+		case r.failed[s] || (slices.Contains(down, s) && !r.read[s]):
 			failed = append(failed, s)
 		case r.read[s] && !r.halfRead(s):
 			read = append(read, s)

@@ -69,7 +69,6 @@ func TestBriefs(t *testing.T) {
 	feed := s.r.watch(t)
 	feed.until(t, "the first snapshot", first)
 	const told = "First part.\n\nSecond part."
-	const couldnt = "Couldn't run: Slack is off for this bot. Turn it on in Profile."
 
 	t.Run("briefs.1 only notify_owner's text reaches the owner, word for word; the run's own reply never shows", func(t *testing.T) {
 		hold := make(chan struct{})
@@ -141,39 +140,7 @@ func TestBriefs(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.5 a routine whose bot has Slack off doesn't run: the badge over Couldn't run, no model call, the fire done", func(t *testing.T) {
-		s.r.connect(t, `[]`)
-		calls := len(s.fake.Requests())
-		from := time.Now()
-		s.r.runNow(t, standup.ID)
-
-		got := feed.until(t, "the error shows", hasBriefs(2))
-		wantBrief(t, briefs(got)[1], from, "", api.Brief{Timer: standup.ID, Kind: api.TimerRoutine,
-			Name: "Standup", Lines: []string{}, Error: couldnt})
-		if n := len(s.fake.Requests()); n != calls {
-			t.Errorf("%d model calls, want %d: nothing runs", n, calls)
-		}
-		runs := column(t, s.home, "SELECT COALESCE(error, 'none') FROM runs ORDER BY id")
-		if runs[2] != "Slack is off for this bot. Turn it on in Profile." {
-			t.Errorf("run errors %v, want the third to say why", runs)
-		}
-		bot := s.r.bots(t)[0]
-		if bot.LastBrief < from.UnixMilli() || bot.Preview != couldnt {
-			t.Errorf("the bot shows last brief %d and preview %q, want %d on and %q", bot.LastBrief, bot.Preview, from.UnixMilli(), couldnt)
-		}
-
-		s.restart(t) // done until the next slot: a start doesn't try it again
-		s.r.watch(t).until(t, "the first snapshot", first)
-		if n := len(s.fake.Requests()); n != calls {
-			t.Errorf("%d model calls after a start, want %d", n, calls)
-		}
-		if open := column(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); !slices.Equal(open, []string{"0"}) {
-			t.Errorf("timer events waiting to run %v, want 0", open)
-		}
-	})
-
-	t.Run("briefs.7 the recent chat includes briefs, and leaves out a routine that couldn't run", func(t *testing.T) {
-		s.r.connect(t, `["slack"]`)
+	t.Run("briefs.7 the recent chat includes briefs", func(t *testing.T) {
 		c := newChat(t, s.r, s.fake)
 		texts := c.ask(t, "What's new?", fakeapi.Reply{Text: "Not much."})
 		want := "<recent_chat>\nThe last messages of this chat:\n\n(Routine \"Standup\")\nYou: " + told +
@@ -184,17 +151,35 @@ func TestBriefs(t *testing.T) {
 	})
 }
 
-func TestCantRun(t *testing.T) {
+func TestRoutineSlackOff(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	s.r.connect(t, `[]`)
+	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Plan", Schedule: "weekdays 09:00", Prompt: "Remind me to plan my day."})
+	s.tell(nil, "Plan your day.")
+	from := time.Now()
+	s.r.runNow(t, routine.ID)
+
+	t.Run("briefs.5 a routine whose bot has Slack off runs without it: the model is called and the brief has no status line", func(t *testing.T) {
+		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
+		wantBrief(t, briefs(got)[0], from, "Plan your day.",
+			api.Brief{Timer: routine.ID, Kind: api.TimerRoutine, Name: "Plan", Lines: []string{}})
+		if n := len(s.fake.Requests()); n == 0 {
+			t.Error("no model call, want the routine to run")
+		}
+	})
+}
+
+func TestRoutineSlackDown(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		slack *fakeslack.Config
-		want  string
 	}{
-		{"signed out", &fakeslack.Config{NeedsAuth: true}, "Couldn't run: Slack is signed out. Sign in again in Claude Code (/mcp)."},
-		{"not set up in Claude Code", nil, "Couldn't run: Slack isn't set up in Claude Code."},
+		{"signed out", &fakeslack.Config{NeedsAuth: true}},
+		{"not set up in Claude Code", nil},
 	} {
-		t.Run("briefs.5 a routine whose Slack is "+c.name+" doesn't run, with no model call", func(t *testing.T) {
+		t.Run("briefs.5 a routine whose Slack is "+c.name+" runs: the brief carries the failed-read line and the bookmark stays", func(t *testing.T) {
 			t.Parallel()
 			fake := fakeapi.New(t)
 			if c.slack != nil {
@@ -202,14 +187,19 @@ func TestCantRun(t *testing.T) {
 			}
 			s := newShelfOn(t, fake)
 			routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+			setMark(t, s.home, routine.ID, _mark)
+			s.tell(nil, "Standup is short.")
 			from := time.Now()
 			s.r.runNow(t, routine.ID)
 
-			got := s.r.watch(t).until(t, "the error shows", hasBriefs(1))
-			wantBrief(t, briefs(got)[0], from, "", api.Brief{Timer: routine.ID, Kind: api.TimerRoutine,
-				Name: "Standup", Lines: []string{}, Error: c.want})
-			if n := len(fake.Requests()); n != 0 {
-				t.Errorf("%d model calls, want none", n)
+			got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
+			wantBrief(t, briefs(got)[0], from, "Standup is short.", api.Brief{Timer: routine.ID,
+				Kind: api.TimerRoutine, Name: "Standup", Lines: []string{_failedLine}})
+			if n := len(fake.Requests()); n == 0 {
+				t.Error("no model call, want the routine to run")
+			}
+			if got := markOf(t, s.home, routine.ID); got != _mark.UnixMilli() {
+				t.Errorf("bookmark %d, want it unmoved at %d", got, _mark.UnixMilli())
 			}
 		})
 	}
