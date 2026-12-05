@@ -88,7 +88,7 @@ users other than the owner.
 
 - **Everything local, under `~/.reef/`.** Why not Application Support: the owner opens and edits these
   files, as with `~/.claude`. Revisit for the Mac App Store.
-- **One SQLite database:** bots (settings and persona), events, runs, outbox, timers, jobs, cards.
+- **One SQLite database:** bots (settings and persona), events, runs, outbox, timers, jobs, repos, cards.
   - **An event's status is derived from its run, never stored:** no run = pending, an open run
     (`ended_at` NULL) = running, a committed run = done, a failed run = failed with the run's error.
     Ending a run is one UPDATE, so a run and its events can't disagree; at most one open run per
@@ -99,12 +99,22 @@ users other than the owner.
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
-    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
-    `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
+    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone`, `coding`
+    (`off`, `explore` or `code`; a new bot is `off`) and `pinned_at` (pin order is pin time). The
+    owner's name is the one `settings` row, `owner_name`.
+  - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
+    `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
+    bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
+    for each follow-up), cost, last activity, report, error, the verifier's and push's columns, and
+    its times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
+    models the coding agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
+    reply took (Coding).
   - **Deleting a bot is for good:** its runs are stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs, outbox and notices go in one transaction. Runs cut short
     by the delete put their messages back to pending, so a delete that fails (the memory can't move, or
-    the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
+    the store refuses) leaves the bot listed and working, and the message runs again. The bot's jobs
+    are stopped too, Go waits for their engines, and every worktree of theirs is removed (their
+    branches stay in the repos); the job rows go in the same transaction as the bot. Before the rows
     go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
     Its skills move the same way, to `deleted/<id>-<time>-skills/`, since SQLite reuses the id and a
@@ -735,8 +745,72 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 
 - **The bot never codes; it delegates.** Jobs run Claude Code in a sandbox with their own worktree;
   a verifier on a different model checks the work; a push card pushes only on the owner's click.
-- **No repo list.** The bot names the repo from what the owner said; code checks it's a git repo. A
-  `start` after reading Slack or email is a card. Replaces the mock-up's `coding.json` repos.
+- **Repos are a table the bot fills.** `start` takes `repo` as a saved repo's folder name or the
+  full path of a git repo's top folder. A path that code finds is a git repo is saved (name = the
+  folder's name) and the job starts in it; a name finds the saved repo. An unknown name is refused
+  with the known names, so the model asks the owner and never guesses; two saved repos of one name
+  are refused and the path asked for; a path that isn't a repo's top folder is refused. The
+  `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
+  repo; Settings › Coding agent lists the repos, each with Remove (a job keeps its own path). A
+  `start` after reading Slack or email is a card. Replaces the mock-up's `coding.json` repos: the
+  owner never edits a list, and the bot learns the known names only when it names a wrong one.
+- **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
+  code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
+  Off. It applies from the bot's next run, since a run's tools are fixed when it starts. Explore jobs
+  themselves are a later slice: `start` with kind `explore` answers "not available yet".
+- **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
+  a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
+  `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
+  and start as a slot frees. `start` returns the job at once. Its worktree is
+  `~/.reef/worktrees/<id>` on a new branch `reef/<id>` from the repo's HEAD (or the brief's `ref`);
+  its log, a line per tool call and result, is `~/.reef/jobs/<id>.log`. Its session is the sandbox of
+  the checks below on the job model (Settings, default Sonnet), with the owner's Claude Code settings
+  and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to
+  hours, and a bot's one open run per kind would make the bot wait on it.
+- **A retried run gets its job back.** The job's key is a hash of the owner messages the run held
+  and the repo's path; a second `start` with both returns "already started" and starts nothing.
+  Two jobs from one message therefore need two repos; a second job in a repo is another message.
+- **A job ends with a report in four headings, and its Status says how.** The job is told to end
+  with `## Status` (success, partial or blocked), `## What I did`, `## Verification`, `## Notes`,
+  and that it never pushes. `success` is `done`, `blocked` is `needs_input` (the question is in
+  Notes), anything else `failed`; no heading is `failed` with "no report". `done` is decided in one
+  place, which the verifier slice will put between the report and the state. A job cut off (stuck,
+  limited, stopped, a session that fails) has our own report: "No report from the job (why). Last
+  activity: …. This run took …", so `jobs` always has something to show.
+- **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
+  `stuck`; tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`). A job past its minutes
+  ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a
+  rate limit. `stop` works on a queued or running job: the store write is conditional on that state, so
+  nothing later (the engine's own end) overwrites `stopped`; it stores no event and wakes no one.
+- **A job's end is an event that wakes the bot.** The end, the state and the event are one
+  transaction, conditional on the job still running: source `job`, source id `<job id>:<run no>`,
+  payload the job, its state and the wake line. `[Job j1 ended: done. Read it with jobs before
+  telling Sam.]`, or for `needs_input` `[Job j1 is waiting for Sam's answer. Read it with jobs
+  before telling Sam.]`. A chat run claims job events with the owner's messages and card events, so
+  jobs that end together give one run in the chat's session, one wake line each after the owner's
+  words. The reply to a job end carries a badge per job it took (`outbox.jobs`, shown as "Job N ·
+  state"); an owner message never does. A job-end run has no owner message, so `start` and
+  `follow_up` in it are refused with the mock-up's text: the bot says what it would do, and the
+  owner's yes starts it in the next run.
+- **`follow_up` continues a job that isn't running** with the owner's words and the report rule, in
+  its own session, as run N+1 (its end is event `<id>:N+1`). It is refused while the job is queued or
+  running, when it has no session, when its worktree is gone, or when 3 jobs already run. Why a
+  follow-up, not a new job, for more work on the same repo and topic: the session already knows it.
+- **A restart resumes jobs.** A quit leaves running jobs `running`; at start they become
+  `interrupted` and each resumes its same session with "the server restarted, continue", or from its
+  brief if it never got a session, and goes on to its own end. Nothing is stored for the cut.
+- **The bot sees its jobs in `<known>`:** a new session's first message lists each code job whose
+  worktree is still there (id, kind, repo's folder, state, goal), so a follow-up works after a
+  long gap. `jobs` with no id lists them all, one line each; with an id it shows the job; `part`
+  `diff` (`git diff <base>...reef/<id>`) and `log` come in 16,000-character pages cut on a line
+  end, with a `cursor`.
+- **Worktrees are tidied and removed.** The nightly tidy removes the worktree of a job 3 days after
+  it last ended (`git worktree remove`; the branch stays in the repo), and a deleted bot's jobs
+  lose theirs at once (Storage).
+- **A job's sandbox is claude's own, with deny rules for what git and the home hold.** The checks
+  below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
+  `~/.config/gh`, `~/.git-credentials` and the GitHub token variables, which claude's sandbox
+  schema has and these checks didn't exercise.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
   the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
@@ -826,8 +900,9 @@ Each result is the tool result the model got.
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's, and `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
-    time limit. `claude` reports a reset time only to an OAuth login, so
+    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
+    time limit, and `REEF_JOB_STUCK` (`2s`) to shorten the 15 minutes a job may send no message
+    before it is stopped as stuck. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it
     again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.

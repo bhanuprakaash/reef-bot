@@ -49,6 +49,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Connection:** a source a bot can read, turned on per bot in Profile. **Borrowed** from Claude
   (Slack: Claude's own connector), or **provided** by Reef.
 - **Job:** a coding task a bot hands off; it runs in a sandbox.
+- **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
+  folder.
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
 - **Explore job:** a read-only job that answers questions about a repo.
 - **Engine:** the process that runs Claude for one run.
