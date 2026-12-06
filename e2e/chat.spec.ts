@@ -218,9 +218,49 @@ test("chat.34 a brief's status lines sit above its text with an icon each", asyn
     .filter({ hasText: "Two PRs wait." })
     .locator("span > svg");
   await expect(lines).toHaveCount(2, { timeout: 30_000 });
+  await expect(
+    page.locator('[data-from="bot"]').filter({ hasText: "Two PRs wait." }).locator("strong"),
+  ).toHaveText("Two PRs");
   const late = page.getByText(/^Late: ran at \d{1,2}:\d{2}, the Mac was asleep at \d{1,2}:\d{2}$/);
   await expect(late).toBeVisible();
   await expect(late.locator("svg path")).toHaveAttribute("d", /^M3\.5 12a8\.5/);
   const failed = page.getByText(/^Couldn't read Slack this time/);
   await expect(failed.locator("svg path")).toHaveAttribute("d", /^M9\.5 4L7\.5 20/);
+});
+
+test("chat.35 a bot's message draws its formatting; headings, tables and HTML stay as typed", async ({
+  page,
+}) => {
+  await open(page);
+  await send(page, "**plain** from me");
+  await expect(owner(page, "**plain** from me")).toBeVisible();
+
+  const reply = bot(page, "Here is bold");
+  await expect(reply.locator("strong")).toHaveText("bold");
+  await expect(reply.locator("em")).toHaveText("italic");
+  await expect(reply.locator("p code")).toHaveText("inline code");
+  await expect(reply.locator("pre code")).toHaveText('fmt.Println("fenced")');
+  const link = reply.getByRole("link", { name: "the docs" });
+  await expect(link).toHaveAttribute("href", "https://example.com/docs");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(reply.locator("a")).toHaveCount(1);
+  await expect(reply.locator("ul > li")).toHaveText(["first bullet", "second bullet"]);
+  await expect(reply.locator("ol > li")).toHaveText(["step one", "step two"]);
+  await expect(reply.locator("ul")).toHaveCSS("list-style-type", "disc");
+  await expect(reply.locator("ol")).toHaveCSS("list-style-type", "decimal");
+  await expect(reply.locator("blockquote")).toHaveText("a quoted line");
+  await expect(reply.locator("h1, h2, table, hr, b, img")).toHaveCount(0);
+
+  const text = await reply.innerText();
+  for (const raw of ["**", "`", "](", "\n>", "Hard\n\nbreak"]) expect(text).not.toContain(raw);
+  for (const kept of [
+    "this or that",
+    "Hard\nbreak\n",
+    "# Not a heading",
+    "|---|---|",
+    "\n---\n",
+    "<b>raw</b> <img src=x",
+  ])
+    expect(text).toContain(kept);
+  await page.screenshot({ path: "test-results/markdown.png" });
 });

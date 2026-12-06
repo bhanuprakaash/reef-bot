@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import type { JobBadge } from "@/api.gen";
 import { Crab } from "@/components/crab";
 import { badge, botBubble } from "@/modules/chat/components/bubble";
+import { BotText } from "@/modules/chat/components/markdown";
 import { stateLabel } from "@/utils/job";
 
 // A bot's reply to jobs that ended: a badge per job in the crab's clay, each opening its job in the
@@ -32,7 +33,9 @@ export function JobReply({
           </button>
         ))}
       </div>
-      <p className={botBubble}>{text}</p>
+      <div className={botBubble}>
+        <BotText text={text} />
+      </div>
     </div>
   );
 }
