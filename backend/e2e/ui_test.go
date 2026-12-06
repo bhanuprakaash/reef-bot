@@ -203,6 +203,7 @@ func TestUI(t *testing.T) {
 		{"bots.29", nil},
 		{"profile.1", nil},
 		{"profile.10", nil},
+		{"profile.11", nil},
 		{"profile.2", nil},
 		{"profile.3", nil},
 		{"profile.4", nil},

@@ -1331,7 +1331,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     serves all nine colours and any later one.
   - **The creature** sits on the cover's bottom edge at 92 px, with an outline that is its own
     silhouette in the ground colour behind it (stroke 7, round join), never a circle. Its body,
-    the name (24/500) with Change look, the tabs and every section share one left edge, 20 px in
+    the name (24/500) with Rename (a field saved as the persona is; a blank name is never sent) and
+    Change look, the tabs and every section share one left edge, 20 px in
     from the cover's.
   - **Job and voice folds:** longer than four lines, it shows four, fading out, with Show more
     and Show less. Its hard-wrapped lines read as one paragraph, as markdown would; a blank line or

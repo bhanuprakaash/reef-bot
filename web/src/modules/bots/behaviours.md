@@ -23,3 +23,4 @@ lives with the evals, not here.
 - `profile.8` Connections shows the Settings card for each connection with this bot's switch (`slack.8`); a connection that isn't connected shows its state, and its switch is disabled.
 - `profile.9` Change look opens the creature picker on the bot's look and colour; Save changes them, and Cancel or Escape changes nothing.
 - `profile.10` A job and voice longer than four lines shows its first four with Show more, which shows it whole, and Show less folds it again; its hard-wrapped lines read as one paragraph, and the stored text is unchanged.
+- `profile.11` Rename beside the name turns it into a field that saves 500 ms after typing stops and on blur, and the sidebar and island show the new name with no reload; Enter or Escape ends it, staying on the profile; a blank name is never sent and keeps the field open, saying the bot needs a name.

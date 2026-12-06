@@ -694,3 +694,41 @@ test("profile.10 a long job and voice folds to four lines with Show more and Sho
   await expect(panel.getByText("Short and plain.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
+
+test("profile.11 Rename turns the name into a field that saves as you type and on blur; a blank name is never sent", async ({
+  page,
+}) => {
+  await open(page);
+  const reef = await botId(page);
+  await toProfile(page);
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await expect(field).toBeFocused();
+
+  await field.fill("Marlin");
+  await expect.poll(async () => (await bot(page, reef)).name).toBe("Marlin");
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await expect(nav.getByRole("link").filter({ hasText: "Marlin" })).toBeVisible();
+
+  // Escape ends editing and stays on the profile.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(profileUrl);
+  await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
+
+  // A blank name is never sent; the field stays open and says why.
+  await page.getByRole("button", { name: "Rename" }).click();
+  await field.fill("   ");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("A bot needs a name.");
+  await expect(field).toBeVisible();
+  await page.waitForTimeout(700);
+  expect((await bot(page, reef)).name).toBe("Marlin");
+
+  await field.fill("Marlin Two");
+  await field.blur();
+  await expect(page.getByRole("heading", { name: "Marlin Two", level: 1 })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Marlin Two", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(page.getByRole("link", { name: "Open Marlin Two's profile" })).toBeVisible();
+});
