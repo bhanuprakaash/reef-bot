@@ -200,6 +200,24 @@ func TestClaude(t *testing.T) {
 		})
 	})
 
+	t.Run("claude.4 with no claude a message fails with the install line and calls no model", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake, "PATH=/usr/bin:/bin", "HOME="+t.TempDir())
+		feed := r.watch(t)
+		r.send(t, "m1", "Morning")
+		snap := feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Error != ""
+		})
+		const line = "Reef can't find Claude Code on this Mac. Install it with `curl -fsSL https://claude.ai/install.sh | bash`."
+		if got := snap.Messages[0].Error; got != line {
+			t.Errorf("the message failed with %q, want %q", got, line)
+		}
+		if reqs := fake.Requests(); len(reqs) != 0 {
+			t.Errorf("%d model calls, want none", len(reqs))
+		}
+	})
+
 	t.Run("claude.5 a run that finds the block looks again, unless it can't check: an update lifts it with no Check again", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
