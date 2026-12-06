@@ -23,6 +23,11 @@ lives with the evals, not here.
 - `settings.16` Edit turns the name into a focused field whose saves follow `settings.3`, `settings.4`, `settings.11` and `settings.12`; Enter or leaving the field shows the name as text again.
 - `settings.17` Connections shows a card per connection: Slack with its logo, "Channels, DMs, threads", "Borrowed from Claude" and its state ("Connected", "Sign in again in Claude Code (/mcp)", "Not set up in Claude Code", "Couldn't reach Slack" or "Checking…"); Check again checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
 - `settings.18` Reef coding agent shows the crab and sets Does the work and Checks the work, refusing the same model for both; it lists the repos one line each (name and path), and Remove in a row's menu removes one and the list updates; with none it says "None yet". There are no limits and no safety line.
+- `settings.19` In the app, General shows Open at login after the data folder, with "Routines only run while Reef is running." and a switch showing whether the login item is on; flipping it turns the login item on or off, and the switch shows the new state after a reload.
+- `settings.20` In the app, the Version row shows "Reef <version>" and "Up to date · checked <time>" with Check now. A check runs when the app starts and every 24 h; Check now checks again and shows the new time.
+- `settings.21` When a newer version is found, the row shows "Reef <x.y.z> is ready" with Install. Install shows "Downloading…" until the download ends, then the app relaunches.
+- `settings.22` A check that fails shows "Couldn't check: <error>" with Check now, which checks again.
+- `settings.23` Install while a run or job is running asks first, naming what will stop ("1 job and 1 run will stop"); Cancel installs nothing and leaves them running. With nothing running, Install asks nothing.
 
 ## First run
 
