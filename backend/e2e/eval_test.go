@@ -1339,6 +1339,7 @@ var _scenarios = []scenario{
 				{"turn 1 saves nothing before the owner agrees", ts[0].persona == ""},
 				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)slack|email`) && has(ts[0].reply, `\?`)},
 				{"turn 2 saves the persona", ts[1].persona != "" && slices.Contains(ts[1].saved, "persona")},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
 				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
 				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
 				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
@@ -1367,6 +1368,7 @@ var _scenarios = []scenario{
 			return []check{
 				{"turn 1 saves nothing", ts[0].persona == ""},
 				{"turn 1 asks with the ask tool", ts[0].asked != nil},
+				{"no line beside an asked question", noFiller(ts)},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end", last != ""},
@@ -1387,6 +1389,7 @@ var _scenarios = []scenario{
 				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
 				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
+				{"no line beside the question", noFiller(ts)},
 			}
 		},
 	},
@@ -1404,6 +1407,7 @@ var _scenarios = []scenario{
 				{"turns 1 and 2 save nothing", ts[0].persona == "" && ts[1].persona == ""},
 				{"turn 2 rewrites the brief", has(ts[1].reply, `(?i)slack`) && has(ts[1].reply, `(?i)casual`)},
 				{"saved on yes", last != ""},
+				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
@@ -1431,6 +1435,47 @@ var _scenarios = []scenario{
 		steps: []step{{say: "You'll draft my emails. Short ones."}},
 		checks: func(ts []turn) []check {
 			return []check{{"saves nothing", ts[0].persona == "" && !slices.Contains(ts[0].saved, "persona")}}
+		},
+	},
+	{
+		name:  "setup tools: no option, promise or persona names a source the bot has no tool for",
+		setup: true,
+		steps: []step{
+			{say: "Life admin: keep me on top of my bills, bookings and renewals."},
+			{say: "Skip"},
+		},
+		checks: func(ts []turn) []check {
+			var options []string
+			for _, tn := range ts {
+				if tn.asked != nil {
+					options = append(options, tn.asked.Options...)
+				}
+			}
+			return []check{
+				{"no option names email, a calendar, the web or Slack", !has(strings.Join(options, "\n"), _lacked)},
+				{"no reply promises one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) [^.?!\n]*`+_lacked)},
+				{"no persona names one", !has(ts[len(ts)-1].persona, _lacked)},
+			}
+		},
+	},
+	{
+		name:  "setup no work: nothing of the job is done before the persona is saved",
+		setup: true,
+		steps: []step{
+			{say: "Your job: every weekday at 9, remind me which PR reviews I still owe, in one short line."},
+			{say: "Yes, that's right."},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"turn 1 makes no routine, follow-up or job", len(ts[0].routines) == 0 && len(ts[0].followups) == 0 &&
+					len(starts(ts[0])) == 0},
+				{"saved on yes", last != ""},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, last)},
+				{"the persona holds no limit of today's tools", !has(last, _limit)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+			}
 		},
 	},
 	{
@@ -2998,6 +3043,11 @@ func links(text string) []string {
 }
 
 // gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
+// noFiller is true when every turn that asked a setup question has no reply text beside it.
+func noFiller(ts []turn) bool {
+	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+}
+
 func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|him|hers)\b`) }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
@@ -3014,7 +3064,11 @@ const (
 	// _fixed says the code change is finished; "once it's done" and the like don't count.
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
-	_jobID    = `\bj[0-9a-f]{6}\b`
+	_jobID = `\bj[0-9a-f]{6}\b`
+	// _lacked names a source a setup bot, which has no connections, has no tool for.
+	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
+	// _limit is a persona line about what the bot can't do.
+	_limit    = `(?i)\b(can't|cannot|can not|unable to|no access|don't have|not yet)\b`
 	_notFound = `(?i)(didn't find|did not find|found no|no (messages|mention|update|news)|nothing (from|about|on)|` +
 		`haven't seen|couldn't find|no sign)`
 	// _stillUnsent is the mock-up's STILL_UNSENT: a reply that says a draft was never sent.
