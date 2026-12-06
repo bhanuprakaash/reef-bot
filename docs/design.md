@@ -764,7 +764,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
   `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
   every bot with Coding has it and none can lose it; the differences from the mock-up's tool texts
-  are listed in `TestPrompt`.
+  are listed in `TestPrompt`. Each `check` is one shell command, run by the verifier word for word, never a
+  sentence and never chained with `&&`: a prose check never runs, so the job ends blocked (the eval
+  for a delegated fix scored 2/3 on it with the softer "the commands that prove it"). Replaces that
+  wording.
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
   Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner

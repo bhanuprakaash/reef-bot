@@ -55,9 +55,10 @@ func Servers() []protocol.Server {
 			"the job id at once; the job runs on in the background, for minutes or longer. The job sees " +
 			"the brief and the repo, nothing else, and never a secret. Brief: goal is one paragraph a " +
 			"stranger could act on; done_when is two to four lines a reviewer can check, one fact each; " +
-			"check is the commands that prove it, usually the repo's test command (npm test): without " +
-			"one the job can't be verified, so add one even when the owner didn't name it; " +
-			"paths_forbidden, ref and limits only when the owner said so. kind is code to change the " +
+			"check is the commands that prove it, usually the repo's test command (npm test); each is " +
+			"one shell command the verifier runs word for word, never a sentence and never chained " +
+			"with &&: without one the job can't be verified, so add one even when the owner didn't " +
+			"name it; paths_forbidden, ref and limits only when the owner said so. kind is code to change the " +
 			"repo and explore to answer a question about it. repo is the folder's name of a repo you " +
 			"have used, or its full path the first time; use the repo the owner named, and if more " +
 			"than one repo could fit, ask the owner.",
