@@ -883,7 +883,8 @@ func committed(n int) func(api.Snapshot) bool {
 	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
 }
 
-// seedChat writes pairs owner messages, "m1" on, each with its bot reply, as committed runs into
+// seedChat writes pairs owner messages, "m1" on ("Question 001"), each with its bot reply ("Answer
+// 001"), as committed runs into
 // the home's database, one second apart and ending an hour ago, with no model call. It returns the
 // message ids, oldest first, owner then reply. Call it after start, which makes the database.
 func seedChat(t *testing.T, home string, bot int64, pairs int) []string {
@@ -900,11 +901,11 @@ func seedChat(t *testing.T, home string, bot int64, pairs int) []string {
 		run, _ := res.LastInsertId()
 		id := fmt.Sprintf("m%d", i)
 		if _, err := db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
-			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, id, fmt.Sprintf(`{"text":"question %d"}`, i), run, at); err != nil {
+			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, id, fmt.Sprintf(`{"text":"Question %03d"}`, i), run, at); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
-			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, id, fmt.Sprintf("answer %d", i), at+900); err != nil {
+			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, id, fmt.Sprintf("Answer %03d", i), at+900); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id, fmt.Sprintf("r%d", run))

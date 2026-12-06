@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -431,7 +430,7 @@ func TestUI(t *testing.T) {
 				}
 			}
 			if pairs, ok := chatPairs[f.id]; ok {
-				seedChat(t, openDB(t, home), r.bot, pairs)
+				seedChat(t, home, r.bot, pairs)
 			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
@@ -528,37 +527,6 @@ func TestUI(t *testing.T) {
 				jf.after(t, r, fake)
 			}
 		})
-	}
-}
-
-// seedChat gives a bot pairs of finished chat runs straight in the database: each an owner message
-// "Question 001" and the reply "Answer 001", spread over the last hours, oldest first. Seeding
-// through model runs would be too slow for a chat taller than the screen.
-func seedChat(t *testing.T, db *sql.DB, bot int64, pairs int) {
-	t.Helper()
-	start := time.Now().Add(-time.Duration(pairs) * time.Minute).UnixMilli()
-	for i := 1; i <= pairs; i++ {
-		at := start + int64(i)*time.Minute.Milliseconds()
-		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, bot, at, at+1000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run, err := res.LastInsertId()
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
-			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, fmt.Sprintf("seed-%03d", i),
-			fmt.Sprintf(`{"text":"Question %03d"}`, i), run, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
-			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, fmt.Sprintf("Question %03d", i),
-			fmt.Sprintf("Answer %03d", i), at+1000)
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
