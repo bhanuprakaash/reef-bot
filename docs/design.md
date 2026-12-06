@@ -213,8 +213,9 @@ users other than the owner.
   chat (the last 40 messages, their notices and the run in progress with its status sentence; older
   pages load on scroll, below), sent first and after every change. A watcher re-reads the state when
   woken, so a slow client gets fewer, larger frames, nothing queues, and the client takes each
-  snapshot's items over its own by id, with no reducer. Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events,
-  which needed a slow-client policy and a client state machine that matched the server's.
+  snapshot's items over its own by id, with no reducer. Replaces the mock-up's pushed `run_start`,
+  `text`, `commit`, `failed` and `run_end` events, which needed a slow-client policy and a client
+  state machine that matched the server's.
 - **Older history loads in pages of 40 when the chat is scrolled to the top** (slice 12).
   `GET /api/bots/{bot}/messages?before=<id>` answers `History`: the 40 messages before that one,
   oldest first, with the notices and setup questions from the page's first message's time up to that
@@ -341,10 +342,11 @@ users other than the owner.
     persona from before get no greeting; their next message starts setup.
   - **Under the greeting, category chips** (Writing, Engineering, Catch-up, Planning, Something
     else), shown while the persona is empty, no setup question exists and the owner has sent
-    nothing (so a reload after the first answer shows none). Why the question too (slice 12): the
-    chips showed beside an open setup question, two ways to answer one thing. Replaces chips that
-    showed until the owner sent. A tap sends the word as the owner's message. The categories' questions
-    live in `setup.md`, not code. No ready-made personas per category: those are templates, later.
+    nothing (so a reload after the first answer shows none). A tap sends the word as the owner's
+    message. The categories' questions live in `setup.md`, not code. No ready-made personas per
+    category: those are templates, later. Why no chips once a question exists (slice 12): they
+    showed beside an open setup question, two ways to answer one thing. Replaces chips that showed
+    until the owner sent.
   - **After the first answer, setup asks with `ask`, one setup question at a time** (slice 11,
     #116): the question, 2 to 4 options, and `n` of `of` (at most four). One `ask` a run; a second,
     bad options or `n`/`of` out of order are tool errors. It is stored (table `questions`, migration
@@ -459,12 +461,13 @@ users other than the owner.
   "Saved skill <name>", "Set <bot>'s job and voice". The snapshot carries the tool, so the words
   follow it. A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own
   read-only), a skill's opens its dialog, the persona's the profile; a progress item opens nothing.
-  Replaces a `✎ <file>` line that only a skill's opened. Notices of one message with the same words
-  in a row, nothing between them, show as one line with a count, "Updated loops.md ×3", which clicks
-  like one notice (slice 12). Web only: each save keeps its row. Why: a run that saved one file three
-  times filled the chat with three equal lines. Replaces one line per save. The row has the file, not the saved text.
-  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
-  `✎ <file>: <text>`.
+  Replaces a `✎ <file>` line that only a skill's opened. The row has the file, not the saved text.
+  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the
+  mock-up's notices, which were live only (a reload dropped them) and showed `✎ <file>: <text>`.
+  - **Repeated notices show as one line with a count** (slice 12): notices of one message with the
+    same words in a row, nothing between them, are one line, "Updated loops.md ×3", which clicks
+    like one notice. Web only: each save keeps its row. Why: a run that saved one file three times
+    filled the chat with three equal lines. Replaces one line per save.
 
 ## Connections
 
