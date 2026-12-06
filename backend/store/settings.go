@@ -13,17 +13,12 @@ import (
 	"unicode/utf8"
 )
 
-// RenameOwner sets the owner's name and, in the same transaction, replaces the old name, as a whole
-// word, in every bot's persona. Memory is not the store's and stays as it is.
-func (s *Store) RenameOwner(ctx context.Context, name string) error {
+// RenameOwner sets the owner's name. With old set, it also replaces old, as a whole word, with the
+// name in every bot's persona, in the same transaction. Memory is not the store's and stays as it
+// is.
+func (s *Store) RenameOwner(ctx context.Context, name, old string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var old string
-		err := tx.QueryRowContext(ctx,
-			"SELECT COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '')").Scan(&old)
-		if err != nil {
-			return fmt.Errorf("read owner name: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name)
 		if err != nil {
 			return fmt.Errorf("set owner name: %w", err)
@@ -135,22 +130,25 @@ func (s *Store) Costs(ctx context.Context, since time.Time) ([]Cost, error) {
 // before or after it. "Sam" changes in "Sam's" and "Sam," but not in "Samantha".
 func replaceWord(s, old, with string) string {
 	var b strings.Builder
-	for {
-		i := strings.Index(s, old)
+	done := 0 // s[:done] is written
+	for from := 0; ; {
+		i := strings.Index(s[from:], old)
 		if i < 0 {
-			b.WriteString(s)
-			return b.String()
+			break
 		}
+		i += from
+		end := i + len(old)
 		before, _ := utf8.DecodeLastRuneInString(s[:i])
-		after, _ := utf8.DecodeRuneInString(s[i+len(old):])
-		b.WriteString(s[:i])
-		if wordRune(before) || wordRune(after) {
-			b.WriteString(old)
-		} else {
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		if !wordRune(before) && !wordRune(after) {
+			b.WriteString(s[done:i])
 			b.WriteString(with)
+			done = end
 		}
-		s = s[i+len(old):]
+		from = end
 	}
+	b.WriteString(s[done:])
+	return b.String()
 }
 
 func wordRune(r rune) bool {

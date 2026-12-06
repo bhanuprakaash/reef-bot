@@ -102,11 +102,15 @@ users other than the owner.
     `look` and `colour` (atoll's creature names; the web owns their lists), `timezone`, `coding`
     (`off`, `explore` or `code`; a new bot is `off`) and `pinned_at` (pin order is pin time). The
     owner's name is the one `settings` row, `owner_name`.
-  - **Renaming the owner renames them in every persona** (`PUT /api/owner`): the old name is
-    replaced as a whole word (no letter, digit or `_` either side, so "Sam's" changes and
-    "Samantha" doesn't) in every bot's persona, in the same transaction as the setting. Memory files
-    are not touched. Why: a persona the owner typed names them, and a half-renamed persona would
-    talk to two people; memory is the bots' record of what was said, under the name it was said to.
+  - **Renaming the owner renames them in every persona, once, when editing ends** (`PUT /api/owner`
+    with `from`): the name the field had when editing began is replaced as a whole word (no letter,
+    digit or `_` either side, so "Sam's" changes and "Samantha" and "SamSam" don't) in every bot's
+    persona, in the same transaction as the setting. A save without `from`, which is what typing
+    sends 500 ms after each pause, stores only the name, trimmed. Memory files are not touched. Why:
+    a persona the owner typed names them, and a half-renamed persona would talk to two people;
+    memory is the bots' record of what was said, under the name it was said to. Replaces renaming
+    the stored name on every save, which turned "I mean it" into "Ian mean it" after the owner
+    typed "I", paused, and typed "an": each half-typed name was replaced inside the personas.
   - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
@@ -1260,7 +1264,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   Connections, Coding agent, Shared memory, Usage, in that order; it opens on General. The design's
   Settings screen, less what #48 dropped. Replaces a dialog with Coding agent alone.
   - **General:** "Your name" at the top, saved 500 ms after typing stops and on blur, one save at a
-    time (as Profile's fields); a blank name is a 400 that changes nothing. Then the data folder,
+    time (as Profile's fields), as the name alone; on blur the personas follow (above). A blank name
+    is a 400 that changes nothing. Then the data folder,
     read-only (under the owner's home written from `~`), with Show in Finder (`POST
     /api/home/show`: reefd runs `open <home>`), then the app's version, from the desktop app's
     config at build time. Slice 10 adds launch at login and updates here. Replaces the name being

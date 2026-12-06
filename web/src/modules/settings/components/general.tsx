@@ -11,10 +11,14 @@ export function General() {
   const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   const { data: home } = useQuery({ queryKey: ["home"], queryFn: getHome });
   const rename = useMutation({
-    mutationFn: (name: string) => setOwner({ name }),
+    mutationFn: setOwner,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["owner"] }),
   });
-  const name = useDraft(owner?.name ?? "", (text) => rename.mutateAsync(text));
+  const name = useDraft(
+    owner?.name ?? "",
+    (text) => rename.mutateAsync({ name: text, from: "" }),
+    (text, from) => rename.mutateAsync({ name: text, from }),
+  );
   const show = useMutation({ mutationFn: showHome });
   return (
     <Page title="General" lead="Where Reef keeps your things, and how it runs.">

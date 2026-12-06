@@ -16,8 +16,9 @@ generated from it.
 	                               for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
-	PUT  /api/owner                Owner -> 204; renames the owner in every persona too, as a
-	                               whole word, in the same transaction; 400 Error on a blank name
+	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
+	                               renames From to it in every persona, as a whole word, in the
+	                               same transaction; 400 Error on a blank name
 	GET  /api/home                 Home: the data folder
 	POST /api/home/show            opens the data folder in Finder -> 204
 	GET  /api/claude               Claude, checked on the first call, then as last checked
@@ -227,6 +228,14 @@ export const CodingCode = "code"; // may start code and explore jobs
  */
 export interface Owner {
   name: string;
+}
+/**
+ * OwnerEdit is the owner's new name. From is the name the personas hold: set when a rename ends,
+ * it becomes Name in every persona; empty saves only the name.
+ */
+export interface OwnerEdit {
+  name: string;
+  from: string;
 }
 /**
  * SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice

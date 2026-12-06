@@ -61,7 +61,7 @@ func TestRename(t *testing.T) {
 	})
 
 	t.Run("settings.4 a rename replaces the old name as a whole word in every persona, and memory stays", func(t *testing.T) {
-		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Alex"}`); res.StatusCode != http.StatusNoContent {
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Alex","from":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("rename: %d", res.StatusCode)
 		}
 		if got := r.owner(t); got != "Alex" {
@@ -111,6 +111,41 @@ func TestRename(t *testing.T) {
 		}
 		if strings.Contains(strings.ReplaceAll(sys, "Samantha", ""), "Sam ") {
 			t.Errorf("system prompt still names Sam:\n%s", sys)
+		}
+	})
+}
+
+func TestRename_Typing(t *testing.T) {
+	t.Parallel()
+	r := start(t, t.TempDir(), fakeapi.New(t))
+	put := func(body string) {
+		t.Helper()
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", body); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("%s: %d", body, res.StatusCode)
+		}
+	}
+	put(`{"name":"Sam"}`)
+	const persona = "You help Sam. I mean it. SamSam stays."
+	r.patch(t, r.bot, fmt.Sprintf(`{"persona":%q}`, persona))
+
+	t.Run("settings.11 saving a name while typing leaves the personas, and the name is stored trimmed", func(t *testing.T) {
+		put(`{"name":"I"}`)
+		put(`{"name":"  Ian  "}`)
+		if got := r.owner(t); got != "Ian" {
+			t.Errorf("owner %q, want Ian", got)
+		}
+		if got := r.persona(t, r.bot); got != persona {
+			t.Errorf("persona %q, want it as it was", got)
+		}
+	})
+
+	t.Run("settings.4 the rename from the name editing began with changes the personas once", func(t *testing.T) {
+		put(`{"name":" Ian ","from":" Sam "}`)
+		if got := r.owner(t); got != "Ian" {
+			t.Errorf("owner %q", got)
+		}
+		if want := "You help Ian. I mean it. SamSam stays."; r.persona(t, r.bot) != want {
+			t.Errorf("persona %q, want %q", r.persona(t, r.bot), want)
 		}
 	})
 }

@@ -12,6 +12,7 @@ import type {
   MemoryText,
   NewRoutine,
   Owner,
+  OwnerEdit,
   Repo,
   SendRequest,
   SharedMemory,
@@ -41,7 +42,7 @@ export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();
 }
 
-export async function setOwner(req: Owner): Promise<void> {
+export async function setOwner(req: OwnerEdit): Promise<void> {
   await request("PUT", "/api/owner", req);
 }
 

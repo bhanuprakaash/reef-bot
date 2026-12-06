@@ -54,9 +54,15 @@ test("settings.2 General has Your name first, the data folder with Show in Finde
   }
 });
 
-test("settings.3 the name saves after typing stops and on blur, shows in the sidebar and persona, and survives a reload", async ({
+test("settings.3 the name saves 500 ms after typing stops and on blur, shows in the sidebar and persona, and survives a reload", async ({
   page,
 }) => {
+  const puts: { at: number; body: { name: string; from: string } }[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "PUT" && new URL(req.url()).pathname === "/api/owner") {
+      puts.push({ at: Date.now(), body: req.postDataJSON() });
+    }
+  });
   await page.goto(reefUrl);
   await page.request.patch(new URL("/api/bots/1", reefUrl).href, {
     data: { persona: "You help Sam plan the week." },
@@ -65,11 +71,22 @@ test("settings.3 the name saves after typing stops and on blur, shows in the sid
   const name = dialog.getByRole("textbox", { name: "Your name" });
   const sidebar = page.getByRole("navigation", { name: "Bots" });
 
-  await name.fill("Alex");
+  await name.selectText();
+  await name.pressSequentially("Alex", { delay: 150 });
+  const typedAt = Date.now();
+  expect(puts).toHaveLength(0);
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0].at - typedAt).toBeGreaterThanOrEqual(300);
+  expect(puts[0].body).toEqual({ name: "Alex", from: "" });
   await expect(sidebar.getByText("Alex", { exact: true })).toBeVisible();
 
   await name.fill("Robin");
+  const blurredAt = Date.now();
   await name.blur();
+  await expect.poll(() => puts.length).toBe(3);
+  expect(puts[1].at - blurredAt).toBeLessThan(300);
+  expect(puts[2].at - blurredAt).toBeLessThan(300);
+  expect(puts[2].body).toEqual({ name: "Robin", from: "Sam" });
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -80,6 +97,50 @@ test("settings.3 the name saves after typing stops and on blur, shows in the sid
   );
   await page.reload();
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
+});
+
+async function persona(page: Page): Promise<string> {
+  const res = await page.request.get(new URL("/api/bots", reefUrl).href);
+  return (await res.json()).find((b: { id: number }) => b.id === 1).persona;
+}
+
+async function nameAndPersona(page: Page, text: string) {
+  const api = (path: string) => new URL(path, reefUrl).href;
+  await page.goto(reefUrl);
+  const put = await page.request.put(api("/api/owner"), { data: { name: "Sam", from: "" } });
+  expect(put.ok()).toBe(true);
+  await page.request.patch(api("/api/bots/1"), { data: { persona: text } });
+}
+
+test("settings.12 a half-typed name leaves the personas alone: typing I, a pause, then an", async ({
+  page,
+}) => {
+  await nameAndPersona(page, "You help Sam. I mean it.");
+  const dialog = await settings(page, "General");
+  const name = dialog.getByRole("textbox", { name: "Your name" });
+  const owner = async () =>
+    (await (await page.request.get(new URL("/api/owner", reefUrl).href)).json()).name;
+
+  await name.selectText();
+  await name.pressSequentially("I");
+  await expect.poll(owner).toBe("I");
+  expect(await persona(page)).toBe("You help Sam. I mean it.");
+  await name.pressSequentially("an");
+  await expect.poll(owner).toBe("Ian");
+  expect(await persona(page)).toBe("You help Sam. I mean it.");
+  await name.blur();
+  await expect.poll(() => persona(page)).toBe("You help Ian. I mean it.");
+});
+
+test("settings.12 closing Settings with the name field focused renames the personas", async ({
+  page,
+}) => {
+  await nameAndPersona(page, "You help Sam. Sam's week first.");
+  const dialog = await settings(page, "General");
+  await dialog.getByRole("textbox", { name: "Your name" }).fill("Alex");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => persona(page)).toBe("You help Alex. Alex's week first.");
 });
 
 test("settings.8 Connections shows Slack as a tile with its state, and Check again in its menu shows the new one", async ({

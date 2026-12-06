@@ -22,13 +22,14 @@ var ErrNoFile = memory.ErrNoFile
 // _usageDays is how many days Usage shows, today last.
 const _usageDays = 7
 
-// RenameOwner sets the owner's name and puts it in place of the old one in every persona.
-// ErrInvalid for a blank name.
-func (wk *Worker) RenameOwner(ctx context.Context, name string) error {
-	if strings.TrimSpace(name) == "" {
+// RenameOwner sets the owner's name, trimmed, and with old set puts it in place of old in every
+// persona. ErrInvalid for a blank name.
+func (wk *Worker) RenameOwner(ctx context.Context, name, old string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
 		return fmt.Errorf("%w: name is blank", ErrInvalid)
 	}
-	if err := wk.store.RenameOwner(ctx, name); err != nil {
+	if err := wk.store.RenameOwner(ctx, name, strings.TrimSpace(old)); err != nil {
 		return err
 	}
 	wk.mu.Lock()

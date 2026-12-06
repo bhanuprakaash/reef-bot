@@ -125,14 +125,15 @@ func (s *server) owner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.Owner{Name: name})
 }
 
-// setOwner decodes api.Owner -> 204, the old name replaced in every persona; a blank name is a 400.
+// setOwner decodes api.OwnerEdit -> 204, From replaced in every persona when set; a blank name is a
+// 400.
 func (s *server) setOwner(w http.ResponseWriter, r *http.Request) {
-	var req api.Owner
+	var req api.OwnerEdit
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
 		return
 	}
-	if err := s.wk.RenameOwner(r.Context(), req.Name); err != nil {
+	if err := s.wk.RenameOwner(r.Context(), req.Name, req.From); err != nil {
 		fail(w, err)
 		return
 	}
