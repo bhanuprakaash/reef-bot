@@ -6,41 +6,42 @@ import {
   colourVars,
   creatureLooks,
 } from "@/components/creature";
+import { Icon } from "@/components/icons";
 import { Segmented } from "@/components/segmented";
 
-function Arrow({ label, d, onClick }: { label: string; d: string; onClick: () => void }) {
+function Arrow({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string;
+  icon: "chevronLeft" | "chevronRight";
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex size-8 items-center justify-center rounded-full border border-outline text-ink hover:bg-tile"
+      className="motion-state flex size-7.5 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
     >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d={d} />
-      </svg>
+      <Icon name={icon} size={15} />
     </button>
   );
 }
 
+// CreatureCarousel picks a look (‹ ›, or a dot) and a colour; name, when given, sits under the
+// creature.
 export function CreatureCarousel({
   name,
+  boxed = true,
   value,
   onChange,
   colour,
   onColour,
 }: {
-  name: string;
+  name?: string;
+  boxed?: boolean;
   value: CreatureLook;
   onChange: (look: CreatureLook) => void;
   colour: BotColour;
@@ -53,19 +54,25 @@ export function CreatureCarousel({
   const step = (by: number) =>
     onChange(creatureLooks[(i + by + creatureLooks.length) % creatureLooks.length].look);
   return (
-    <div className="flex flex-col items-center gap-2.5">
-      <div className="flex items-center gap-5.5">
-        <Arrow label="Previous look" d="M15 6l-6 6 6 6" onClick={() => step(-1)} />
-        <Creature look={value} colour={colour} size={120} />
-        <Arrow label="Next look" d="M9 6l6 6-6 6" onClick={() => step(1)} />
+    <div
+      className={`flex flex-col items-center gap-3.5 py-3.5 ${boxed ? "rounded-xl bg-box" : ""}`}
+    >
+      <div className="flex items-center gap-6">
+        <Arrow label="Previous look" icon="chevronLeft" onClick={() => step(-1)} />
+        <Creature look={value} colour={colour} size={96} />
+        <Arrow label="Next look" icon="chevronRight" onClick={() => step(1)} />
       </div>
-      <span className="min-h-8 max-w-full truncate text-xl tracking-[-0.01em]">{name}</span>
+      {name?.trim() && (
+        <span className="max-w-full truncate px-4 text-[15px] font-medium">{name}</span>
+      )}
       <Segmented
         label="Creature"
         value={value}
         onChange={(look) => onChange(look as CreatureLook)}
-        className="flex gap-[5px]"
-        choiceClass={(on) => `size-1.5 rounded-full ${on ? "bg-ink" : "bg-segment hover:bg-muted"}`}
+        className="flex gap-1.5"
+        choiceClass={(on) =>
+          `motion-state relative size-2 rounded-full after:absolute after:-inset-1 ${on ? "bg-ink" : "bg-segment hover:bg-muted"}`
+        }
         choices={creatureLooks.map(({ look, name }) => ({
           value: look,
           label: name,
@@ -76,9 +83,9 @@ export function CreatureCarousel({
         label="Colour"
         value={colour}
         onChange={(c) => onColour(c as BotColour)}
-        className="mt-1 flex gap-[9px]"
+        className="flex gap-2.5"
         choiceClass={(on) =>
-          `size-3.5 rounded-full ${on ? "ring-[1.5px] ring-ink ring-offset-2 ring-offset-bg" : ""}`
+          `size-5.5 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-dialog),0_0_0_4px_var(--color-ink)]" : ""}`
         }
         choices={botColours.map((c) => ({
           value: c,

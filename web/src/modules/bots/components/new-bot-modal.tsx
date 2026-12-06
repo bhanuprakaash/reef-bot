@@ -2,8 +2,9 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
-import { Button, secondaryButton } from "@/components/button";
+import { primaryButton, secondaryButton } from "@/components/button";
 import { botColours, creatureLooks } from "@/components/creature";
+import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
 import { Modal } from "@/components/modal";
 import { TextField } from "@/components/text-field";
@@ -40,45 +41,48 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
   }
 
   return (
-    <Modal label="New bot" onClose={onClose} className="max-w-120">
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <h2 className="text-base">New bot</h2>
-        <Field label="Name">
-          {(id) => (
-            <TextField
-              id={id}
-              placeholder="Name your bot"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
+    <Modal label="New bot" onClose={onClose} className="max-w-120 p-0!">
+      <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <DialogHeader title="New bot" onClose={onClose} />
+        <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto p-5">
+          <Field label="Name">
+            {(id) => (
+              <TextField
+                id={id}
+                placeholder="Name your bot"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            )}
+          </Field>
+          <CreatureCarousel
+            name={name}
+            value={look}
+            onChange={setLook}
+            colour={colour}
+            onColour={setColour}
+          />
+          <BrainCard model={model} effort={effort} onModel={setModel} onEffort={setEffort} />
+        </div>
+        <DialogFooter>
+          {create.isError && (
+            <p role="alert" className="min-w-0 truncate text-[12.5px] text-del">
+              Couldn't create: {create.error.message}
+            </p>
           )}
-        </Field>
-        <CreatureCarousel
-          name={name}
-          value={look}
-          onChange={setLook}
-          colour={colour}
-          onColour={setColour}
-        />
-        <BrainCard model={model} effort={effort} onModel={setModel} onEffort={setEffort} />
-        {create.isError && (
-          <p role="alert" className="text-sm text-danger">
-            {create.error.message}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <button type="button" className={`${secondaryButton} h-9`} onClick={onClose}>
+          <span className="flex-1" />
+          <button type="button" className={secondaryButton} onClick={onClose}>
             Cancel
           </button>
-          <Button
+          <button
             type="submit"
-            className="h-9 px-4"
+            className={`${primaryButton} px-3.5 font-medium`}
             disabled={create.isPending || made !== undefined}
           >
             Create
-          </Button>
-        </div>
+          </button>
+        </DialogFooter>
       </form>
     </Modal>
   );

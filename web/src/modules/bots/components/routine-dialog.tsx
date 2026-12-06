@@ -1,7 +1,15 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
+import {
+  dangerButton,
+  dangerSolidButton,
+  primaryButton,
+  secondaryButton,
+} from "@/components/button";
+import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
+import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
@@ -17,22 +25,13 @@ const repeats = [
 ];
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const minutes = [0, 15, 30, 45];
-const presets: [number, number][] = [
-  [7, 0],
-  [8, 30],
-  [9, 0],
-  [18, 0],
-];
 const intervals = [15, 30, 60, 120, 240];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
-const button =
-  "h-9 flex-none rounded-lg border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
-const chip = (on: boolean) =>
-  `h-9 rounded-lg border text-[13px] tabular-nums ${on ? "border-accent bg-accent text-accent-ink" : "border-outline text-ink"}`;
-const pill = (on: boolean) =>
-  `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-bot-sky text-bot-sky" : "border-outline text-muted"}`;
+const pill =
+  "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-[12.5px] tabular-nums";
+const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
 
 type Draft = {
   name: string;
@@ -63,62 +62,88 @@ const scheduleOf = (d: Draft) =>
 
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
+  const arrow =
+    "motion-state flex size-7 flex-none items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink";
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-tile bg-box p-3">
-      <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-3.5">
+      <button type="button" aria-label="Hour earlier" className={arrow} onClick={() => step(-1)}>
+        <Icon name="chevronLeft" size={15} />
+      </button>
+      <output
+        aria-label="At"
+        className="text-[32px] leading-none font-medium tracking-tight tabular-nums"
+      >
+        {pad(draft.hour)}:{pad(draft.minute)}
+      </output>
+      <button type="button" aria-label="Hour later" className={arrow} onClick={() => step(1)}>
+        <Icon name="chevronRight" size={15} />
+      </button>
+      <Segmented
+        label="Minute"
+        value={String(draft.minute)}
+        choices={minutes.map((m) => ({ value: String(m), label: `:${pad(m)}` }))}
+        onChange={(m) => set({ minute: Number(m) })}
+        className="ml-2 flex gap-1"
+        choiceClass={(on) =>
+          `${pill} ${on ? "bg-accent text-accent-ink" : "bg-line text-muted hover:text-ink"}`
+        }
+      />
+    </div>
+  );
+}
+
+function Follows({
+  available,
+  skills,
+  onChange,
+}: {
+  available: Skill[];
+  skills: string[];
+  onChange: (skills: string[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const rest = available.filter((s) => !skills.includes(s.name));
+  const chip = `${pill} bg-line text-muted hover:text-ink`;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-16 text-[12.5px] text-muted">Follows</span>
+      {skills.map((name) => (
         <button
+          key={name}
           type="button"
-          aria-label="Hour earlier"
-          className="h-11 w-9 rounded-lg border border-outline text-lg text-muted"
-          onClick={() => step(-1)}
+          aria-pressed
+          className={chip}
+          onClick={() => onChange(skills.filter((n) => n !== name))}
         >
-          ‹
+          <Icon name="book" size={12} />
+          {name}
         </button>
-        <output
-          aria-label="At"
-          className="flex-1 text-center text-[34px] font-medium tracking-tight tabular-nums"
-        >
-          {pad(draft.hour)}
-          <span className="text-hint">:</span>
-          {pad(draft.minute)}
-        </output>
-        <button
-          type="button"
-          aria-label="Hour later"
-          className="h-11 w-9 rounded-lg border border-outline text-lg text-muted"
-          onClick={() => step(1)}
-        >
-          ›
-        </button>
-      </div>
-      <div role="radiogroup" aria-label="Minute" className="grid grid-cols-4 gap-1.5">
-        {minutes.map((m) => (
-          // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
+      ))}
+      {adding &&
+        rest.map((s) => (
           <button
-            key={m}
+            key={s.name}
             type="button"
-            role="radio"
-            aria-checked={draft.minute === m}
-            className={chip(draft.minute === m)}
-            onClick={() => set({ minute: m })}
+            aria-pressed={false}
+            className={`${chip} border border-dashed border-segment bg-transparent`}
+            onClick={() => {
+              onChange([...skills, s.name]);
+              setAdding(false);
+            }}
           >
-            :{pad(m)}
+            {s.name}
           </button>
         ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <span className="mr-0.5 text-xs text-hint">Quick</span>
-        {presets.map(([h, m]) => (
-          <button
-            key={`${h}:${m}`}
-            type="button"
-            className={pill(draft.hour === h && draft.minute === m)}
-            onClick={() => set({ hour: h, minute: m })}
-          >
-            {h}:{pad(m)}
-          </button>
-        ))}
-      </div>
+      {rest.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={adding}
+          className="motion-state text-[12.5px] text-hint hover:text-ink"
+          onClick={() => setAdding(!adding)}
+        >
+          + skill
+        </button>
+      )}
     </div>
   );
 }
@@ -178,6 +203,7 @@ export function RoutineDialog({
     : draft.repeat === "every"
       ? ` · next in ${interval(draft.every)}`
       : ` · next ${when(nextSlot(draft.hour, draft.minute, allowed, bot.timezone), bot.timezone)}`;
+  const title = timer ? "Edit routine" : "New routine";
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -185,15 +211,10 @@ export function RoutineDialog({
   }
 
   return (
-    <Modal label={timer ? "Edit routine" : "New routine"} onClose={onClose} className="max-w-140">
-      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-5">
-        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-base">{timer ? "Edit routine" : "New routine"}</h2>
-            <span className="truncate text-xs text-label">
-              {bot.name} · {bot.timezone}
-            </span>
-          </div>
+    <Modal label={title} onClose={onClose} className="max-w-140 p-0!">
+      <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <DialogHeader title={title} sub={bot.name} onClose={onClose} />
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4.5">
           <Field label="Name">
             {(id) => (
               <TextField
@@ -204,140 +225,109 @@ export function RoutineDialog({
               />
             )}
           </Field>
-          <div className="flex flex-col gap-2">
-            <span className="pl-1 text-xs text-label">When</span>
-            <Segmented
-              label="Repeat"
-              value={draft.repeat}
-              choices={repeats}
-              onChange={(repeat) => set({ repeat })}
-              className="grid grid-cols-4 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
-              choiceClass={(on) =>
-                `h-8 rounded-lg text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
-              }
-            />
-            {draft.repeat === "every" ? (
-              <div
-                role="radiogroup"
-                aria-label="Every"
-                className="grid grid-cols-5 gap-1.5 rounded-xl border border-tile bg-box p-3"
-              >
-                {intervals.map((m) => (
-                  // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={draft.every === m}
-                    className={chip(draft.every === m)}
-                    onClick={() => set({ every: m })}
-                  >
-                    {m >= 60 ? `${m / 60} h` : `${m} m`}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <>
-                {draft.repeat === "weekly" && (
-                  <div
-                    role="radiogroup"
-                    aria-label="Day"
-                    className="grid grid-cols-7 gap-1.5 rounded-xl border border-tile bg-box p-3"
-                  >
-                    {days.map((d, i) => (
-                      // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
-                      <button
-                        key={d}
-                        type="button"
-                        role="radio"
-                        aria-checked={draft.day === i}
-                        aria-label={d}
-                        className={chip(draft.day === i)}
-                        onClick={() => set({ day: i })}
-                      >
-                        {d.slice(0, 3)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <TimePicker draft={draft} set={set} />
-              </>
-            )}
-            <span className="pl-1 text-xs text-muted">
-              {runs}
-              {next}
-            </span>
-          </div>
           <Field label="What to do">
             {(id) => (
               <TextArea
                 id={id}
-                rows={4}
-                placeholder="Tell the bot what to check and what to tell you"
-                className="resize-none text-sm leading-[1.55]"
+                rows={3}
+                placeholder={`What should ${bot.name} do each time?`}
+                className="resize-none leading-[1.55]"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
             )}
           </Field>
-          {available.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <span className="pl-1 text-xs text-label">Follows skills</span>
-              <div className="flex flex-wrap gap-1.5">
-                {available.map((s) => {
-                  const on = skills.includes(s.name);
-                  return (
-                    <button
-                      key={s.name}
-                      type="button"
-                      aria-pressed={on}
-                      className={`h-7.5 rounded-full border px-3 text-[13px] ${on ? "border-claude/50 bg-claude-bg text-claude" : "border-outline text-muted"}`}
-                      onClick={() =>
-                        setSkills(on ? skills.filter((n) => n !== s.name) : [...skills, s.name])
-                      }
-                    >
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="flex flex-col gap-2.5">
+            <span className="text-[12.5px] text-muted">When</span>
+            {draft.repeat !== "every" && <TimePicker draft={draft} set={set} />}
+            <div className="flex items-center gap-3">
+              <Segmented
+                label="Repeat"
+                value={draft.repeat}
+                choices={repeats}
+                onChange={(repeat) => set({ repeat })}
+                className={group}
+              />
+              {draft.repeat === "every" && (
+                <Segmented
+                  label="Every"
+                  value={String(draft.every)}
+                  choices={intervals.map((m) => ({
+                    value: String(m),
+                    label: m >= 60 ? `${m / 60}h` : `${m}m`,
+                  }))}
+                  onChange={(m) => set({ every: Number(m) })}
+                  className={group}
+                />
+              )}
+              {draft.repeat === "weekly" && (
+                <Segmented
+                  label="Day"
+                  value={String(draft.day)}
+                  choices={days.map((d, i) => ({
+                    value: String(i),
+                    label: d,
+                    content: d[0],
+                  }))}
+                  onChange={(d) => set({ day: Number(d) })}
+                  className="flex gap-0.5"
+                  choiceClass={(on) =>
+                    `motion-state h-7.5 w-8.5 rounded-lg text-[12.5px] ${on ? "bg-button text-ink" : "text-hint hover:text-ink"}`
+                  }
+                />
+              )}
             </div>
+            <span className="text-[12.5px] text-label">
+              {runs}
+              {next}
+            </span>
+          </div>
+          {available.length > 0 && (
+            <Follows available={available} skills={skills} onChange={setSkills} />
           )}
           {timer && (
-            <div className="flex h-12 items-center gap-2.5 rounded-xl border border-tile bg-box px-3.5 text-sm">
-              <span className="flex-1 text-muted">Paused</span>
-              <Switch aria-label="Paused" checked={paused} onChange={setPaused} />
+            <div className="flex items-center gap-3 border-t border-line pt-3">
+              <span className="flex flex-1 flex-col leading-snug">
+                <span>Active</span>
+                <span className="text-[12.5px] text-label">
+                  Off pauses it; nothing runs until you turn it back on.
+                </span>
+              </span>
+              <Switch aria-label="Active" checked={!paused} onChange={(on) => setPaused(!on)} />
             </div>
           )}
         </div>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="flex-none px-5 pb-3 text-[12.5px] text-del">
             {error.message}
           </p>
         )}
         {timer && confirming ? (
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm">Delete {timer.name}?</span>
-            <button type="button" className={button} onClick={() => setConfirming(false)}>
+          <DialogFooter className="bg-del/6">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-del">
+              Delete {timer.name}? It stops running.
+            </span>
+            <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>
               Cancel
             </button>
             <button
               type="button"
-              className="h-9 rounded-full bg-danger px-4 text-[13px] text-ink disabled:opacity-50"
+              className={dangerSolidButton}
               disabled={remove.isPending}
               onClick={() => remove.mutate(timer.id)}
             >
               Delete
             </button>
-          </div>
+          </DialogFooter>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <DialogFooter>
             {timer && (
               <button
                 type="button"
-                className="h-9 px-1.5 text-sm text-danger"
+                className={`${dangerButton} -ml-2.5 px-2.5`}
                 onClick={() => setConfirming(true)}
               >
+                <Icon name="trash" size={14} />
                 Delete
               </button>
             )}
@@ -345,24 +335,24 @@ export function RoutineDialog({
             {timer && (
               <button
                 type="button"
-                className={button}
+                className={secondaryButton}
                 disabled={run.isPending}
                 onClick={() => run.mutate(timer.id)}
               >
                 Run now
               </button>
             )}
-            <button type="button" className={button} onClick={onClose}>
+            <button type="button" className={secondaryButton} onClick={onClose}>
               Cancel
             </button>
             <button
               type="submit"
-              className="h-9 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+              className={`${primaryButton} px-3.5 font-medium`}
               disabled={save.isPending}
             >
               {timer ? "Save" : "Create"}
             </button>
-          </div>
+          </DialogFooter>
         )}
       </form>
     </Modal>

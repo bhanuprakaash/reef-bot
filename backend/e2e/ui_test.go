@@ -111,6 +111,10 @@ func TestUI(t *testing.T) {
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
 	seeded := map[string]map[string]string{
+		"memory.26": {
+			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
+		},
 		"memory.25": {
 			"loops.md":           "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
 			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
@@ -157,6 +161,8 @@ func TestUI(t *testing.T) {
 		}},
 		{"bots.1", nil},
 		{"bots.3", nil},
+		{"bots.29", nil},
+		{"profile.9", nil},
 		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
 		{"bots.6", nil},
 		{"bots.8", nil},
@@ -207,6 +213,8 @@ func TestUI(t *testing.T) {
 		{"timers.28", brief},
 		{"timers.29", nil},
 		{"timers.38", nil},
+		{"timers.39", nil},
+		{"timers.40", nil},
 		{"timers.30", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
 				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
@@ -238,6 +246,7 @@ func TestUI(t *testing.T) {
 		{"skills.26", nil},
 		{"skills.27", nil},
 		{"memory.25", nil},
+		{"memory.26", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}

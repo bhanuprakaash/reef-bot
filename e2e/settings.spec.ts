@@ -11,6 +11,10 @@ const reefUrl = process.env.REEF_URL ?? "";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/settings-${name}.png` });
 
+// Shoot a dialog once its open motion and the chips' colour transitions have ended.
+const settled = (el: Locator) =>
+  el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
+
 async function claudeIs(page: Page, state: string) {
   const res = await page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
   expect(res.ok()).toBe(true);
@@ -272,6 +276,23 @@ test("settings.9 Shared memory opens me.md in the editor; Save writes it with no
   await editor.getByRole("button", { name: "Cancel" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByText("Reef wants")).toHaveCount(0);
+});
+
+test("memory.26 me.md opens to edit, saying who shares it and that Save leaves no card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dialog = await settings(page, "Shared memory");
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  const editor = page.getByRole("dialog", { name: "me.md" });
+  await expect(editor.getByText("Shared by every bot")).toBeVisible();
+  await expect(editor.getByText("Saved as it is, with no card.")).toBeVisible();
+  await expect(editor.getByText("read-only")).toHaveCount(0);
+  await expect(editor.getByRole("textbox", { name: "me.md" })).toBeEditable();
+  await expect(editor.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Save" })).toBeVisible();
+  await settled(editor);
+  await page.screenshot({ path: "test-results/memory-file-editable.png" });
 });
 
 test("settings.13 the editor keeps unsaved text when the file changes; Save says the file changed, and Reload shows its new text", async ({

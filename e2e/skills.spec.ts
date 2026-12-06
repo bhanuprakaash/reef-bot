@@ -30,6 +30,10 @@ type Snap = {
   timers: { name: string; skills: string[] }[];
 };
 
+// Shoot a dialog once its open motion and the chips' colour transitions have ended.
+const settled = (el: Locator) =>
+  el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
+
 async function open(page: Page) {
   await page.goto(reefUrl);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
@@ -177,6 +181,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   const picked = (name: string, pressed: boolean) =>
     dialog.getByRole("button", { name, exact: true, pressed });
   await expect(picked("status-update", true)).toBeVisible();
+  await dialog.getByRole("button", { name: "+ skill" }).click();
   await expect(picked("delegate-code", false)).toBeVisible();
   await picked("delegate-code", false).click();
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -441,12 +446,39 @@ test("memory.25 the Memory tab lists the bot's files and opens each read-only", 
     await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
     const dialog = page.getByRole("dialog", { name });
     await expect(dialog).toContainText(text);
-    await expect(dialog).toContainText("Read-only");
-    await expect(dialog).toContainText(
-      "The bot keeps this file. Tell it in chat to change something.",
-    );
+    await expect(dialog).toContainText("read-only");
+    await expect(dialog).toContainText("The bot keeps this file. Ask it in the chat to change it.");
     await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(dialog).toBeHidden();
   }
+});
+
+test("memory.26 a bot's own file opens read-only with its bot named; one that can't load says so", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const panel = await drawer(page, "Memory");
+
+  await panel.getByRole("button", { name: /^loops.md/ }).click();
+  const dialog = page.getByRole("dialog", { name: "loops.md" });
+  await expect(dialog).toContainText("Reef · read-only");
+  await expect(dialog).toContainText("Sam Kumar waits on the on-call swap");
+  await expect(
+    dialog.getByText("The bot keeps this file. Ask it in the chat to change it."),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await settled(dialog);
+  await page.screenshot({ path: "test-results/memory-file-readonly.png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.route("**/api/bots/*/memory?file=*", (route) => route.fulfill({ status: 500 }));
+  await panel.getByRole("button", { name: /^done.md/ }).click();
+  const failed = page.getByRole("dialog", { name: "done.md" });
+  await expect(failed.getByText("Couldn't open done.md. Try again.")).toBeVisible();
+  await expect(failed.getByRole("textbox")).toHaveCount(0);
+  await settled(failed);
+  await page.screenshot({ path: "test-results/memory-file-error.png" });
 });

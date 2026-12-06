@@ -23,7 +23,9 @@ function FileDialog({ bot, name, onClose }: { bot: Bot; name: string; onClose: (
     queryFn: () => getMemoryFile(bot.id, name),
     gcTime: 0,
   });
-  return <MemoryFileDialog name={name} file={data} error={error} onClose={onClose} />;
+  return (
+    <MemoryFileDialog name={name} owner={bot.name} file={data} error={error} onClose={onClose} />
+  );
 }
 
 // skill is the one open in the skill dialog: its name, or "" for a new skill. A name that is no

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
 // lets a held reply go on. A flow makes its bots through the API, with the page's own cookie,
@@ -6,6 +6,10 @@ import { expect, type Page, test } from "@playwright/test";
 const reefUrl = process.env.REEF_URL ?? "";
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
 const api = (path: string) => new URL(path, reefUrl).href;
+
+// Shoot a dialog once its open motion and the chips' colour transitions have ended.
+const settled = (el: Locator) =>
+  el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -154,9 +158,28 @@ test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and
     modal(page).getByRole("radiogroup", { name: group }).getByRole("radio", { checked: true });
   await expect(picked("Creature")).toHaveAccessibleName("Seal");
   await expect(picked("Colour")).toHaveAccessibleName("Pink");
-  await expect(modal(page).getByRole("radio", { name: "Sonnet" })).toBeChecked();
+  await expect(modal(page).getByRole("button", { name: "Model: Sonnet" })).toBeVisible();
   await expect(modal(page).getByRole("radio", { name: "Medium" })).toBeChecked();
   await page.screenshot({ path: "test-results/bots.png" });
+});
+
+test("bots.3 the Model menu closes on Escape without closing the dialog, and a pick sets the model", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "New bot" }).click();
+  await modal(page).getByRole("textbox", { name: "Name" }).fill("Scout");
+
+  await modal(page).getByRole("button", { name: "Model: Sonnet" }).click();
+  await expect(modal(page).getByRole("menuitemradio")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await expect(modal(page).getByRole("menu")).toHaveCount(0);
+  await expect(modal(page)).toBeVisible();
+
+  await modal(page).getByRole("button", { name: "Model: Sonnet" }).click();
+  await modal(page).getByRole("menuitemradio", { name: "Opus" }).click();
+  await expect(modal(page).getByRole("menu")).toHaveCount(0);
+  await expect(modal(page).getByRole("button", { name: "Model: Opus" })).toBeVisible();
 });
 
 test("bots.4 Create makes the bot and opens its chat, with no name it makes nothing", async ({
@@ -179,6 +202,77 @@ test("bots.4 Create makes the bot and opens its chat, with no name it makes noth
   await expect(page.getByRole("log", { name: "Messages" })).toContainText("Scout here.");
 });
 
+test("bots.29 a refused Create shows the server's words in the footer, the dialog stays and no bot is made", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await page.getByRole("button", { name: "New bot" }).click();
+  await modal(page).getByRole("textbox", { name: "Name" }).fill(" ");
+  await modal(page).getByRole("button", { name: "Create" }).click();
+
+  await expect(modal(page).getByRole("alert")).toHaveText(/^Couldn't create: .+/);
+  await expect(modal(page)).toBeVisible();
+  await expect(modal(page).getByRole("button", { name: "Create" })).toBeEnabled();
+  await expect(bots(page)).toHaveText(named("Reef"));
+  expect(await saved(page)).toHaveLength(1);
+  await settled(modal(page));
+  await page.screenshot({ path: "test-results/new-bot-error.png" });
+});
+
+test("profile.9 Change look opens the picker on the bot's look and colour; Save changes them, Cancel and Escape change nothing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const bot = async () => {
+    const [reef] = await (await page.request.get(api("/api/bots"))).json();
+    return { id: reef.id, look: reef.look, colour: reef.colour };
+  };
+  const { id } = await bot();
+  const patch = await page.request.patch(api(`/api/bots/${id}`), {
+    data: { look: "seal", colour: "purple" },
+  });
+  expect(patch.ok()).toBe(true);
+  const before = { id, look: "seal", colour: "purple" };
+  const other = "octopus";
+  const colour = "Pink";
+  const label = (s: string) => s[0].toUpperCase() + s.slice(1);
+  await page.reload();
+  await openDrawer(page, "Reef");
+  const dialog = page.getByRole("dialog", { name: "Change look" });
+  const picked = (group: string) =>
+    dialog.getByRole("radiogroup", { name: group }).getByRole("radio", { checked: true });
+
+  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await expect(dialog.getByText("Reef", { exact: true })).toBeVisible();
+  await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
+  await expect(picked("Colour")).toHaveAccessibleName(label(before.colour));
+  await settled(dialog);
+  await page.screenshot({ path: "test-results/change-look.png" });
+  await dialog.getByRole("radio", { name: label(other) }).click();
+  await dialog.getByRole("radio", { name: colour }).click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await page.waitForTimeout(500);
+  expect(await bot()).toEqual(before);
+
+  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
+  await dialog.getByRole("button", { name: "Next look" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.waitForTimeout(500);
+  expect(await bot()).toEqual(before);
+
+  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await dialog.getByRole("radio", { name: label(other) }).click();
+  await dialog.getByRole("radio", { name: colour }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(bot).toEqual({ id, look: other, colour: colour.toLowerCase() });
+});
+
 test("bots.6 a Profile change saves with no Save button and survives a reload", async ({
   page,
 }) => {
@@ -194,7 +288,8 @@ test("bots.6 a Profile change saves with no Save button and survives a reload", 
   await expect(profile.getByRole("textbox", { name: "Persona" })).toHaveValue(
     "Keeps the tide table.",
   );
-  await profile.getByRole("radio", { name: "Opus", exact: true }).click();
+  await profile.getByRole("button", { name: "Model: Sonnet" }).click();
+  await profile.getByRole("menuitemradio", { name: "Opus" }).click();
   await profile.getByRole("radio", { name: "High" }).click();
   await expect
     .poll(() => saved(page))
@@ -206,7 +301,7 @@ test("bots.6 a Profile change saves with no Save button and survives a reload", 
   await expect(profile.getByRole("textbox", { name: "Persona" })).toHaveValue(
     "Keeps the tide table.",
   );
-  await expect(profile.getByRole("radio", { name: "Opus", exact: true })).toBeChecked();
+  await expect(profile.getByRole("button", { name: "Model: Opus" })).toBeVisible();
   await expect(profile.getByRole("radio", { name: "High" })).toBeChecked();
 });
 

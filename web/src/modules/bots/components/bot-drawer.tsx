@@ -10,6 +10,7 @@ import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
+import { ChangeLook } from "@/modules/bots/components/change-look";
 import { CodingCard } from "@/modules/bots/components/coding-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 import { MemoryTab } from "@/modules/bots/components/memory-tab";
@@ -54,6 +55,7 @@ export function BotDrawer({
 }) {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
+  const [changingLook, setChangingLook] = useState(false);
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
   const remove = useMutation({
     mutationFn: () => deleteBot(bot.id),
@@ -106,6 +108,14 @@ export function BotDrawer({
           colour={colourOf(bot.look as CreatureLook, bot.colour)}
           onColour={(colour: BotColour) => update.mutate({ colour })}
         />
+        <button
+          type="button"
+          className={`${secondaryButton} mx-auto mt-3`}
+          onClick={() => setChangingLook(true)}
+        >
+          Change look
+        </button>
+        {changingLook && <ChangeLook bot={bot} onClose={() => setChangingLook(false)} />}
       </div>
       <div className="sticky top-0 z-10 border-b border-line bg-bg px-5 pb-3.5">
         <div role="tablist" className="flex gap-0.5 rounded-xl border border-line bg-box p-[3px]">

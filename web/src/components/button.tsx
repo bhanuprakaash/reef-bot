@@ -7,6 +7,9 @@ export const secondaryButton = `${base} bg-button text-ink hover:bg-segment`;
 export const ghostButton = `${base} px-2 text-muted hover:bg-button hover:text-ink`;
 export const dangerButton = `${base} px-2 text-del hover:bg-del-bg`;
 
+// dangerSolidButton confirms a deletion: filled in the delete red.
+export const dangerSolidButton = `${base} bg-del px-3.5 font-medium text-bg hover:bg-del/85`;
+
 const variants = {
   primary: primaryButton,
   secondary: secondaryButton,
