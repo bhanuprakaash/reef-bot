@@ -65,6 +65,9 @@ generated from it.
 	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
 	                               404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
+	GET  /api/bots/{bot}/messages?before=<id>  History: up to 40 messages before that one; empty
+	                               when it is the first or no message of the bot has the id; 400
+	                               Error with no before; 404 for no such bot
 	POST /api/bots/{bot}/stop      StopRequest -> 204, also when the run already ended
 	GET  /api/bots/stream          SSE: `bots` first, then `bots` again after any change in any bot:
 	                               a message stored, a run starting or ending, a bot created,
@@ -462,6 +465,17 @@ export interface Snapshot {
   jobs: Job[];
   skills: Skill[];
   files: MemoryFile[];
+}
+/**
+ * History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
+ * the notices, setup questions and ended cards that go with them. Pending and answered cards are
+ * always in the Snapshot.
+ */
+export interface History {
+  messages: Message[];
+  notices: Notice[];
+  questions: Question[];
+  cards: Card[];
 }
 /**
  * Job is a coding job as Work lists it.

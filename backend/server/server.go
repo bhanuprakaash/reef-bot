@@ -65,6 +65,7 @@ func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
 	mux.HandleFunc("PUT /api/bots/{bot}/skills/{name}", s.updateSkill)
 	mux.HandleFunc("DELETE /api/bots/{bot}/skills/{name}", s.deleteSkill)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
+	mux.HandleFunc("GET /api/bots/{bot}/messages", s.history)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
 	mux.HandleFunc("GET /api/bots/{bot}/stream", s.stream)
 	mux.HandleFunc("GET /api/bots/stream", s.streamBots)
@@ -358,6 +359,17 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// history answers api.History for the messages before the query's before id -> 200; run.ErrInvalid
+// -> 400, run.ErrNoBot -> 404.
+func (s *server) history(w http.ResponseWriter, r *http.Request) {
+	h, err := s.wk.History(r.Context(), botID(r), r.URL.Query().Get("before"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
 }
 
 // answerCard decodes api.AnswerCard -> 200 with the card as it ended, which is unchanged when it was
