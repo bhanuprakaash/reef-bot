@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   CardAnswered,
   type Card as CardData,
@@ -252,6 +252,8 @@ export function Card({
   const busy = answer.isPending || answer.isSuccess;
   const editing = pending && edit !== undefined;
   const ended = !pending && !asked ? outcome(card, zone) : undefined;
+  // A card that ended before the chat showed it keeps its line still; one that ends here fades in.
+  const endedAtMount = useRef(ended !== undefined).current;
   const r = card.routine;
   const sk = card.skill;
   const wait = asked ? (card.kind === CardSend ? "Sending…" : "Saving…") : "";
@@ -407,7 +409,9 @@ export function Card({
         </div>
       ) : (
         ended && (
-          <p className={`flex items-center gap-2 px-0.5 text-[13px] ${tones[ended.tone].text}`}>
+          <p
+            className={`flex min-h-7.5 items-center gap-2 px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+          >
             <Icon name={tones[ended.tone].icon} size={14} />
             {ended.words}
           </p>

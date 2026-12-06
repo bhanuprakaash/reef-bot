@@ -91,6 +91,7 @@
   --animate-rise: rise 0.35s ease-out;
   --animate-fade: fade 0.18s ease-out;
   --animate-wave: wave 1.2s ease-in-out infinite;
+  --animate-ring: ring 1.6s ease-out infinite;
   --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -100,12 +101,20 @@
     0%,
     60%,
     100% {
-      transform: scale(0.8);
-      opacity: 0.45;
+      transform: translateY(0);
+      opacity: 0.4;
     }
     30% {
-      transform: scale(1.1);
+      transform: translateY(-3px);
       opacity: 1;
+    }
+  }
+  @keyframes ring {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 6px transparent;
     }
   }
   @keyframes drift-a {
@@ -398,5 +407,25 @@ body {
     @starting-style {
       opacity: 0;
     }
+  }
+}
+/* Stop appearing in the composer during a run: a fade and a scale from .9. */
+@utility motion-pop {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+}
+/* The island's arrow: its width grows over the layout time while it fades and moves in. */
+@utility motion-arrow {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: max-width, margin, opacity, transform;
+    transition-duration: 220ms, 220ms, 180ms, 180ms;
+    transition-timing-function: var(--ease-enter);
   }
 }

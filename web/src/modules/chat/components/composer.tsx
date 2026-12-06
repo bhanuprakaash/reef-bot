@@ -151,7 +151,7 @@ export function Composer({
             type="button"
             aria-label="Stop"
             onClick={() => stop(runId)}
-            className={`${roundButton} ${accent}`}
+            className={`${roundButton} ${accent} motion-pop`}
           >
             <Icon name="stop" size={24} />
           </button>

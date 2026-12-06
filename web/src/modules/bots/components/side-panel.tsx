@@ -77,7 +77,11 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               onClick={() => onJob(j.id)}
               className={`motion-state flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pr-1 pl-3.5 text-left hover:bg-field ${focus}`}
             >
-              <span aria-hidden="true" className="size-2 flex-none rounded-full bg-(--bot)" />
+              <span
+                aria-hidden="true"
+                data-pulse
+                className="size-2 flex-none rounded-full bg-(--bot) text-(--bot) motion-safe:animate-ring"
+              />
               <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
                 <span className="truncate">{j.goal}</span>
                 {j.step && <span className="truncate font-mono text-xs text-label">{j.step}</span>}
@@ -232,7 +236,7 @@ export function SidePanel({
     <aside
       aria-label={`${bot.name}'s work`}
       style={botVars(bot)}
-      className="flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-bg px-4 pt-2.5 pb-5"
+      className="motion-slide flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-bg px-4 pt-2.5 pb-5"
     >
       {open ? (
         <JobPanel

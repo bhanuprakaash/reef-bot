@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useRef } from "react";
 import { FromOwner, type Message, type Snapshot, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
@@ -15,6 +15,12 @@ const notice = "motion-state flex h-6 items-center self-center rounded-lg px-2 t
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
+// Live wraps an item that arrived after the chat loaded, so it fades in with a rise; an item that
+// was there on load or on switching bots renders as it is.
+function Live({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div className="motion-enter flex flex-col">{children}</div> : children;
+}
+
 // What an owner's message that did not go says under its bubble: why, and when it is tried again.
 function Unsent({ m }: { m: Message }) {
   const failed = m.status === StatusFailed ? m.error : m.retryAt && m.error;
@@ -29,7 +35,7 @@ function Unsent({ m }: { m: Message }) {
 }
 
 export function Chat({
-  chat: { messages, notices, questions, cards, running },
+  chat: { messages, notices, questions, cards, running, loaded },
   botId,
   botName,
   zone,
@@ -40,7 +46,7 @@ export function Chat({
   onJob,
   onSkill,
 }: {
-  chat: Snapshot;
+  chat: Snapshot & { loaded: boolean };
   botId: number;
   botName: string;
   zone: string;
@@ -51,33 +57,43 @@ export function Chat({
   onJob: (job: string) => void;
   onSkill: (name: string) => void;
 }) {
+  const seen = useRef<Set<string>>(undefined);
+  if (loaded && !seen.current) {
+    seen.current = new Set(
+      [...messages, ...notices, ...cards, ...questions].map((item) => String(item.id)),
+    );
+  }
+  const live = (id: string | number) => seen.current !== undefined && !seen.current.has(String(id));
   // The notices and cards that follow the messages whose ids match; those of a message that is no
   // longer in the window go at the end.
   const following = (match: (id: string) => boolean) => (
     <>
       {notices
         .filter((n) => match(n.after))
-        .map((n) =>
-          n.file.startsWith("skill ") ? (
-            <button
-              key={n.id}
-              type="button"
-              data-notice
-              className={`${notice} hover:bg-tilebg hover:text-ink`}
-              onClick={() => onSkill(n.file.slice("skill ".length))}
-            >
-              ✎ {n.file}
-            </button>
-          ) : (
-            <small key={n.id} data-notice className={notice}>
-              ✎ {n.file}
-            </small>
-          ),
-        )}
+        .map((n) => (
+          <Live key={n.id} on={live(n.id)}>
+            {n.file.startsWith("skill ") ? (
+              <button
+                type="button"
+                data-notice
+                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                onClick={() => onSkill(n.file.slice("skill ".length))}
+              >
+                ✎ {n.file}
+              </button>
+            ) : (
+              <small data-notice className={notice}>
+                ✎ {n.file}
+              </small>
+            )}
+          </Live>
+        ))}
       {cards
         .filter((c) => match(c.after))
         .map((c) => (
-          <Card key={c.id} botId={botId} botName={botName} zone={zone} card={c} />
+          <Live key={c.id} on={live(c.id)}>
+            <Card botId={botId} botName={botName} zone={zone} card={c} />
+          </Live>
         ))}
     </>
   );
@@ -97,34 +113,43 @@ export function Chat({
         >
           {messages.map((m) => (
             <Fragment key={m.id}>
-              {m.from === FromOwner ? (
-                <div
-                  data-from={m.from}
-                  className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
-                >
-                  <p className={ownerBubble}>{m.text}</p>
-                  <Unsent m={m} />
-                </div>
-              ) : m.brief ? (
-                <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
-              ) : m.jobs?.length ? (
-                <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
-              ) : m.text === "" && questions.some((q) => q.after === m.id) ? null : (
-                <p data-from={m.from} className={botBubble}>
-                  {m.text}
-                </p>
-              )}
+              <Live on={live(m.id)}>
+                {m.from === FromOwner ? (
+                  <div
+                    data-from={m.from}
+                    className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
+                  >
+                    <p className={ownerBubble}>{m.text}</p>
+                    <Unsent m={m} />
+                  </div>
+                ) : m.brief ? (
+                  <Brief
+                    brief={m.brief}
+                    text={m.text}
+                    zone={zone}
+                    colour={colour}
+                    onOpen={onBrief}
+                  />
+                ) : m.jobs?.length ? (
+                  <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
+                ) : m.text === "" && questions.some((q) => q.after === m.id) ? null : (
+                  <p data-from={m.from} className={botBubble}>
+                    {m.text}
+                  </p>
+                )}
+              </Live>
               {asked.states
                 .filter((s) => s.question.after === m.id)
                 .map((s) => (
-                  <SetupQuestion
-                    key={s.question.id}
-                    botId={botId}
-                    colour={colour}
-                    state={s}
-                    onReopen={asked.reopen}
-                    onAnswered={asked.answered}
-                  />
+                  <Live key={s.question.id} on={live(s.question.id)}>
+                    <SetupQuestion
+                      botId={botId}
+                      colour={colour}
+                      state={s}
+                      onReopen={asked.reopen}
+                      onAnswered={asked.answered}
+                    />
+                  </Live>
                 ))}
               {following((id) => id === m.id)}
             </Fragment>
@@ -134,7 +159,9 @@ export function Chat({
             <div data-from="bot" className="self-start pt-2 pl-0.5">
               <div role="status" className="flex items-center gap-2.25 text-[13.5px]">
                 <Wave colour={colour} />
-                <span className="tide">{running.status}</span>
+                <span key={running.status} className="tide motion-fade">
+                  {running.status}
+                </span>
               </div>
             </div>
           )}
