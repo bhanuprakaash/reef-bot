@@ -2,7 +2,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
-// settings.17 has the fake Slack connected, and REEF_HOOK takes it down. None calls the model.
+// settings.17 has the fake Slack signed out; REEF_HOOK?state=signed-in signs it in, and any other
+// REEF_HOOK takes it down. None calls the model.
 // usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -46,8 +47,8 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
     await expect(dialog.getByRole("heading", { name, level: 2 })).toBeVisible();
+    await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
   }
-  await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await expect(dialog).toBeHidden();
 });
@@ -199,40 +200,46 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
   await expect(card.getByText("Borrowed from Claude")).toBeVisible();
-  await expect(card.getByText("Connected")).toBeVisible();
   await expect(dialog.getByRole("region")).toHaveCount(1);
-  await shot(page, "connections");
   const check = card.getByRole("button", { name: "Check Slack again" });
+  const hook = (state = "") => page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
 
-  await page.request.get(process.env.REEF_HOOK ?? ""); // the connector goes down
-  await check.click();
-  await expect(card.getByText("Couldn't reach Slack")).toBeVisible();
-  await shot(page, "connections-unreachable");
-
-  // The fake Slack can't be signed out or removed mid-flow, so the answers for those states and
-  // the wait are the page's own request, answered here.
-  let answer: Promise<string> = Promise.resolve("needs-auth");
-  await page.route("**/api/connections/refresh", async (route) =>
-    route.fulfill({ json: [{ name: "slack", status: await answer }] }),
-  );
   await check.click();
   await expect(card.getByText("Sign in again in Claude Code (/mcp)")).toBeVisible();
   await shot(page, "connections-signed-out");
-  answer = Promise.resolve("missing");
-  await check.click();
-  await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
-  await shot(page, "connections-not-set-up");
 
-  let open: (status: string) => void = () => {};
-  answer = new Promise((resolve) => {
+  // Checking… lasts as long as the page's request is held.
+  let open: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
     open = resolve;
+  });
+  await hook("signed-in");
+  await page.route("**/api/connections/refresh", async (route) => {
+    await gate;
+    await route.continue();
   });
   await check.click();
   await expect(card.getByText("Checking…")).toBeVisible();
   await expect(check).toHaveCount(0);
   await shot(page, "connections-checking");
-  open("connected");
-  await expect(card.getByText("Connected")).toBeVisible();
+  open();
+  await expect(card.getByText("Connected", { exact: true })).toBeVisible();
+  await shot(page, "connections");
+  await page.unroute("**/api/connections/refresh");
+
+  await hook(); // the connector goes down
+  await check.click();
+  await expect(card.getByText("Couldn't reach Slack")).toBeVisible();
+  await shot(page, "connections-unreachable");
+
+  // Claude Code can't lose the connector mid-flow, so this state is the page's own request,
+  // answered here.
+  await page.route("**/api/connections/refresh", (route) =>
+    route.fulfill({ json: [{ name: "slack", status: "missing" }] }),
+  );
+  await check.click();
+  await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
+  await shot(page, "connections-not-set-up");
 
   await dialog.getByRole("textbox", { name: "Search connections" }).fill("gmail");
   await expect(card).toHaveCount(0);

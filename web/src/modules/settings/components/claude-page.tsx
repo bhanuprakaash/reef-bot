@@ -83,7 +83,6 @@ export function ClaudePage() {
           <p className="text-warn">{claudeWhy(claude)}</p>
           <p>
             Run <code className="font-mono">{claude.fix}</code> in Terminal, then Check again.
-            {claude.problem !== ClaudeUnchecked && " Bots stay paused until then."}
           </p>
         </div>
       )}

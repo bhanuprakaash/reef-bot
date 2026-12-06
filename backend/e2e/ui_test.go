@@ -239,7 +239,7 @@ func TestUI(t *testing.T) {
 			check, slackOn := withSlack[f.id]
 			var slack *fakeslack.Server
 			if slackOn {
-				slack = fakeslack.New(t, fake, fakeslack.Config{})
+				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17"})
 			}
 			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				n, err := strconv.Atoi(req.URL.Query().Get("call"))
@@ -302,7 +302,13 @@ func TestUI(t *testing.T) {
 					fc.to(t, req.URL.Query().Get("state"))
 				}
 				if f.id == "settings.17" {
-					slack.Stop() // the connector is gone, so Check again finds it down
+					// The connector starts signed out; state=signed-in signs it in again, and any other
+					// fetch takes it down, so Check again finds it gone.
+					if req.URL.Query().Get("state") == "signed-in" {
+						slack.SignIn(t)
+					} else {
+						slack.Stop()
+					}
 				}
 				if f.id == "settings.13" {
 					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
