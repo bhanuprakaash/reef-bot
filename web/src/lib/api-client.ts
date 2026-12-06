@@ -55,6 +55,10 @@ export async function setOwner(req: OwnerEdit): Promise<void> {
   await request("PUT", "/api/owner", req);
 }
 
+export async function setOwnerAvatar(avatar: string): Promise<void> {
+  await request("PUT", "/api/owner/avatar", { avatar });
+}
+
 export async function getHome(): Promise<Home> {
   return (await request("GET", "/api/home")).json();
 }
@@ -87,7 +91,7 @@ export async function getUsage(): Promise<Usage> {
   return (await request("GET", "/api/usage")).json();
 }
 
-export async function firstRun(req: Owner): Promise<Bot> {
+export async function firstRun(req: Pick<Owner, "name">): Promise<Bot> {
   return (await request("POST", "/api/first-run", req)).json();
 }
 

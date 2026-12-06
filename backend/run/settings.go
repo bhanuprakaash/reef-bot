@@ -45,6 +45,14 @@ func (wk *Worker) RenameOwner(ctx context.Context, name, old string) error {
 	return nil
 }
 
+// SetOwnerAvatar stores the owner's avatar. ErrInvalid for one that is not in api.Avatars.
+func (wk *Worker) SetOwnerAvatar(ctx context.Context, avatar string) error {
+	if !slices.Contains(api.Avatars, avatar) {
+		return fmt.Errorf("%w: no avatar %q", ErrInvalid, avatar)
+	}
+	return wk.store.SetOwnerAvatar(ctx, avatar)
+}
+
 // Claude is Claude Code's state as last checked.
 func (wk *Worker) Claude(ctx context.Context) api.Claude {
 	return wk.claude.Status(ctx)

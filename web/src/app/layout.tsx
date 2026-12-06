@@ -30,6 +30,7 @@ export function Layout() {
       <Sidebar
         bots={bots}
         ownerName={owner.name}
+        ownerAvatar={owner.avatar}
         onNew={onNew}
         onSettings={() => setSettings(true)}
       />

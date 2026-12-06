@@ -10,7 +10,10 @@
 //	                               can't load or a coding choice that is not one of the three; 404
 //	                               for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
-//	GET  /api/owner                Owner, with an empty name until it is set
+//	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
+//	                               at random when reefd starts with none, and served as stored
+//	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
+//	                               which changes nothing
 //	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 //	                               renames From to it in every persona, as a whole word, in the
 //	                               same transaction; 400 Error on a blank name
@@ -159,10 +162,21 @@ const (
 	CodingCode    = "code"    // may start code and explore jobs
 )
 
-// Owner is the owner's name.
+// Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
+// stored; a request that carries an Owner leaves it empty.
 type Owner struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar"`
 }
+
+// OwnerAvatar is the owner's new avatar, one of Avatars.
+type OwnerAvatar struct {
+	Avatar string `json:"avatar"`
+}
+
+// Avatars are the owner's 12 avatars, in the order Settings shows them.
+var Avatars = []string{"shell", "drop", "anchor", "lighthouse", "sailboat", "waves", "sun", "moon",
+	"buoy", "compass", "gem", "island"}
 
 // OwnerEdit is the owner's new name. From is the name the personas hold: set when a rename ends,
 // it becomes Name in every persona; empty saves only the name.

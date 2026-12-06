@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Avatar, AvatarPicker } from "@/components/avatar";
 import { secondaryButton } from "@/components/button";
 import { TextField } from "@/components/text-field";
-import { getHome, getOwner, setOwner, showHome } from "@/lib/api-client";
+import { getHome, getOwner, setOwner, setOwnerAvatar, showHome } from "@/lib/api-client";
 import { box, Page, RowText, row, Section } from "@/modules/settings/components/page";
 import { useDraft } from "@/utils/use-draft";
 
@@ -12,6 +13,10 @@ export function General() {
   const { data: home } = useQuery({ queryKey: ["home"], queryFn: getHome });
   const rename = useMutation({
     mutationFn: setOwner,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["owner"] }),
+  });
+  const pick = useMutation({
+    mutationFn: setOwnerAvatar,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["owner"] }),
   });
   const name = useDraft(
@@ -32,12 +37,19 @@ export function General() {
               Bots call you this. Changing it updates their personas too.
             </span>
           </span>
-          <TextField id="owner-name" aria-describedby="owner-name-about" {...name} />
+          <div className="flex items-center gap-2.5">
+            <Avatar name={owner?.avatar ?? ""} size={26} />
+            <TextField id="owner-name" aria-describedby="owner-name-about" {...name} />
+          </div>
           {rename.error && (
             <p role="alert" className="text-xs text-del">
               {rename.error.message}
             </p>
           )}
+        </div>
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <span className="text-sm">Avatar</span>
+          <AvatarPicker value={owner?.avatar ?? ""} onPick={pick.mutate} />
         </div>
         <div className={row}>
           <RowText title="Data folder" detail={<span className="font-mono">{home?.path}</span>} />

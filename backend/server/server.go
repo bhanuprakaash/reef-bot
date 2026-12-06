@@ -36,6 +36,7 @@ func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
 	mux.HandleFunc("DELETE /api/bots/{bot}", s.deleteBot)
 	mux.HandleFunc("GET /api/owner", s.owner)
 	mux.HandleFunc("PUT /api/owner", s.setOwner)
+	mux.HandleFunc("PUT /api/owner/avatar", s.setOwnerAvatar)
 	mux.HandleFunc("POST /api/first-run", s.firstRun)
 	mux.HandleFunc("GET /api/home", s.homeFolder)
 	mux.HandleFunc("POST /api/home/show", s.showHome)
@@ -122,7 +123,26 @@ func (s *server) owner(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, api.Owner{Name: name})
+	avatar, err := s.store.OwnerAvatar(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.Owner{Name: name, Avatar: avatar})
+}
+
+// setOwnerAvatar decodes api.OwnerAvatar -> 204; one that is not in api.Avatars is a 400.
+func (s *server) setOwnerAvatar(w http.ResponseWriter, r *http.Request) {
+	var req api.OwnerAvatar
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if err := s.wk.SetOwnerAvatar(r.Context(), req.Avatar); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // setOwner decodes api.OwnerEdit -> 204, From replaced in every persona when set; a blank name is a
