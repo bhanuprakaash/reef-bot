@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -87,6 +88,32 @@ func TestUsage(t *testing.T) {
 				t.Errorf("bots %+v, want %+v", u.Bots, want)
 			}
 		})
+
+		t.Run("usage.3 a deleted bot's cost, its jobs' too, leaves Usage", func(t *testing.T) {
+			if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, coder), ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
+			}
+			after := r.usage(t)
+			if after.Today != 0.50 || after.Week != 0.75 || after.Jobs != 0 ||
+				len(after.Bots) != 1 || after.Bots[0].ID != reef {
+				t.Errorf("after the delete: %+v", after)
+			}
+		})
+	})
+
+	t.Run("usage.3 a tidy that calls the model keeps its cost", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		writeFile(t, b.shared("people.md"), _peopleHead+"- Ravi runs payments\n- Tomas leads infra\n")
+		b.fake.Queue(fakeapi.Reply{Text: "Tidied.", Usage: map[string]int{"input_tokens": 20_000}})
+		b.night(t)
+		if n := len(b.fake.Requests()); n != 1 {
+			t.Fatalf("%d model calls, want the tidy's one", n)
+		}
+		var usd float64
+		if err := openDB(t, b.home).QueryRow("SELECT usd FROM runs WHERE kind = 'timer'").Scan(&usd); err != nil || usd <= 0 {
+			t.Errorf("the tidy's run cost %v (%v)", usd, err)
+		}
 	})
 
 	t.Run("usage.3 chat, silent routine, failed and send runs each keep their cost", func(t *testing.T) {

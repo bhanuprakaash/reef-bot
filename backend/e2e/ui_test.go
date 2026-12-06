@@ -103,7 +103,7 @@ func TestUI(t *testing.T) {
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
 		"firstrun.3": true, "firstrun.4": true}
 	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
-		"claude.2": "old"}
+		"claude.2": "old", "claude.3": "missing"}
 	// A flow in costs finds the seeded bot with a run that cost this much today.
 	costs := map[string]float64{"usage.1": 0.42}
 	flows := []struct {
@@ -166,6 +166,7 @@ func TestUI(t *testing.T) {
 		{"settings.10", nil},
 		{"claude.1", nil},
 		{"claude.2", nil},
+		{"claude.3", nil},
 		{"usage.1", nil},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
@@ -283,6 +284,9 @@ func TestUI(t *testing.T) {
 				}
 				if fc != nil {
 					fc.to(t, req.URL.Query().Get("state"))
+				}
+				if f.id == "settings.8" {
+					slack.Stop() // the connector is gone, so Check again finds it down
 				}
 			}))
 			t.Cleanup(hook.Close)

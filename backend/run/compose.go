@@ -668,11 +668,17 @@ func sessionHash(hash string, needsAuth []string) string {
 
 // Connections are the owner's connections as last probed; the first call probes.
 func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
+	if why := wk.claude.Blocked(ctx); why != "" { // the probe starts claude too
+		return nil, errors.New(why)
+	}
 	return wk.conn.List(ctx)
 }
 
 // RefreshConnections probes the owner's connections again.
 func (wk *Worker) RefreshConnections(ctx context.Context) ([]api.Connection, error) {
+	if why := wk.claude.Blocked(ctx); why != "" {
+		return nil, errors.New(why)
+	}
 	return wk.conn.Refresh(ctx)
 }
 

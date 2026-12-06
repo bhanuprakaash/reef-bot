@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,6 +13,7 @@ import (
 	"reefbot/api"
 	"reefbot/claude"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 const (
@@ -130,6 +133,12 @@ func TestClaude(t *testing.T) {
 			if reqs := fake.Requests(); len(reqs) != 0 {
 				t.Errorf("%d model calls, want none", len(reqs))
 			}
+			var e api.Error
+			res := r.get(t, "/api/connections")
+			_ = json.NewDecoder(res.Body).Decode(&e)
+			if res.StatusCode != http.StatusInternalServerError || e.Error != line {
+				t.Errorf("the connections probe: %d %q, want it refused with the line", res.StatusCode, e.Error)
+			}
 		})
 
 		t.Run("claude.5 after claude is updated, Check again lifts the block and the next message runs", func(t *testing.T) {
@@ -162,6 +171,63 @@ func TestClaude(t *testing.T) {
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND error IS NULL"); n != 0 {
 			t.Errorf("%d tidies ran", n)
+		}
+	})
+}
+
+func TestClaude_Clicks(t *testing.T) {
+	t.Parallel()
+	const line = "Reef needs Claude Code 2.1.332 or newer. This Mac has 2.1.300: run `claude update`."
+
+	t.Run("claude.4 below the minimum a job card and a send card fail with the line and start no claude", func(t *testing.T) {
+		t.Parallel()
+		fc := newFakeClaude(t, "2.1.340", _signedIn)
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)}, fc.path)
+		c.say("read eng, then fix it and tell eng", slackCall("read_channel", `{"channel_id":"eng"}`),
+			startCall("K4 fix", c.repo), sendCall(_ship))
+		snap := c.ended(t, 2)
+		if len(snap.Cards) != 2 {
+			t.Fatalf("cards %+v, want a job card and a send card", snap.Cards)
+		}
+		fc.set(t, _tooOld, _signedIn)
+		if got := c.r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != api.ClaudeOld {
+			t.Fatalf("Check again: %+v", got)
+		}
+		calls := len(c.fake.Requests())
+		for _, card := range snap.Cards {
+			res := request(t, c.r.client, http.MethodPost,
+				fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, card.ID), `{"accept":true}`)
+			var done api.Card
+			decode(t, res, &done)
+			if done.State != api.CardFailed || done.Result != line {
+				t.Errorf("%s card ended %s %q, want failed with the line", card.Kind, done.State, done.Result)
+			}
+		}
+		if ids := jobIDs(t, c.home); len(ids) != 0 {
+			t.Errorf("jobs %v, want none", ids)
+		}
+		if n := len(c.fake.Requests()); n != calls {
+			t.Errorf("%d model calls after the clicks, want none", n-calls)
+		}
+	})
+
+	t.Run("claude.4 below the minimum a job a restart would resume fails with the line", func(t *testing.T) {
+		t.Parallel()
+		fc := newFakeClaude(t, "2.1.340", _signedIn)
+		c := newCoder(t, fc.path)
+		c.job("R4", held())
+		c.say("go", startCall("R4 x", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R4", 1)
+
+		c.r.kill(t)
+		fc.set(t, _tooOld, _signedIn)
+		calls := len(c.fake.Requests())
+		c.r = start(t, c.home, c.fake, fc.path)
+		equal(t, "the report", jobIn(t, c.home, id, "failed"), line)
+		if n := len(c.fake.Requests()); n != calls {
+			t.Errorf("%d model calls after the restart, want none", n-calls)
 		}
 	})
 }

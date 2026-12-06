@@ -42,19 +42,24 @@ func New(env []string) *Checker {
 func (c *Checker) Status(ctx context.Context) api.Claude {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.last == nil {
-		st := check(ctx, c.env)
+	if c.last != nil {
+		return *c.last
+	}
+	st, ok := check(ctx, c.env)
+	if ok {
 		c.last = &st
 	}
-	return *c.last
+	return st
 }
 
 // Refresh checks again and returns the new state.
 func (c *Checker) Refresh(ctx context.Context) api.Claude {
-	st := check(ctx, c.env)
+	st, ok := check(ctx, c.env)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.last = &st
+	if ok {
+		c.last = &st
+	}
 	return st
 }
 
@@ -71,21 +76,26 @@ func (c *Checker) Blocked(ctx context.Context) string {
 	return ""
 }
 
-func check(ctx context.Context, env []string) api.Claude {
-	st := api.Claude{Minimum: Minimum}
+// check looks at `claude` now. ok is false when `claude --version` itself failed (cut off or
+// timed out): that state is not kept and blocks nothing, so one bad call can't stop every run.
+// The caller's context is not the check's: a closed page or a Stop must not cut it short.
+func check(ctx context.Context, env []string) (st api.Claude, ok bool) {
+	ctx = context.WithoutCancel(ctx)
+	st = api.Claude{Minimum: Minimum}
 	path, err := exec.LookPath("claude")
 	if err != nil {
 		st.Problem, st.Fix = api.ClaudeMissing, _install
-		return st
+		return st, true
 	}
 	st.Path = path
 	out, err := run(ctx, env, path, "--version")
-	if err == nil {
-		st.Version, _, _ = strings.Cut(strings.TrimSpace(out), " ")
+	if err != nil {
+		return st, false
 	}
+	st.Version, _, _ = strings.Cut(strings.TrimSpace(out), " ")
 	if !atLeast(st.Version, Minimum) {
 		st.Problem, st.Fix = api.ClaudeOld, _update
-		return st
+		return st, true
 	}
 	out, _ = run(ctx, env, path, "auth", "status", "--json") // signed out exits non-zero, with its JSON
 	var auth struct {
@@ -94,10 +104,10 @@ func check(ctx context.Context, env []string) api.Claude {
 	}
 	if json.Unmarshal([]byte(out), &auth) != nil || !auth.LoggedIn {
 		st.Problem, st.Fix = api.ClaudeSignedOut, _login
-		return st
+		return st, true
 	}
 	st.SignedIn, st.Method = true, method(auth.AuthMethod)
-	return st
+	return st, true
 }
 
 func run(ctx context.Context, env []string, path string, args ...string) (string, error) {
@@ -109,15 +119,15 @@ func run(ctx context.Context, env []string, path string, args ...string) (string
 	return string(out), err
 }
 
-// method is how `claude` is signed in, in the owner's words.
+// method is how `claude` is signed in, in the owner's words; "" for a way Reef doesn't know.
 func method(authMethod string) string {
 	switch authMethod {
 	case "api_key":
 		return "API key"
-	case "":
-		return ""
+	case "claude.ai", "oauth_token":
+		return "subscription"
 	}
-	return "subscription"
+	return ""
 }
 
 // atLeast is whether version v ("2.1.336") is least or newer; a version it can't read is not.

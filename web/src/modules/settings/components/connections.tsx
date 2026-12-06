@@ -11,6 +11,7 @@ import { connectionsKey } from "@/components/slack-status";
 import { getConnections, refreshConnections } from "@/lib/api-client";
 import { Page, Section } from "@/modules/settings/components/page";
 
+// The tile says what to do in Claude Code; the Profile line (slack-status.tsx) points here instead.
 const states: Record<string, { words: string; ok: boolean }> = {
   [ConnectionConnected]: { words: "Connected", ok: true },
   [ConnectionNeedsAuth]: { words: "Sign in again in Claude Code (/mcp)", ok: false },
@@ -22,7 +23,7 @@ const states: Record<string, { words: string; ok: boolean }> = {
 // Claude Code, which keeps its sign-in.
 export function Connections() {
   const queryClient = useQueryClient();
-  const { data } = useQuery({ queryKey: connectionsKey, queryFn: getConnections });
+  const { data, error } = useQuery({ queryKey: connectionsKey, queryFn: getConnections });
   const check = useMutation({
     mutationFn: refreshConnections,
     onSuccess: (c) => queryClient.setQueryData(connectionsKey, c),
@@ -66,14 +67,14 @@ export function Connections() {
               className={`flex items-center gap-1.5 text-xs ${state ? (state.ok ? "text-ok" : "text-warn") : "text-muted"}`}
             >
               <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-              {state?.words ?? "Checking…"}
+              {state?.words ?? (error ? "Couldn't check" : "Checking…")}
             </span>
           </section>
         </div>
       </Section>
-      {check.error && (
+      {(check.error ?? error) && (
         <p role="alert" className="pl-1 text-xs text-del">
-          {check.error.message}
+          {(check.error ?? error)?.message}
         </p>
       )}
     </Page>

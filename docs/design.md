@@ -1468,7 +1468,11 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **Below the minimum, or with no `claude`, nothing starts it:** a message fails with "Reef needs
     Claude Code 2.1.332 or newer. This Mac has …: run `claude update`.", a routine or follow-up that
     comes due ends with the same line in its error box, a job click or a Send click fails with it,
-    and the nightly tidy fails quietly and runs again the next night. No engine starts. Signed out
+    a queued job, or one a restart would resume, ends `failed` with it as its report, the
+    connections probe answers it as its error, and the nightly tidy fails quietly and runs again the
+    next night. No engine starts. A check whose `claude --version` call itself failed is not kept
+    and blocks nothing, and it runs apart from the request or run that asked, so a closed page or a
+    Stop can't leave a false "too old" behind. Signed out
     does not block: the run's own error says so. Why: an old `claude` fails in ways the owner can't
     read; one line says what to do.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.

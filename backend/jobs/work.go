@@ -212,6 +212,11 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 // (Stop wrote that) or reefd is quitting (the job stays running for the next start to resume).
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
+	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
+		r.logLine(j.ID, why)
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+		return
+	}
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
 	model, verifier, err := r.st.CodingModels(write)
@@ -285,6 +290,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	if end.State == "" { // end could not read the job, and Run is ending for it
 		return
 	}
+	r.finish(write, j, end)
+}
+
+// finish stores how the job ended and wakes its bot.
+func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 	owner, err := r.st.OwnerName(write)
 	if err != nil {
 		r.broke(err)

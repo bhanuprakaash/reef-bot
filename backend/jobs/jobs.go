@@ -42,7 +42,9 @@ type Runner struct {
 	cfg   engine.Config
 	home  string
 	stuck time.Duration // how long a job may send no message before it is stopped
-	log   *slog.Logger
+	// blocked is why no job may start claude now, "" when one may.
+	blocked func(context.Context) string
+	log     *slog.Logger
 
 	mu     sync.Mutex // guards the fields below; held across a store change and the launch it goes with
 	ctx    context.Context
@@ -61,9 +63,12 @@ type session struct {
 	done    chan struct{} // closed once the engine and claude are gone
 }
 
-// New makes a runner for the jobs in home, whose engines start as cfg says.
-func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration, log *slog.Logger) *Runner {
-	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, log: log, update: func(int64) {},
+// New makes a runner for the jobs in home, whose engines start as cfg says. A job that would start
+// or resume while blocked says why ends failed with that line instead.
+func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration,
+	blocked func(context.Context) string, log *slog.Logger) *Runner {
+	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, blocked: blocked, log: log,
+		update: func(int64) {},
 		active: map[string]*session{}, gone: map[int64]bool{}}
 }
 

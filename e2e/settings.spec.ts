@@ -1,8 +1,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1 and claude.2 have a fake
-// claude that REEF_HOOK?state=… makes too old or working; settings.8 has the fake Slack connected.
-// None calls the model.
+// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
+// have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old or working;
+// settings.8 has the fake Slack connected, and REEF_HOOK takes it down. None calls the model.
 const reefUrl = process.env.REEF_URL ?? "";
 
 async function claudeIs(page: Page, state: string) {
@@ -82,16 +82,17 @@ test("settings.3 the name saves after typing stops and on blur, shows in the sid
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 });
 
-test("settings.8 Connections shows Slack as a tile with its state, and Check again in its menu", async ({
+test("settings.8 Connections shows Slack as a tile with its state, and Check again in its menu shows the new one", async ({
   page,
 }) => {
   const dialog = await settings(page, "Connections");
   const tile = dialog.getByRole("region", { name: "Slack" });
   await expect(tile.getByText("Connected")).toBeVisible();
+  await page.request.get(process.env.REEF_HOOK ?? ""); // the connector goes down
   await tile.getByRole("button", { name: "More for Slack" }).click();
   await tile.getByRole("menuitem", { name: "Check again" }).click();
   await expect(tile.getByRole("menu")).toHaveCount(0);
-  await expect(tile.getByText("Connected")).toBeVisible();
+  await expect(tile.getByText("Couldn't reach Slack")).toBeVisible();
   for (const gone of ["Manage", "Used by", "Last read"]) {
     await expect(dialog.getByText(gone)).toHaveCount(0);
   }
@@ -157,6 +158,34 @@ test("claude.2 Check again in the card's menu checks claude again and shows its 
   await expect(dialog.getByText("Ready")).toBeVisible();
   await expect(dialog.getByText("2.1.340")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+test("claude.3 Settings › Claude says when claude is missing, signed out or too old, with the fix", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Claude");
+  const problem = dialog.getByRole("alert");
+  const check = async () => {
+    await dialog.getByRole("button", { name: "More for Claude Code" }).click();
+    await dialog.getByRole("menuitem", { name: "Check again" }).click();
+  };
+  await expect(dialog.getByText("Not installed")).toBeVisible();
+  await expect(problem).toContainText("Claude Code isn't installed on this Mac.");
+  await expect(problem.getByText("curl -fsSL https://claude.ai/install.sh | bash")).toBeVisible();
+
+  await claudeIs(page, "signed-out");
+  await check();
+  await expect(dialog.getByText("Signed out", { exact: true })).toBeVisible();
+  await expect(problem).toContainText("Claude Code isn't signed in.");
+  await expect(problem.getByText("claude auth login")).toBeVisible();
+
+  await claudeIs(page, "old");
+  await check();
+  await expect(problem).toContainText(
+    "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer.",
+  );
+  await expect(problem.getByText("claude update", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Needs you")).toBeVisible();
 });
 
 test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({

@@ -13,7 +13,7 @@ lives with the evals, not here.
 - `settings.6` A blank name is a 400 and changes nothing: not the name and not the personas.
 - `settings.7` Show in Finder opens the home folder (reefd runs `open <home>`).
 - `settings.8` Connections shows Slack as one tile in a grid, with its connected state. Check again in the tile's three-dots menu checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
-- `settings.9` Shared memory lists `me.md` and `people.md`, each with what it holds. Each opens in an editor (see question 1). Save writes the file directly, with no card and no notice, and a bot's next run reads the new text.
+- `settings.9` Shared memory lists `me.md` and `people.md`, each with what it holds. Each opens in the Memory tab's file dialog, its text editable. Save writes the file directly, with no card and no notice, and a bot's next run reads the new text.
 - `settings.10` Shared memory's Daily tidy row shows 03:00 and when a tidy last ran (the latest across bots), or "Not run yet" before the first one.
 
 ## First run
@@ -26,7 +26,7 @@ lives with the evals, not here.
 ## Usage
 
 - `usage.1` Usage is labelled "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay."
-- `usage.2` A test seeds runs and jobs and sees the literal totals in the Today, Last 7 days and Coding jobs tiles. Days are counted in the owner's time zone (question 3). Last 7 days is today and the 6 days before it.
+- `usage.2` A test seeds runs and jobs and sees the literal totals in the Today, Last 7 days and Coding jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
 - `usage.3` Every run counts its cost, kept in a new `usd` column on its `runs` row when it ends: chat, routine, follow-up, tidy and Send runs, failed ones too. A job's `jobs.usd` counts in Coding jobs and under the bot that started it. A deleted bot's cost leaves Usage with it.
 - `usage.4` There is a bar for each of the last 7 days, oldest first and today last. A day with nothing has an empty bar.
 - `usage.5` Each bot gets a bar and its 7-day total, most first.
