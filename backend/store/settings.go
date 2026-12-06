@@ -107,7 +107,8 @@ func (s *Store) Costs(ctx context.Context, since time.Time) ([]Cost, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT bot_id, started_at, usd, 0 FROM runs WHERE usd > 0 AND started_at >= ?
 		UNION ALL
-		SELECT bot_id, created_at, usd, 1 FROM jobs WHERE usd > 0 AND created_at >= ?`,
+		SELECT bot_id, created_at, usd + verifier_usd, 1 FROM jobs
+		WHERE usd + verifier_usd > 0 AND created_at >= ?`,
 		since.UnixMilli(), since.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("read costs: %w", err)

@@ -52,16 +52,16 @@ func TestUsage(t *testing.T) {
 			}
 		}
 		if _, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
-			base, usd, created_at, updated_at, last_event_at, ended_at)
-			VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, ?, ?, ?, ?)`,
+			base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
+			VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
 			coder, day(0)+60_000, day(0), day(0), day(0)); err != nil {
 			t.Fatal(err)
 		}
 		u := r.usage(t)
 
-		t.Run("usage.2 the tiles show the literal totals, by this Mac's days", func(t *testing.T) {
-			if u.Today != 2.50 || u.Week != 4.00 || u.Jobs != 2.00 {
-				t.Errorf("today %v, week %v, jobs %v; want 2.50, 4.00, 2.00", u.Today, u.Week, u.Jobs)
+		t.Run("usage.2 the tiles show the literal totals, a job's verifier cost included, by this Mac's days", func(t *testing.T) {
+			if u.Today != 3.00 || u.Week != 4.50 || u.Jobs != 2.50 {
+				t.Errorf("today %v, week %v, jobs %v; want 3.00, 4.50, 2.50", u.Today, u.Week, u.Jobs)
 			}
 		})
 
@@ -70,7 +70,7 @@ func TestUsage(t *testing.T) {
 			for ago := 6; ago >= 0; ago-- {
 				want = append(want, api.UsageDay{Date: today.AddDate(0, 0, -ago).Format(time.DateOnly)})
 			}
-			want[0].USD, want[3].USD, want[6].USD = 0.25, 1.25, 2.50
+			want[0].USD, want[3].USD, want[6].USD = 0.25, 1.25, 3.00
 			if !slices.Equal(u.Days, want) {
 				t.Errorf("days %+v, want %+v", u.Days, want)
 			}
@@ -78,7 +78,7 @@ func TestUsage(t *testing.T) {
 
 		t.Run("usage.5 each bot's 7-day total, its jobs' included, most first", func(t *testing.T) {
 			want := []api.UsageBot{
-				{ID: coder, Name: "Coder", USD: 3.25},
+				{ID: coder, Name: "Coder", USD: 3.75},
 				{ID: reef, Name: "Reef", USD: 0.75},
 			}
 			for i := range u.Bots {

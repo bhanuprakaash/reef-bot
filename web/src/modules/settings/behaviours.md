@@ -29,7 +29,7 @@ lives with the evals, not here.
 ## Usage
 
 - `usage.1` Usage is labelled "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay."
-- `usage.2` A test seeds runs and jobs and sees the literal totals in the Today, Last 7 days and Coding jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
+- `usage.2` A test seeds runs and jobs (a job costs its session plus its verifiers) and sees the literal totals in the Today, Last 7 days and Coding jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
 - `usage.3` Every run counts its cost, kept in a new `usd` column on its `runs` row when it ends: chat, routine, follow-up, tidy and Send runs, failed ones too. A job's `jobs.usd` counts in Coding jobs and under the bot that started it. A deleted bot's cost leaves Usage with it.
 - `usage.4` There is a bar for each of the last 7 days, oldest first and today last. A day with nothing has an empty bar.
 - `usage.5` Each bot gets a bar and its 7-day total, most first.
