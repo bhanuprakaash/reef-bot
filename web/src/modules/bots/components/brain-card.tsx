@@ -31,7 +31,7 @@ export function BrainCard({
   return (
     <div className="flex flex-col gap-2">
       <span className="pl-1 text-xs text-label">Brain</span>
-      <div className="divide-y divide-line overflow-hidden rounded-[14px] border border-tile bg-box">
+      <div className="divide-y divide-line overflow-hidden rounded-xl border border-tile bg-box">
         {[
           { title: "Model", value: model, choices: models, onChange: onModel },
           { title: "Effort", value: effort, choices: efforts, onChange: onEffort },
@@ -39,7 +39,7 @@ export function BrainCard({
           <Row key={title} title={title}>
             <Segmented
               label={title}
-              className="flex rounded-[9px] bg-bg p-0.5"
+              className="flex rounded-lg bg-bg p-0.5"
               choiceClass={choice}
               {...props}
             />

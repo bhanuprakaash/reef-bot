@@ -51,7 +51,7 @@ export function Crab({ size, cut }: { size: number; cut: string }) {
 export function CrabTile({ large = false }: { large?: boolean }) {
   return (
     <span
-      className={`flex flex-none items-center justify-center border border-claude-bg bg-crab-bg text-brand-claude ${large ? "size-22 rounded-3xl" : "size-7.5 rounded-[9px]"}`}
+      className={`flex flex-none items-center justify-center border border-claude-bg bg-crab-bg text-brand-claude ${large ? "size-22 rounded-2xl" : "size-7.5 rounded-lg"}`}
     >
       <Crab size={large ? 72 : 24} cut="var(--color-crab-bg)" />
     </span>

@@ -2,9 +2,9 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot, Job, MemoryFile, Skill, Timer, UpdateBot } from "@/api.gen";
+import { primaryButton, secondaryButton } from "@/components/button";
 import { type BotColour, type CreatureLook, colourOf } from "@/components/creature";
 import { Field } from "@/components/field";
-import { outlineButton, solidButton } from "@/components/settings-ui";
 import { SlackStatus } from "@/components/slack-status";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
@@ -82,7 +82,7 @@ export function BotDrawer({
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="flex size-8.5 items-center justify-center rounded-[10px] text-muted hover:bg-field hover:text-ink"
+          className="flex size-8.5 items-center justify-center rounded-lg text-muted hover:bg-field hover:text-ink"
         >
           <svg
             aria-hidden="true"
@@ -118,7 +118,7 @@ export function BotDrawer({
               aria-selected={t === tab}
               aria-controls="tab-panel"
               onClick={() => onTab(t)}
-              className={`h-7.5 flex-1 rounded-[9px] text-[13px] ${t === tab ? "bg-chip text-ink" : "text-muted hover:text-ink"}`}
+              className={`h-7.5 flex-1 rounded-lg text-[13px] ${t === tab ? "bg-chip text-ink" : "text-muted hover:text-ink"}`}
             >
               {t}
             </button>
@@ -136,7 +136,7 @@ export function BotDrawer({
             <Field label="Name">{(id) => <TextField id={id} {...name} />}</Field>
             <Field label="Persona">
               {(id) => (
-                <div className="flex flex-col rounded-[14px] border border-tile bg-box focus-within:border-segment">
+                <div className="flex flex-col rounded-xl border border-tile bg-box focus-within:border-segment">
                   <TextArea
                     id={id}
                     variant="bare"
@@ -162,7 +162,7 @@ export function BotDrawer({
                   id={id}
                   value={bot.timezone}
                   onChange={(e) => update.mutate({ timezone: e.target.value })}
-                  className="h-11 w-full rounded-[14px] border border-tile bg-box px-3.5 text-[15px] text-ink outline-none focus:border-segment"
+                  className="h-11 w-full rounded-xl border border-tile bg-box px-3.5 text-[15px] text-ink outline-none focus:border-segment"
                 >
                   {(zones.includes(bot.timezone) ? zones : [bot.timezone, ...zones]).map((zone) => (
                     <option key={zone}>{zone}</option>
@@ -172,7 +172,7 @@ export function BotDrawer({
             </Field>
             <Field label="Connections">
               {(id) => (
-                <div className="flex flex-col gap-1.5 rounded-[14px] border border-tile bg-box px-3.5 py-3">
+                <div className="flex flex-col gap-1.5 rounded-xl border border-tile bg-box px-3.5 py-3">
                   <div className="flex items-center justify-between text-[15px]">
                     Slack
                     <Switch
@@ -198,14 +198,14 @@ export function BotDrawer({
                 <span className="min-w-0 flex-1 truncate text-sm">Delete {bot.name}?</span>
                 <button
                   type="button"
-                  className={outlineButton}
+                  className={secondaryButton}
                   onClick={() => setConfirming(false)}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  className={solidButton}
+                  className={primaryButton}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate()}
                 >
@@ -219,7 +219,7 @@ export function BotDrawer({
                   type="button"
                   role="switch"
                   aria-checked={pinned}
-                  className={outlineButton}
+                  className={secondaryButton}
                   onClick={() => update.mutate({ pinned: !pinned })}
                 >
                   {pinned ? "Unpin" : "Pin to sidebar"}
@@ -227,7 +227,7 @@ export function BotDrawer({
                 <button
                   type="button"
                   aria-label="Delete"
-                  className={outlineButton}
+                  className={secondaryButton}
                   onClick={() => setConfirming(true)}
                 >
                   Delete bot

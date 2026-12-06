@@ -1,15 +1,16 @@
 import type { ComponentProps } from "react";
 
 const base = "text-ink outline-none placeholder:text-muted";
+const field = "motion-state rounded-lg border border-button bg-field focus:border-segment";
 const sizes = {
-  sm: "h-9 rounded-xl border border-outline bg-bg px-3 text-sm focus:border-muted",
-  md: "h-11 rounded-[14px] border border-tile bg-box px-3.5 text-[15px] focus:border-segment",
-  lg: "h-13 rounded-[18px] border border-outline bg-box px-4.5 text-[17px] focus:border-muted",
+  sm: `h-8.5 px-3 text-[13px] ${field}`,
+  md: `h-10 px-3 text-[13.5px] ${field}`,
+  lg: `h-12 px-4 text-[17px] ${field}`,
   bare: "min-w-0 bg-transparent text-sm",
 };
 const areas = {
-  md: "rounded-2xl border border-tile bg-box px-4 py-3 text-base leading-normal resize-y focus:border-muted",
-  code: "min-h-[420px] flex-1 resize-y rounded-2xl border border-line bg-well p-4 font-mono text-[13px] leading-[1.7] text-ink/80 focus:border-muted",
+  md: `px-3 py-2.5 text-[13.5px] leading-normal resize-y ${field}`,
+  code: `min-h-[420px] flex-1 resize-y p-3.5 font-mono text-[13.5px] leading-[1.7] ${field}`,
   bare: "resize-none bg-transparent",
 };
 

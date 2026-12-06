@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { secondaryButton } from "@/components/button";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
-import { outlineButton } from "@/components/settings-ui";
 import { getSharedFile, getSharedMemory, RequestError, setSharedFile } from "@/lib/api-client";
 import { box, Page, RowText, row } from "@/modules/settings/components/page";
 import { when } from "@/utils/time";
@@ -64,7 +64,7 @@ export function SharedMemory() {
                 <button
                   type="button"
                   aria-label={`Edit ${f.name}`}
-                  className={outlineButton}
+                  className={secondaryButton}
                   onClick={() => setOpen(f.name)}
                 >
                   Edit

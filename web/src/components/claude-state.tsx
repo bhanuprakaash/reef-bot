@@ -12,10 +12,7 @@ export function ClaudeProblem({ claude }: { claude: Claude }) {
   }[claude.problem];
   if (!why) return null;
   return (
-    <div
-      role="alert"
-      className="flex flex-col gap-2 rounded-[14px] bg-warn-bg px-3.5 py-3 text-left"
-    >
+    <div role="alert" className="flex flex-col gap-2 rounded-xl bg-warn-bg px-3.5 py-3 text-left">
       <p className="text-[13.5px] text-warn">{why}</p>
       <p className="text-[12.5px] text-muted">
         In Terminal, run{" "}

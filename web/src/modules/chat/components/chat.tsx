@@ -80,7 +80,7 @@ export function Chat({
                   data-from={m.from}
                   className="flex max-w-130 flex-col items-end gap-1 self-end"
                 >
-                  <p className={`${bubble} bg-accent py-2.5 text-accent-ink`}>{m.text}</p>
+                  <p className={`${bubble} bg-accent text-accent-ink`}>{m.text}</p>
                   {m.status === StatusFailed && (
                     <small className="px-2 text-xs text-danger">{m.error}</small>
                   )}

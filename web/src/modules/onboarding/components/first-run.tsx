@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
+import { primaryButton, secondaryButton } from "@/components/button";
 import { ClaudeProblem, claudeKey } from "@/components/claude-state";
 import { Creature, type CreatureLook } from "@/components/creature";
 import { ClaudeLogo } from "@/components/logos";
-import { outlineButton, solidButton } from "@/components/settings-ui";
 import { TextField } from "@/components/text-field";
 import { firstRun, getClaude, refreshClaude } from "@/lib/api-client";
 
@@ -49,7 +49,7 @@ const floaters: { look: CreatureLook; size: number; place: string; drift: string
 ];
 
 const stepClass = "flex flex-col items-center gap-5.5 text-center motion-safe:animate-rise";
-const continueClass = `${solidButton} h-11 px-7 text-[14.5px]`;
+const continueClass = `${primaryButton} h-11 px-7 text-[14.5px]`;
 
 // bots is the list stream: the first bot opens once it has the new one, sooner the layout would
 // take it for a bot that doesn't exist.
@@ -180,7 +180,7 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
       <div className="flex gap-2">
         <button
           type="button"
-          className={`${outlineButton} h-11 px-7 text-[14.5px]`}
+          className={`${secondaryButton} h-11 px-7 text-[14.5px]`}
           disabled={check.isPending}
           onClick={() => check.mutate()}
         >

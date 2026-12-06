@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type Bot, type Job, type Skill, type Timer, TimerFollowup, TimerRoutine } from "@/api.gen";
-import { outlineButton, RowText, rowClass } from "@/components/settings-ui";
+import { secondaryButton } from "@/components/button";
+import { RowText, rowClass } from "@/components/settings-ui";
 import { Switch } from "@/components/switch";
 import { deleteTimer, updateRoutine } from "@/lib/api-client";
 import { JobDialog } from "@/modules/bots/components/job-dialog";
@@ -10,7 +11,7 @@ import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { describeSchedule } from "@/utils/schedule";
 import { when } from "@/utils/time";
 
-const card = "divide-y divide-line overflow-hidden rounded-[14px] border border-tile bg-box";
+const card = "divide-y divide-line overflow-hidden rounded-xl border border-tile bg-box";
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -97,7 +98,7 @@ function Lists({
                 <button
                   type="button"
                   aria-label={`Cancel ${t.name}`}
-                  className={outlineButton}
+                  className={secondaryButton}
                   disabled={cancel.isPending}
                   onClick={() => cancel.mutate(t)}
                 >
@@ -107,7 +108,7 @@ function Lists({
             ))}
           </div>
         ) : (
-          <p className="rounded-[14px] border border-tile bg-box p-3.5 text-[13px] text-muted">
+          <p className="rounded-xl border border-tile bg-box p-3.5 text-[13px] text-muted">
             None yet
           </p>
         )}
@@ -124,7 +125,7 @@ function Lists({
         {shown.length > 0 ? (
           <JobRows jobs={shown} zone={bot.timezone} onOpen={onJob} />
         ) : (
-          <p className="rounded-[14px] border border-tile bg-box p-3.5 text-[13px] text-muted">
+          <p className="rounded-xl border border-tile bg-box p-3.5 text-[13px] text-muted">
             No jobs yet
           </p>
         )}

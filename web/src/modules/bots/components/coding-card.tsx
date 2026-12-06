@@ -24,13 +24,13 @@ export function CodingCard({
   return (
     <div className="flex flex-col gap-2">
       <span className="pl-1 text-xs text-label">Coding</span>
-      <div className="flex flex-col gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 py-3">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-tile bg-box px-3.5 py-3">
         <Segmented
           label="Coding"
           value={value}
           choices={choices}
           onChange={onChange}
-          className="flex rounded-[10px] bg-bg p-[3px]"
+          className="flex rounded-lg bg-bg p-[3px]"
           choiceClass={(on) =>
             `h-7.5 flex-1 rounded-lg px-1.5 text-xs ${on ? "bg-chip text-ink" : "text-muted hover:text-ink"}`
           }

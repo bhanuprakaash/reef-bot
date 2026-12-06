@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CSSProperties, ReactNode } from "react";
 import type { CodingSettings } from "@/api.gen";
+import { secondaryButton } from "@/components/button";
 import { CrabTile } from "@/components/crab";
 import { choice, models } from "@/components/model-choice";
 import { Segmented } from "@/components/segmented";
-import { outlineButton } from "@/components/settings-ui";
 import { deleteRepo, getCoding, getRepos, setCoding } from "@/lib/api-client";
 import { repoColour } from "@/modules/settings/utils/repo-colour";
 
@@ -79,7 +79,7 @@ export function CodingAgent() {
                   value={coding[key]}
                   choices={models}
                   onChange={(model) => save.mutate({ ...coding, [key]: model })}
-                  className="flex rounded-[9px] bg-bg p-0.5"
+                  className="flex rounded-lg bg-bg p-0.5"
                   choiceClass={choice}
                 />
               )}
@@ -100,7 +100,7 @@ export function CodingAgent() {
                 <span
                   aria-hidden="true"
                   style={{ "--repo": repoColour(r.name) } as CSSProperties}
-                  className="flex size-8.5 flex-none items-center justify-center rounded-[10px] border border-(--repo)/33 bg-(--repo)/13 text-(--repo)"
+                  className="flex size-8.5 flex-none items-center justify-center rounded-lg border border-(--repo)/33 bg-(--repo)/13 text-(--repo)"
                 >
                   <svg
                     aria-hidden="true"
@@ -127,7 +127,7 @@ export function CodingAgent() {
                 <button
                   type="button"
                   aria-label={`Remove ${r.name}`}
-                  className={outlineButton}
+                  className={secondaryButton}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(r.id)}
                 >

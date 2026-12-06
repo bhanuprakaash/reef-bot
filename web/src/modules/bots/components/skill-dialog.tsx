@@ -8,7 +8,7 @@ import { TextArea, TextField } from "@/components/text-field";
 import { createSkill, deleteSkill, updateSkill } from "@/lib/api-client";
 
 const button =
-  "h-9 flex-none rounded-[10px] border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
+  "h-9 flex-none rounded-lg border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
 const limit = 8000;
 
 // SkillDialog makes a skill, or edits one (skill): nothing is written until Create or Save. A
@@ -110,7 +110,7 @@ export function SkillDialog({
           </p>
         )}
         {base && confirming ? (
-          <div className="flex flex-col gap-2.5 rounded-[14px] bg-del-bg p-3.5">
+          <div className="flex flex-col gap-2.5 rounded-xl bg-del-bg p-3.5">
             <span className="text-sm">
               {confirming === "rename"
                 ? `Rename ${base.name} to ${name}? ${base.usedBy.join(", ")} will follow the new name.`
@@ -127,7 +127,7 @@ export function SkillDialog({
               {confirming === "rename" ? (
                 <button
                   type="button"
-                  className="h-9 rounded-[10px] bg-accent px-3.5 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+                  className="h-9 rounded-lg bg-accent px-3.5 text-[13px] font-medium text-accent-ink disabled:opacity-50"
                   disabled={save.isPending}
                   onClick={() => save.mutate()}
                 >
@@ -136,7 +136,7 @@ export function SkillDialog({
               ) : (
                 <button
                   type="button"
-                  className="h-9 rounded-[10px] bg-danger px-3.5 text-[13px] font-medium text-ink disabled:opacity-50"
+                  className="h-9 rounded-lg bg-danger px-3.5 text-[13px] font-medium text-ink disabled:opacity-50"
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(base.name)}
                 >
@@ -162,7 +162,7 @@ export function SkillDialog({
             </button>
             <button
               type="submit"
-              className="h-9 rounded-[10px] bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+              className="h-9 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
               disabled={save.isPending}
             >
               {base ? "Save" : "Create"}

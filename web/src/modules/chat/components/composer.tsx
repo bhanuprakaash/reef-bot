@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { outlineButton } from "@/components/settings-ui";
+import { secondaryButton } from "@/components/button";
 import { TextArea } from "@/components/text-field";
 import { sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
@@ -102,7 +102,7 @@ export function Composer({
               type="button"
               disabled={sending}
               onClick={() => send(c)}
-              className={outlineButton}
+              className={secondaryButton}
             >
               {c}
             </button>
@@ -111,7 +111,7 @@ export function Composer({
       )}
       <form
         onSubmit={submit}
-        className="flex min-h-14 items-end gap-2.5 rounded-[28px] border border-composer-line bg-composer py-2 pr-2 pl-4.5"
+        className="flex min-h-14 items-end gap-2.5 rounded-2xl border border-composer-line bg-composer py-2 pr-2 pl-4.5"
       >
         <div className="min-w-0 flex-1 self-center">
           <TextArea

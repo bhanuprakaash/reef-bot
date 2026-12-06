@@ -16,7 +16,7 @@ import {
   CardStale,
   CardUnsure,
 } from "@/api.gen";
-import { outlineButton, solidButton } from "@/components/settings-ui";
+import { primaryButton, secondaryButton } from "@/components/button";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard } from "@/lib/api-client";
@@ -218,7 +218,7 @@ export function Card({
     <div
       data-card
       data-state={card.state}
-      className="flex max-w-155 flex-col gap-2.5 self-start rounded-[20px] border border-composer-line bg-card p-4 text-sm"
+      className="flex max-w-155 flex-col gap-2.5 self-start rounded-2xl border border-composer-line bg-card p-4 text-sm"
     >
       {timer ? (
         <Proposal card={card} zone={zone} />
@@ -269,7 +269,7 @@ export function Card({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className={solidButton}
+            className={primaryButton}
             disabled={busy || edit?.trim() === ""}
             onClick={() => answer.mutate({ accept: true, text: edit })}
           >
@@ -278,7 +278,7 @@ export function Card({
           {edit === undefined && card.kind !== CardFollowup && !card.routine?.remove && (
             <button
               type="button"
-              className={outlineButton}
+              className={secondaryButton}
               disabled={busy}
               onClick={() => setEdit(card.text)}
             >
@@ -287,7 +287,7 @@ export function Card({
           )}
           <button
             type="button"
-            className={outlineButton}
+            className={secondaryButton}
             disabled={busy}
             onClick={() => answer.mutate({ accept: false })}
           >

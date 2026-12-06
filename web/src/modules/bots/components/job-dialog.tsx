@@ -1,9 +1,9 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { Bot, Job, JobCheck } from "@/api.gen";
+import { secondaryButton } from "@/components/button";
 import { CrabTile } from "@/components/crab";
 import { Modal } from "@/components/modal";
-import { outlineButton } from "@/components/settings-ui";
 import { getJob, stopJob } from "@/lib/api-client";
 import { JobTag } from "@/modules/bots/components/job-state";
 import { took } from "@/utils/job";
@@ -55,7 +55,7 @@ export function JobDialog({ bot, job, onClose }: { bot: Bot; job: Job; onClose: 
         </div>
         <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto">
           <p className="text-[15px] [overflow-wrap:anywhere]">{job.goal}</p>
-          <dl className="divide-y divide-line overflow-hidden rounded-[14px] border border-composer-line bg-field text-[13px]">
+          <dl className="divide-y divide-line overflow-hidden rounded-xl border border-composer-line bg-field text-[13px]">
             <Fact label="Repo">
               {job.repo} · {job.kind}
             </Fact>
@@ -93,7 +93,7 @@ export function JobDialog({ bot, job, onClose }: { bot: Bot; job: Job; onClose: 
           {d?.report ? (
             <div className="flex flex-col gap-1.5">
               <span className="pl-1 text-xs text-label">Report</span>
-              <div className="rounded-[14px] border border-composer-line bg-field px-3.5 py-3 text-[13px] leading-[1.55] whitespace-pre-wrap text-ink/85 [overflow-wrap:anywhere]">
+              <div className="rounded-xl border border-composer-line bg-field px-3.5 py-3 text-[13px] leading-[1.55] whitespace-pre-wrap text-ink/85 [overflow-wrap:anywhere]">
                 {d.report}
               </div>
             </div>
@@ -112,14 +112,14 @@ export function JobDialog({ bot, job, onClose }: { bot: Bot; job: Job; onClose: 
           {!job.ended && (
             <button
               type="button"
-              className={`${outlineButton} border-danger/40 text-del`}
+              className={`${secondaryButton} border-danger/40 text-del`}
               disabled={stop.isPending}
               onClick={() => stop.mutate()}
             >
               Stop job
             </button>
           )}
-          <button type="button" className={outlineButton} onClick={onClose}>
+          <button type="button" className={secondaryButton} onClick={onClose}>
             Close
           </button>
         </div>

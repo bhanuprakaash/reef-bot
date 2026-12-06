@@ -1,11 +1,12 @@
 import type { Bot, Job } from "@/api.gen";
+import { secondaryButton } from "@/components/button";
 import { CrabTile } from "@/components/crab";
 import { Modal } from "@/components/modal";
-import { outlineButton, RowText } from "@/components/settings-ui";
+import { RowText } from "@/components/settings-ui";
 import { JobDot, JobTag } from "@/modules/bots/components/job-state";
 import { when } from "@/utils/time";
 
-const card = "divide-y divide-line overflow-hidden rounded-[14px] border border-tile bg-box";
+const card = "divide-y divide-line overflow-hidden rounded-xl border border-tile bg-box";
 
 export function JobRows({
   jobs,
@@ -64,7 +65,7 @@ export function AllJobsDialog({
         </div>
         <span className="text-xs text-hint">Newest first. A row opens the job.</span>
         <div className="flex justify-end">
-          <button type="button" className={outlineButton} onClick={onClose}>
+          <button type="button" className={secondaryButton} onClick={onClose}>
             Close
           </button>
         </div>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { outlineButton } from "@/components/settings-ui";
+import { secondaryButton } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import { getHome, getOwner, setOwner, showHome } from "@/lib/api-client";
 import { box, Page, RowText, row, Section } from "@/modules/settings/components/page";
@@ -43,7 +43,7 @@ export function General() {
           <RowText title="Data folder" detail={<span className="font-mono">{home?.path}</span>} />
           <button
             type="button"
-            className={outlineButton}
+            className={secondaryButton}
             disabled={show.isPending}
             onClick={() => show.mutate()}
           >

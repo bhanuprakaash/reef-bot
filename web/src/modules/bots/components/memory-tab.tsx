@@ -5,7 +5,7 @@ import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getMemoryFile } from "@/lib/api-client";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 
-const card = "divide-y divide-line overflow-hidden rounded-[14px] border border-tile bg-box";
+const card = "divide-y divide-line overflow-hidden rounded-xl border border-tile bg-box";
 const row = "flex w-full flex-col px-3.5 py-3 text-left leading-snug";
 
 function Section({ label, children }: { label: string; children: ReactNode }) {

@@ -2,14 +2,26 @@
 @import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 
+/* Motion tokens: state for colours, enter for something arriving, layout for widths and positions. */
+:root {
+  --motion-state: 120ms ease;
+  --motion-enter: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-layout: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-press: 90ms ease;
+}
+
 @theme {
   --color-bg: #131313;
   --color-card: #1a1a1a;
-  --color-composer: #222222;
-  --color-composer-line: #2e2e2e;
+  --color-dialog: #161616;
+  --color-nav: #141414;
+  --color-button: #262626;
+  --color-tilebg: #242424;
+  --color-composer: #1c1c1c;
+  --color-composer-line: #2a2a2a;
   --color-popover: #1c1c1c;
-  --color-line: #262626;
-  --color-selected: #2a2a2a;
+  --color-line: #222222;
+  --color-selected: #222222;
   --color-ink: #ececec;
   --color-muted: #9b9b9b;
   --color-label: #8e8e93;
@@ -32,18 +44,16 @@
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
-  --radius-card: 0.75rem;
-  --radius-control: 0.5rem;
   --font-sans:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
     sans-serif;
   --font-mono: "Geist Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
-  --color-box: #1f1f1f;
+  --color-box: #1a1a1a;
   --color-well: #151515;
-  --color-field: #232323;
+  --color-field: #1c1c1c;
   --color-tile: #2a2a2a;
   --color-outline: #333333;
-  --color-segment: #3a3a3a;
+  --color-segment: #333333;
   --color-chip: #2f2f2f;
   --color-hint: #6e6e73;
   --color-ok: #7ee0a4;
@@ -81,6 +91,11 @@
   --animate-rise: rise 0.35s ease-out;
   --animate-fade: fade 0.18s ease-out;
   --animate-wave: wave 1.2s ease-in-out infinite;
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   @keyframes wave {
     0%,
     60%,
@@ -162,8 +177,7 @@ body {
   -webkit-user-select: none;
   user-select: none;
   font-size: 14px;
-  line-height: 1.45;
-  letter-spacing: -0.005em;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -316,5 +330,21 @@ body {
     background-clip: text;
     color: transparent;
     animation: tide 2.6s ease-in-out infinite;
+  }
+}
+
+@utility motion-state {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: ease;
+}
+@utility motion-press {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+    transition-timing-function: ease;
+    &:active:not(:disabled) {
+      transform: scale(0.97);
+    }
   }
 }

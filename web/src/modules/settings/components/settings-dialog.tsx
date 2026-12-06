@@ -36,7 +36,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             type="button"
             aria-current={p.name === open ? "page" : undefined}
             onClick={() => setOpen(p.name)}
-            className={`rounded-[10px] px-3 py-2 text-left text-sm ${p.name === open ? "bg-selected text-ink" : "text-muted hover:text-ink"}`}
+            className={`rounded-lg px-3 py-2 text-left text-sm ${p.name === open ? "bg-selected text-ink" : "text-muted hover:text-ink"}`}
           >
             {p.name}
           </button>

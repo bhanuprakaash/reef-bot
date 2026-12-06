@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
 import { Field } from "@/components/field";
+import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
@@ -27,9 +28,9 @@ const intervals = [15, 30, 60, 120, 240];
 const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const button =
-  "h-9 flex-none rounded-[10px] border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
+  "h-9 flex-none rounded-lg border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
 const chip = (on: boolean) =>
-  `h-9 rounded-[9px] border text-[13px] tabular-nums ${on ? "border-accent bg-accent text-accent-ink" : "border-outline text-ink"}`;
+  `h-9 rounded-lg border text-[13px] tabular-nums ${on ? "border-accent bg-accent text-accent-ink" : "border-outline text-ink"}`;
 const pill = (on: boolean) =>
   `h-7 rounded-full border px-2.5 text-xs tabular-nums ${on ? "border-bot-sky text-bot-sky" : "border-outline text-muted"}`;
 
@@ -63,12 +64,12 @@ const scheduleOf = (d: Draft) =>
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
   return (
-    <div className="flex flex-col gap-2.5 rounded-[14px] border border-tile bg-box p-3">
+    <div className="flex flex-col gap-2.5 rounded-xl border border-tile bg-box p-3">
       <div className="flex items-center gap-2.5">
         <button
           type="button"
           aria-label="Hour earlier"
-          className="h-11 w-9 rounded-[10px] border border-outline text-lg text-muted"
+          className="h-11 w-9 rounded-lg border border-outline text-lg text-muted"
           onClick={() => step(-1)}
         >
           ‹
@@ -84,7 +85,7 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
         <button
           type="button"
           aria-label="Hour later"
-          className="h-11 w-9 rounded-[10px] border border-outline text-lg text-muted"
+          className="h-11 w-9 rounded-lg border border-outline text-lg text-muted"
           onClick={() => step(1)}
         >
           ›
@@ -184,14 +185,7 @@ export function RoutineDialog({
   }
 
   return (
-    <dialog
-      ref={(el) => {
-        if (el && !el.open) el.showModal();
-      }}
-      aria-label={timer ? "Edit routine" : "New routine"}
-      onClose={onClose}
-      className="m-auto max-h-[calc(100vh-48px)] w-full max-w-md rounded-[22px] border border-composer-line bg-popover p-6 text-ink open:flex shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
-    >
+    <Modal label={timer ? "Edit routine" : "New routine"} onClose={onClose} className="max-w-140">
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-5">
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto">
           <div className="flex items-baseline justify-between gap-3">
@@ -219,14 +213,14 @@ export function RoutineDialog({
               onChange={(repeat) => set({ repeat })}
               className="grid grid-cols-4 gap-0.5 rounded-xl border border-tile bg-box p-0.5"
               choiceClass={(on) =>
-                `h-8 rounded-[9px] text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
+                `h-8 rounded-lg text-[13px] ${on ? "bg-segment text-ink" : "text-muted"}`
               }
             />
             {draft.repeat === "every" ? (
               <div
                 role="radiogroup"
                 aria-label="Every"
-                className="grid grid-cols-5 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
+                className="grid grid-cols-5 gap-1.5 rounded-xl border border-tile bg-box p-3"
               >
                 {intervals.map((m) => (
                   // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
@@ -248,7 +242,7 @@ export function RoutineDialog({
                   <div
                     role="radiogroup"
                     aria-label="Day"
-                    className="grid grid-cols-7 gap-1.5 rounded-[14px] border border-tile bg-box p-3"
+                    className="grid grid-cols-7 gap-1.5 rounded-xl border border-tile bg-box p-3"
                   >
                     {days.map((d, i) => (
                       // biome-ignore lint/a11y/useSemanticElements: a styled chip in a radio group
@@ -310,7 +304,7 @@ export function RoutineDialog({
             </div>
           )}
           {timer && (
-            <div className="flex h-12 items-center gap-2.5 rounded-[14px] border border-tile bg-box px-3.5 text-sm">
+            <div className="flex h-12 items-center gap-2.5 rounded-xl border border-tile bg-box px-3.5 text-sm">
               <span className="flex-1 text-muted">Paused</span>
               <Switch aria-label="Paused" checked={paused} onChange={setPaused} />
             </div>
@@ -363,7 +357,7 @@ export function RoutineDialog({
             </button>
             <button
               type="submit"
-              className="h-9 rounded-[10px] bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
+              className="h-9 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
               disabled={save.isPending}
             >
               {timer ? "Save" : "Create"}
@@ -371,6 +365,6 @@ export function RoutineDialog({
           </div>
         )}
       </form>
-    </dialog>
+    </Modal>
   );
 }

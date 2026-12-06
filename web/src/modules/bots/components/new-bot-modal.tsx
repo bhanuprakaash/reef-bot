@@ -2,10 +2,10 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
-import { Button } from "@/components/button";
+import { Button, secondaryButton } from "@/components/button";
 import { botColours, creatureLooks } from "@/components/creature";
 import { Field } from "@/components/field";
-import { outlineButton } from "@/components/settings-ui";
+import { Modal } from "@/components/modal";
 import { TextField } from "@/components/text-field";
 import { createBot } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
@@ -40,14 +40,7 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
   }
 
   return (
-    <dialog
-      ref={(el) => {
-        if (el && !el.open) el.showModal();
-      }}
-      aria-label="New bot"
-      onClose={onClose}
-      className="m-auto w-full max-w-md rounded-[22px] border border-composer-line bg-popover p-6 text-ink shadow-[0_18px_48px_rgba(0,0,0,.55)] backdrop:bg-scrim"
-    >
+    <Modal label="New bot" onClose={onClose} className="max-w-120">
       <form onSubmit={submit} className="flex flex-col gap-5">
         <h2 className="text-base">New bot</h2>
         <Field label="Name">
@@ -75,7 +68,7 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" className={`${outlineButton} h-9`} onClick={onClose}>
+          <button type="button" className={`${secondaryButton} h-9`} onClick={onClose}>
             Cancel
           </button>
           <Button
@@ -87,6 +80,6 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
           </Button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { MemoryText } from "@/api.gen";
+import { primaryButton, secondaryButton } from "@/components/button";
 import { Modal } from "@/components/modal";
-import { outlineButton, solidButton } from "@/components/settings-ui";
 
 const textClass =
-  "max-h-130 min-h-20 overflow-auto rounded-[14px] border border-composer-line bg-field px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] whitespace-pre-wrap text-ink/85";
+  "max-h-130 min-h-20 overflow-auto rounded-xl border border-composer-line bg-field px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] whitespace-pre-wrap text-ink/85";
 
 // A memory file in a dialog. With onSave it is the owner's to edit: Save writes the text as it is
 // in the box. Without, it is read-only and says who keeps it. onReload, set once a save found the
@@ -52,7 +52,7 @@ export function MemoryFileDialog({
               The bot keeps this file. Tell it in chat to change something.
             </span>
             <div className="flex justify-end">
-              <button type="button" className={solidButton} onClick={onClose}>
+              <button type="button" className={primaryButton} onClick={onClose}>
                 Close
               </button>
             </div>
@@ -112,14 +112,14 @@ function Editor({
       )}
       <div className="flex justify-end gap-2">
         {onReload && (
-          <button type="button" className={outlineButton} onClick={reload}>
+          <button type="button" className={secondaryButton} onClick={reload}>
             Reload
           </button>
         )}
-        <button type="button" className={outlineButton} onClick={onClose}>
+        <button type="button" className={secondaryButton} onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className={solidButton} disabled={saving} onClick={save}>
+        <button type="button" className={primaryButton} disabled={saving} onClick={save}>
           Save
         </button>
       </div>

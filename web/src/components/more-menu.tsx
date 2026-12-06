@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "@/components/icons";
 
 // A three-dots button whose menu holds actions; the menu closes after one is chosen.
 export function MoreMenu({
@@ -17,18 +18,14 @@ export function MoreMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex size-7 items-center justify-center rounded-full text-muted hover:bg-tile hover:text-ink"
+        className="motion-state flex size-7 items-center justify-center rounded-lg text-muted hover:bg-button hover:text-ink"
       >
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="1.8" />
-          <circle cx="12" cy="12" r="1.8" />
-          <circle cx="19" cy="12" r="1.8" />
-        </svg>
+        <Icon name="more" />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute top-8 right-0 z-10 min-w-36 rounded-xl border border-composer-line bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)]"
+          className="absolute top-8 right-0 z-10 min-w-36 rounded-lg border border-button bg-dialog p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)]"
         >
           {items.map((item) => (
             <button
@@ -40,7 +37,7 @@ export function MoreMenu({
                 setOpen(false);
                 item.onSelect();
               }}
-              className="block w-full rounded-lg px-3 py-2 text-left text-[13.5px] hover:bg-tile disabled:opacity-50"
+              className="motion-state block w-full rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-button disabled:opacity-50"
             >
               {item.label}
             </button>
