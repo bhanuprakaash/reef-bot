@@ -176,6 +176,8 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 		return fail(fmt.Sprintf("Job %s is running. Wait for it to end, or stop it first.", id))
 	case j.State == store.JobQueued:
 		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
+	case r.active[id] != nil:
+		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
 	case j.Kind == KindCode && mode != api.CodingCode:
 		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
 	case j.Session == "":

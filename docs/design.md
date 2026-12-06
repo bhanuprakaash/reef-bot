@@ -887,8 +887,12 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   chat's session the bot remembers asking for the job.
 - **`follow_up` continues a job that isn't running** with the owner's words and the report rule, in
   its own session, as run N+1 (its end is event `<id>:N+1`). It is refused while the job is queued or
-  running, when it has no session, when a code job's worktree is gone, or when 3 jobs already run. Why a
-  follow-up, not a new job, for more work on the same repo and topic: the session already knows it.
+  running, when it has no session, when a code job's worktree is gone, when 3 jobs already run, or
+  while the job's last session is still ending: a stop writes `stopped` at once, but the session can
+  outlive it (a `gh` that is opening the PR holds it until `gh` returns), and a second session
+  started beside it, once the old one ended, took the new one's place in the runner's table, so the
+  owner couldn't stop it. Why a follow-up, not a new job, for more work on the same repo and topic:
+  the session already knows it.
 - **A restart resumes jobs.** A quit leaves running jobs `running`; at start they become
   `interrupted` and each resumes its same session with "the server restarted, continue", or from its
   brief if it never got a session, and goes on to its own end. Nothing is stored for the cut.

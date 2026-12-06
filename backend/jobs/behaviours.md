@@ -31,6 +31,8 @@ lives with the evals, not here.
 - `jobs.15` A job past its minutes or dollar limit ends `limited`.
 - `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
 
+- `jobs.48` A follow-up on a job whose old session is still ending (the owner stopped it a moment ago) is refused, and the job stays stopped.
+
 ## Recovery
 
 - `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted) and the job goes on to its end.

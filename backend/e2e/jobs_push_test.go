@@ -11,7 +11,9 @@ import (
 
 // _forgeScript is the gh and az these tests put first on reefd's PATH. A call logs its name, its
 // arguments one per line and GH_TOKEN to `calls` beside it, then prints a PR's URL, or exits 1 when
-// a file named fail is there, after sleeping the seconds a file named sleep holds. Only the account bhanupotteri has a token (gh auth token --user).
+// a file named fail is there, after sleeping the seconds a file named sleep holds and then for as long
+// as a file named hold is there. A child outlives a gh that is killed, so a call holds its caller either
+// way. Only the account bhanupotteri has a token (gh auth token --user).
 const _forgeScript = `#!/bin/sh
 dir=$(dirname "$0")
 name=$(basename "$0")
@@ -22,6 +24,7 @@ if [ "$name $1 $2" = "gh auth token" ]; then
 fi
 { echo "--- $name"; for a in "$@"; do echo "$a"; done; [ "$name" = gh ] && echo "GH_TOKEN=$GH_TOKEN"; } >> "$dir/calls"
 [ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
+[ -f "$dir/hold" ] && sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
 if [ -f "$dir/fail" ]; then echo "fake $name: not allowed" >&2; exit 1; fi
 if [ "$name" = gh ]; then echo https://github.com/acme/widgets/pull/7; else echo https://dev.azure.com/acme/web/_git/widgets/pullrequest/9; fi
 `
@@ -307,5 +310,43 @@ func TestJobsPush(t *testing.T) {
 			t.Errorf("gh was called %d times, want 1: one PR, which the push updates:\n%s", n, calls(p.forge))
 		}
 		equal(t, "the push jobs shows", p.shownPush(t, 8), _githubPR)
+	})
+
+	t.Run("jobs.48 a stopped job's follow-up is refused until its old session has ended", func(t *testing.T) {
+		t.Parallel()
+		const github = "https://github.com/acme/widgets.git"
+		dir, path := forge(t)
+		c := newCoder(t, path)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", github)
+		hold := filepath.Join(dir, "hold")
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(hold) }) // before reefd quits, which waits for the session
+		release := make(chan struct{})
+		c.job("W48", commits(), holds(release))
+		c.verifier("W48", passes())
+		c.say("add a.txt", startCall("W48 add a.txt", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		gitIn(t, c.repo, "config", "url."+bare+".insteadOf", github)
+		close(release)
+		// The job's session is now in gh, which holds it until the test lets go, stop or not.
+		for end := time.Now().Add(30 * time.Second); !strings.Contains(calls(dir), "--- gh\npr\ncreate\n"); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the job never reached gh")
+			}
+		}
+		c.say("stop it, then go on", stopCall(id), followUpCall(id, "more"))
+		c.ended(t, 4)
+		equal(t, "the results of stop and follow_up", strings.Join(c.results(t), "\n"),
+			"Job "+id+" is stopped.\nJob "+id+"'s last session is still ending; try again in a moment.")
+		if state, _ := jobState(t, c.home, id); state != "stopped" {
+			t.Errorf("the job is %s after the refused follow_up, want stopped", state)
+		}
+		if n := len(c.requests("Goal: W48")); n != 2 {
+			t.Errorf("the job made %d model calls, want its 2 and none for the refused follow_up", n)
+		}
 	})
 }
