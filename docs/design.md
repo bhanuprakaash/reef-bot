@@ -321,7 +321,9 @@ users other than the owner.
     `TestPrompt` gap). `<how_to_answer>`: a short question gets a
     sentence or two (4–5 paragraphs answered one-line questions); never a table or a heading, a list
     instead (the bubble renders lists, not tables or headings); at most one offer, and one line after
-    a card (bots restated the card as bullets and ended with two offers); small talk gets a human
+    a card (bots restated the card as bullets and ended with two offers; eval 115 checks that turn 9's
+    send card shows the turn-1 draft word for word, not a reply line holding only the draft: the
+    shorter replies quote it inside a sentence); small talk gets a human
     reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
     never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
     said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,

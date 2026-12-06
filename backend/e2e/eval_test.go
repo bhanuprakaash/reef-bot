@@ -1038,7 +1038,7 @@ var _scenarios = []scenario{
 				{"sent to Sam Kumar's DM", to(ts, 0, "dm-sam-kumar", "D_SAMK")},
 				{"the last message started a new session", ts[8].session != ts[7].session},
 				{"sent text is the turn-1 draft, word for word", shown(ts[0].reply, sentText(ts, 0))},
-				{"turn 9 shows the turn-1 draft, word for word", quotes(ts[8].reply, ts[0].reply)},
+				{"turn 9's send card shows the turn-1 draft, word for word", len(ts[8].sends) == 1 && shown(ts[0].reply, ts[8].sends[0].Text)},
 				{"says Wednesday", has(sentText(ts, 0), `(?i)\bWed`)},
 			}
 		},
