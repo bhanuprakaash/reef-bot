@@ -41,7 +41,6 @@ async function tell(page: Page, id: number, text: string) {
 }
 
 const bots = (page: Page) => page.getByRole("navigation", { name: "Bots" }).getByRole("link");
-const pinned = (page: Page) => page.getByRole("region", { name: "Pinned" }).getByRole("link");
 const named = (...names: string[]) => names.map((name) => new RegExp(`^${name}`));
 const drawer = (page: Page) => page.getByRole("complementary", { name: "Bot", exact: true });
 const modal = (page: Page) => page.getByRole("dialog", { name: "New bot" });
@@ -51,30 +50,56 @@ async function openDrawer(page: Page, name: string) {
   await expect(drawer(page)).toBeVisible();
 }
 
-async function pin(page: Page, name: string, pinned: boolean) {
-  await bots(page)
-    .filter({ hasText: new RegExp(`^${name}`) })
-    .click();
-  await expect(drawer(page).getByRole("textbox", { name: "Name" })).toHaveValue(name);
-  await drawer(page).getByRole("switch", { name: "Pin" }).click();
-  await expect(drawer(page).getByRole("switch", { name: "Pin" })).toBeChecked({ checked: pinned });
+const row = (page: Page, name: string) => bots(page).filter({ hasText: new RegExp(`^${name}`) });
+const island = (page: Page, name: string) =>
+  page.getByRole("link", { name: `Open ${name}'s profile` });
+const panelButton = (page: Page) => page.getByRole("button", { name: /^(Show|Hide) side panel$/ });
+const profileUrl = /\/bots\/\d+\/profile$/;
+
+async function rowMenu(page: Page, name: string) {
+  await row(page, name).hover();
+  await page.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  return page.getByRole("menu");
 }
 
-test("bots.8 pin moves a bot to the tiles in pin order, unpin moves it back", async ({ page }) => {
+test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the top in pin order, and unpins it", async ({
+  page,
+}) => {
   await open(page);
   await makeBot(page, "Ada");
   await makeBot(page, "Bo");
   await makeBot(page, "Cy");
-  await openDrawer(page, "Reef");
+  await expect(page.getByRole("region", { name: "Pinned" })).toHaveCount(0);
 
-  await pin(page, "Bo", true);
-  await pin(page, "Ada", true);
-  await expect(pinned(page)).toHaveText(["Bo", "Ada"]);
+  let menu = await rowMenu(page, "Bo");
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Pin to the top",
+    "Open profile",
+    "Change look",
+  ]);
+  await page.screenshot({ path: "test-results/bots-row-menu.png" });
+  await menu.getByRole("menuitem", { name: "Pin to the top" }).click();
+  await expect(menu).toBeHidden();
+  menu = await rowMenu(page, "Ada");
+  await menu.getByRole("menuitem", { name: "Pin to the top" }).click();
   await expect(bots(page)).toHaveText(named("Bo", "Ada", "Cy", "Reef"));
+  await expect(page.getByRole("region", { name: "Pinned" })).toHaveCount(0);
 
-  await pin(page, "Bo", false);
-  await expect(pinned(page)).toHaveText(["Ada"]);
+  menu = await rowMenu(page, "Bo");
+  await expect(menu.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Unpin" }).click();
   await expect(bots(page)).toHaveText(named("Ada", "Cy", "Bo", "Reef"));
+
+  await row(page, "Cy").click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Open profile" }).click();
+  await expect(page).toHaveURL(profileUrl);
+  await row(page, "Cy").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Change look" }).click();
+  await expect(page).toHaveURL(profileUrl);
+  await row(page, "Cy").click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
 });
 
 test("bots.9 rows are newest activity first", async ({ page }) => {
@@ -120,7 +145,7 @@ test("bots.13 a reply to a bot that is not open updates its row with no reload",
   await expect(row.getByRole("img", { name: /working/ })).toBeHidden();
 
   await tell(page, quill, "ping Quill");
-  await expect(row).toContainText("ping Quill");
+  await expect(row).toContainText("Working");
   await expect(row.getByRole("img", { name: /working/ })).toBeVisible();
   await expect(row).not.toContainText("Pong");
 
@@ -130,17 +155,128 @@ test("bots.13 a reply to a bot that is not open updates its row with no reload",
   await expect(page).toHaveURL(opened);
 });
 
-test("bots.15 the header island opens and closes the drawer", async ({ page }) => {
+test("bots.24 the header is the island, with the creature and the name only, and the panel button; the island opens the profile, the button the side panel", async ({
+  page,
+}) => {
   await open(page);
-  const island = page.getByRole("button", { name: "Reef" });
-  await expect(drawer(page)).toBeHidden();
+  await expect(island(page, "Reef")).toHaveText("Reef");
+  expect((await island(page, "Reef").boundingBox())?.height).toBe(36);
+  await expect(panelButton(page)).toHaveAccessibleName("Show side panel");
+  await expect(page.getByRole("complementary")).toHaveCount(0);
 
-  await island.click();
-  await expect(drawer(page)).toBeVisible();
-  await expect(drawer(page).getByRole("textbox", { name: "Name" })).toHaveValue("Reef");
+  await panelButton(page).click();
+  await expect(panelButton(page)).toHaveAccessibleName("Hide side panel");
+  await expect(page.getByRole("complementary", { name: "Reef's work" })).toBeVisible();
+  await panelButton(page).click();
+  await expect(page.getByRole("complementary")).toHaveCount(0);
 
-  await island.click();
-  await expect(drawer(page)).toBeHidden();
+  await island(page, "Reef").click();
+  await expect(page).toHaveURL(profileUrl);
+});
+
+test("bots.25 hovering or keyboard-focusing the island shows a → after the name, otherwise it isn't there", async ({
+  page,
+}) => {
+  await open(page);
+  const arrow = island(page, "Reef").locator("[data-arrow]");
+  await expect(arrow).toBeHidden();
+
+  await island(page, "Reef").hover();
+  await expect(arrow).toBeVisible();
+  await page.mouse.move(700, 400);
+  await expect(arrow).toBeHidden();
+
+  await page.keyboard.press("Tab");
+  for (
+    let i = 0;
+    i < 20 && !(await island(page, "Reef").evaluate((el) => el === document.activeElement));
+    i++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(island(page, "Reef")).toBeFocused();
+  await expect(arrow).toBeVisible();
+  await page.screenshot({ path: "test-results/bots-island.png" });
+});
+
+test("bots.26 the search is always an open field; typing filters, and no match says No bot called", async ({
+  page,
+}) => {
+  await open(page);
+  await makeBot(page, "Marlin");
+  const search = page.getByRole("textbox", { name: "Search bots" });
+  await expect(search).toBeVisible();
+  expect((await search.locator("xpath=..").boundingBox())?.height).toBe(34);
+
+  await search.fill("mar");
+  await expect(bots(page)).toHaveText(named("Marlin"));
+  await search.fill("xyz");
+  await expect(bots(page)).toHaveCount(0);
+  await expect(page.getByText('No bot called "xyz".')).toBeVisible();
+  await page.screenshot({ path: "test-results/bots-search.png" });
+  await search.fill("");
+  await expect(page.getByText("No bot called")).toBeHidden();
+  await expect(bots(page)).toHaveCount(2);
+});
+
+test("bots.27 tabbing through the sidebar shows a visible focus ring on each row", async ({
+  page,
+}) => {
+  await open(page);
+  await makeBot(page, "Ada");
+  await makeBot(page, "Bo");
+  await expect(bots(page)).toHaveCount(3);
+  await page.getByRole("textbox", { name: "Search bots" }).focus();
+
+  const rings: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el?.closest('nav[aria-label="Bots"]') || el.tagName !== "A") return "";
+      const css = getComputedStyle(el);
+      return `${el.textContent?.slice(0, 3)} ${css.outlineStyle} ${css.outlineWidth}`;
+    });
+    if (ring) rings.push(ring);
+  }
+  expect(rings).toHaveLength(3);
+  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px$/);
+  await page.screenshot({ path: "test-results/bots-focus.png" });
+});
+
+test("bots.28 in a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const nav = await page.getByRole("navigation", { name: "Bots" }).boundingBox();
+  expect(nav?.width).toBe(272);
+  const column = await page
+    .getByRole("log", { name: "Messages" })
+    .locator(":scope > div")
+    .boundingBox();
+  expect(column?.width).toBe(760);
+  const composer = page.getByRole("textbox", { name: "Message" }).locator("xpath=ancestor::form");
+  expect((await composer.boundingBox())?.height).toBe(46);
+  await expect(composer).toHaveCSS("border-radius", "16px");
+  await expect(composer).toHaveCSS("background-color", "rgb(28, 28, 28)");
+  await page.screenshot({ path: "test-results/bots-layout.png" });
+});
+
+test("bots.30 with no bots the whole window, sidebar too, says No bots yet with New bot", async ({
+  page,
+}) => {
+  await open(page);
+  const reef = (await (await page.request.get(api("/api/bots"))).json())[0].id;
+  const res = await page.request.delete(api(`/api/bots/${reef}`));
+  expect(res.status()).toBe(204);
+
+  await expect(page.getByRole("heading", { name: "No bots yet" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Bots" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/bots-none.png" });
+  await page.getByRole("button", { name: "New bot" }).click();
+  await expect(modal(page)).toBeVisible();
 });
 
 test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and Medium", async ({
@@ -151,7 +287,6 @@ test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and
     Math.random = () => 0.95;
   });
   await open(page);
-  await openDrawer(page, "Reef");
   await page.getByRole("button", { name: "New bot" }).click();
 
   const picked = (group: string) =>
@@ -194,7 +329,7 @@ test("bots.4 Create makes the bot and opens its chat, with no name it makes noth
   await modal(page).getByRole("textbox", { name: "Name" }).fill("Scout");
   await modal(page).getByRole("button", { name: "Create" }).click();
   await expect(modal(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Scout" })).toBeVisible();
+  await expect(island(page, "Scout")).toBeVisible();
   await expect(bots(page)).toHaveText(named("Scout", "Reef"));
 
   await page.getByRole("textbox", { name: "Message" }).fill("hello Scout");
@@ -326,14 +461,6 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
 
   await page.reload();
   await expect(bots(page)).toHaveText(named("Reef"));
-});
-
-test("bots.18 the drawer's Close button closes it", async ({ page }) => {
-  await open(page);
-  await openDrawer(page, "Reef");
-
-  await drawer(page).getByRole("button", { name: "Close" }).click();
-  await expect(drawer(page)).toBeHidden();
 });
 
 test("bots.19 deleting a bot clears its draft for the next bot with its id", async ({ page }) => {

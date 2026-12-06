@@ -25,10 +25,13 @@ type jobsFlow struct {
 
 // uiJob is a coding job a flow starts. The bot starts it, whatever the owner's message says, in a
 // repo with the folder name repo, and says "On it: <goal>." The job reports at once, or once hold is
-// closed. wake is what the bot says when the job ends: "" when it never ends.
+// closed. wake is what the bot says when the job ends: "" when it never ends. A job with step makes
+// one Bash call before it reports, so it has a step to show while it is held. A queued job is one the
+// flow expects never to start: the bot starts it and says "On it", and nothing more is queued for it.
 type uiJob struct {
 	repo, goal, wake string
 	hold             <-chan struct{}
+	step, queued     bool
 }
 
 // jobsFlows are the flows that start jobs, by id.
@@ -39,37 +42,36 @@ func jobsFlows() map[string]jobsFlow {
 		}
 	}
 	return map[string]jobsFlow{
-		"jobs.22": {jobs: one("Your retry fix is done.")},
-		// Four jobs end one after another; the fifth works until the flow lets it end.
-		"jobs.42": {
-			jobs: func(release chan struct{}) []uiJob {
+		"jobs.57": {jobs: one("Your retry fix is done.")},
+		// Two jobs end one after another; the third works until the owner stops it.
+		"panel.3": {
+			jobs: func(chan struct{}) []uiJob {
 				return []uiJob{
 					{repo: "payments-api", goal: "Job one", wake: "Job one is done."},
 					{repo: "payments-api", goal: "Job two", wake: "Job two is done."},
-					{repo: "payments-api", goal: "Job three", wake: "Job three is done."},
-					{repo: "payments-api", goal: "Job four", wake: "Job four is done."},
-					{repo: "payments-api", goal: "Job five", wake: "Job five is done.", hold: release},
+					{repo: "payments-api", goal: "Job three", hold: make(chan struct{}), step: true},
 				}
 			},
-			// The flow's jobs have no checks and nothing pushes them, so the flow has the newest job's
-			// row say what a verifier with checks and a push leave.
+			// While no job works, the flow has the newest job's row say what a verifier with checks and
+			// a push leave (the flow's jobs have no checks and nothing pushes them). While one works,
+			// an engine must be there.
 			hook: func(t *testing.T, r *reefd) {
-				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET verdict = 'pass', checks = ?1, push = ?2, pr = ?2
+				db := openDB(t, r.home)
+				var running int
+				if err := db.QueryRow(`SELECT count(*) FROM jobs WHERE state = 'running'`).Scan(&running); err != nil {
+					t.Error(err)
+				}
+				if running > 0 {
+					if len(processes(t, r.bin)) == 0 {
+						t.Error("the check finds no engine while the job works")
+					}
+					return
+				}
+				_, err := db.Exec(`UPDATE jobs SET verdict = 'pass', checks = ?1, push = ?2, pr = ?2
 					WHERE id = (SELECT id FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
 					`[{"command":"npm test","exit":0},{"command":"npm run lint","exit":0}]`, "https://github.com/acme/payments-api/pull/41")
 				if err != nil {
 					t.Error(err)
-				}
-			},
-		},
-		// The job works until the owner stops it.
-		"jobs.43": {
-			jobs: func(chan struct{}) []uiJob {
-				return []uiJob{{repo: "payments-api", goal: "Cap the retry ceiling", hold: make(chan struct{})}}
-			},
-			hook: func(t *testing.T, r *reefd) {
-				if len(processes(t, r.bin)) == 0 {
-					t.Error("the check finds no engine while the job works")
 				}
 			},
 			after: func(t *testing.T, r *reefd, _ *fakeapi.Server) {
@@ -78,8 +80,21 @@ func jobsFlows() map[string]jobsFlow {
 						t.Fatalf("the stopped job's engine is still there: %q", processes(t, r.bin))
 					}
 				}
-				if events := jobEvents(t, r.home); len(events) != 0 {
-					t.Errorf("job events %q after stop, want none", events)
+				// The two jobs that ended woke the bot; the stopped one did not.
+				if events := jobEvents(t, r.home); len(events) != 2 {
+					t.Errorf("job events %q after stop, want the two jobs' ends", events)
+				}
+			},
+		},
+		// Three jobs work until the session ends and a fourth is queued behind them; the bot sets a
+		// follow-up first (the flow's own replies).
+		"panel.5": {
+			jobs: func(chan struct{}) []uiJob {
+				return []uiJob{
+					{repo: "payments-api", goal: "Job A", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job B", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job C", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job D", queued: true},
 				}
 			},
 		},
@@ -127,7 +142,10 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 			fakeapi.Reply{Match: _bot, Tool: &start},
 			fakeapi.Reply{Match: _bot, Text: "On it: " + j.goal + "."},
 		)
-		if j.wake != "" { // a job that ends has committed, or it fails
+		if j.queued {
+			continue
+		}
+		if j.wake != "" || j.step { // a job that ends has committed, or it fails
 			commit := commits()
 			commit.Match = "Goal: " + j.goal
 			fake.Queue(commit)

@@ -20,7 +20,7 @@ const _afterID = `CASE WHEN e.source IN ('timer', 'job') THEN COALESCE('r' || e.
 // message the chat shows the card after (see _afterID).
 const _cardColumns = `c.id, c.bot_id, ` + _afterID + `, c.kind, c.key, c.channel, c.label, c.reply_to, c.text,
 	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
-	c.created_at`
+	c.created_at, c.updated_at`
 
 // ErrNoCard is returned for a card id that is not the bot's.
 var ErrNoCard = errors.New("no such card")
@@ -43,6 +43,7 @@ type Card struct {
 	State     string
 	Result    string
 	At        time.Time
+	Updated   time.Time // when it last changed state; At while pending
 }
 
 // NewCard is a card a run proposes.
@@ -246,13 +247,13 @@ func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, 
 	for rows.Next() {
 		var c Card
 		var input string
-		var at int64
+		var at, updated int64
 		err := rows.Scan(&c.ID, &c.Bot, &c.After, &c.Kind, &c.Key, &c.Channel, &c.Label, &c.ReplyTo, &c.Text,
-			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at)
+			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at, &updated)
 		if err != nil {
 			return nil, fmt.Errorf("scan card: %w", err)
 		}
-		c.Input, c.At = json.RawMessage(input), time.UnixMilli(at)
+		c.Input, c.At, c.Updated = json.RawMessage(input), time.UnixMilli(at), time.UnixMilli(updated)
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {

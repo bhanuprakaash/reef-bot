@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { BotPage } from "@/app/bot-page";
 import { Button } from "@/components/button";
+import { Creature } from "@/components/creature";
+import { Icon } from "@/components/icons";
 import { getOwner } from "@/lib/api-client";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
 import { Sidebar } from "@/modules/bots/components/sidebar";
@@ -27,25 +29,39 @@ export function Layout() {
   return (
     <div className="flex h-screen">
       {redirect && <Navigate to={redirect} replace />}
-      <Sidebar
-        bots={bots}
-        ownerName={owner.name}
-        ownerAvatar={owner.avatar}
-        onNew={onNew}
-        onSettings={() => setSettings(true)}
-      />
-      <main className="flex min-w-0 flex-1">
-        {bot ? (
-          <BotPage bot={bot} />
-        ) : (
-          bots.length === 0 && (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 text-muted">
-              <p>No bots yet</p>
-              <Button onClick={onNew}>New bot</Button>
+      {bots.length === 0 ? (
+        <main className="flex flex-1 flex-col">
+          <div data-tauri-drag-region className="h-14 flex-none" />
+          <div className="flex flex-1 flex-col items-center justify-center gap-2.5 pb-14 text-center">
+            <div aria-hidden="true" className="flex gap-2 opacity-50">
+              {[
+                { look: "octopus", colour: "sky" },
+                { look: "whale", colour: "amber" },
+                { look: "coral", colour: "teal" },
+              ].map((c) => (
+                <Creature key={c.look} look={c.look} colour={c.colour} size={36} still />
+              ))}
             </div>
-          )
-        )}
-      </main>
+            <h1 className="text-base font-medium">No bots yet</h1>
+            <p className="text-[13px] text-label">A bot does one job for you, in its own chat.</p>
+            <Button onClick={onNew} className="mt-1 h-8 px-3.5 font-medium">
+              <Icon name="plus" size={14} />
+              New bot
+            </Button>
+          </div>
+        </main>
+      ) : (
+        <>
+          <Sidebar
+            bots={bots}
+            ownerName={owner.name}
+            ownerAvatar={owner.avatar}
+            onNew={onNew}
+            onSettings={() => setSettings(true)}
+          />
+          <main className="flex min-w-0 flex-1">{bot && <BotPage bot={bot} />}</main>
+        </>
+      )}
       {creating && <NewBotModal bots={bots} onClose={() => setCreating(false)} />}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
     </div>

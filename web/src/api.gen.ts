@@ -475,6 +475,10 @@ export interface Job {
    * Ended is unix ms when the job last stopped working; 0 while it works or waits.
    */
   ended: number /* int64 */;
+  /**
+   * Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+   */
+  step: string;
 }
 /**
  * JobDetail is one job as its dialog shows it.
@@ -613,6 +617,7 @@ export interface Card {
   state: string;
   result?: string; // why it failed or went stale, or what Slack answered
   at: number /* int64 */; // unix ms when it was proposed
+  ended: number /* int64 */; // unix ms when it left pending; 0 while pending
   /**
    * Routine is a routine card's change; Text is its instruction, which Edit first edits.
    */

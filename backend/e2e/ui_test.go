@@ -79,6 +79,27 @@ func TestUI(t *testing.T) {
 			`"Only when something is due"],"n":3,"of":3}`
 		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
 	)
+	// held is a chat run that reads a note ("Checking your notes…") and holds its reply.
+	held := func(release chan struct{}) []fakeapi.Reply {
+		look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
+		return []fakeapi.Reply{
+			{Text: "Let me look in memory first.", Tool: &look},
+			{Text: "Morning. Nothing urgent today.", Pause: release},
+		}
+	}
+	// twoCards is a card flow's model script: two messages each make a Slack send card, and the
+	// first card's click sends it unedited.
+	twoCards := func(chan struct{}) []fakeapi.Reply {
+		send := func(id string) fakeapi.ToolUse {
+			return fakeapi.ToolUse{ID: id, Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
+		}
+		first, second := send("toolu_1"), send("toolu_3")
+		plain := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
+			Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
+		return []fakeapi.Reply{{Tool: &first}, {Text: "Card's up."}, {Tool: &plain}, {Text: "Sent."},
+			{Tool: &second}, {Text: "Card's up."}}
+	}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -93,6 +114,18 @@ func TestUI(t *testing.T) {
 				t.Errorf("Slack was sent %v, want %s once", sent, want)
 			}
 		},
+		"cards.18": func(t *testing.T, slack *fakeslack.Server) {
+			var sent []string
+			for _, c := range slack.Calls() {
+				if c.Tool == "slack_send_message" {
+					sent = append(sent, string(c.Input))
+				}
+			}
+			if want := `{"channel_id":"eng","message":"Shipping 4.2 today"}`; len(sent) != 1 || sent[0] != want {
+				t.Errorf("Slack was sent %v, want %s once", sent, want)
+			}
+		},
+		"chat.31": func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
 			for _, c := range slack.Calls() {
 				if c.Tool == "slack_send_message" {
@@ -106,7 +139,7 @@ func TestUI(t *testing.T) {
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
-		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
+		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
@@ -126,7 +159,7 @@ func TestUI(t *testing.T) {
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
 		"firstrun.3": true, "firstrun.4": true}
 	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
-		"claude.2": "old", "claude.3": "missing", "claude.10": "working"}
+		"claude.2": "old", "claude.3": "missing", "claude.9": "old", "claude.10": "working"}
 	// A flow in costs finds the seeded bot with a run that cost this much today.
 	costs := map[string]float64{"usage.1": 0.42, "usage.6": 0.42}
 	// A flow in jobCosts also finds a job of the seeded bot today: its session cost 2.00, its verifier 0.50.
@@ -165,7 +198,6 @@ func TestUI(t *testing.T) {
 		{"profile.9", nil},
 		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
 		{"bots.6", nil},
-		{"bots.8", nil},
 		{"bots.9", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Ada here."}, {Text: "Reef here."}}
 		}},
@@ -174,9 +206,28 @@ func TestUI(t *testing.T) {
 		{"bots.13", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
 		}},
-		{"bots.15", nil},
-		{"bots.18", nil},
 		{"bots.19", nil},
+		{"bots.23", nil},
+		{"bots.24", nil},
+		{"bots.25", nil},
+		{"bots.26", nil},
+		{"bots.27", nil},
+		{"bots.28", nil},
+		{"bots.30", nil},
+		{"chat.31", proposal()},
+		{"chat.32", held},
+		{"cards.18", twoCards},
+		{"panel.1", held},
+		{"panel.2", nil},
+		{"panel.3", nil},
+		{"panel.4", nil},
+		{"panel.5", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
+				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
+					`","prompt":"Did Ravi reply?"}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
+		}},
+		{"claude.9", nil},
 		{"bots.20", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
@@ -207,7 +258,6 @@ func TestUI(t *testing.T) {
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
 			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
 		}},
-		{"timers.25", nil},
 		{"timers.26", nil},
 		{"timers.27", nil},
 		{"timers.28", brief},
@@ -215,13 +265,7 @@ func TestUI(t *testing.T) {
 		{"timers.38", nil},
 		{"timers.39", nil},
 		{"timers.40", nil},
-		{"timers.30", func(chan struct{}) []fakeapi.Reply {
-			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
-				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
-					`","prompt":"Did Ravi reply?"}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
-		}},
-		{"briefs.4", brief},
+		{"briefs.26", brief},
 		{"briefs.6", brief},
 		{"skills.11", skillCard},
 		{"skills.12", skillCard},
@@ -258,9 +302,7 @@ func TestUI(t *testing.T) {
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more)},
-		{"jobs.22", nil},
-		{"jobs.42", nil},
-		{"jobs.43", nil},
+		{"jobs.57", nil},
 		{"settings.18", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}

@@ -20,6 +20,9 @@ func Row(j store.Job) api.Job {
 	if !j.Ended.IsZero() {
 		out.Ended = j.Ended.UnixMilli()
 	}
+	if j.State == store.JobRunning {
+		out.Step = j.LastActivity
+	}
 	return out
 }
 

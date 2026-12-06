@@ -369,6 +369,8 @@ type Job struct {
 	Created int64  `json:"created"` // unix ms
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
+	// Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+	Step string `json:"step"`
 }
 
 // JobDetail is one job as its dialog shows it.
@@ -442,6 +444,7 @@ type Card struct {
 	State   string `json:"state"`
 	Result  string `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
 	At      int64  `json:"at"`               // unix ms when it was proposed
+	Ended   int64  `json:"ended"`            // unix ms when it left pending; 0 while pending
 	// Routine is a routine card's change; Text is its instruction, which Edit first edits.
 	Routine *RoutineChange `json:"routine,omitempty"`
 	// Followup is a follow-up card's name and time; Text is its instruction.

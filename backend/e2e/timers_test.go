@@ -925,7 +925,7 @@ func TestWork(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.25 Work lists each routine, by name, with its schedule, next run and pause", func(t *testing.T) {
+	t.Run("panel.4 the stream lists each routine, by name, with its schedule, next run and pause", func(t *testing.T) {
 		from := time.Now()
 		evening := s.r.newRoutine(t, api.NewRoutine{Name: "evening", Schedule: "daily 18:00", Prompt: "Wrap up.", Paused: true})
 		poll := s.r.newRoutine(t, api.NewRoutine{Name: "Poll", Schedule: "every 45m", Prompt: "Poll."})

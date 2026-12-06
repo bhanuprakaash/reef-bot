@@ -4,7 +4,11 @@ import { Layout } from "@/app/layout";
 
 const queryClient = new QueryClient();
 const router = createBrowserRouter([
-  { path: "/", Component: Layout, children: [{ path: "bots/:botId" }] },
+  {
+    path: "/",
+    Component: Layout,
+    children: [{ path: "bots/:botId" }, { path: "bots/:botId/profile" }],
+  },
 ]);
 
 export function App() {

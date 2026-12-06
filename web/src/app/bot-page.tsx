@@ -1,78 +1,98 @@
 import { useEffect, useState } from "react";
-import type { Bot } from "@/api.gen";
-import { colourOf, colourVars } from "@/components/creature";
-import { BotDrawer } from "@/modules/bots/components/bot-drawer";
+import { type Bot, TimerRoutine } from "@/api.gen";
+import { ClaudeBanner, useClaudePaused } from "@/components/claude-banner";
+import { botColour } from "@/modules/bots/components/bot-creature";
 import { BotHeader } from "@/modules/bots/components/bot-header";
+import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
+import { SidePanel } from "@/modules/bots/components/side-panel";
+import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { Chat } from "@/modules/chat/components/chat";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 import { saveSeen } from "@/utils/seen";
 
-// The drawer stays open when the owner opens another bot; everything else is per bot.
+// The side panel stays open when the owner opens another bot; everything else is per bot.
 export function BotPage({ bot }: { bot: Bot }) {
-  const [drawer, setDrawer] = useState(false);
-  return <BotView key={bot.id} bot={bot} drawer={drawer} setDrawer={setDrawer} />;
+  const [panel, setPanel] = useState(false);
+  return <BotView key={bot.id} bot={bot} panel={panel} setPanel={setPanel} />;
 }
 
 function BotView({
   bot,
-  drawer,
-  setDrawer,
+  panel,
+  setPanel,
 }: {
   bot: Bot;
-  drawer: boolean;
-  setDrawer: (open: boolean) => void;
+  panel: boolean;
+  setPanel: (open: boolean) => void;
 }) {
   const chat = useChat(bot.id);
-  const [tab, setTab] = useState("Profile");
+  const paused = useClaudePaused() !== "";
+  // routine is the one open in the routine dialog: an id, or "new"; job is the one open in the side
+  // panel. An id that is no routine, job or skill here (one deleted since) opens nothing.
   const [routine, setRoutine] = useState<number | "new">();
   const [job, setJob] = useState<string>();
+  const [all, setAll] = useState(false);
   const [skill, setSkill] = useState<string>();
+  const openRoutine = chat.timers.find((t) => t.id === routine && t.kind === TimerRoutine);
+  const openSkill = chat.skills.find((s) => s.name === skill);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a brief that lands while the chat is open is seen too
   useEffect(() => saveSeen(bot.id, Date.now()), [bot.id, bot.lastBrief]);
   return (
     <>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <BotHeader bot={bot} open={drawer} onToggle={() => setDrawer(!drawer)} />
+        <BotHeader bot={bot} open={panel} onToggle={() => setPanel(!panel)} />
+        <div className="mx-auto w-full max-w-190 flex-none px-7 empty:hidden">
+          <ClaudeBanner />
+        </div>
         <Chat
           chat={chat}
           botId={bot.id}
           botName={bot.name}
           zone={bot.timezone}
-          colour={colourVars[colourOf(bot.look, bot.colour)]}
+          colour={botColour(bot)}
           setup={bot.persona.trim() === ""}
-          onSkill={(name) => {
-            setTab("Memory");
-            setSkill(name);
-            setDrawer(true);
-          }}
-          onBrief={(timer) => {
-            setTab("Work");
-            setRoutine(timer);
-            setDrawer(true);
-          }}
+          paused={paused}
+          onSkill={setSkill}
+          onBrief={setRoutine}
           onJob={(id) => {
-            setTab("Work");
             setJob(id);
-            setDrawer(true);
+            setPanel(true);
           }}
         />
       </section>
-      {drawer && (
-        <BotDrawer
+      {panel && (
+        <SidePanel
           bot={bot}
           timers={chat.timers}
           jobs={chat.jobs}
-          skills={chat.skills}
-          files={chat.files}
-          tab={tab}
-          onTab={setTab}
-          routine={routine}
-          onRoutine={setRoutine}
           job={job}
+          all={all}
           onJob={setJob}
-          skill={skill}
-          onSkill={setSkill}
-          onClose={() => setDrawer(false)}
+          onAll={setAll}
+          onRoutine={setRoutine}
+          onClose={() => setPanel(false)}
+        />
+      )}
+      {(routine === "new" || openRoutine) && (
+        <RoutineDialog
+          key={openRoutine?.id ?? "new"}
+          bot={bot}
+          timer={openRoutine}
+          skills={chat.skills}
+          onClose={() => setRoutine(undefined)}
+        />
+      )}
+      {openSkill && (
+        <SkillDialog
+          key={openSkill.name}
+          bot={bot}
+          skill={openSkill}
+          timers={chat.timers}
+          onOpenRoutine={(t) => {
+            setSkill(undefined);
+            setRoutine(t.id);
+          }}
+          onClose={() => setSkill(undefined)}
         />
       )}
     </>
