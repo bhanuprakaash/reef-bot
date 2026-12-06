@@ -83,7 +83,7 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 		},
-		"jobs.44": {jobs: func(chan struct{}) []uiJob {
+		"settings.18": {jobs: func(chan struct{}) []uiJob {
 			return []uiJob{
 				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done."},
 				{repo: "billing", goal: "Add a dry-run flag", wake: "The dry-run flag is done."},
@@ -101,7 +101,6 @@ func jobsFlows() map[string]jobsFlow {
 				t.Errorf("the run after the choice has the tools %v, want %v", got, _allJobTools)
 			}
 		}},
-		"jobs.46": {jobs: one("Your retry fix is done.")},
 	}
 }
 

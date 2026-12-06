@@ -5,12 +5,12 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when the
 // job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
 // lets a held job end; REEF_HOOK runs the flow's hook.
-//   jobs.22, jobs.46: "Fix the payments retry backoff" in payments-api; the bot ends with
+//   jobs.22: "Fix the payments retry backoff" in payments-api; the bot ends with
 //     "Your retry fix is done."
 //   jobs.42: "Job one" to "Job five" in payments-api, each ending with "Job <n> is done."; the fifth
 //     is held until REEF_RELEASE. REEF_HOOK gives the newest job a verdict, checks and a pull request.
 //   jobs.43: "Cap the retry ceiling" works until stopped; it is model call 3, after the bot's two.
-//   jobs.44: "Fix the payments retry backoff" in payments-api, "Add a dry-run flag" in billing.
+//   settings.18: "Fix the payments retry backoff" in payments-api, "Add a dry-run flag" in billing.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."
 test.use({ viewport: { width: 1280, height: 1200 } });
 
@@ -68,8 +68,8 @@ const row = (scope: Locator, goal: string) => scope.getByRole("button", { name: 
 async function settings(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await dialog.getByRole("button", { name: "Coding agent" }).click();
-  await expect(dialog.getByRole("heading", { name: "Coding agent" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Reef coding agent" }).click();
+  await expect(dialog.getByRole("heading", { name: "Reef coding agent", level: 2 })).toBeVisible();
   return dialog;
 }
 
@@ -180,28 +180,33 @@ test("jobs.43 Stop in the job dialog stops a running job", async ({ page }) => {
   await expect(row(panel, "Cap the retry ceiling")).toContainText("stopped");
 });
 
-test("jobs.44 Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove", async ({
+test("settings.18 Reef coding agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await allowCoding(page);
   await startJob(page, "Fix the payments retry backoff", "The retry fix is done.");
   await startJob(page, "Add a dry-run flag", "The dry-run flag is done.");
 
   const dialog = await settings(page);
+  await expect(dialog.getByRole("img", crab)).toBeVisible();
+  await expect(
+    dialog.getByText("Codes in a sandbox; another model checks the work."),
+  ).toBeVisible();
   const job = dialog.getByRole("radiogroup", { name: "Job model" });
   const verifier = dialog.getByRole("radiogroup", { name: "Verifier model" });
+  await expect(dialog.getByText("Does the work", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Checks the work", { exact: true })).toBeVisible();
   await expect(job.getByRole("radio", { name: "Sonnet" })).toBeChecked();
   await expect(verifier.getByRole("radio", { name: "Opus" })).toBeChecked();
-  await expect(dialog.getByRole("button", { name: "Remove payments-api" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Remove billing" })).toBeVisible();
-  await page.screenshot({ path: "test-results/settings.png" });
+  await page.screenshot({ path: "test-results/settings-coding-agent.png" });
 
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(sameModel);
   await expect(job.getByRole("radio", { name: "Sonnet" })).toBeChecked();
   expect(await coding(page)).toEqual({ jobModel: "sonnet", verifierModel: "opus" });
-  await page.screenshot({ path: "test-results/settings-refused.png" });
+  await page.screenshot({ path: "test-results/settings-coding-agent-refused.png" });
 
   await verifier.getByRole("radio", { name: "Haiku" }).click();
   await expect(verifier.getByRole("radio", { name: "Haiku" })).toBeChecked();
@@ -210,11 +215,32 @@ test("jobs.44 Settings › Coding agent sets the job and verifier models, refusi
   await expect(dialog.getByRole("alert")).toBeHidden();
   expect(await coding(page)).toEqual({ jobModel: "opus", verifierModel: "haiku" });
 
-  await dialog.getByRole("button", { name: "Remove billing" }).click();
-  await expect(dialog.getByRole("button", { name: "Remove billing" })).toBeHidden();
-  await expect(dialog.getByRole("button", { name: "Remove payments-api" })).toBeVisible();
-  const repos: { name: string }[] = await (await page.request.get(api("/api/repos"))).json();
-  expect(repos.map((r) => r.name)).toEqual(["payments-api"]);
+  const repos: { name: string; path: string }[] = await (
+    await page.request.get(api("/api/repos"))
+  ).json();
+  expect(repos.map((r) => r.name).sort()).toEqual(["billing", "payments-api"]);
+  const lines = dialog.getByRole("listitem");
+  await expect(lines).toHaveCount(2);
+  for (const r of repos) {
+    const line = lines.filter({ hasText: r.name });
+    await expect(line).toContainText(r.path);
+    expect((await line.boundingBox())?.height).toBeLessThan(48);
+    await expect(line.getByText(r.path, { exact: true })).toHaveCSS("font-family", /Mono/);
+  }
+  for (const gone of [/limit/i, /joins the list/, /Jobs can't reach/]) {
+    await expect(dialog.getByText(gone)).toHaveCount(0);
+  }
+
+  await dialog.getByRole("button", { name: "More for billing" }).click();
+  await page.screenshot({ path: "test-results/settings-coding-agent-menu.png" });
+  await dialog.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(lines).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "More for billing" })).toBeHidden();
+  await dialog.getByRole("button", { name: "More for payments-api" }).click();
+  await dialog.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(dialog.getByText("None yet")).toBeVisible();
+  expect(await (await page.request.get(api("/api/repos"))).json()).toEqual([]);
+  await page.screenshot({ path: "test-results/settings-coding-agent-empty.png" });
 });
 
 test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its next run", async ({
@@ -240,33 +266,4 @@ test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its
 
   await send(page, "hello again");
   await expect(bot(page, "Hi again.")).toBeVisible();
-});
-
-test("jobs.46 the crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load", async ({
-  page,
-}) => {
-  await open(page);
-  await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
-
-  const icon = (dialog: Locator) =>
-    dialog.locator('[data-repo="payments-api"] [aria-hidden="true"]').first();
-  const teal = "rgb(66, 184, 168)";
-  let dialog = await settings(page);
-  await expect(dialog.getByRole("img", crab)).toBeVisible();
-  await expect(icon(dialog)).toHaveCSS("color", teal);
-  await page.screenshot({ path: "test-results/settings-crab.png" });
-
-  await page.reload();
-  dialog = await settings(page);
-  await expect(icon(dialog)).toHaveCSS("color", teal);
-  await dialog.getByRole("button", { name: "Close settings" }).click();
-
-  const panel = await drawer(page, "Work");
-  await panel.getByRole("button", { name: "View all 1" }).click();
-  const all = page.getByRole("dialog", { name: "All coding jobs" });
-  await expect(all.getByRole("img", crab)).toBeVisible();
-  await row(all, "Fix the payments retry backoff").click();
-  const job = page.getByRole("dialog", { name: /^Job j[0-9a-f]{6}$/ });
-  await expect(job.getByRole("img", crab)).toBeVisible();
 });

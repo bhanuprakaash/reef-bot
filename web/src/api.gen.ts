@@ -779,8 +779,10 @@ export interface UsageDay {
 export interface UsageBot {
   id: number /* int64 */;
   name: string;
+  look: string;
   colour: string;
   usd: number /* float64 */;
+  jobs: number /* float64 */; // the coding jobs' part of USD
 }
 /**
  * Running is the chat run in progress; a timer run is never shown. Its reply shows only once

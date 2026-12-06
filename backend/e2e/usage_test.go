@@ -76,13 +76,22 @@ func TestUsage(t *testing.T) {
 			}
 		})
 
+		t.Run("usage.6 each bot carries its coding jobs' cost and its look", func(t *testing.T) {
+			if len(u.Bots) != 2 || u.Bots[0].Jobs != 2.50 || u.Bots[1].Jobs != 0 {
+				t.Fatalf("jobs by bot %+v, want Coder 2.50 then Reef 0", u.Bots)
+			}
+			if u.Bots[0].Look == "" || u.Bots[1].Look == "" {
+				t.Errorf("a bot has no look: %+v", u.Bots)
+			}
+		})
+
 		t.Run("usage.5 each bot's 7-day total, its jobs' included, most first", func(t *testing.T) {
 			want := []api.UsageBot{
-				{ID: coder, Name: "Coder", USD: 3.75},
+				{ID: coder, Name: "Coder", USD: 3.75, Jobs: 2.50},
 				{ID: reef, Name: "Reef", USD: 0.75},
 			}
 			for i := range u.Bots {
-				u.Bots[i].Colour = ""
+				u.Bots[i].Look, u.Bots[i].Colour = "", ""
 			}
 			if !slices.Equal(u.Bots, want) {
 				t.Errorf("bots %+v, want %+v", u.Bots, want)

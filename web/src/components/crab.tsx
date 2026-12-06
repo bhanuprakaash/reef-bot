@@ -46,14 +46,14 @@ export function Crab({ size, cut }: { size: number; cut: string }) {
   );
 }
 
-// CrabTile is the crab on its dark clay tile: large beside Settings › Coding agent, small before the
+// CrabTile is the crab on its dark clay tile: large beside Settings › Reef coding agent, small before the
 // title of a job dialog.
 export function CrabTile({ large = false }: { large?: boolean }) {
   return (
     <span
-      className={`flex flex-none items-center justify-center border border-claude-bg bg-crab-bg text-brand-claude ${large ? "size-22 rounded-2xl" : "size-7.5 rounded-lg"}`}
+      className={`flex flex-none items-center justify-center border border-claude-bg bg-crab-bg text-brand-claude ${large ? "size-13 rounded-xl" : "size-7.5 rounded-lg"}`}
     >
-      <Crab size={large ? 72 : 24} cut="var(--color-crab-bg)" />
+      <Crab size={large ? 40 : 24} cut="var(--color-crab-bg)" />
     </span>
   );
 }
