@@ -374,22 +374,27 @@ users other than the owner.
     the core prompt already gives and a saved persona would keep stale copies of; facts go to
     memory, other requests are answered. Since the round-1 prompt review (#122, findings B, D, E):
     options and the brief name only what the bot's tools can do now (Life Admin offered "watch my
-    email" with no email tool, Researcher the web with no web tool); a turn that asks writes no
-    text of its own, before or after the call, no recap either ("Pick an option", "Waiting on your
-    answer" came before or after it; with only "after calling `ask`" in `setup.md`, `ask`'s
-    description and its result, the first round-1 eval still had "I've asked the first question
-    above" and "I'm setting up your email drafting" in every run of "setup vague" and "setup
-    category"); the voice comes
-    from the owner's answer or a sample, never made up (briefs said "brief and matter-of-fact"
+    email" with no email tool, Researcher the web with no web tool); the text of a turn that asks is not shown (next bullet);
+    the voice comes from the owner's answer or a sample, never made up (briefs said "brief and matter-of-fact"
     unasked); the saved persona is the brief the owner said yes to, word for word (Triage added an
     ordering and a line the owner never saw); none of the job is done before the persona is saved
     (Librarian ran a full audit first); today's tool limits stay out of the brief and are said in
     the reply instead (a persona saying "I can't start a background job" goes stale once Coding is
-    on). The `ask` description says the options name only what the tools can do and that no line
-    goes before or after the question. Replaces a `setup.md` that allowed a "can't do yet" line in
-    the saved persona, and said nothing of options, voice or word-for-word saving. Checks: the
+    on). The `ask` description says the options name only what the tools can do.
+    Replaces a `setup.md` that allowed a "can't do yet" line in the saved persona, and said nothing of options, voice or word-for-word saving. Checks: the
     setup evals ("setup tools", "setup no work", and the word-for-word and no-filler checks of
     "setup clear", "setup vague", "setup category" and "setup changed mind").
+  - **A run that asked replies with `ask`'s `answer`, never its own text.** `ask` has an optional
+    `answer`: an answer to something else the owner asked in the same message ("what's 15% of
+    240?"), stored with the question (`questions.answer`, migration 022, trimmed, empty when left
+    out). When a run asked, reefd commits that as the run's reply and drops the model's own closing
+    text; with no `answer` the reply is empty and the question shows alone. Why: the reply is only
+    the model's last message, which comes after the `ask` call, and the round-1 eval still had
+    filler ("I've asked my first question above. Pick an option…") in every run of "setup vague"
+    and "setup category" after three prompt wordings that said to write nothing there; wording
+    could not stop it, so the text is not read. The answer to a sum still shows ("setup mixed").
+    Replaces telling the model to write no text before or after the question, which left whatever
+    it wrote after the call as the reply.
   - **`set_persona` stays in every run for the bot's whole life.** During setup it saves at once,
     unless the session has read Slack (an outside read): then it is a persona card. After setup
     every call is a persona card: the bot merges what the owner asked into the whole persona and

@@ -38,11 +38,13 @@ func setupServer(owner string, setup bool) protocol.Server {
 			Name: "ask",
 			Description: "Ask " + owner + " one setup question with 2 to 4 options to pick from. Each " +
 				"option names only what your tools can do now. They answer in their next message: an " +
-				"option's words, their own, or \"Skip\". Ask only one question per turn. A turn that asks " +
-				"writes no text of its own, before or after the call: they see the question and options on " +
-				"their own, so no recap and no line about it.",
+				"option's words, their own, or \"Skip\". Ask only one question per turn. The text you write " +
+				"in a turn that asks is never shown: they see the question and options on their own. If " +
+				"they asked something else in this message, put its answer in answer; otherwise leave it out.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"question":{"type":"string"},` +
 				`"options":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4},` +
+				`"answer":{"description":"an answer to something else they asked in this message, else leave it out",` +
+				`"type":"string"},` +
 				`"n":{"description":"which question this is, from 1","type":"integer","minimum":1,"maximum":4},` +
 				`"of":{"description":"how many questions you plan in all, 4 at most","type":"integer",` +
 				`"minimum":1,"maximum":4}},"required":["question","options","n","of"],` +
@@ -57,13 +59,15 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	var in struct {
 		Question string   `json:"question"`
 		Options  []string `json:"options"`
+		Answer   string   `json:"answer"`
 		N        int      `json:"n"`
 		Of       int      `json:"of"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return toolText("the input is not a question with options, n and of", true)
 	}
-	q := store.Question{Question: strings.TrimSpace(in.Question), N: in.N, Total: in.Of}
+	q := store.Question{Question: strings.TrimSpace(in.Question), Answer: strings.TrimSpace(in.Answer),
+		N: in.N, Total: in.Of}
 	for _, o := range in.Options {
 		if o = strings.TrimSpace(o); o != "" && !slices.Contains(q.Options, o) {
 			q.Options = append(q.Options, o)
@@ -85,7 +89,7 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 		return toolText("could not show your question", true)
 	}
 	b.changed()
-	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now with no text: no recap and no line about the question, unless you owe an answer to something else they asked.", false)
+	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
 }
 
 // setPersona saves the persona set_persona was given; saved is true when it was.
