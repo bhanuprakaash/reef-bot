@@ -11,9 +11,10 @@ import { expect, type Page, test } from "@playwright/test";
 //   panel.3: "Job one" and "Job two" in payments-api end with "<goal> is done."; "Job three" works
 //     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. REEF_HOOK gives the newest job a verdict, checks and a pull
 //     request while no job works, and checks that an engine works while one does.
-//   panel.5: "Job A", "Job B" and "Job C" make a Bash call and work until the session ends; "Job D" is
-//     queued behind them.
-//     REEF_HOOK gives the bot a follow-up, check-ravi, 48 hours ahead.
+//   panel.5: call 1 is a tool call mcp__timers__schedule_followup, input {"name":"check-ravi","at":<48
+//     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",
+//     "Job B" and "Job C" make a Bash call and work until the session ends; "Job D" is queued behind
+//     them.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const reefUrl = process.env.REEF_URL ?? "";
@@ -190,9 +191,9 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
   await allowCoding(page);
   await makeRoutine(page, "Morning brief", "weekdays 08:30", false);
   await makeRoutine(page, "Evening wrap-up", "daily 18:00", true);
+  await send(page, "Check on Ravi in two days");
+  await expect(bot(page, "Follow-up's set.")).toBeVisible();
   for (const goal of ["Job A", "Job B", "Job C", "Job D"]) await startJob(page, goal);
-  await hook();
-  await page.reload();
   await openPanel(page);
 
   const next = section(page, "Up next");

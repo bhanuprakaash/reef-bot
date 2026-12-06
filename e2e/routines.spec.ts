@@ -69,6 +69,21 @@ async function expectNotWritten(page: Page, bot: number, timer: number) {
   });
 }
 
+async function nextRun(page: Page, bot: number, timer: number): Promise<number | undefined> {
+  const timers = await page.evaluate(
+    (id) =>
+      new Promise<{ id: number; next?: number }[]>((resolve) => {
+        const events = new EventSource(`/api/bots/${id}/stream`);
+        events.addEventListener("snapshot", (e) => {
+          events.close();
+          resolve(JSON.parse(e.data).timers);
+        });
+      }),
+    bot,
+  );
+  return timers.filter((t) => t.id === timer)[0].next;
+}
+
 async function runNow(page: Page, bot: number, timer: number) {
   const res = await page.request.post(api(`/api/bots/${bot}/timers/${timer}/run`));
   expect(res.status()).toBe(202);
@@ -106,7 +121,11 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFridays 17:00");
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
   expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(34);
-  await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", /^rgb/);
+  await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");
+  await expect(row(page, /^Evening wrap-up/).locator("svg")).toHaveCSS(
+    "color",
+    "rgb(110, 110, 115)",
+  );
 
   await row(page, /^Evening wrap-up/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
@@ -254,9 +273,11 @@ test("timers.28 Run now starts one run and the brief lands in the chat, the next
   page,
 }) => {
   await open(page);
-  await makeRoutine(page, await botId(page, "Reef"));
+  const reef = await botId(page, "Reef");
+  const timer = await makeRoutine(page, reef);
   await openPanel(page);
-  const before = await row(page, /Morning brief/).textContent();
+  const before = await nextRun(page, reef, timer);
+  expect(before).toBeGreaterThan(Date.now());
   await row(page, /Morning brief/).click();
 
   await editor(page).getByRole("button", { name: "Run now" }).click();
@@ -265,7 +286,7 @@ test("timers.28 Run now starts one run and the brief lands in the chat, the next
   await expect(log(page)).toContainText(brief);
 
   await editor(page).getByRole("button", { name: "Cancel" }).click();
-  expect(await row(page, /Morning brief/).textContent()).toBe(before);
+  expect(await nextRun(page, reef, timer)).toBe(before);
 });
 
 test("timers.29 Delete asks in place and removes the routine", async ({ page }) => {
@@ -342,7 +363,7 @@ test("briefs.26 a brief sits under a centred line in the bot's colour, and the l
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText(/^Morning brief · (1?\d|2[0-3]):[0-5]\d$/);
   await expect(badge).toHaveAttribute("style", /--bot: var\(--color-bot-\w+\)/);
-  await expect(badge).toHaveCSS("color", /^rgb\(\d+, \d+, \d+\)$/);
+  await expect(badge).toHaveCSS("color", "rgb(242, 107, 46)");
   await expect(log(page).locator('[data-from="bot"]').filter({ hasText: brief })).toBeVisible();
   await expect(panel(page)).toBeHidden();
 

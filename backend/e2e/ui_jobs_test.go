@@ -86,8 +86,8 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 		},
-		// Three jobs work until the session ends and a fourth is queued behind them; the flow's hook gives
-		// the bot a follow-up two days ahead.
+		// Three jobs work until the session ends and a fourth is queued behind them; the bot sets a
+		// follow-up first (the flow's own replies).
 		"panel.5": {
 			jobs: func(chan struct{}) []uiJob {
 				return []uiJob{
@@ -95,15 +95,6 @@ func jobsFlows() map[string]jobsFlow {
 					{repo: "payments-api", goal: "Job B", hold: make(chan struct{}), step: true},
 					{repo: "payments-api", goal: "Job C", hold: make(chan struct{}), step: true},
 					{repo: "payments-api", goal: "Job D", queued: true},
-				}
-			},
-			hook: func(t *testing.T, r *reefd) {
-				now := time.Now()
-				_, err := openDB(t, r.home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, next_run_at,
-					created_at, updated_at) VALUES (?, 'followup', 'check-ravi', 'Did Ravi reply?', ?, ?, ?)`,
-					r.bot, now.Add(48*time.Hour).UnixMilli(), now.UnixMilli(), now.UnixMilli())
-				if err != nil {
-					t.Error(err)
 				}
 			},
 		},

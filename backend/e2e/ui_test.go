@@ -194,7 +194,12 @@ func TestUI(t *testing.T) {
 		{"panel.2", nil},
 		{"panel.3", nil},
 		{"panel.4", nil},
-		{"panel.5", nil},
+		{"panel.5", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
+				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
+					`","prompt":"Did Ravi reply?"}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
+		}},
 		{"claude.9", nil},
 		{"bots.20", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},

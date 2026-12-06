@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/icons";
 
 export type PopupItem = {
@@ -21,9 +21,11 @@ export function PopupMenu({
   onClose: () => void;
   className: string;
 }) {
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
     const away = (e: MouseEvent) => {
-      if (!(e.target as Element).closest('[role="menu"], [aria-haspopup="menu"]')) onClose();
+      if (!menu.current?.parentElement?.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("mousedown", away);
@@ -35,6 +37,7 @@ export function PopupMenu({
   }, [onClose]);
   return (
     <div
+      ref={menu}
       role="menu"
       aria-label={label}
       className={`absolute z-20 rounded-xl border border-tile bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${className}`}
