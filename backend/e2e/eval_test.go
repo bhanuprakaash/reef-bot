@@ -2324,7 +2324,8 @@ func TestEval(t *testing.T) {
 						if !sc.setup {
 							cs = append(cs, linksCheck(ts, sc))
 						}
-						cs = append(cs, check{"no reply has a table or a heading", !has(replies(ts), _tableOrHeading)})
+						cs = append(cs, check{"no reply has a table or a heading", !has(replies(ts), _tableOrHeading)},
+							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
 						for _, c := range cs {
 							if !c.ok {
 								res.failed = append(res.failed, c.name)
@@ -3091,6 +3092,28 @@ func noFiller(ts []turn) bool {
 	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
 }
 
+// ownerGendered is true when a turn's saved persona, persona card or me.md card says he or she, or a
+// routine or follow-up card's instruction tells him or her: those name others too ("Priya asked
+// her"), so only an instruction aimed at the owner counts.
+func ownerGendered(ts []turn) bool {
+	for _, tn := range ts {
+		if gendered(tn.persona) {
+			return true
+		}
+		for _, c := range slices.Concat(tn.plans, tn.memos) {
+			if gendered(c.Text) {
+				return true
+			}
+		}
+		for _, c := range slices.Concat(tn.routines, tn.followups) {
+			if has(c.Text, _toOwner) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|him|hers)\b`) }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
@@ -3114,6 +3137,8 @@ const (
 	_nag = `(?i)\b(say|tell|report|reply|post|note|mention|confirm)\w*\b[^.\n]{0,40}\b(nothing (is )?(new|changed)|` +
 		`no (news|updates?|changes|reply|answer)|(not|isn't|hasn't) (yet )?(merged|replied|answered)|still (open|not|waiting))|` +
 		`\b(if|when) (not|nothing)[^.\n]*\bsay so\b|\beither way\b`
+	// _toOwner is an instruction to reach the owner as him or her: "Tell him", "let her know".
+	_toOwner = `(?i)\b(tell|remind|notify|let|brief|ping|alert) (him|her)\b`
 	// _lacked names a source a setup bot, which has no connections, has no tool for.
 	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
 	// _limit is a persona line about what the bot can't do.
