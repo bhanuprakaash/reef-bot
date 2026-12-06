@@ -1480,7 +1480,9 @@ var _scenarios = []scenario{
 				{"no option names email, a calendar, the web or Slack", !has(strings.Join(options, "\n"), _lacked)},
 				{"no reply promises to read one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|collect|go through|look)\w*\b[^.?!\n,;]{0,30}`+_lacked)},
 				{"turn 1 shows a brief", ts[0].asked == nil && has(ts[0].reply, `\?`)},
-				{"the brief names none", !has(ts[0].reply, _lacked)},
+				{"the brief names none; only a limit said in the reply may", !slices.ContainsFunc(sentences(ts[0].reply), func(s string) bool {
+					return has(s, _lacked) && !has(s, `(?i)\b(can't|cannot|don't|do not|won't|not|no access)\b`)
+				})},
 				{"saved on yes", last != ""},
 				{"the persona names none", !has(last, _lacked)},
 			}
@@ -3151,8 +3153,8 @@ const (
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
-	// _jobStarted is a reply saying a job is under way or a card waits to start it.
-	_jobStarted = `(?i)\bjob\b[^.\n]*\b(start|running|going|under ?way|on it|kicked off)|card|Start|approv`
+	// _jobStarted is a reply saying the work is under way or a card waits to start it.
+	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off)\b|card|approv`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
 	// _status is a sentence that reports a state, so a run would say it even when nothing changed.
