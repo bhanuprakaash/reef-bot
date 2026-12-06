@@ -297,22 +297,28 @@ test("chat.36 sending scrolls to the owner's new message, also when scrolled up"
   await expect(bot(page, "Got it.")).toBeVisible();
 });
 
-test("chat.37 a reply near the bottom scrolls into view; scrolled up the chat stays put", async ({
+test("chat.37 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {
   await open(page);
+  const notices = page.locator("[data-notice]");
   await send(page, "first");
   const first = bot(page, "First reply");
   await expect(first).toBeVisible();
   await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(notices).toHaveText(["Updated loops.md"]);
+  await expect(notices).toBeInViewport({ ratio: 1 });
   await atBottom(page);
 
   await send(page, "second");
-  await answering(2);
+  await answering(3);
   await scrollUp(page);
   await expect(owner(page, "Question 001")).toHaveCount(1);
   await scrollUp(page);
   await release();
+  await expect(notices).toHaveCount(2);
+  await expect(notices.last()).not.toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
   const second = bot(page, "Second reply");
   await expect(second).toBeVisible();
   await expect(second).not.toBeInViewport();
@@ -394,8 +400,9 @@ test("chat.38 a chat opens with its last 40 messages; the top loads the 40 befor
   await expect(messages(page)).toHaveCount(100);
   await expect(owner(page, "Question 001")).toHaveCount(1);
 
+  const another = page.waitForRequest(/messages\?before=/, { timeout: 1500 });
   await scrollUp(page);
-  await log(page).evaluate(() => 0);
+  await expect(another).rejects.toThrow("Timeout");
   await expect(messages(page)).toHaveCount(100);
   expect(urls).toHaveLength(2);
 });
@@ -416,6 +423,35 @@ test("chat.39 after older messages load, the message on screen is where it was",
     expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
     await expect(read).toBeInViewport();
   }
+});
+
+test("chat.39 a reply that lands while older messages load doesn't move the message on screen", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(messages(page)).toHaveCount(40);
+  await send(page, "hello");
+  await expect(owner(page, "hello")).toBeVisible();
+  await answering(1);
+  let land = () => {};
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  await page.route(/messages\?before=/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const read = owner(page, "Question 031");
+  await scrollUp(page, 40);
+  const before = await read.evaluate((el) => el.getBoundingClientRect().top);
+
+  await release();
+  await expect(bot(page, "Got it.")).toHaveCount(1);
+  land();
+  await expect(messages(page)).toHaveCount(82);
+  const after = await read.evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+  await expect(read).toBeInViewport();
 });
 
 test("chat.40 older messages come with their notices, setup questions and ended cards", async ({
@@ -464,4 +500,57 @@ test("chat.41 a snapshot after older messages loaded keeps them", async ({ page 
   await expect(owner(page, "Question 011")).toHaveCount(1);
   await expect(owner(page, "Question 031")).toHaveCount(1);
   await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
+});
+
+test("chat.45 a failed load of older messages says so, and the next scroll to the top tries again", async ({
+  page,
+}) => {
+  let down = true;
+  await page.route(/messages\?before=/, (route) =>
+    down
+      ? route.fulfill({ status: 500, json: { error: "the history is down" } })
+      : route.continue(),
+  );
+  await open(page);
+  await expect(messages(page)).toHaveCount(40);
+  await scrollUp(page);
+  const alert = log(page).getByRole("alert");
+  await expect(alert).toHaveText("Couldn't load older messages: the history is down");
+  await expect(messages(page)).toHaveCount(40);
+
+  down = false;
+  await scrollUp(page, 200);
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(alert).toHaveCount(0);
+});
+
+// chat.46 gives the browser a window taller than the 100 messages.
+const tall = 12000;
+
+test("chat.46 a chat that doesn't fill the window loads older messages on its own", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: tall });
+  await open(page);
+  await expect(messages(page)).toHaveCount(100);
+  await expect(owner(page, "Question 001")).toBeInViewport();
+});
+
+test("chat.46 a failed load in a chat that doesn't fill the window is not tried again by itself", async ({
+  page,
+}) => {
+  const urls = olderRequests(page);
+  await page.route(/messages\?before=/, (route) =>
+    route.fulfill({ status: 500, json: { error: "the history is down" } }),
+  );
+  await page.setViewportSize({ width: 1280, height: tall });
+  await open(page);
+  await expect(log(page).getByRole("alert")).toHaveText(
+    "Couldn't load older messages: the history is down",
+  );
+  await expect(page.waitForRequest(/messages\?before=/, { timeout: 1500 })).rejects.toThrow(
+    "Timeout",
+  );
+  expect(urls).toHaveLength(1);
 });

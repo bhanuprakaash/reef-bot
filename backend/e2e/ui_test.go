@@ -306,14 +306,22 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
 		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
+			held := saved(2, "loops.md", "Priya waits on the budget")
+			held.Text, held.Pause = "Checking.", release
 			return []fakeapi.Reply{
+				saved(1, "loops.md", "Sam waits on the on-call swap"),
 				{Text: strings.TrimSpace(strings.Repeat("First reply, long enough to run past the screen. ", 40))},
-				{Text: "Second reply, held until the owner has scrolled up.", Pause: release},
+				held,
+				{Text: "Second reply, after the owner has scrolled up."},
 			}
 		}},
 		{"chat.38", nil},
-		{"chat.39", nil},
+		{"chat.39", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
+		}},
 		{"chat.40", nil},
+		{"chat.45", nil},
+		{"chat.46", nil},
 		{"chat.41", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}}
 		}},
@@ -438,7 +446,7 @@ func TestUI(t *testing.T) {
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
 	// a chat taller than the screen; chat.38 to chat.41 need more than the 40 messages a snapshot holds.
 	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30, "chat.38": 50, "chat.39": 50,
-		"chat.40": 50, "chat.41": 50, "cards.25": 50}
+		"chat.40": 50, "chat.41": 50, "chat.45": 50, "chat.46": 50, "cards.25": 50}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})

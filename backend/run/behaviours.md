@@ -36,12 +36,14 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.36` Sending scrolls the chat to the owner's new message, also when the owner had scrolled up.
 - `chat.37` A bot reply, card or notice that arrives while the chat is near the bottom scrolls into view; one that arrives while the owner has scrolled up leaves the chat where it is.
 - `chat.38` A chat opens with its last 40 messages; scrolling to the top loads the 40 before them, and stops once nothing is older.
-- `chat.39` After older messages load, the message that was on screen is still there, in the same place.
+- `chat.39` After older messages load, the message that was on screen is still there, in the same place, also when a reply arrived while they loaded.
 - `chat.40` Older messages come with their notices, setup questions and ended cards; pending cards show whatever is loaded.
 - `chat.41` A snapshot after older messages loaded (a new message, a reply) keeps them.
 - `chat.42` `GET /api/bots/{bot}/messages?before=<id>` answers up to 40 messages before that one, oldest first, with their notices, setup questions and cards; before the first message it answers none.
 - `chat.43` Notices with the same words in a row after one message show as one line with a count, "Updated loops.md ×3"; a different notice between them keeps them apart, and a single notice has no count.
 - `chat.44` A grouped notice clicks like one notice (it opens the file), and a reload groups the same.
+- `chat.45` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
+- `chat.46` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
 
 ## Stop
 
