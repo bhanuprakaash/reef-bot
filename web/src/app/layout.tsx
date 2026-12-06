@@ -7,6 +7,7 @@ import { Button } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { getOwner } from "@/lib/api-client";
+import { useUpdate } from "@/lib/updater";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
 import { Sidebar } from "@/modules/bots/components/sidebar";
 import { useBots } from "@/modules/bots/hooks/use-bots";
@@ -16,6 +17,7 @@ import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 export function Layout() {
   const bots = useBots();
   const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
+  useUpdate();
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
   // settings is the page of the Settings dialog that is open, if any.

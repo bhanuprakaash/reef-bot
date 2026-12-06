@@ -13,8 +13,8 @@ const reefd: ProxyOptions = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Settings › General shows the app's version, which the desktop app's config holds.
-  define: { __REEF_VERSION__: JSON.stringify(app.version) },
+  // Settings › General shows the app's version: make release's, else the desktop app's config's.
+  define: { __REEF_VERSION__: JSON.stringify(process.env.REEF_VERSION ?? app.version) },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   server: {
     port: 5173,
