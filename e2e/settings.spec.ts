@@ -72,11 +72,12 @@ test("settings.3 the name saves 500 ms after typing stops and on blur, shows in 
   const sidebar = page.getByRole("navigation", { name: "Bots" });
 
   await name.selectText();
-  await name.pressSequentially("Alex", { delay: 150 });
-  const typedAt = Date.now();
+  await name.pressSequentially("Ale", { delay: 150 });
+  const lastKeyAt = Date.now();
+  await name.press("x");
   expect(puts).toHaveLength(0);
   await expect.poll(() => puts.length).toBe(1);
-  expect(puts[0].at - typedAt).toBeGreaterThanOrEqual(300);
+  expect(puts[0].at - lastKeyAt).toBeGreaterThanOrEqual(480);
   expect(puts[0].body).toEqual({ name: "Alex", from: "" });
   await expect(sidebar.getByText("Alex", { exact: true })).toBeVisible();
 
