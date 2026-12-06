@@ -130,10 +130,9 @@ test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, To
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(reefUrl);
   await expect(page.getByRole("listitem", { name: "Step 1, current" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Welcome to Reef Bot" }).locator("..")).toHaveCSS(
-    "opacity",
-    "1",
-  );
+  const settled = () => expect(page.getByRole("heading").locator("..")).toHaveCSS("opacity", "1");
+  await settled();
+  await settled();
   await page.screenshot({ path: "test-results/firstrun-name.png" });
   await page.getByRole("textbox", { name: "Your name" }).fill("Sam");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -166,6 +165,7 @@ test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, To
     await expect(check).toBeEnabled();
     await expect(next).toBeDisabled();
     await expect(page.getByText("Ready", { exact: true })).toHaveCount(0);
+    await settled();
     await page.screenshot({ path: `test-results/firstrun-${state}.png` });
   }
 
@@ -178,8 +178,10 @@ test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, To
   await expect(page.getByText("Terminal")).toHaveCount(0);
   await expect(check).toBeEnabled();
   await expect(next).toBeEnabled();
+  await settled();
   await page.screenshot({ path: "test-results/firstrun-ready.png" });
   await next.click();
   await expect(page.getByRole("listitem", { name: "Step 3, current" })).toBeVisible();
+  await settled();
   await page.screenshot({ path: "test-results/firstrun-bot.png" });
 });

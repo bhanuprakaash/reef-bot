@@ -1,6 +1,10 @@
 package store
 
-import "testing"
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
 
 func TestAddJob_repoWithTheJob(t *testing.T) {
 	s, bot := openBot(t)
@@ -19,5 +23,38 @@ func TestAddJob_repoWithTheJob(t *testing.T) {
 	}
 	if len(repos) != 1 || repos[0].Path != "/work/a" {
 		t.Errorf("repos %+v, want only /work/a", repos)
+	}
+}
+
+func TestJobs_aheadCountsQueuedJobsOfAnyBot(t *testing.T) {
+	s, one := openBot(t)
+	two, err := s.CreateBot(t.Context(), NewBot{Name: "B", Model: "sonnet", Effort: "medium"}, "Hi.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, owner := range []int64{one, two.ID, one} {
+		id := fmt.Sprintf("j%d", i)
+		job := NewJob{ID: id, Key: id, Bot: owner, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first job starts: it is no longer ahead of anyone.
+	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	var got []string
+	for _, bot := range []int64{one, two.ID} {
+		jobs, err := s.BotJobs(t.Context(), bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, j := range jobs {
+			got = append(got, fmt.Sprintf("%s %s %d", j.ID, j.State, j.Ahead))
+		}
+	}
+	want := []string{"j0 running 0", "j2 queued 1", "j1 queued 0"}
+	if !slices.Equal(got, want) {
+		t.Errorf("jobs %v, want %v", got, want)
 	}
 }

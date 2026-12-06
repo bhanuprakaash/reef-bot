@@ -42,7 +42,7 @@ export function CodingAgent() {
     <Page
       title="Reef coding agent"
       lead="Codes in a sandbox; another model checks the work."
-      tile={<CrabTile large />}
+      tile={<CrabTile />}
     >
       <Section label="Models">
         <div className={rows}>

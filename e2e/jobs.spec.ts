@@ -127,7 +127,9 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   const crabStill = async () => {
     const mark = jobRegion(page).getByRole("img", crab);
     await expect(mark).toBeVisible();
-    for (const el of await mark.locator("xpath=ancestor-or-self::*").all()) {
+    for (const el of await mark
+      .locator("xpath=ancestor-or-self::* | descendant-or-self::*")
+      .all()) {
       await expect(el).toHaveCSS("animation-name", "none");
     }
   };
