@@ -95,10 +95,12 @@ export function Sidebar({
   bots,
   ownerName,
   onNew,
+  onSettings,
 }: {
   bots: Bot[];
   ownerName: string;
   onNew: () => void;
+  onSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
   const shown = bots.filter((b) => b.name.toLowerCase().includes(query.toLowerCase()));
@@ -154,8 +156,8 @@ export function Sidebar({
         <button
           type="button"
           aria-label="Settings"
-          disabled
-          className="flex size-8 flex-none items-center justify-center rounded-full text-muted"
+          onClick={onSettings}
+          className="flex size-8 flex-none items-center justify-center rounded-full text-muted hover:bg-field hover:text-ink"
         >
           <svg
             aria-hidden="true"

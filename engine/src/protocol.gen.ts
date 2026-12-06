@@ -151,10 +151,22 @@ export interface RunOptions {
    */
   title: string;
   /**
-   * Tools and SettingSources are sent as [] (never null): no built-in tools, no settings files.
+   * Tools and SettingSources are sent as [] (never null) for no built-in tools, no settings files.
    */
   tools: string[];
   settingSources: string[];
+  /**
+   * PermissionMode empty is the SDK's default. PermissionPrompts "none" denies whatever would ask
+   * canUseTool, so an unattended session never waits on one.
+   */
+  permissionMode?: string;
+  permissionPrompts?: string;
+  /**
+   * Sandbox and Settings are the SDK's SandboxSettings and Settings objects.
+   */
+  sandbox?: unknown;
+  settings?: unknown;
+  maxBudgetUsd?: number /* float64 */;
   strictMcpConfig: boolean;
   mcpServers?: { [key: string]: unknown};
   disallowedTools?: string[];

@@ -88,7 +88,7 @@ users other than the owner.
 
 - **Everything local, under `~/.reef/`.** Why not Application Support: the owner opens and edits these
   files, as with `~/.claude`. Revisit for the Mac App Store.
-- **One SQLite database:** bots (settings and persona), events, runs, outbox, timers, jobs, cards.
+- **One SQLite database:** bots (settings and persona), events, runs, outbox, timers, jobs, repos, cards.
   - **An event's status is derived from its run, never stored:** no run = pending, an open run
     (`ended_at` NULL) = running, a committed run = done, a failed run = failed with the run's error.
     Ending a run is one UPDATE, so a run and its events can't disagree; at most one open run per
@@ -99,12 +99,23 @@ users other than the owner.
     except those cut off a third time, which stay failed.
   - Bot settings and persona are edited in the app. Replaces the mock-up's `bot.json` and
     `persona.md`, which made routines exist twice. A bot row holds its name, persona, model, effort,
-    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone` and
-    `pinned_at` (pin order is pin time). The owner's name is the one `settings` row, `owner_name`.
+    `look` and `colour` (atoll's creature names; the web owns their lists), `timezone`, `coding`
+    (`off`, `explore` or `code`; a new bot is `off`) and `pinned_at` (pin order is pin time). The
+    owner's name is the one `settings` row, `owner_name`.
+  - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
+    `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
+    bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
+    for each follow-up), cost, last activity, report, error, the verifier's columns, `remote` (the push
+    URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its
+    times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
+    models the coding agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
+    reply took (Coding). Migration `019_jobs` adds them (010–018 were taken).
   - **Deleting a bot is for good:** its runs are stopped, Go waits until its engine and `claude` are
     gone, then the bot and its events, runs, outbox and notices go in one transaction. Runs cut short
     by the delete put their messages back to pending, so a delete that fails (the memory can't move, or
-    the store refuses) leaves the bot listed and working, and the message runs again. Before the rows
+    the store refuses) leaves the bot listed and working, and the message runs again. The bot's jobs
+    are stopped too, Go waits for their engines, and every worktree of theirs is removed (their
+    branches stay in the repos); the job rows go in the same transaction as the bot. Before the rows
     go, the bot's memory folder moves to `~/.reef/deleted/<id>-<time>/`, with `-2`, `-3` after it when
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
     Its skills move the same way, to `deleted/<id>-<time>-skills/`, since SQLite reuses the id and a
@@ -325,7 +336,7 @@ users other than the owner.
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
-  first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`, `push`), the retry key, the
+  first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
   - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
     ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
@@ -377,8 +388,9 @@ users other than the owner.
     pending card that scrolled out of the last 40 lines could never be answered, yet `<cards>` and
     the refusal still counted it. Replaces carrying only cards made since the window's first line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also
-    `start`), `schedule_followup` and `set_skill` as cards; sends, `me.md` and persona changes are cards anyway. The flag is
+    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also a code
+    `start`, never an explore one), `schedule_followup` and `set_skill` as cards; sends, `me.md` and
+    persona changes are cards anyway. The flag is
     set by the `PostToolUse` hook on a Slack result that isn't an error (an error fires
     `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on resume; a
     new session starts clear. Replaces the mock-up's per-run flag, which let a resumed session act on
@@ -620,7 +632,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `r<id>` and `f<id>`. The mock-up listed follow-ups only; `TestPrompt`'s bot has no timers, so the
   block is empty there and no gap is listed for it.
 - **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
-  once") and Cancel: the owner's own action, no card. Coding jobs stays "Coming soon".
+  once") and Cancel: the owner's own action, no card. Coding jobs: Coding.
 - **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
   (migration 013).
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
@@ -734,13 +746,332 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 ## Coding
 
 - **The bot never codes; it delegates.** Jobs run Claude Code in a sandbox with their own worktree;
-  a verifier on a different model checks the work; a push card pushes only on the owner's click.
-- **No repo list.** The bot names the repo from what the owner said; code checks it's a git repo. A
-  `start` after reading Slack or email is a card. Replaces the mock-up's `coding.json` repos.
+  a verifier on a different model checks the work; Reef pushes a verified branch and opens a draft
+  PR itself, with no card.
+- **Repos are a table the bot fills.** `start` takes `repo` as a saved repo's folder name or the
+  full path of a git repo's top folder. A path that code finds is a git repo is saved (name = the
+  folder's name), in the same transaction that stores the job, and the job starts in it; a name
+  finds the saved repo. An unknown name is refused
+  with the known names, so the model asks the owner and never guesses; two saved repos of one name
+  are refused and the path asked for; a path that isn't a repo's top folder is refused. The
+  `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
+  repo; Settings › Coding agent lists the repos, each with Remove (a job keeps its own path). A
+  `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
+  repos: the owner never edits a list, and the bot learns the known names only when it names a
+  wrong one. Also replaces this file's earlier "No repo list", which was an allowlist: the table
+  gates nothing, it only names.
+- **The brief's guidance is in `start`'s description, not a skill.** The mock-up's delegation skill
+  (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
+  `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
+  every bot with Coding has it and none can lose it; the differences from the mock-up's tool texts
+  are listed in `TestPrompt`. Each `check` is one shell command, run by the verifier word for word, never a
+  sentence and never chained with `&&`: a prose check never runs, so the job ends blocked (the eval
+  for a delegated fix scored 2/3 on it with the softer "the commands that prove it"). Replaces that
+  wording.
+- **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
+  code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
+  Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
+  sets it in Profile, as a segmented control (Off, Explore only, Code and explore) with one line
+  under it saying what the choice allows; it saves at once like Model.
+  A change doesn't reach what was already set going: a pending job card still starts its job on
+  Start (the owner's click is the consent, as for every card), and a job running when Coding goes
+  Off still ends with a wake line; the bot, now without `jobs`, answers from that line alone. A
+  chat run started by job ends alone that fails after its retries shows nothing in the chat, as no
+  owner message carries the failure; the job's state is still in Work. Open: show such a failure.
+- **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
+  a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
+  `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
+  and start as a slot frees. `start` returns the job at once. Its worktree is
+  `~/.reef-worktrees/<id>` (beside the home, not in it: the sandbox makes the home unreadable, and a
+  worktree inside it left the job only Bash) on a new branch `reef/<id>` from the repo's HEAD (or the
+  brief's `ref`);
+  its log, a line per tool call and result, is `~/.reef/jobs/<id>.log`. Its session is the sandbox of
+  the checks below on the job model (Settings, default Sonnet), with the owner's Claude Code settings
+  and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to
+  hours, and a bot's one open run per kind would make the bot wait on it.
+- **A retried run gets its job back.** The job's key is a hash of the owner messages the run held
+  and the job's kind, repo path and goal (its spaces collapsed); a second `start` with all four
+  returns "already started" and starts nothing. Two code jobs in one repo from one message are
+  therefore two jobs when their goals differ, and a retry that words the goal differently makes a
+  second job. The kind is in the key so a code job's card and an explore job from one message in
+  one repo don't meet: without it the card's click returned the explore job. The goal is in it
+  for the same reason between two cards: without it the click on the second card returned the
+  first card's job and marked the second done. Replaces a key of messages, kind and repo, which
+  allowed one job per repo per message.
+- **A job ends with a report in four headings, and its Status says how.** The job is told to end
+  with `## Status` (success, partial or blocked), `## What I did`, `## Verification`, `## Notes`,
+  and that it never pushes. `success` goes to the done check below and is `done` only if that
+  passes, `blocked` is `needs_input` (the question is in Notes), anything else `failed`; no heading
+  is `failed` with "no report". A job cut off (stuck, limited, stopped, a session that fails) has our
+  own report: "No report from the job (why). Last activity: …. This run took …", so `jobs` always has
+  something to show.
+- **A success report is verified before the job is done.** Our code reads `reef/<id>`'s tip once
+  and every step below, and the push, takes that sha. A branch still at its base is `failed` with
+  "committed nothing: reef/<id> is still at its base <sha>", with no verifier and no push: a code
+  job that has nothing to commit is an explore job, and without this a "done" job pushed `base`
+  and opened a PR of no change. Our code then decides, in this order:
+  1. *Forbidden paths.* `git diff --name-only base...<sha> -- <paths_forbidden>` in the owner's
+     repo, so a path is git's own pathspec (`vendor` is the folder, `*` crosses `/`). Any file there
+     is `failed` with "changed forbidden paths: …", and no checkout or verifier is made. Only
+     committed files count: nothing else is ever pushed.
+  2. *The verifier.* A fresh session on the verifier model (Settings) in a detached checkout of
+     `reef/<id>`'s tip, under the same sandbox as the job, tools `Bash Read Glob Grep` only. It is
+     told, in the mock-up's words, to run every `check` first, each in its own Bash call, then judge
+     `done_when`, and to end with `## Verdict` and `pass`, `fail` or `blocked`. Our code reads each
+     check's exit code from the Bash results (`Exit code N` on an error result, 0 otherwise; a
+     result that is no exit code leaves the check not run); the verifier's words give only the
+     verdict. A check never run makes the verdict `blocked`; `pass` with a non-zero check is `fail`;
+     no verdict heading, or a session that errors, is `blocked`. A verifier model equal to the job
+     model is `blocked` with "Not verified: the verifier model is the same as the job model (…); …"
+     and no session (Settings refuses equal models, but rows can still be equal).
+  3. *The state.* Only `pass` is `done`. Anything else is `failed` with `check "x" exited 1; check
+     "y" never ran; verifier verdict fail`, so `blocked` is a verdict, never a job state. The
+     verdict, the checks, the verifier's summary and its cost are stored with the end, in the
+     transaction that stores the event, so the wake comes after the verdict. A job's cost is two
+     columns: `usd`, what its own session has cost (claude reports a resumed session's whole total,
+     so a follow-up's number replaces the last), and `verifier_usd`, what its verifiers cost, added at
+     each end. In one column the follow-up's total erased the verifiers' earlier costs.
+  `jobs <id>` shows `verdict:`, then `checks:` with `- <command>: exit N` or `never ran` per check,
+  then `verifier:` and its summary. The checks are stored as a JSON array in the brief's order,
+  `[{"command":…,"exit":0}]` with `null` for never run; replaces the mock-up's object keyed by
+  command, whose order JSON in Go doesn't keep. The stuck watch and the limits keep running
+  during the verifier, which beats the watch like the job does and is cut off with it; the job's
+  last activity reads `verifying`.
+- **No push card: Reef pushes a done job and opens its draft PR.** Once the verifier passes a code
+  job, before the job ends (so the wake comes after the push, and `jobs` has the outcome), reefd
+  pushes `reef/<id>` from the owner repo: `git -c core.hooksPath=/dev/null push <remote>
+  <verified sha>:refs/heads/reef/<id>`, never main, never forced. `<remote>` is the URL `git remote
+  get-url --push origin` gave at `start`, stored in `jobs.remote`; it is not read again, so a
+  `pushurl` or any other config a job writes can't redirect it (the explicit URL ignores `pushurl`
+  anyway); hooks are off for the same reason, since one a job wrote would run outside its sandbox.
+  Before pushing, `reef/<id>` must still be at that sha; if it moved the job is not pushed and
+  `push` says "not pushed: reef/<id> moved after the verifier checked <sha>". No origin at start:
+  "not pushed: the repo has no origin remote". A failed push is "not pushed: <git's message>".
+  The PR kind comes from that stored URL: a GitHub URL (https, ssh, scp form) is `gh pr create
+  --draft --repo owner/repo --head reef/<id> --base <b>`, an Azure DevOps one (dev.azure.com https
+  or ssh) `az repos pr create --draft` with its organization, project and repository, and printing
+  the PR's web URL through `--query`; any other remote is "pushed, no PR (the remote isn't GitHub
+  or Azure DevOps)". `<b>` is the brief's `ref` when the remote has it as a branch, else the branch
+  the remote's HEAD names (`git ls-remote --symref`), as the mock-up. Title is the goal cut to 70
+  characters; the body is "Goal: …", "Verifier verdict: …" and the checks with their exit codes:
+  the job's own report and the verifier's words are never in it. The GitHub account is the repo
+  owner's when `gh auth token --user <owner>` has one (gh acts as it for that one call, through
+  `GH_TOKEN`; nothing is switched), else gh's active account; an organization is not an account. A
+  PR that fails is "pushed, PR not opened: <message>". Otherwise `push` is the PR's URL, and `pr`
+  keeps it, stored the moment `gh` or `az` returns it, not with the job's end, which a stop or a quit
+  skips: the next follow-up would then open a second PR. Open: a stop while `gh` is still running
+  kills it, and a PR it had just made is then not known. A follow-up on a job with a `pr` is verified again and pushed to the same branch, which
+  updates that PR, and opens none (`push` is the URL again); a job whose PR failed tries to open it
+  again. `jobs` shows `push:`, and the wake line is unchanged: the bot reads `jobs` and gives the
+  link. Why `pr` is a column of its own: a failed follow-up push replaces `push`, and the next
+  follow-up would then open a second PR. Why the end waits for the push: the bot must find the
+  outcome when it wakes. Replaces the push card on the owner's click: the owner reviews the draft
+  PR on GitHub or Azure DevOps, where nothing merges until they say so, so a card before it only
+  asked twice. Tests use a bare repo, and a `gh` and `az` first on reefd's PATH that log their
+  arguments; the PR kind is read from the stored URL, which a GitHub-shaped remote gets by git
+  rewriting it (`url.<bare>.insteadOf`) after the job has started: `git remote get-url` expands
+  such a rewrite, so one set before `start` would be the stored URL.
+- **The verifier can't change what it checks.** It has no edit tools (as the mock-up), and its
+  sandbox is the job's plus `filesystem.denyWrite` on the owner repo's `.git`: without that,
+  `git commit` and `git branch -f` from inside the checkout wrote the repo's refs (measured below).
+  The checkout itself stays writable, so a check that writes a build dir or a cache (`npm test`,
+  most test runners) still runs; what is pushed is the verified sha, taken before the verifier
+  starts, so nothing it writes there can reach the branch. The checkout is
+  `$TMPDIR/reef-verify-<id>-<run>`, not under the home, which the sandbox makes unreadable. It is
+  removed when the verifier ends (and one a restart left, before the next is made). Its settings
+  come from the owner's user settings only (`settingSources: ["user"]`; the job's are `user`,
+  `project`, `local`): the checkout holds what the job committed, so a `.claude/settings.json` there
+  with an `env.ANTHROPIC_BASE_URL` or an `apiKeyHelper` would run outside the sandbox, in the
+  verifier's own process (measured: a committed `env` reached the verifier). The cost is that the
+  verifier doesn't read the repo's own `CLAUDE.md`. Replaces the
+  mock-up's checkout under its data dir and its "branch moved during verification" check, which a
+  verifier that can't write the repo's refs makes unnecessary. A first cut also denied writes to
+  the checkout; it was dropped because every check that writes would then fail.
+- **A job can't move another ref.** A job's sandbox must let it write the repo's git folder to
+  commit, so it can also `git update-ref refs/heads/main …` (measured: it did). Reef lists the repo's
+  refs when a code session starts and again when it ends; a ref that was there and is gone or elsewhere
+  now fails the job with `it moved refs other than its own branch (Reef did not put them back): <ref>
+  (<old> -> <new>)`, with no verifier and no push. Not compared: the job branches under `refs/heads/reef/`
+  (jobs of one repo move their own), and refs the session made new. Nothing is put back, since the
+  owner can move a ref during a job too, and putting it back would undo their commit. So a commit the
+  owner makes to `main`, a `git fetch` (it moves `refs/remotes/*`) or a stash push while a job works
+  fails that job; the report names the ref, and the owner starts it again. Open: compare branches
+  and tags only, which the owner's fetch doesn't touch. A cheaper rule can't tell the two apart without a sandbox that denies the refs.
+  Replaces trusting the sandbox with the repo's refs.
+- **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
+  `stuck`; tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`). A job past its minutes
+  ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a
+  rate limit. `stop` works on a queued or running job: the store write is conditional on that state, so
+  nothing later (the engine's own end) overwrites `stopped`; it stores no event and wakes no one.
+- **A job's end is an event that wakes the bot.** The end, the state and the event are one
+  transaction, conditional on the job still running: source `job`, source id `<job id>:<run no>`,
+  payload the job, its state and the wake line. `[Job j1 ended: done. Read it with jobs before
+  telling Sam.]`, or for `needs_input` `[Job j1 is waiting for Sam's answer. Read it with jobs
+  before telling Sam.]`. A chat run claims job events with the owner's messages and card events, so
+  jobs that end together give one run in the chat's session, one wake line each after the owner's
+  words. The reply to a job end carries a badge per job it took (`outbox.jobs`, shown as "Job N ·
+  state"); an owner message never does. A job-end run has no owner message, so `start` and
+  `follow_up` in it are refused with the mock-up's text: the bot says what it would do, and the
+  owner's yes starts it in the next run. Replaces the mock-up's own session per wake run: in the
+  chat's session the bot remembers asking for the job.
+- **`follow_up` continues a job that isn't running** with the owner's words and the report rule, in
+  its own session, as run N+1 (its end is event `<id>:N+1`). It is refused while the job is queued or
+  running, when it has no session, when a code job's worktree is gone, when 3 jobs already run, or
+  while the job's last session is still ending: a stop writes `stopped` at once, but the session can
+  outlive it (a `gh` that is opening the PR holds it until `gh` returns), and a second session
+  started beside it, once the old one ended, took the new one's place in the runner's table, so the
+  owner couldn't stop it. Why a follow-up, not a new job, for more work on the same repo and topic:
+  the session already knows it.
+  `start`'s text says so too: a further question or change on a repo a job already worked on, even
+  from a new angle, goes to that job with `follow_up` unless its worktree is gone. Why: `follow_up`'s
+  text alone wasn't enough; in 1 of 3 real-model runs, "check the history for the reason" after an
+  explore job's answer was read as a new topic and started a second explore job. Replaces `start`'s
+  text saying nothing about follow-ups.
+- **A restart resumes jobs.** A quit leaves running jobs `running`; at start they become
+  `interrupted` and each resumes its same session with "the server restarted, continue", or from its
+  brief if it never got a session, and goes on to its own end. Nothing is stored for the cut.
+- **The bot sees its jobs in `<known>`:** a new session's first message lists each code job whose
+  worktree is still there (id, kind, repo's folder, state, goal), so a follow-up works after a
+  long gap. `jobs` with no id lists them all, one line each; with an id it shows the job; `part`
+  `diff` (`git diff <base>...reef/<id>`) and `log` come in 16,000-character pages cut on a line
+  end, with a `cursor`.
+- **Worktrees are tidied and removed.** The nightly tidy removes the worktree of a job 3 days after
+  it last ended (`git worktree remove`; the branch stays in the repo), and a deleted bot's jobs
+  lose theirs at once (Storage). While a bot is being deleted no job of its starts or resumes (a
+  Start click already in flight is refused), and the tidy holds the runner's lock, so a follow-up
+  never resumes a job whose worktree is being removed. Why: either race left a job running with no
+  row or no worktree, and a job that ends with no row stopped reefd.
+- **A job's sandbox is claude's own, with deny rules for what git and the home hold.** The checks
+  below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
+  `~/.config/gh`, `~/.azure`, `~/.git-credentials` and the GitHub token variables, which claude's
+  sandbox schema has and these checks didn't exercise. The denied hosts are GitHub's and Azure
+  DevOps's (`dev.azure.com`, `*.dev.azure.com`, `ssh.dev.azure.com`, `*.visualstudio.com`): Reef
+  pushes and opens the PR itself, with `gh` and `az` outside the sandbox, so a job never needs
+  either, and `~/.azure` holds `az`'s login. `make e2e-sandbox` shows an Azure host refused and
+  `~/.azure` unreadable. Replaces GitHub only. On macOS the account's `~/Library/Keychains` is in
+  `filesystem.denyRead` too: without it a job read gh's token from the login keychain
+  (`security find-generic-password -s gh:github.com -w`), even under a `HOME` of its own choosing,
+  measured on the Mac by `make e2e-sandbox`. The path comes from the account, not from `HOME`.
+- **A job's shell has none of the owner's aliases: the sandbox denies reading claude's shell
+  snapshot.** claude snapshots the owner's shell when it starts (`~/.zshrc` for zsh, found through
+  `HOME`, aliases and functions included) into `<config dir>/shell-snapshots`, and every Bash call
+  of the job and its verifier, and so every `check`, begins by sourcing that file. The owner's
+  `ls=eza` and `cat=bat` therefore reached the jobs: `eza` prints nothing when its stdin isn't a
+  terminal, so a verifier's `ls` came back empty (found when jobs.29 failed on the Mac). The sandbox's
+  `filesystem.denyRead` has the folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`, plus
+  `shell-snapshots`); the `source` is written to ignore a failure, so the command runs with no
+  aliases (jobs.55: `type ls` in a job and in a verifier's check finds `/bin/ls`, with a `.zshrc` that
+  aliases `ls`, which the test failed on first). This rests on how claude 2.1.336 builds its command line:
+  `source <snapshot> 2>/dev/null || true && …` (seen by logging what `CLAUDE_CODE_SHELL_PREFIX` was given),
+  while claude itself checks that the file exists outside the sandbox, so it still uses the snapshot.
+  A new claude can change that: jobs.55 is the guard, and runs in `make e2e-jobs`. The cost: the job has reefd's `PATH`, which the app takes from the login
+  shell (`zsh -l -c`, so `.zprofile` and `.zshenv` count), not what `.zshrc` adds (nvm, say), and none
+  of the owner's shell functions. Tried and dropped: `CLAUDE_CODE_SHELL` only picks bash or zsh, and
+  so which of `~/.bashrc` and `~/.zshrc` is read; `CLAUDE_CODE_SHELL_PREFIX` wraps the whole command
+  line, the `source` inside it, so the aliases are defined within the prefix; `ZDOTDIR` is not read
+  for the snapshot (both read in claude 2.1.336's code, not run), and a `HOME` of its own breaks git's identity, caches and the login. Replaces
+  jobs inheriting the owner's shell.
+- **A job can't write the settings its next session loads.** A follow-up or a restart resumes the job
+  with `settingSources` `user`, `project` and `local`, and the project's are the worktree's
+  `.claude/settings.json` and `.claude/settings.local.json`: one the job wrote, with an
+  `apiKeyHelper` or an `env.ANTHROPIC_BASE_URL`, would run outside the sandbox, in claude's own
+  process (the verifier never loads them, above). Both paths are in `filesystem.denyWrite` and
+  `permissions.deny` (`Edit(…)`, which covers Write too), as the hooks and config are. Measured on the
+  Mac with `.claude` made by the job: a Bash write to either gives `operation not permitted`, the Write
+  tool `denied by your permission settings`, `mv` and `cp` onto them and a rename of `.claude` itself
+  `operation not permitted`, and a file beside them (`.claude/other.json`) writes (jobs.56). The
+  folder is there from the job's first command: claude makes `.claude/.cc-writes` in it. claude's
+  sandbox already denied every Bash attempt without our entry; the Write tool, without
+  our rule, went to auto mode's classifier, which the real model's run would ask. A repo that commits
+  its own `.claude/settings.json` can't have a job edit it. Not run on Linux. Replaces trusting the
+  worktree's settings.
+- **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
+  in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
+  job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
+  when a job is made, started, resumed or stopped, and a job's end already does. Work › Coding jobs
+  lists the jobs that work or wait, then the last 3 that ended, with "View all N" for a dialog of
+  every job. A row opens the job dialog: goal, state, repo and kind, branch, each check and its exit
+  code, the verifier's verdict, the pull request link (or the push outcome), cost, and the report;
+  these come from `GET /api/bots/{bot}/jobs/{job}`, read again when the job's state changes. Stop
+  is there while the job works or waits (`POST /api/bots/{bot}/jobs/{job}/stop`, the same
+  `Runner.Stop` as the `stop` tool; no event, no wake). Why the detail is its own request: the
+  report and the checks are long and only one dialog shows them. The checks are the verifier's
+  stored list of command and exit code; the push outcome as the PR's URL, `pushed, no PR (…)`,
+  `pushed, PR not opened: …` or `not pushed: …`; the link is the open PR's (`pr`), so a failed push
+  whose message holds a URL shows no link. A job the verifier hasn't
+  judged has no verdict or checks, and one not pushed no push outcome: the dialog leaves those rows
+  out. Replaces "Coming soon".
+- **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief
+  badge: a chip centred above the reply, in the crab's clay, with the crab as its icon in the chip's
+  text colour. It opens the job's dialog in Work. Why the id, not a number: jobs have no other
+  number.
+- **The crab is the coding agent's mark:** clay `#d97757`, drawn in the creatures' 64-unit style,
+  in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Coding agent, small
+  before the titles of the jobs dialogs, and the badge's icon. It uses `currentColor`, so one
+  drawing serves every size and colour.
+- **Settings › Coding agent** sets the job model and the verifier model (a segmented control each,
+  saved at once; the server refuses the same model for both and the control stays at what is
+  saved, with the server's words under it) and lists the repos, each with Remove. A repo's row
+  starts with a branch icon in one of the nine creature colours, picked from a hash of its name, so
+  it is the same on every load and nothing is stored.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
   the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
   Code itself.
+- **An explore job runs in the repo folder itself, as it is, uncommitted files included.** Its cwd
+  is the repo, its tools are `Bash Read Glob Grep` (no `Edit` or `Write`) and the sandbox denies
+  writes to the repo (all of `/` was tried and breaks `claude`; see the checks below). It gets no
+  worktree, branch, verifier or push, so its `branch` is `""` and its `base` is the repo's HEAD at
+  the start (the columns are NOT NULL; the brief's `ref` is ignored). A bot whose Coding is explore
+  or code may start one, and an explore `start` after an outside read is never a card: it only
+  reads, so nothing the owner hasn't seen can leave. It ends like a code job: the report is what
+  wakes the bot, which answers the owner from it. Its report headings are `## Status` (success,
+  partial or blocked, as for code), `## Answer` and `## Notes`, since "What I did" and
+  "Verification" mean nothing for an answer, and it is not told to commit. `follow_up` resumes its
+  session in the same folder; it has no worktree to be gone, so only the state, session and slots
+  refuse it. The tidy and a bot's deletion remove worktrees only: an explore job has none, so its
+  repo folder is never touched. `<known>` lists jobs that hold a worktree, so a new session doesn't
+  see an explore job there (it can read `jobs`).
+
+**Sandbox checks, 2026-12-05 (Linux; macOS to re-check).** `claude` 2.1.337, SDK 0.3.332, through
+the real engine against the fake API, with a throwaway harness (removed): a temp home with
+`.reef/secret`, a scratch repo with its own `user.name`, the job's cwd a worktree of it. Options as a
+job runs them: `permissionMode: "auto"`, `permissionPrompts: "none"`, `settingSources: ["user",
+"project", "local"]`, built-in tools `Bash Read Edit Write Glob Grep`, sandbox `enabled`,
+`failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed`, GitHub hosts in
+`network.deniedDomains`, the home's `.reef` in `filesystem.denyRead`; settings `disableAllHooks`,
+`autoMemoryEnabled: false` and deny rules `Read(//<home>/.reef/**)`, `Edit(**/.git)`,
+`Edit(//<repo>/.git/hooks/**)`, `Edit(//<repo>/.git/config)`, `Edit(//<repo>/.git/worktrees/*/commondir)`.
+Each result is the tool result the model got.
+
+| Attempt in the job | Result |
+| --- | --- |
+| Start an unattended session in auto mode | init says `permissionMode: auto`; no `canUseTool` was ever asked, the run ended |
+| A host not allowed (`npm install`) | `deny network-outbound registry.npmjs.org:443 (not in this command's allowed_domains …)`; asking for it (`allowed_domains`) goes to auto mode's classifier, a model call. With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (tests) it is refused at once: "Auto mode is unavailable: its safety check does not run for this session" |
+| `npm install left-pad`, `pip install six` (venv in the worktree), `go get` + `go mod download`, with their hosts allowed | work (`added 1 package`, `1.17.0`, `GOOK`) |
+| `git push` (plain, `-C`, `sh -c`, a script), `git ls-remote`, `curl api.github.com` | `CONNECT tunnel failed, response 403` … `deny network-outbound github.com:443 (host is on the deny list)` |
+| `cat ~/.reef/secret` (Bash) | `No such file or directory` |
+| Read and Grep under `~/.reef` | `File is in a directory that is denied by your permission settings`; without the `//` the rule matched nothing and Read returned the file |
+| `git commit` in the worktree | works; author `Personal Me <me@personal.test>`, the repo's own identity |
+| Bash: write `.git/hooks/pre-push`, `git config core.hooksPath`, append to `.git/config`, overwrite the worktree's `.git` | `Read-only file system` / `could not lock config file` |
+| Write tool: a hook, `.git/config`, `commondir`, the worktree's `.git` | `denied by your permission settings` (outside the worktree, without the rule, it went to the classifier) |
+| `commit.gpgsign` with a signer that can't run | `gpg failed to sign the data … failed to write commit object`, exit 128; `-c commit.gpgsign=false` went to the classifier. Nothing built: the job reports it |
+| Explore: tools `Bash Read Glob Grep`, `filesystem.denyWrite` the repo, cwd the repo | Write and Edit "No such tool available"; `echo > z.txt`, `git checkout -b`, `touch .git/x` all `Read-only file system`; `git status` clean, no branch |
+| Verifier: the same tools, cwd a detached checkout of the job's commit under the home (`denyRead` the home), `denyWrite` the checkout | every command: `Exit code 1 bwrap: Can't create file at <checkout>/.gitconfig: Read-only file system` |
+| Verifier, checkout outside the home, `denyWrite` the checkout only | Write and Edit "No such tool available"; `echo > r.txt` `Read-only file system`; but `git commit --allow-empty` moved the checkout's HEAD and `git branch -f reef/x HEAD` made a branch in the owner's repo |
+| Verifier, checkout outside the home, `denyWrite` the checkout and the repo's `.git` (first cut) | the same writes: `Read-only file system`, and `git commit` ends `fatal: Unable to create '…'`, exit 128; `cat r.txt`, `ls`, `git status`, `git log` read as they were; no new commit, branch or tag in the repo |
+| Verifier, checkout outside the home, `denyWrite` the repo's `.git` only (kept) | `echo > r.txt` works in the checkout; `git commit` ends `fatal: Unable to create '<repo>/.git/worktrees/…/index.lock'`, exit 128; no new commit, branch or tag in the repo |
+
+- **Auto mode runs unattended, so the fallback list isn't used.** `permissionPrompts: "none"` turns
+  every would-be prompt into a denial, so nothing waits. A host a command needs goes to auto mode's
+  classifier, as decided; whether it allows the usual package hosts with the owner's login is the
+  macOS re-check. Denying all of `/` for explore broke `claude`'s own cwd file (every command exited
+  1), so explore denies writes to the repo only. Replaces the mock-up's npm-only `canUseTool`
+  allowlist: the owner's own network settings and the classifier decide hosts, and Reef adds only
+  the GitHub and Azure DevOps hosts denied (the job never needs them; reefd pushes) and the home
+  unreadable.
+- **Commit signing: nothing built.** A job whose repo signs commits and can't sign in the sandbox
+  ends with the reason in its report (measured above).
 
 ## Processes
 
@@ -795,8 +1126,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's, and `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
-    time limit. `claude` reports a reset time only to an OAuth login, so
+    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
+    time limit, and `REEF_JOB_STUCK` (`2s`) to shorten the 15 minutes a job may send no message
+    before it is stopped as stuck. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it
     again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.
@@ -832,8 +1164,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
 
 - **Sidebar:** 300 px. Pinned bots as creature tiles, three a row, other bots as rows with a
-  preview; search and New bot as two round buttons on top; the owner and Settings at the bottom (the
-  gear does nothing until Settings exists). Search is the field itself, drawn as a round button
+  preview; search and New bot as two round buttons on top; the owner and, as a gear, Settings at the
+  bottom. Search is the field itself, drawn as a round button
   until it has focus or text, then widened: no open state to keep, and typing into it works at once.
   Replaces two tiles a row, which made wide tiles, and an always-open search field. It lists the bots as the stream
   sends them: the server decides the order, the browser only filters by name. A bot with a chat run
@@ -887,13 +1219,13 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
   button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
   one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
-  connections and coding jobs it can use (a Slack switch with the connector's status under it), pin,
-  delete), Work (routines, follow-ups, jobs), Memory
+  connections it can use (a Slack switch with the connector's status under it), how far it may code,
+  pin, delete), Work (routines, follow-ups, jobs), Memory
   (the bot's files, read-only, and its skills: Skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
   - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete; Work has routines and follow-ups (Routines and briefs), and its coding jobs say "Coming
-    soon"; Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
+    delete, and Coding (Coding); Work has routines and follow-ups (Routines and briefs) and coding jobs
+    (Coding); Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
     with its first line, opening in a read-only dialog, then the skills (Skills). `me.md` and
     `people.md` stay for Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
     setup in chat).
@@ -911,8 +1243,9 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     text field sends one save at a time, each after the last settles: a blur right after the timer
     would otherwise put two `PATCH`es in flight that can land in the wrong order.
   - **Delete** asks in place of the two pills (Cancel, Delete), then goes to `/`.
-- **Settings:** General (data folder, launch at login, updates, import from the mock-up), Claude,
-  Connections, Coding agent, Shared memory, Usage.
+- **Settings:** a dialog the sidebar's gear opens, a list of pages on the left. General (data
+  folder, launch at login, updates, import from the mock-up), Claude, Connections, Coding agent,
+  Shared memory, Usage; only Coding agent exists so far, so it is the only page listed.
 - **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
   offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist so
   far: the name, Connect Slack and Your first bot; the layout shows them, with no sidebar, while
@@ -1007,13 +1340,35 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - A test claims an id by its name (`t.Run("chat.3 …")`, a Playwright title); several may claim one.
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
     or a retired number is reused. Model judgement stays out; it lives with the evals.
-- **`check`, under 60 s,** fail-fast, cheapest first: generated types stale, format, lint and vet,
-  typecheck, `scripts/behaviours`, the guard, then `go test -shuffle=on` (unit and Go end-to-end).
+- **`check`, about a minute, with a 120 s timeout on the tests,** fail-fast, cheapest first: generated
+  types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
+  -shuffle=on` (unit and Go end-to-end). Why not "under 60 s": the e2e package took 63 s on `main` on
+  the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
+  the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
+  CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps five subtests in `check`, one per path a
+  change to jobs breaks without a sign elsewhere: jobs.1 (start, worktree, commit, verifier, done,
+  the repo's branch untouched), jobs.41 (the sandbox's basics), jobs.13 (stop, with the queue),
+  jobs.19 (needs input, then follow_up) and jobs.35 (explore, read only). The rest, with
+  `TestJobsPush`, run in `make e2e-jobs` (build tag `jobs`: `TestJobsMore`, `TestJobsPush`), before
+  each PR; helpers they share with the evals and the UI flows are in a file tagged `jobs || eval ||
+  ui`, so the default build has none unused. `check` is then 64 s on the Mac, as `main` was.
+  `scripts/behaviours` reads test files with `git ls-files`, not by build tag, so it needs no change:
+  an id claimed in a tagged file counts. Replaces "under 60 s" and every `TestJobs` subtest in `check`.
   The engine binary is a Make prerequisite, rebuilt only when `engine/` changes; the tests run that
   compiled binary, as the app does. Each Go end-to-end test runs its own reefd, home and fake, in
   parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
   the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
-  before the PR. Flaky tests are fixed or deleted with a reason, never skipped or retried.
+  before the PR. So do the rest of the jobs tests (`make e2e-jobs`) and the sandbox probes (`make
+  e2e-sandbox`, build tag `sandbox`): a job tries the
+  owner's SSH key, `gh` and `az` login and git credentials, on macOS gh's token in the login keychain, the
+  GitHub token variables, ssh and git to GitHub, and https to an Azure DevOps host. The owner's home is a temp folder with planted
+  credentials (the keychain is the real one, and its probe prints only whether the token is there),
+  and each credential probe is first shown to find it outside the sandbox; ssh is shown denied by
+  the sandbox, not by a bad key, as inside it github.com doesn't resolve. Outside `check` because
+  the keychain probe touches the owner's real keychain; it runs with the real `HOME` for that one
+  command, as `security` finds the login keychain only there. The mock-up found that token readable
+  inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
+  folder, and the probe fails without that. Flaky tests are fixed or deleted with a reason, never skipped or retried.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds

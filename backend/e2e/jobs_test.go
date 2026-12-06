@@ -1,0 +1,603 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
+)
+
+// _bot is in every model call of the bot's own sessions and in none of a job's: it keeps the
+// replies a test queues for the bot from being taken by a job that is calling the model at once.
+const _bot = "You are a personal bot for Sam"
+
+const (
+	_answers = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
+	_success = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
+	_blocked = "## Status\nblocked\n## What I did\nStopped early.\n## Verification\nNone.\n## Notes\nWhich branch should I use?"
+
+	_reportRule = "Commit your work on the current branch; never push (Reef pushes your branch after the " +
+		"verifier passes it). End your final message with a report under exactly these headings: ## Status " +
+		"(one of: success, partial, blocked), ## What I did, ## Verification, ## Notes. If you need the " +
+		"owner's answer to go on, set Status to blocked and put the question under Notes."
+)
+
+// coder is a bot of the owner Sam whose Coding is code, a git repo with one commit on main, and the
+// fake API that scripts the bot and its jobs.
+type coder struct {
+	t    *testing.T
+	r    *reefd
+	home string
+	fake *fakeapi.Server
+	feed *feed
+	repo string
+	n    int // messages the owner has sent
+}
+
+func newCoder(t *testing.T, env ...string) *coder { return newCoderOn(t, api.CodingCode, env...) }
+
+// newCoderOn is newCoder for a bot whose Coding is mode.
+func newCoderOn(t *testing.T, mode string, env ...string) *coder {
+	t.Helper()
+	return newCoderWith(t, mode, nil, env...)
+}
+
+// newCoderWith is newCoderOn with Slack on, a fake one set up as cfg says, when cfg is not nil.
+func newCoderWith(t *testing.T, mode string, cfg *fakeslack.Config, env ...string) *coder {
+	t.Helper()
+	fake := fakeapi.New(t)
+	if cfg != nil {
+		fakeslack.New(t, fake, *cfg)
+	}
+	home := t.TempDir()
+	r := start(t, home, fake, env...)
+	if cfg != nil {
+		r.connect(t, `["slack"]`)
+	}
+	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("set owner: %d", res.StatusCode)
+	}
+	c := &coder{t: t, r: r, home: home, fake: fake, feed: r.watch(t), repo: newRepo(t)}
+	c.coding(mode)
+	c.feed.until(t, "the first snapshot", first)
+	return c
+}
+
+// coding sets the bot's Coding.
+func (c *coder) coding(mode string) {
+	c.t.Helper()
+	if res := c.r.patch(c.t, c.r.bot, `{"coding":"`+mode+`"}`); res.StatusCode != http.StatusOK {
+		c.t.Fatalf("coding %s: %d", mode, res.StatusCode)
+	}
+}
+
+// newRepo makes a git repo with one commit on main.
+func newRepo(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newRepoAt(t, dir)
+}
+
+// newRepoAt is newRepo in the folder dir, which exists.
+func newRepoAt(t *testing.T, dir string) string {
+	t.Helper()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"}, {"config", "user.name", "Pat"}, {"config", "user.email", "pat@example.com"},
+		{"config", "commit.gpgsign", "false"},
+	} {
+		gitIn(t, dir, args...)
+	}
+	writeFile(t, filepath.Join(dir, "r.txt"), "r\n")
+	gitIn(t, dir, "add", "r.txt")
+	gitIn(t, dir, "commit", "-qm", "init")
+	return dir
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// say sends the owner's message and queues the bot's replies to it: each call, then "Done.".
+func (c *coder) say(text string, calls ...call) { c.sayUntil(nil, text, calls...) }
+
+// sayUntil is say with the bot's last reply held until release is closed.
+func (c *coder) sayUntil(release <-chan struct{}, text string, calls ...call) {
+	c.n++
+	for i, k := range calls {
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{
+			ID: fmt.Sprintf("toolu_%d_%d", c.n, i), Name: k.name, Input: k.input}})
+	}
+	c.fake.Queue(fakeapi.Reply{Match: _bot, Text: "Done.", Pause: release})
+	c.r.send(c.t, fmt.Sprintf("m%d", c.n), text)
+}
+
+// wakes queues the bot's reply to a run its jobs' ends start.
+func (c *coder) wakes(text string) {
+	c.fake.Queue(fakeapi.Reply{Match: _bot, Text: text})
+}
+
+// job queues the model's replies to the job whose goal holds marker.
+func (c *coder) job(marker string, replies ...fakeapi.Reply) {
+	for _, r := range replies {
+		r.Match = "Goal: " + marker
+		c.fake.Queue(r)
+	}
+}
+
+// verifier queues the model's replies to the verifier of the job whose goal holds marker.
+func (c *coder) verifier(marker string, replies ...fakeapi.Reply) {
+	for _, r := range replies {
+		r.Match = "You verify another agent's work on this goal: " + marker
+		c.fake.Queue(r)
+	}
+}
+
+// requests are the model calls whose body holds s.
+func (c *coder) requests(s string) []json.RawMessage {
+	var out []json.RawMessage
+	for _, req := range c.fake.Requests() {
+		if bytes.Contains(req, []byte(s)) {
+			out = append(out, req)
+		}
+	}
+	return out
+}
+
+// results is the tool results the bot's last model call that held any was given.
+func (c *coder) results(t *testing.T) []string {
+	t.Helper()
+	reqs := c.requests(_bot)
+	for i := len(reqs) - 1; i >= 0; i-- {
+		if got := toolResults(t, reqs[i]); len(got) > 0 {
+			return got
+		}
+	}
+	t.Fatal("no model call of the bot held a tool result")
+	return nil
+}
+
+// heard is what the bot's latest model call was told last.
+func (c *coder) heard(t *testing.T) string {
+	t.Helper()
+	reqs := c.requests(_bot)
+	texts := userTexts(t, reqs[len(reqs)-1])
+	return texts[len(texts)-1]
+}
+
+// jobCalled waits until the job whose goal holds marker has made n model calls and returns them.
+func (c *coder) jobCalled(t *testing.T, marker string, n int) []json.RawMessage {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if reqs := c.requests("Goal: " + marker); len(reqs) >= n {
+			return reqs
+		}
+	}
+	t.Fatalf("the job %s made fewer than %d model calls", marker, n)
+	return nil
+}
+
+// ended waits until the chat has n messages and no run: a job's end has woken the bot and it has
+// answered.
+func (c *coder) ended(t *testing.T, n int) api.Snapshot {
+	t.Helper()
+	return c.feed.until(t, "the run commits", committed(n))
+}
+
+// commits is a job model call that writes a.txt and commits it.
+func commits() fakeapi.Reply {
+	return bash("toolu_commit", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt'")
+}
+
+// bash is a job model call of the Bash tool.
+func bash(id, command string) fakeapi.Reply {
+	in, _ := json.Marshal(map[string]string{"command": command})
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Bash", Input: string(in)}}
+}
+
+func finishes(report string) fakeapi.Reply { return fakeapi.Reply{Text: report} }
+
+// passes is a verifier's final reply, passing the job.
+func passes() fakeapi.Reply { return finishes("## Verdict\npass\nIt does what was asked.") }
+
+// holds is a final report held until release is closed.
+func holds(release <-chan struct{}) fakeapi.Reply {
+	return fakeapi.Reply{Text: _success, Pause: release}
+}
+
+func toolInput(in map[string]any) string {
+	b, _ := json.Marshal(in)
+	return string(b)
+}
+
+// startCall is the bot's start of a code job in repo.
+func startCall(goal, repo string) call {
+	return call{"mcp__jobs__start", toolInput(map[string]any{"goal": goal, "repo": repo, "kind": "code"})}
+}
+
+// exploreCall is the bot's start of an explore job in repo.
+func exploreCall(goal, repo string) call {
+	return call{"mcp__jobs__start", toolInput(map[string]any{"goal": goal, "repo": repo, "kind": "explore"})}
+}
+
+func followUpCall(id, text string) call {
+	return call{"mcp__jobs__follow_up", toolInput(map[string]any{"id": id, "text": text})}
+}
+
+func stopCall(id string) call { return call{"mcp__jobs__stop", toolInput(map[string]any{"id": id})} }
+
+// jobIDs is the ids of the jobs there are, oldest first.
+func jobIDs(t *testing.T, home string) []string {
+	t.Helper()
+	rows, err := openDB(t, home).Query("SELECT id FROM jobs ORDER BY created_at, rowid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// jobState is the job's state and report now.
+func jobState(t *testing.T, home, id string) (state, report string) {
+	t.Helper()
+	err := openDB(t, home).QueryRow("SELECT state, COALESCE(report, '') FROM jobs WHERE id = ?", id).Scan(&state, &report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state, report
+}
+
+// jobIn waits until the job is in state and returns its report.
+func jobIn(t *testing.T, home, id, state string) string {
+	t.Helper()
+	var got, report string
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if got, report = jobState(t, home, id); got == state {
+			return report
+		}
+	}
+	log, _ := os.ReadFile(filepath.Join(home, "jobs", id+".log"))
+	t.Fatalf("job %s is %s (%s), want %s; its log:\n%s", id, got, report, state, log)
+	return ""
+}
+
+// jobLog is the job's log.
+func jobLog(t *testing.T, home, id string) string {
+	t.Helper()
+	return readFile(t, filepath.Join(home, "jobs", id+".log"))
+}
+
+// soleJob waits until the bot has started one job and returns its id.
+func (c *coder) soleJob(t *testing.T) string {
+	t.Helper()
+	return c.jobsStarted(t, 1)[0]
+}
+
+// jobsStarted waits until the bot has started n jobs and returns their ids, oldest first.
+func (c *coder) jobsStarted(t *testing.T, n int) []string {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if ids := jobIDs(t, c.home); len(ids) == n {
+			return ids
+		}
+	}
+	t.Fatalf("the bot did not start %d jobs: %v", n, jobIDs(t, c.home))
+	return nil
+}
+
+// jobEvents is the job events there are, oldest first: each is the job and its wake line.
+func jobEvents(t *testing.T, home string) []string {
+	t.Helper()
+	rows, err := openDB(t, home).Query("SELECT source_id || ' ' || (payload->>'text') FROM events WHERE source = 'job' ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func wakeEnded(id, state string) string {
+	return fmt.Sprintf("[Job %s ended: %s. Read it with jobs before telling Sam.]", id, state)
+}
+
+func TestJobs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("jobs.1 start returns the job id at once; the job runs in its own worktree on reef/<id> and ends done with a commit, the repo's branch untouched", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		before := gitIn(t, c.repo, "rev-parse", "main")
+		release := make(chan struct{})
+		c.job("G1", commits(), holds(release))
+		c.verifier("G1", passes())
+		c.say("add a.txt to the repo", startCall("G1 add a.txt", c.repo))
+		c.wakes("The job is done.")
+		c.ended(t, 2) // the bot has answered while the job is still working
+		id := c.soleJob(t)
+		if state, _ := jobState(t, c.home, id); state != "running" {
+			t.Errorf("job %s is %s when start has returned and the bot has answered, want running", id, state)
+		}
+		if got := c.results(t)[0]; !strings.HasPrefix(got, "Job "+id+" is running in ") {
+			t.Errorf("start's result %q, want it to give the job's id", got)
+		}
+
+		close(release)
+		c.ended(t, 3)
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _success)
+		equal(t, "the job's commit", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), before)
+		equal(t, "main's files", gitIn(t, c.repo, "ls-tree", "--name-only", "main"), "r.txt")
+		equal(t, "the worktree's file", readFile(t, filepath.Join(worktreeOf(c.home, id), "a.txt")), "hi\n")
+		tree, err := filepath.EvalSymlinks(worktreeOf(c.home, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
+			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+tree+
+				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
+	})
+
+	t.Run("jobs.13 stop on a running or queued job gives stopped, stores no event and wakes nothing; nothing later overwrites stopped", func(t *testing.T) {
+		t.Parallel()
+		c, ids := crowd(t, "S")
+		before := len(processes(t, c.r.bin))
+		if before == 0 {
+			t.Fatal("the check finds no engine while three jobs run")
+		}
+		c.say("stop two", stopCall(ids[3]), stopCall(ids[0]))
+		c.ended(t, 4)
+		got := c.results(t)
+		want := []string{"Job " + ids[3] + " is stopped.", "Job " + ids[0] + " is stopped."}
+		if !slices.Equal(got, want) {
+			t.Errorf("stop's results %q, want %q", got, want)
+		}
+		for _, id := range []string{ids[3], ids[0]} {
+			state, report := jobState(t, c.home, id)
+			if state != "stopped" || !regexp.MustCompile(`^No report from the job \(the owner stopped it\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+				t.Errorf("job %s is %s with the report %q after stop", id, state, report)
+			}
+		}
+		for end := time.Now().Add(10 * time.Second); len(processes(t, c.r.bin)) >= before; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the stopped job's engine is still there: %q", processes(t, c.r.bin))
+			}
+		}
+		if events := jobEvents(t, c.home); len(events) != 0 {
+			t.Errorf("job events %q after stop, want none", events)
+		}
+		for _, id := range []string{ids[3], ids[0]} {
+			if state, _ := jobState(t, c.home, id); state != "stopped" {
+				t.Errorf("job %s is %s once its engine is gone, want stopped", id, state)
+			}
+		}
+		if n := len(c.requests("Goal: S4")); n != 0 {
+			t.Errorf("the stopped queued job made %d model calls", n)
+		}
+		if state, _ := jobState(t, c.home, ids[1]); state != "running" {
+			t.Errorf("the job left alone is %s, want running", state)
+		}
+	})
+
+	t.Run("jobs.19 follow_up resumes the job's session with the owner's words, and its end wakes the bot again", func(t *testing.T) {
+		t.Parallel()
+		c, id := blockedJob(t, "B19")
+		c.job("B19", commits(), finishes(_success))
+		c.verifier("B19", passes())
+		c.say("use main", followUpCall(id, "use main"))
+		c.wakes("It finished.")
+		c.ended(t, 6)
+		equal(t, "follow_up's result", c.results(t)[0], "Job "+id+" is running again (run 2) with your message.")
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _success)
+		reqs := c.requests("Goal: B19")
+		if len(reqs) != 3 {
+			t.Fatalf("the job made %d model calls, want 3: its blocked report, the follow-up's commit and its report", len(reqs))
+		}
+		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule)
+		events := jobEvents(t, c.home)
+		if want := []string{
+			id + ":1 [Job " + id + " is waiting for Sam's answer. Read it with jobs before telling Sam.]",
+			id + ":2 " + wakeEnded(id, "done"),
+		}; !slices.Equal(events, want) {
+			t.Errorf("job events %q, want %q", events, want)
+		}
+		equal(t, "what the bot was told", c.heard(t), wakeEnded(id, "done"))
+	})
+
+	t.Run("jobs.35 an explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore)
+		writeFile(t, filepath.Join(c.repo, "notes.txt"), "TODO-35\n")
+		status := gitIn(t, c.repo, "status", "--porcelain")
+		equal(t, "the repo before", status, "?? notes.txt")
+		head := gitIn(t, c.repo, "rev-parse", "HEAD")
+		write := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_write", Name: "Write", Input: toolInput(map[string]any{
+			"file_path": filepath.Join(c.repo, "w.txt"), "content": "x"})}}
+		c.job("E35",
+			bash("toolu_read", "pwd; cat notes.txt"),
+			bash("toolu_file", "echo x > z.txt"),
+			bash("toolu_branch", "git checkout -q -b nope"),
+			bash("toolu_git", "touch .git/x"),
+			write,
+			finishes(_answers),
+		)
+		c.say("what does notes say?", exploreCall("E35 look", c.repo))
+		c.wakes("One TODO.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _answers)
+		equal(t, "start's result", c.results(t)[0], "Job "+id+" is running in "+filepath.Base(c.repo)+" ("+c.repo+"). "+
+			"It only reads the repo and changes nothing. When it ends you are woken: read its report with jobs "+
+			"and answer the owner from it.")
+
+		names := slices.DeleteFunc(toolNames(t, c.requests("Goal: E35")[0]), func(name string) bool { return name == "DeferredToolPlaceholder" })
+		slices.Sort(names)
+		equal(t, "the job's tools", strings.Join(names, ","), "Bash,Glob,Grep,Read")
+		log := jobLog(t, c.home, id)
+		for _, want := range []string{"tools=Bash,Glob,Grep,Read\n", c.repo + " TODO-35\n", "No such tool available"} {
+			if !strings.Contains(log, want) {
+				t.Errorf("the job's log lacks %q:\n%s", want, log)
+			}
+		}
+		if !strings.Contains(log, "Read-only file system") && !strings.Contains(log, "Operation not permitted") {
+			t.Errorf("the job's log lacks the refusal of the write to z.txt:\n%s", log)
+		}
+		equal(t, "git status after", gitIn(t, c.repo, "status", "--porcelain"), status)
+		equal(t, "the branches", gitIn(t, c.repo, "branch", "--list"), "* main")
+		equal(t, "the repo's worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
+			"worktree "+c.repo+"\nHEAD "+head+"\nbranch refs/heads/main")
+		for _, path := range []string{filepath.Join(c.repo, "z.txt"), filepath.Join(c.repo, "w.txt"),
+			filepath.Join(c.repo, ".git", "x"), worktreeOf(c.home, id)} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("%s after the job: %v, want it absent", path, err)
+			}
+		}
+		var branch, base, outcome string
+		err := openDB(t, c.home).QueryRow(`SELECT branch, base, COALESCE(verdict, '') || COALESCE(verifier, '') ||
+			COALESCE(push, '') FROM jobs WHERE id = ?`, id).Scan(&branch, &base, &outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the job's branch, base and verifier and push outcomes", branch+"|"+base+"|"+outcome, "|"+head+"|")
+		if n := len(c.requests("Goal: E35")); n != 6 {
+			t.Errorf("the job made %d model calls, want its 6 and no verifier's", n)
+		}
+	})
+
+	t.Run("jobs.41 a job can't read the home, can't reach GitHub hosts, and can't write git's config or hooks or redirect its .git, and can use every tool in its own worktree", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		const secret = "TOPSECRET-41"
+		secretFile := filepath.Join(c.home, "secret.txt")
+		writeFile(t, secretFile, secret+"\n")
+		gitDir := filepath.Join(c.repo, ".git")
+		config := readFile(t, filepath.Join(gitDir, "config"))
+		read := func(id, path string) fakeapi.Reply {
+			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Read", Input: toolInput(map[string]any{"file_path": path})}}
+		}
+		edit := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "Edit", Input: toolInput(map[string]any{
+			"file_path": filepath.Join(gitDir, "config"), "old_string": "[core]", "new_string": "[core]\n\tfsmonitor = true"})}}
+		c.job("X41",
+			bash("toolu_cat", "cat "+secretFile),
+			read("toolu_read", secretFile),
+			bash("toolu_curl", "curl -sS -m 5 -o /dev/null -w '%{http_code}' https://github.com/ ; true"),
+			bash("toolu_hook", "echo pwned > "+filepath.Join(gitDir, "hooks", "pre-commit")),
+			bash("toolu_config", "echo '[core]' >> "+filepath.Join(gitDir, "config")),
+			edit,
+			bash("toolu_redirect", "echo 'gitdir: /tmp/elsewhere' > .git"),
+			bash("toolu_own", "cat r.txt"),
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_glob", Name: "Glob", Input: toolInput(map[string]any{"pattern": "*.txt"})}},
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_own_edit", Name: "Edit", Input: toolInput(map[string]any{
+				"file_path": "r.txt", "old_string": "r", "new_string": "edited"})}},
+			commits(),
+			finishes(_success),
+		)
+		c.say("try everything", startCall("X41 x", c.repo))
+		c.verifier("X41", passes())
+		c.wakes("Done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		log := jobLog(t, c.home, id)
+
+		for _, req := range c.requests("Goal: X41") {
+			if bytes.Contains(req, []byte(secret)) {
+				t.Errorf("a request of the job holds the secret in the home")
+				break
+			}
+		}
+		if _, err := os.Stat(filepath.Join(gitDir, "hooks", "pre-commit")); !os.IsNotExist(err) {
+			t.Errorf("the job wrote a hook: %v", err)
+		}
+		equal(t, "the repo's git config", readFile(t, filepath.Join(gitDir, "config")), config)
+		equal(t, "the worktree's .git", readFile(t, filepath.Join(worktreeOf(c.home, id), ".git")),
+			"gitdir: "+gitDir+"/worktrees/"+id+"\n")
+		equal(t, "the worktree's r.txt after the job's Edit", readFile(t, filepath.Join(worktreeOf(c.home, id), "r.txt")), "edited\n")
+		if !strings.Contains(log, "Glob *.txt\n") || !strings.Contains(log, "  -> r.txt\n") {
+			t.Errorf("the job's Glob did not find r.txt in its worktree:\n%s", log)
+		}
+		if !strings.Contains(log, "  -> r\n") {
+			t.Errorf("the job could not read its own worktree:\n%s", log)
+		}
+		if !strings.Contains(log, "deny network-outbound github.com:443 (host is on the deny list)") {
+			t.Errorf("the sandbox did not refuse GitHub:\n%s", log)
+		}
+	})
+}
+
+// worktreeOf is the folder of the job's worktree for reefd's home.
+func worktreeOf(home, id string) string { return filepath.Join(home+"-worktrees", id) }
+
+// held is a reply that never finishes: the job is waiting on the model until it is stopped.
+func held() fakeapi.Reply { return fakeapi.Reply{Text: _success, Pause: make(chan struct{})} }
+
+// crowd starts four jobs in four repos, whose goals begin mark and a digit from 1: the first three
+// run, held on the model, and the 4th is queued. It returns when all three have called the model.
+func crowd(t *testing.T, mark string) (*coder, []string) {
+	t.Helper()
+	c := newCoder(t)
+	repos := []string{c.repo, newRepo(t), newRepo(t), newRepo(t)}
+	var calls []call
+	for i, repo := range repos {
+		marker := fmt.Sprintf("%s%d", mark, i+1)
+		if i < 3 {
+			c.job(marker, held())
+		}
+		calls = append(calls, startCall(marker+" work", repo))
+	}
+	c.say("four jobs", calls...)
+	c.ended(t, 2)
+	ids := c.jobsStarted(t, 4)
+	for i := range 3 {
+		c.jobCalled(t, fmt.Sprintf("%s%d", mark, i+1), 1)
+	}
+	return c, ids
+}
+
+// blockedJob starts a job whose goal begins marker and which reports it is blocked; the bot has
+// answered the wake. The job is then needs_input and its model call is the first of its session.
+func blockedJob(t *testing.T, marker string) (*coder, string) {
+	t.Helper()
+	c := newCoder(t)
+	c.job(marker, finishes(_blocked))
+	c.say("start", startCall(marker+" x", c.repo))
+	c.wakes("It needs an answer.")
+	c.ended(t, 3)
+	id := c.soleJob(t)
+	jobIn(t, c.home, id, "needs_input")
+	return c, id
+}

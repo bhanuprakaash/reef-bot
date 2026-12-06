@@ -12,9 +12,9 @@ import (
 )
 
 // _afterID is the id the chat knows an event by, for the event a card or notice goes after: an
-// owner message's id, or the id of the brief its timer run left. A timer fire put back to wait has
-// no run, so its cards and notices follow no message and go at the end.
-const _afterID = `CASE e.source WHEN 'timer' THEN COALESCE('r' || e.run_id, '') ELSE e.source_id END`
+// owner message's id, or the id of the reply its timer run or job-end run left. A timer fire put back
+// to wait has no run, so its cards and notices follow no message and go at the end.
+const _afterID = `CASE WHEN e.source IN ('timer', 'job') THEN COALESCE('r' || e.run_id, '') ELSE e.source_id END`
 
 // _cardColumns are the columns every card read selects, in scan order; the third is the id of the
 // message the chat shows the card after (see _afterID).
@@ -107,7 +107,7 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `INSERT INTO cards (bot_id, run_id, after_event, kind, key,
 			channel, label, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
-			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer')),
+			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job')),
 			?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 			bot, runID, runID, n.Kind, n.Key, n.Channel, n.Label, n.ReplyTo, n.Text, string(input),
 			n.DraftID, n.DraftHash, now, now)

@@ -1,0 +1,354 @@
+//go:build jobs
+
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// _forgeScript is the gh and az these tests put first on reefd's PATH. A call logs its name, its
+// arguments one per line and GH_TOKEN to `calls` beside it, then prints a PR's URL, or exits 1 when
+// a file named fail is there, after sleeping the seconds a file named sleep holds and then for as long
+// as a file named hold is there. A child outlives a gh that is killed, so a call holds its caller either
+// way. Only the account bhanupotteri has a token (gh auth token --user).
+const _forgeScript = `#!/bin/sh
+dir=$(dirname "$0")
+name=$(basename "$0")
+if [ "$name $1 $2" = "gh auth token" ]; then
+	while [ $# -gt 0 ]; do [ "$1" = --user ] && user=$2; shift; done
+	[ "$user" = bhanupotteri ] && { echo token-of-bhanupotteri; exit 0; }
+	exit 1
+fi
+{ echo "--- $name"; for a in "$@"; do echo "$a"; done; [ "$name" = gh ] && echo "GH_TOKEN=$GH_TOKEN"; } >> "$dir/calls"
+[ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
+[ -f "$dir/hold" ] && sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
+if [ -f "$dir/fail" ]; then echo "fake $name: not allowed" >&2; exit 1; fi
+if [ "$name" = gh ]; then echo https://github.com/acme/widgets/pull/7; else echo https://dev.azure.com/acme/web/_git/widgets/pullrequest/9; fi
+`
+
+const (
+	_githubPR = "https://github.com/acme/widgets/pull/7"
+	_azurePR  = "https://dev.azure.com/acme/web/_git/widgets/pullrequest/9"
+	_noPR     = "pushed, no PR (the remote isn't GitHub or Azure DevOps)"
+	_zeros    = "0000000000000000000000000000000000000000"
+)
+
+// forge makes the folder of a gh and an az that record their calls; reefd runs with it first on PATH.
+func forge(t *testing.T) (dir, path string) {
+	t.Helper()
+	dir = t.TempDir()
+	for _, name := range []string{"gh", "az"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(_forgeScript), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+// calls is what the fake gh and az were called with, "" for none.
+func calls(dir string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	return string(b)
+}
+
+// bareRemote makes a bare repo with main pushed to it from the coder's repo. It then logs each ref a
+// push updates to pushes.log, in the bare repo.
+func (c *coder) bareRemote() string {
+	c.t.Helper()
+	bare, err := filepath.EvalSymlinks(c.t.TempDir())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	gitIn(c.t, bare, "init", "-q", "--bare", "-b", "main")
+	gitIn(c.t, c.repo, "push", "-q", bare, "main")
+	hook := filepath.Join(bare, "hooks", "post-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncat >> pushes.log\n"), 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	return bare
+}
+
+// heads is the branches of the bare repo and where each is.
+func heads(t *testing.T, bare string) string {
+	t.Helper()
+	return gitIn(t, bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+}
+
+// pushes is the ref updates the bare repo took, one line each: old sha, new sha, ref.
+func pushes(bare string) string {
+	b, _ := os.ReadFile(filepath.Join(bare, "pushes.log"))
+	return string(b)
+}
+
+// verifierCalled waits until the verifier of the job whose goal holds marker has called the model.
+func (c *coder) verifierCalled(marker string) {
+	c.t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if len(c.requests("You verify another agent's work on this goal: "+marker)) > 0 {
+			return
+		}
+	}
+	c.t.Fatalf("the verifier of %s never called the model", marker)
+}
+
+// pushed is a code job that is done in a coder's repo, whose origin is a bare repo.
+type pushed struct {
+	c     *coder
+	id    string
+	bare  string
+	forge string // the folder of the fake gh and az
+}
+
+// forgedJob runs a code job whose goal begins marker to its end, in a repo whose origin is remote
+// (a URL that git then rewrites to the bare repo, once the job has started, as the owner's own
+// config could; "" for the bare repo's own path), with the fake gh and az first on reefd's PATH.
+// prep runs once the job has started, before it ends.
+func forgedJob(t *testing.T, marker, remote string, prep func(p pushed), env ...string) pushed {
+	t.Helper()
+	dir, path := forge(t)
+	c := newCoder(t, append([]string{path}, env...)...)
+	bare := c.bareRemote()
+	origin := remote
+	if origin == "" {
+		origin = bare
+	}
+	gitIn(t, c.repo, "remote", "add", "origin", origin)
+	release := make(chan struct{})
+	c.job(marker, commits(), holds(release))
+	c.verifier(marker, bash("toolu_v1", "test -f a.txt"), passes())
+	c.say("add a.txt", startWith(marker+" add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"}}))
+	c.wakes("It ended.")
+	p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
+	if remote != "" {
+		gitIn(t, c.repo, "config", "url."+bare+".insteadOf", remote)
+	}
+	if prep != nil {
+		prep(p)
+	}
+	close(release)
+	c.ended(t, 3)
+	jobIn(t, c.home, p.id, "done")
+	return p
+}
+
+// shownPush is the push line of what jobs shows of the job, as the bot reads it once the chat has n
+// messages.
+func (p pushed) shownPush(t *testing.T, n int) string {
+	t.Helper()
+	for line := range strings.SplitSeq(p.c.shown(t, p.id, n), "\n") {
+		if rest, ok := strings.CutPrefix(line, "push: "); ok {
+			return rest
+		}
+	}
+	t.Fatal("jobs showed no push line")
+	return ""
+}
+
+func TestJobsPush(t *testing.T) {
+	t.Parallel()
+
+	t.Run("jobs.30 nothing is pushed before the verifier passes; then reef/<id> is pushed once at the verified sha to the URL taken at start, hooks off, past a failing pre-push hook and a planted pushurl", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", bare)
+		main := gitIn(t, bare, "rev-parse", "main")
+		release := make(chan struct{})
+		verdict := passes()
+		verdict.Pause = release
+		c.job("P30", commits(), finishes(_success))
+		c.verifier("P30", verdict)
+		c.say("add a.txt", startWith("P30 add a.txt", c.repo, nil))
+		c.wakes("It ended.")
+		id := c.soleJob(t)
+		c.verifierCalled("P30")
+		equal(t, "the bare repo while the verifier works", heads(t, bare), "refs/heads/main "+main)
+		state, _ := jobState(t, c.home, id)
+		equal(t, "the job while the verifier works", state, "running")
+
+		// What a job could leave in git's config and hooks if its sandbox let it; the sandbox is jobs.41.
+		hook := filepath.Join(c.repo, ".git", "hooks", "pre-push")
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, worktreeOf(c.home, id), "config", "remote.origin.pushurl", "/nonexistent/evil.git")
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+
+		tip := gitIn(t, c.repo, "rev-parse", "reef/"+id)
+		equal(t, "the bare repo's branches", heads(t, bare), "refs/heads/main "+main+"\nrefs/heads/reef/"+id+" "+tip)
+		equal(t, "the pushes it took", pushes(bare), _zeros+" "+tip+" refs/heads/reef/"+id+"\n")
+		probe := exec.Command("git", "-C", c.repo, "push", bare, "HEAD:refs/heads/probe")
+		if out, err := probe.CombinedOutput(); err == nil {
+			t.Errorf("a plain push passed the pre-push hook, so a push with hooks on would not have failed:\n%s", out)
+		}
+		equal(t, "the bare repo's branches after the probe", heads(t, bare), "refs/heads/main "+main+"\nrefs/heads/reef/"+id+" "+tip)
+	})
+
+	t.Run("jobs.31 a branch that moved after the verifier is not pushed, and jobs says why", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", bare)
+		main := gitIn(t, bare, "rev-parse", "main")
+		release := make(chan struct{})
+		verdict := passes()
+		verdict.Pause = release
+		c.job("P31", commits(), finishes(_success))
+		c.verifier("P31", verdict)
+		c.say("add a.txt", startWith("P31 add a.txt", c.repo, nil))
+		c.wakes("It ended.")
+		id := c.soleJob(t)
+		c.verifierCalled("P31")
+		tip := gitIn(t, c.repo, "rev-parse", "reef/"+id)
+		moved := gitIn(t, c.repo, "commit-tree", "-p", tip, "-m", "someone else's commit", tip+"^{tree}")
+		gitIn(t, c.repo, "update-ref", "refs/heads/reef/"+id, moved)
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+
+		equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
+		equal(t, "the pushes it took", pushes(bare), "")
+		p := pushed{c: c, id: id}
+		equal(t, "the push jobs shows", p.shownPush(t, 3), "not pushed: reef/"+id+" moved after the verifier checked "+tip[:12])
+	})
+
+	t.Run("jobs.32 a GitHub remote gets a draft PR from gh and an Azure DevOps one from az, from the goal, verdict and checks only; another remote gives pushed, no PR; a failed PR gives pushed, PR not opened; a failed push gives not pushed", func(t *testing.T) {
+		t.Parallel()
+		t.Run("github", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "G32", "https://github.com/bhanupotteri/repo-from-bot.git", nil)
+			want := "--- gh\npr\ncreate\n--draft\n--repo\nbhanupotteri/repo-from-bot\n--head=reef/" + p.id + "\n--base=main\n" +
+				"--title=G32 add a.txt\n--body=Goal: G32 add a.txt\n\nVerifier verdict: pass\n\nChecks:\n- test -f a.txt: exit 0\n" +
+				"GH_TOKEN=token-of-bhanupotteri\n"
+			equal(t, "gh's calls", calls(p.forge), want)
+			for _, theirs := range []string{"Added a.txt", "It does what was asked"} {
+				if strings.Contains(calls(p.forge), theirs) {
+					t.Errorf("the PR holds the job's or verifier's own words %q", theirs)
+				}
+			}
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
+			tip := gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id)
+			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), tip)
+		})
+		t.Run("azure", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "Z32", "https://dev.azure.com/acme/web/_git/widgets", nil)
+			want := "--- az\nrepos\npr\ncreate\n--draft\n--organization\nhttps://dev.azure.com/acme\n--project\nweb\n" +
+				"--repository\nwidgets\n--source-branch\nreef/" + p.id + "\n--target-branch\nmain\n--title\nZ32 add a.txt\n" +
+				"--description\nGoal: Z32 add a.txt\n\nVerifier verdict: pass\n\nChecks:\n- test -f a.txt: exit 0\n" +
+				"--query\njoin('/', [repository.webUrl, 'pullrequest', to_string(pullRequestId)])\n--output\ntsv\n"
+			equal(t, "az's calls", calls(p.forge), want)
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _azurePR)
+			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("another remote", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "O32", "", nil)
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _noPR)
+			equal(t, "gh's and az's calls", calls(p.forge), "")
+			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("stuck time passing while the PR opens keeps the push", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "S32", "https://github.com/acme/widgets.git", func(p pushed) {
+				if err := os.WriteFile(filepath.Join(p.forge, "sleep"), []byte("8"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}, "REEF_JOB_STUCK=5s")
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
+		})
+		t.Run("pr fails", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "F32", "https://github.com/acme/widgets.git", func(p pushed) {
+				if err := os.WriteFile(filepath.Join(p.forge, "fail"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			})
+			equal(t, "the push jobs shows", p.shownPush(t, 3), "pushed, PR not opened: fake gh: not allowed")
+			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("push fails", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "N32", "", func(p pushed) {
+				if err := os.WriteFile(filepath.Join(p.bare, "hooks", "pre-receive"), []byte("#!/bin/sh\necho no pushes today >&2\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			})
+			got := p.shownPush(t, 3)
+			if !strings.HasPrefix(got, "not pushed: ") || !strings.Contains(got, "no pushes today") {
+				t.Errorf("jobs showed push %q, want not pushed with the remote's reason", got)
+			}
+			equal(t, "the bare repo", heads(t, p.bare), "refs/heads/main "+gitIn(t, p.bare, "rev-parse", "main"))
+		})
+	})
+
+	t.Run("jobs.33 a follow-up on a pushed job is verified again and pushes the same branch; no second PR is opened", func(t *testing.T) {
+		t.Parallel()
+		p := forgedJob(t, "U33", "https://github.com/acme/widgets.git", nil)
+		c, id := p.c, p.id
+		first := gitIn(t, c.repo, "rev-parse", "reef/"+id)
+		equal(t, "the push after the job", p.shownPush(t, 3), _githubPR)
+
+		c.job("U33", bash("toolu_c2", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'"), finishes(_success))
+		c.verifier("U33", bash("toolu_v2", "test -f a.txt"), passes())
+		c.say("and b.txt", followUpCall(id, "also add b.txt"))
+		c.wakes("It ended again.")
+		c.ended(t, 8)
+		second := gitIn(t, c.repo, "rev-parse", "reef/"+id)
+		if second == first {
+			t.Fatal("the follow-up committed nothing")
+		}
+		equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+id), second)
+		equal(t, "the pushes it took", pushes(p.bare),
+			_zeros+" "+first+" refs/heads/reef/"+id+"\n"+first+" "+second+" refs/heads/reef/"+id+"\n")
+		if n := strings.Count(calls(p.forge), "--- gh\n"); n != 1 {
+			t.Errorf("gh was called %d times, want 1: one PR, which the push updates:\n%s", n, calls(p.forge))
+		}
+		equal(t, "the push jobs shows", p.shownPush(t, 8), _githubPR)
+	})
+
+	t.Run("jobs.48 a stopped job's follow-up is refused until its old session has ended", func(t *testing.T) {
+		t.Parallel()
+		const github = "https://github.com/acme/widgets.git"
+		dir, path := forge(t)
+		c := newCoder(t, path)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", github)
+		hold := filepath.Join(dir, "hold")
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(hold) }) // before reefd quits, which waits for the session
+		release := make(chan struct{})
+		c.job("W48", commits(), holds(release))
+		c.verifier("W48", passes())
+		c.say("add a.txt", startCall("W48 add a.txt", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		gitIn(t, c.repo, "config", "url."+bare+".insteadOf", github)
+		close(release)
+		// The job's session is now in gh, which holds it until the test lets go, stop or not.
+		for end := time.Now().Add(30 * time.Second); !strings.Contains(calls(dir), "--- gh\npr\ncreate\n"); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the job never reached gh")
+			}
+		}
+		c.say("stop it, then go on", stopCall(id), followUpCall(id, "more"))
+		c.ended(t, 4)
+		equal(t, "the results of stop and follow_up", strings.Join(c.results(t), "\n"),
+			"Job "+id+" is stopped.\nJob "+id+"'s last session is still ending; try again in a moment.")
+		if state, _ := jobState(t, c.home, id); state != "stopped" {
+			t.Errorf("the job is %s after the refused follow_up, want stopped", state)
+		}
+		if n := len(c.requests("Goal: W48")); n != 2 {
+			t.Errorf("the job made %d model calls, want its 2 and none for the refused follow_up", n)
+		}
+	})
+}

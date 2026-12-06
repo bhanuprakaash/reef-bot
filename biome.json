@@ -64,6 +64,26 @@
       }
     },
     {
+      "includes": ["web/src/modules/settings/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@/modules/**", "!@/modules/settings/**"],
+                    "message": "Modules never import from other modules; compose them in app/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["web/src/modules/onboarding/**"],
       "linter": {
         "rules": {

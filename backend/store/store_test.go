@@ -187,6 +187,7 @@ func TestHome(t *testing.T) {
 			Colour:      "orange",
 			Timezone:    localZone(),
 			Connections: []string{},
+			Coding:      "off",
 		}}
 		if !reflect.DeepEqual(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)

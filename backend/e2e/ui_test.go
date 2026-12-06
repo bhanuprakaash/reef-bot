@@ -27,7 +27,9 @@ import (
 // fetching REEF_ANSWERING?call=n. Every flow but bots.1 and slack.9 first sets the owner's
 // name, so the app opens on the bots; those two leave it unset, to start on the first-run steps. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
-// check says what must have reached Slack once the flow has passed.
+// check says what must have reached Slack once the flow has passed. A flow that starts coding jobs
+// is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
+// REEF_HOOK, which runs its hook.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
 	// click's send run says.
@@ -138,7 +140,6 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
 		}},
 		{"bots.15", nil},
-		{"bots.22", nil},
 		{"bots.18", nil},
 		{"bots.19", nil},
 		{"bots.20", nil},
@@ -190,6 +191,14 @@ func TestUI(t *testing.T) {
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
+		{"jobs.22", nil},
+		{"jobs.42", nil},
+		{"jobs.43", nil},
+		{"jobs.44", nil},
+		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
+		}},
+		{"jobs.46", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
@@ -230,6 +239,16 @@ func TestUI(t *testing.T) {
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}
+			jf := jobsFlows()[f.id]
+			if jf.jobs != nil {
+				queueJobs(t, fake, jf.jobs(release))
+			}
+			hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				if jf.hook != nil {
+					jf.hook(t, r)
+				}
+			}))
+			t.Cleanup(hook.Close)
 			if !ownerUnset[f.id] {
 				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
@@ -243,13 +262,17 @@ func TestUI(t *testing.T) {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 			cmd.Dir = "../../e2e"
-			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL)
+			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
+				"REEF_HOOK="+hook.URL)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)
 			}
 			if slackOn {
 				check(t, slack)
+			}
+			if jf.after != nil {
+				jf.after(t, r, fake)
 			}
 		})
 	}

@@ -233,14 +233,6 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
   await expect(bots(page)).toHaveText(named("Reef"));
 });
 
-test("bots.22 Work's Coding jobs show Coming soon", async ({ page }) => {
-  await open(page);
-  await openDrawer(page, "Reef");
-
-  await drawer(page).getByRole("tab", { name: "Work" }).click();
-  await expect(drawer(page).getByRole("tabpanel")).toContainText("Coding jobsComing soon");
-});
-
 test("bots.18 the drawer's Close button closes it", async ({ page }) => {
   await open(page);
   await openDrawer(page, "Reef");

@@ -87,12 +87,13 @@ export function Tag({
   tone = "plain",
   children,
 }: {
-  tone?: "ok" | "warn" | "plain";
+  tone?: "ok" | "warn" | "bad" | "plain";
   children: ReactNode;
 }) {
   const colours = {
     ok: "bg-ok-bg text-ok",
     warn: "bg-warn-bg text-warn",
+    bad: "bg-del-bg text-del",
     plain: "bg-tile text-muted",
   };
   return (

@@ -8,12 +8,14 @@ import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
 import { Sidebar } from "@/modules/bots/components/sidebar";
 import { useBots } from "@/modules/bots/hooks/use-bots";
 import { FirstRun } from "@/modules/onboarding/components/first-run";
+import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 
 export function Layout() {
   const bots = useBots();
   const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
+  const [settings, setSettings] = useState(false);
   if (!owner) return null;
   if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
@@ -25,7 +27,12 @@ export function Layout() {
   return (
     <div className="flex h-screen">
       {redirect && <Navigate to={redirect} replace />}
-      <Sidebar bots={bots} ownerName={owner.name} onNew={onNew} />
+      <Sidebar
+        bots={bots}
+        ownerName={owner.name}
+        onNew={onNew}
+        onSettings={() => setSettings(true)}
+      />
       <main className="flex min-w-0 flex-1">
         {bot ? (
           <BotPage bot={bot} />
@@ -39,6 +46,7 @@ export function Layout() {
         )}
       </main>
       {creating && <NewBotModal bots={bots} onClose={() => setCreating(false)} />}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
     </div>
   );
 }

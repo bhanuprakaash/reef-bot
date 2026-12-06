@@ -10,8 +10,8 @@
 //	api.RequestTimes()                      // when each model call arrived
 //	<-api.Answering(1)                      // the first model call's reply has begun
 //
-// Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the next queued
-// reply. Every request is recorded. Any other request (Env also proxies claude's off-host calls
+// Each run of claude makes one request, `POST /v1/messages`: a model call. It takes the first
+// queued reply whose Match, when set, is in the request's body. Every request is recorded. Any other request (Env also proxies claude's off-host calls
 // here), or a model call with nothing queued, fails the test and gets a 403 with an Anthropic error
 // body. The 403 is deliberate: claude retries 400, 422, 5xx and 401, which would drain the queue,
 // but not 403, and its message reaches the error text. A reply still queued when the test ends
@@ -25,6 +25,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,9 @@ const _firstDelta = 2 // index of the first content_block_delta among a reply's 
 
 // Reply is what one model call gets.
 type Reply struct {
+	// Match, when set, limits the reply to model calls whose request body contains it. It keeps the
+	// replies of runs that go on at once (a bot's and its jobs') from being taken by one another.
+	Match string
 	// Text is streamed back as several text deltas, then the message ends.
 	Text string
 	// Pause, when set, holds the stream after the first delta until it is closed or the client goes
@@ -202,9 +206,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	id := fmt.Sprintf("msg_fake_%d", len(s.log))
 	var reply Reply
 	var began chan struct{}
-	queued := len(s.queue) > 0
+	next := slices.IndexFunc(s.queue, func(q Reply) bool { return strings.Contains(string(body), q.Match) })
+	queued := next >= 0
 	if queued && isModelCall(r.Method, r.URL.Path) {
-		reply, s.queue = s.queue[0], s.queue[1:]
+		reply = s.queue[next]
+		s.queue = slices.Delete(s.queue, next, next+1)
 		s.calls++
 		began = s.answer(s.calls)
 	}

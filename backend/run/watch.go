@@ -7,6 +7,7 @@ import (
 	"reefbot/api"
 	"reefbot/briefs"
 	"reefbot/cards"
+	"reefbot/jobs"
 	"reefbot/store"
 )
 
@@ -147,7 +148,7 @@ func APIBot(b store.Bot) api.Bot {
 	out := api.Bot{
 		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
-		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections,
+		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections, Coding: b.Coding,
 	}
 	if !b.LastBrief.IsZero() {
 		out.LastBrief = b.LastBrief.UnixMilli()
@@ -168,6 +169,7 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 		Notices:  make([]api.Notice, 0, len(c.Notices)),
 		Cards:    make([]api.Card, 0, len(c.Cards)),
 		Timers:   make([]api.Timer, 0, len(c.Timers)),
+		Jobs:     make([]api.Job, 0, len(c.Jobs)),
 		Skills:   skills,
 		Files:    files,
 	}
@@ -181,6 +183,9 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 		}
 		if !m.RetryAt.IsZero() {
 			msg.RetryAt = m.RetryAt.UnixMilli()
+		}
+		for _, j := range m.Jobs {
+			msg.Jobs = append(msg.Jobs, api.JobBadge(j))
 		}
 		if m.Brief != nil {
 			msg.Brief = &api.Brief{
@@ -199,6 +204,9 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 	}
 	for _, t := range c.Timers {
 		s.Timers = append(s.Timers, APITimer(t))
+	}
+	for _, j := range c.Jobs {
+		s.Jobs = append(s.Jobs, jobs.Row(j))
 	}
 	if c.OpenRun != 0 {
 		s.Running = &api.Running{RunID: c.OpenRun}
@@ -238,6 +246,9 @@ func apiCard(c store.Card) api.Card {
 	case api.CardSkill:
 		ch := cards.SkillOf(c)
 		card.Skill = &ch
+	case api.CardJob:
+		in := cards.JobOf(c)
+		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path}
 	}
 	return card
 }

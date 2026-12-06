@@ -89,7 +89,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.
-- `bots.22` The Coding jobs section of the drawer's Work tab shows "Coming soon".
+- `bots.22` ~~The Coding jobs section of the drawer's Work tab shows "Coming soon".~~ Retired: it lists the bot's jobs; replaced by `jobs.42`.
 
 ## Setup
 

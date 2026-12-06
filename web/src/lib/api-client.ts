@@ -3,11 +3,14 @@ import type {
   Error as ApiError,
   Bot,
   Card,
+  CodingSettings,
   Connection,
   CreateBot,
+  JobDetail,
   MemoryText,
   NewRoutine,
   Owner,
+  Repo,
   SendRequest,
   Skill,
   SkillRequest,
@@ -56,6 +59,30 @@ export async function updateBot(botId: number, req: UpdateBot): Promise<Bot> {
 
 export async function deleteBot(botId: number): Promise<void> {
   await request("DELETE", `/api/bots/${botId}`);
+}
+
+export async function getCoding(): Promise<CodingSettings> {
+  return (await request("GET", "/api/coding")).json();
+}
+
+export async function setCoding(req: CodingSettings): Promise<CodingSettings> {
+  return (await request("PUT", "/api/coding", req)).json();
+}
+
+export async function getRepos(): Promise<Repo[]> {
+  return (await request("GET", "/api/repos")).json();
+}
+
+export async function deleteRepo(repoId: number): Promise<void> {
+  await request("DELETE", `/api/repos/${repoId}`);
+}
+
+export async function getJob(botId: number, jobId: string): Promise<JobDetail> {
+  return (await request("GET", `/api/bots/${botId}/jobs/${jobId}`)).json();
+}
+
+export async function stopJob(botId: number, jobId: string): Promise<void> {
+  await request("POST", `/api/bots/${botId}/jobs/${jobId}/stop`);
 }
 
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {

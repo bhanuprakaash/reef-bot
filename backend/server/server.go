@@ -33,6 +33,12 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("POST /api/first-run", s.firstRun)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
+	mux.HandleFunc("GET /api/coding", s.coding)
+	mux.HandleFunc("PUT /api/coding", s.setCoding)
+	mux.HandleFunc("GET /api/repos", s.repos)
+	mux.HandleFunc("DELETE /api/repos/{repo}", s.deleteRepo)
+	mux.HandleFunc("GET /api/bots/{bot}/jobs/{job}", s.job)
+	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/stop", s.stopJob)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
 	mux.HandleFunc("POST /api/bots/{bot}/timers", s.createRoutine)
 	mux.HandleFunc("PATCH /api/bots/{bot}/timers/{timer}", s.updateRoutine)
@@ -157,6 +163,70 @@ func (s *server) refreshConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, conns)
+}
+
+// coding answers with the models the coding agent runs on.
+func (s *server) coding(w http.ResponseWriter, r *http.Request) {
+	c, err := s.wk.CodingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+// setCoding decodes api.CodingSettings -> 200 with the settings; run.ErrInvalid -> 400.
+func (s *server) setCoding(w http.ResponseWriter, r *http.Request) {
+	var req api.CodingSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	c, err := s.wk.SetCodingSettings(r.Context(), req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+// repos answers with the repos a coding job may work in.
+func (s *server) repos(w http.ResponseWriter, r *http.Request) {
+	repos, err := s.wk.Repos(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, repos)
+}
+
+// deleteRepo forgets a repo -> 204; run.ErrNoRepo -> 404. A {repo} that isn't a number matches none.
+func (s *server) deleteRepo(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("repo"), 10, 64)
+	if err := s.wk.DeleteRepo(r.Context(), id); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// job answers with one of the bot's coding jobs; run.ErrNoJob -> 404.
+func (s *server) job(w http.ResponseWriter, r *http.Request) {
+	j, err := s.wk.Job(r.Context(), botID(r), r.PathValue("job"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+// stopJob stops a queued or running job -> 204, also when it already ended; run.ErrNoJob -> 404.
+func (s *server) stopJob(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.StopJob(r.Context(), botID(r), r.PathValue("job")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // send decodes api.SendRequest; run.ErrInvalid -> 400, run.ErrNoBot -> 404, ok (new or repeat) -> 202.
@@ -355,14 +425,14 @@ func timerID(r *http.Request) int64 {
 	return id
 }
 
-// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer and
-// run.ErrNoSkill a 404, run.ErrOwnerSet a 409, anything else a 500.
+// fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer,
+// run.ErrNoSkill, run.ErrNoRepo and run.ErrNoJob a 404, run.ErrOwnerSet a 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
 	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer),
-		errors.Is(err, run.ErrNoSkill):
+		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, run.ErrOwnerSet):
 		writeError(w, http.StatusConflict, err)

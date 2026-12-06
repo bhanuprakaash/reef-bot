@@ -16,8 +16,13 @@ const _body = `{"model":"claude-test","stream":true,"tools":[],"messages":[
 
 func post(t *testing.T, api *fakeapi.Server, path string) *http.Response {
 	t.Helper()
+	return postBody(t, api, path, _body)
+}
+
+func postBody(t *testing.T, api *fakeapi.Server, path, body string) *http.Response {
+	t.Helper()
 	url := strings.TrimPrefix(api.Env()[0], "ANTHROPIC_BASE_URL=") + path
-	resp, err := http.Post(url, "application/json", strings.NewReader(_body))
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,5 +97,21 @@ func TestServer_Status(t *testing.T) {
 	want := `{"error":{"message":"fakeapi: scripted status 403","type":"permission_error"},"type":"error"}`
 	if got := strings.TrimSpace(string(raw)); got != want {
 		t.Errorf("body = %s, want %s", got, want)
+	}
+}
+
+func TestServer_Match(t *testing.T) {
+	api := fakeapi.New(t)
+	api.Queue(fakeapi.Reply{Text: "b", Match: "job b"}, fakeapi.Reply{Text: "a", Match: "job a"})
+
+	// The first queued reply fits only a request that holds its Match: the other request skips it.
+	for _, job := range []string{"job a", "job b"} {
+		raw, err := io.ReadAll(postBody(t, api, "/v1/messages", strings.Replace(_body, "hi", job, 1)).Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `"text":"` + job[4:] + `"`; !strings.Contains(string(raw), want) {
+			t.Errorf("reply %s, want %s", raw, want)
+		}
 	}
 }

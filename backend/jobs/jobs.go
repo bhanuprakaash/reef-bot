@@ -1,0 +1,306 @@
+// Package jobs runs the coding jobs a bot starts: each is Claude Code in a sandbox, in a git
+// worktree of its own, in an engine of its own. It runs inside reefd and outside the bots' run loop;
+// a job's end is an event that wakes its bot. The tools the bot has are tools.go, a job's session
+// is work.go, and the repo it names and the worktree it gets are start.go.
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"reefbot/api"
+	"reefbot/engine"
+	"reefbot/protocol"
+	"reefbot/store"
+)
+
+// _most is how many jobs run at once; the rest are queued, oldest first.
+const _most = 3
+
+// _tidyAfter is how long a worktree stays once its job has ended.
+const _tidyAfter = 3 * 24 * time.Hour
+
+var (
+	// The causes a job's session is cancelled for.
+	errStopped = errors.New("stopped")
+	errStuck   = errors.New("stuck")
+	errLimited = errors.New("limited")
+
+	// ErrNoJob is returned for a job id that is not the bot's.
+	ErrNoJob = errors.New("no such job")
+)
+
+// Runner runs jobs.
+type Runner struct {
+	st    *store.Store
+	cfg   engine.Config
+	home  string
+	stuck time.Duration // how long a job may send no message before it is stopped
+	log   *slog.Logger
+
+	mu     sync.Mutex // guards the fields below; held across a store change and the launch it goes with
+	ctx    context.Context
+	abort  context.CancelCauseFunc
+	wake   func(bot int64)
+	update func(bot int64)
+	active map[string]*session
+	gone   map[int64]bool // bots being deleted: no job of theirs starts or resumes
+	wg     sync.WaitGroup
+}
+
+// session is a job's run in progress.
+type session struct {
+	cancel  context.CancelCauseFunc
+	started time.Time
+	done    chan struct{} // closed once the engine and claude are gone
+}
+
+// New makes a runner for the jobs in home, whose engines start as cfg says.
+func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration, log *slog.Logger) *Runner {
+	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, log: log, update: func(int64) {},
+		active: map[string]*session{}, gone: map[int64]bool{}}
+}
+
+// Run resumes the jobs a reefd that stopped left running, then starts queued jobs as slots free,
+// until ctx is done; it then waits for every job's engine to be gone. Jobs it cut off this way stay
+// running in the store, so the next start resumes them. wake tells a bot an event is waiting, and
+// update that one of its jobs was made, started or stopped. A store write that fails ends Run with
+// that error, so reefd exits and the next start recovers.
+func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	err := os.MkdirAll(filepath.Join(r.home, "jobs"), 0o700)
+	if err != nil {
+		return fmt.Errorf("create jobs folder: %w", err)
+	}
+	r.mu.Lock()
+	r.ctx, r.abort, r.wake, r.update = ctx, abort, wake, update
+	err = r.recover()
+	r.mu.Unlock()
+	if err != nil {
+		abort(err)
+	}
+	r.pump()
+	<-ctx.Done()
+	r.mu.Lock() // a launch that began before ctx ended has added to wg by now; none begins after
+	cause := context.Cause(ctx)
+	r.mu.Unlock()
+	r.wg.Wait()
+	if !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	return nil
+}
+
+// recover puts the jobs a stopped reefd left running to interrupted, and resumes each in its own
+// session, or from its prompt when it never got one. mu is held.
+func (r *Runner) recover() error {
+	js, err := r.st.RecoverJobs(r.ctx)
+	if err != nil {
+		return err
+	}
+	for _, j := range js {
+		if err := r.st.RunJob(r.ctx, j.ID); err != nil {
+			return err
+		}
+		words, resume := prompt(j), ""
+		if j.Session != "" {
+			words, resume = restarted(j.Kind), j.Session
+		}
+		r.logLine(j.ID, fmt.Sprintf("reefd restarted: interrupted, resuming %q", resume))
+		r.launch(j, words, resume)
+	}
+	return nil
+}
+
+// pump starts the queued jobs, oldest first, while fewer than _most run.
+func (r *Runner) pump() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx == nil || r.ctx.Err() != nil {
+		return
+	}
+	js, err := r.st.StartQueued(r.ctx, _most)
+	if err != nil {
+		r.broke(err)
+		return
+	}
+	for _, j := range js {
+		r.launch(j, prompt(j), "")
+		r.update(j.Bot)
+	}
+}
+
+// launch starts the job's session; the store already says it is running. mu is held.
+func (r *Runner) launch(j store.Job, words, resume string) {
+	ctx, cancel := context.WithCancelCause(r.ctx)
+	s := &session{cancel: cancel, started: time.Now(), done: make(chan struct{})}
+	r.active[j.ID] = s
+	r.wg.Go(func() {
+		r.work(ctx, j, s, words, resume)
+		cancel(nil)
+		r.mu.Lock()
+		delete(r.active, j.ID)
+		r.mu.Unlock()
+		close(s.done)
+		r.pump()
+	})
+}
+
+// broke ends Run for a store write that failed.
+func (r *Runner) broke(err error) {
+	r.log.Error("jobs: store write failed", "err", err)
+	r.abort(err)
+}
+
+// FollowUp continues a job that isn't running with the owner's words, in its own session. mode is
+// the bot's Coding and owner the ids of the owner's messages the run holds.
+func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []int64, id,
+	words string) protocol.CallToolResult {
+	if len(owner) == 0 {
+		return fail("Can't send this to the job: this run has no message from the owner. Propose it in " +
+			"your message; if the owner says yes, that message starts the next run and you can do it then.")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok, err := r.st.Job(ctx, bot, id)
+	switch {
+	case err != nil:
+		return r.failed("follow up", err)
+	case !ok:
+		return fail("no job " + id)
+	case j.State == store.JobRunning:
+		return fail(fmt.Sprintf("Job %s is running. Wait for it to end, or stop it first.", id))
+	case j.State == store.JobQueued:
+		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
+	case r.active[id] != nil:
+		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
+	case j.Kind == KindCode && mode != api.CodingCode:
+		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
+	case j.Session == "":
+		return fail(fmt.Sprintf("Job %s has no session to continue.", id))
+	case j.Kind == KindCode && !r.holdsWorktree(id):
+		return fail(fmt.Sprintf("Job %s's worktree is gone (removed after its job ended), so it can't "+
+			"continue. Start a new job.", id))
+	case r.gone[bot]:
+		return fail("This bot is being deleted.")
+	case r.ctx == nil || r.ctx.Err() != nil:
+		return fail("Reef is quitting; try again in a moment.")
+	}
+	j, err = r.st.ResumeJob(ctx, bot, id, _most)
+	switch {
+	case errors.Is(err, store.ErrBusy):
+		return fail(fmt.Sprintf("%d jobs are already running; try again when one ends.", _most))
+	case err != nil:
+		return r.failed("follow up", err)
+	}
+	r.launch(j, words+"\n\n"+reportRule(j.Kind), j.Session)
+	r.update(bot)
+	return text(fmt.Sprintf("Job %s is running again (run %d) with your message.", id, j.RunNo))
+}
+
+// Stop stops a running or queued job. It stores no event and wakes nothing, and nothing later
+// overwrites the state. j is the job as it was and was its state before, "" when it was neither
+// queued nor running, which Stop leaves alone. ErrNoJob when the bot has none by this id.
+func (r *Runner) Stop(ctx context.Context, bot int64, id string) (j store.Job, was string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok, err := r.st.Job(ctx, bot, id)
+	switch {
+	case err != nil:
+		return j, "", err
+	case !ok:
+		return j, "", ErrNoJob
+	}
+	was, err = r.stop(ctx, j, "the owner stopped it")
+	if err == nil && was != "" {
+		r.update(bot)
+	}
+	return j, was, err
+}
+
+// stop stops the job if it is queued or running, giving its session the cause errStopped. was is
+// its state before, "" when it was neither. mu is held.
+func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string, err error) {
+	s := r.active[j.ID]
+	var took time.Duration
+	if s != nil {
+		took = time.Since(s.started)
+	}
+	if was, err = r.st.StopJob(ctx, j.Bot, j.ID, noReport(j, why, took)); err == nil && s != nil && was != "" {
+		s.cancel(errStopped)
+	}
+	return was, err
+}
+
+// RemoveBot stops the bot's jobs, waits for their engines to be gone and removes the worktrees of
+// all of its jobs, branches kept. Its job rows are the store's to delete with the bot.
+func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
+	var ending []*session
+	r.mu.Lock()
+	r.gone[bot] = true
+	js, err := r.st.BotJobs(ctx, bot)
+	for _, j := range js {
+		s := r.active[j.ID]
+		if _, err = r.stop(ctx, j, "the bot was deleted"); err != nil {
+			break
+		}
+		if s != nil {
+			ending = append(ending, s)
+		}
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, s := range ending {
+		select {
+		case <-s.done:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	}
+	for _, j := range js {
+		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Released ends RemoveBot's hold on the bot, once it is deleted or its delete failed: a bot that
+// stays, or a new bot given its id, may start jobs again.
+func (r *Runner) Released(bot int64) {
+	r.mu.Lock()
+	delete(r.gone, bot)
+	r.mu.Unlock()
+}
+
+// Tidy removes the worktrees of the bot's jobs that ended more than three days before now, branches
+// kept. It holds mu, so no follow-up resumes a job whose worktree it is removing.
+func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	js, err := r.st.EndedJobs(ctx, bot, now.Add(-_tidyAfter))
+	if err != nil {
+		return err
+	}
+	for _, j := range js {
+		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// failed is a store error the model is told only that the call failed for.
+func (r *Runner) failed(what string, err error) protocol.CallToolResult {
+	r.log.Warn("job tool failed", "tool", what, "err", err)
+	return fail("Could not " + what + ": reefd could not read or write its jobs. Tell the owner.")
+}

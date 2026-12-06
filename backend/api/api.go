@@ -7,7 +7,8 @@
 //	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 //	                               effort not in the lists
 //	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
-//	                               can't load; 404 for no such bot
+//	                               can't load or a coding choice that is not one of the three; 404
+//	                               for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 //	GET  /api/owner                Owner, with an empty name until it is set
 //	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
@@ -16,6 +17,14 @@
 //	                               409 Error once the name is set
 //	GET  /api/connections          []Connection, probed on the first call, then as last probed
 //	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+//	GET  /api/coding               CodingSettings: the job model and the verifier model
+//	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
+//	                               in the lists or the same model for both
+//	GET  /api/repos                []Repo: the repos a coding job may work in
+//	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+//	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's coding jobs; 404
+//	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
+//	                               already ended; 404
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 //	                               pending comes back unchanged and nothing is done; 404
 //	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
@@ -52,6 +61,20 @@ const (
 	EventBots     = "bots"
 )
 
+// Job states. A job is queued until a slot is free, running while its session works, then ends as
+// one of the others (interrupted is the moment after reefd restarted, before it resumes).
+const (
+	JobQueued      = "queued"
+	JobRunning     = "running"
+	JobNeedsInput  = "needs_input"
+	JobDone        = "done"
+	JobFailed      = "failed"
+	JobStuck       = "stuck"
+	JobLimited     = "limited"
+	JobInterrupted = "interrupted"
+	JobStopped     = "stopped"
+)
+
 // Message statuses. Only the owner's messages have one.
 const (
 	StatusPending = "pending"
@@ -82,6 +105,9 @@ type Bot struct {
 	LastActivity int64  `json:"lastActivity"` // unix ms of the latest chat line, else of creation
 	// Connections are the connections the bot may use: "slack". A new bot has none.
 	Connections []string `json:"connections"`
+	// Coding is what the bot may do with coding jobs: CodingOff (no job tools), CodingExplore or
+	// CodingCode (explore and code jobs). A new bot has CodingOff.
+	Coding string `json:"coding"`
 	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
 	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
 	LastBrief int64 `json:"lastBrief"`
@@ -110,7 +136,16 @@ type UpdateBot struct {
 	Pinned   *bool   `json:"pinned,omitempty"`
 	// Connections replaces the bot's connections; each must be one Reef knows ("slack").
 	Connections *[]string `json:"connections,omitempty"`
+	// Coding is CodingOff, CodingExplore or CodingCode; it applies from the bot's next run.
+	Coding *string `json:"coding,omitempty"`
 }
+
+// Coding choices of a bot.
+const (
+	CodingOff     = "off"     // no job tools
+	CodingExplore = "explore" // may start explore jobs only
+	CodingCode    = "code"    // may start code and explore jobs
+)
 
 // Owner is the owner's name.
 type Owner struct {
@@ -148,6 +183,16 @@ type Message struct {
 	// Brief is set on a bot message a routine or follow-up run left: its badge, status lines or
 	// error box. Text is "" when it couldn't run.
 	Brief *Brief `json:"brief,omitempty"`
+	// Jobs are the jobs a bot message took when they ended: its badges, "Job N · <state>", each
+	// opening the job. The bot's reply to a job end has them; an owner message has none.
+	Jobs []JobBadge `json:"jobs,omitempty"`
+}
+
+// JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",
+// "needs_input", "stuck" or "limited").
+type JobBadge struct {
+	ID    string `json:"id"` // the job's id, "j" and six hex digits
+	State string `json:"state"`
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -244,17 +289,57 @@ type MemoryText struct {
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
-// after them, the run in progress, the bot's routines and follow-ups for Work, and its skills and
-// own memory files for the Memory tab.
+// after them, the run in progress, the bot's routines, follow-ups and coding jobs for Work, and its
+// skills and own memory files for the Memory tab.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
 	Cards    []Card    `json:"cards"`
 	Running  *Running  `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
-	Timers []Timer      `json:"timers"`
+	Timers []Timer `json:"timers"`
+	// Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
+	// starting, ending or stopping then shows in Work and View all with no second request.
+	Jobs   []Job        `json:"jobs"`
 	Skills []Skill      `json:"skills"`
 	Files  []MemoryFile `json:"files"`
+}
+
+// Job is a coding job as Work lists it.
+type Job struct {
+	ID      string `json:"id"` // "j" and six hex digits
+	Goal    string `json:"goal"`
+	Kind    string `json:"kind"`    // "code" or "explore"
+	Repo    string `json:"repo"`    // the repo's folder name
+	State   string `json:"state"`   // one of the Job states
+	Created int64  `json:"created"` // unix ms
+	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
+	Ended int64 `json:"ended"`
+}
+
+// JobDetail is one job as its dialog shows it.
+type JobDetail struct {
+	Job    Job    `json:"job"`
+	Branch string `json:"branch"`
+	// Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+	Report string `json:"report"`
+	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
+	Verdict string `json:"verdict"`
+	// Checks are the commands the job was told to check its work with and the exit code each gave;
+	// in the order given.
+	Checks []JobCheck `json:"checks"`
+	// Push is the outcome of the push as stored, "" until there is one: the PR's URL, "pushed, no
+	// PR (…)", "pushed, PR not opened: …" or "not pushed: …". PR is the open PR's URL, "" when none.
+	Push string  `json:"push"`
+	PR   string  `json:"pr"`
+	USD  float64 `json:"usd"`
+	Runs int     `json:"runs"` // 1, and one more for each follow-up
+}
+
+// JobCheck is one check of a job and its exit code; Exit is null when it never ran.
+type JobCheck struct {
+	Command string `json:"command"`
+	Exit    *int   `json:"exit"`
 }
 
 // Card kinds.
@@ -268,6 +353,8 @@ const (
 	CardFollowup = "followup"
 	// CardSkill is a skill the bot saved after an outside read: Save it, Edit first or Discard.
 	CardSkill = "skill"
+	// CardJob is a code job the bot started after an outside read: Start or Discard.
+	CardJob = "job"
 )
 
 // Card states. A card is pending until the owner answers it; answered while its action runs; then
@@ -307,6 +394,27 @@ type Card struct {
 	Followup *FollowupChange `json:"followup,omitempty"`
 	// Skill is a skill card's change; Text is the skill's text, which Edit first edits.
 	Skill *SkillChange `json:"skill,omitempty"`
+	// Job is a job card's repo; Text is the job's goal.
+	Job *JobChange `json:"job,omitempty"`
+}
+
+// JobChange is the job a job card starts: the repo it works in, by name and path.
+type JobChange struct {
+	Repo string `json:"repo"`
+	Path string `json:"path"`
+}
+
+// CodingSettings are the models the coding agent runs on: they must differ.
+type CodingSettings struct {
+	JobModel      string `json:"jobModel"`      // the model a job runs on; sonnet, opus or haiku
+	VerifierModel string `json:"verifierModel"` // the model a verifier runs on
+}
+
+// Repo is a repo a coding job may work in. Settings lists them, each with Remove.
+type Repo struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"` // the folder's name
+	Path string `json:"path"`
 }
 
 // SkillChange is what a skill card saves: the whole skill as the bot proposed it, and Old, the

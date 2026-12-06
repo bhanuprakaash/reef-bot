@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"reefbot/engine"
+	"reefbot/jobs"
 	"reefbot/memory"
 	"reefbot/run"
 	"reefbot/server"
@@ -56,6 +57,7 @@ var (
 
 	_retryWaits = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
 	_timerLimit = 30 * time.Minute
+	_jobStuck   = 15 * time.Minute
 )
 
 func main() {
@@ -118,7 +120,12 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), skills.New(*home, log), log)
+	stuck, err := jobStuck()
+	if err != nil {
+		return err
+	}
+	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), skills.New(*home, log),
+		jobs.New(st, eng, *home, stuck, log), log)
 	if err != nil {
 		return err
 	}
@@ -196,6 +203,18 @@ func timerLimit() (time.Duration, error) {
 		return 0, fmt.Errorf("REEF_TIMER_LIMIT: %w", err)
 	}
 	return limit, nil
+}
+
+func jobStuck() (time.Duration, error) {
+	env := os.Getenv("REEF_JOB_STUCK")
+	if env == "" {
+		return _jobStuck, nil
+	}
+	stuck, err := time.ParseDuration(env)
+	if err != nil {
+		return 0, fmt.Errorf("REEF_JOB_STUCK: %w", err)
+	}
+	return stuck, nil
 }
 
 // engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.

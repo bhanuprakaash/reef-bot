@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -33,7 +32,7 @@ func TestMigrate_systemTimers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "018_") {
+		if e.Name() >= "018_" {
 			continue
 		}
 		body, err := _migrations.ReadFile("migrations/" + e.Name())
