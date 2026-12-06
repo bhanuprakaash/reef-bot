@@ -147,7 +147,7 @@ users other than the owner.
   texts (`remember`, `edit_memory`, `read_memory`, `save_progress`, `read_progress`, `drop_progress`),
   word for word.
   - **Memory is tidied each night at 03:00 in the bot's zone,** by a system timer, one per bot
-    (`timers.kind` `system`), never shown in `<timers>`, `list_timers` or Work and changed by no
+    (`timers.kind` `system`), never shown in `<timers>`, `list_timers` or the side panel and changed by no
     tool. A code pass runs every time, with no model call: exact duplicate lines go from
     `people.md`, `loops.md` and `done.md`; a loop dated 15 or more days ago gets `[stale: open
     since <date>]`, once; no loop is deleted. `done.md` keeps 30 days in the bot's zone, and older
@@ -175,7 +175,7 @@ users other than the owner.
       persona. A rate limit or server error ends it like any failure: no wait, no retry, and Stop
       leaves no error row.
     - `done/YYYY-MM.md` archives are memory files like the others: listed in `<known>` and the
-      Memory tab, read with `read_memory`. Each bot proposes its own `me.md` card, so two bots with
+      profile's Memory tab, read with `read_memory`. Each bot proposes its own `me.md` card, so two bots with
       the same repeats show two cards.
     - Clearing `deleted/` runs in every bot's tidy; an error there is logged and the tidy goes on.
   - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
@@ -314,8 +314,8 @@ users other than the owner.
   until the first tools.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
   empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
-  Profile. Why: the owner says what the bot is for in their own words, where they already talk to
-  it, instead of a blank field in a drawer. Replaces typing the persona in Profile as the only way.
+  the profile. Why: the owner says what the bot is for in their own words, where they already talk to
+  it, instead of a blank field in a form. Replaces typing the persona in Profile as the only way.
   - **The greeting is fixed text from Reef, with no model call:** "Hi, I'm <name>. What should I do
     for you?", stored at create as a committed run with an outbox row (empty prompt, no events, no
     session), so the chat, the sidebar's preview and a reload show it like any reply. It answers no
@@ -480,7 +480,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   a follow-up is an absolute time and stays. Why: a slot is a wall time, so left alone it would fire
   at the old zone's hour. Migration 012 because 009 to 011 went to cards and connections.
   `kind` is `routine`, `followup` or `system`; the one system timer is each bot's nightly memory
-  tidy (Storage), which no tool, list or Work shows (migration 018 rebuilds the table for the
+  tidy (Storage), which no tool, list or side panel shows (migration 018 rebuilds the table for the
   `kind` check, keeping bookmarks). Replaces `kind` allowing only `routine` and `followup` until the
   tidy came.
 - **A bot fires its own due timers, in the loop that claims its timer runs, before it claims.** A due
@@ -553,7 +553,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   surface; a DM would need a send run per brief.
 - **A brief in the chat has a badge, then its bubble.** The badge sits centred in the chat column,
   tinted in the bot's colour, with a repeat icon, the routine's name and the time it ran ("Morning
-  brief · 8:30"). Clicking it opens that routine in Work. The bubble sits below it, on the left.
+  brief · 8:30"). Clicking it opens that routine's dialog. The bubble sits below it, on the left.
   Status lines Reef adds sit at the top of the bubble, in grey, rendered from the outbox row (its
   label and `brief`: when it was due and fired, the sources it failed or half read), never from the
   model's text. An on-time, full brief has none. Replaces the layout's "routine posts labelled" and
@@ -586,17 +586,20 @@ Brief correctness, changed where Reef keeps every bot in one database.
   elsewhere, and the app has no notifications.
 - **`<recent_chat>` includes briefs**, written as the mock-up writes them: `(Routine "Morning
   brief")` and the brief. Why: the chat must know what a routine already told the owner.
-- **Work › Routines** lists each routine: its name, schedule, next run, and a pause switch, with
-  "+ New routine" below. A row or + New routine opens the routine dialog, in the New bot modal's
-  style (a native `<dialog>` over the list, which stays under it): "New routine" or "Edit routine"
-  with the bot's name and time zone; Name; When (Daily, Weekdays or Every); What to do; Paused, in
-  Edit only. The time is picked, not typed: a big HH:MM with ‹ › stepping the hour, minute chips
-  :00 :15 :30 :45, and quick 7:00, 8:30, 9:00 and 18:00; Every picks 15 m, 30 m, 1 h, 2 h or 4 h. A
+- **The side panel's Routines** lists each routine on one line: its name, and its schedule or
+  "Paused" on the right, with "+ New routine" (or the panel's Routine pill). A row or + New routine
+  opens the routine dialog, the shared 560 px modal: "New routine" or "Edit routine" with the bot's
+  name; Name; What to do; When; Repeat (Daily, Weekdays, Weekly with its day, or Every); the skills
+  it follows; Active, in Edit only, which is the routine's pause (off pauses it; nothing runs until
+  it is on again). The time is picked, not typed: a big HH:MM with ‹ › stepping the hour and minute
+  chips :00 :15 :30 :45; Every picks 15 m, 30 m, 1 h, 2 h or 4 h. Replaces the pause switch on the
+  routine's row and a separate Paused field: the panel only shows that a routine is paused. A
   line under it says when it runs, with the next run worked out in the browser from what is picked (and none while Paused): the mock-up always shows one, even for New and Every ("next in 1 h"). New has
   Cancel and Create and starts as Weekdays 9:00; Edit has Delete (asking in place), Run now, Cancel
   and Save. Nothing is written until Create or Save, at once, with no card: it is the owner's own
   action. Cancel or Escape writes nothing; a refused save shows the server's error and keeps the
-  dialog open. Run now starts one run at once and leaves the next slot as it was; it is the owner's
+  dialog open. Delete turns the footer into the question ("Delete <name>? It stops running.").
+  Run now starts one run at once and leaves the next slot as it was; it is the owner's
   only, with no tool. There is no run history: a routine's briefs are in the chat, under its badge.
   A monitoring tab may come later. Why: the owner found the separate editor view, which replaced
   the drawer's lists, jarring, wanted one dialog for making and editing like New bot, and a time
@@ -618,10 +621,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   the instruction. `<timers>` lists the routine names, so the bot changes the right one. Why a card
   every time, not only after an outside read: a routine repeats unattended, so one planted from
   Slack would be a lasting injection. Grok's automations, made in chat with no confirmation, were
-  the other way looked at. Replaces "routines are the owner's alone, in Work".
+  the other way looked at. Replaces "routines are the owner's alone, in Work" (the drawer's old tab).
 - **A routine card follows the card rules:** a retried run finds its own card; a newer `set_routine`
   for the same routine replaces the older pending card; a card whose routine changed since it was
-  proposed (an edit in Work, another tab, another card) is stale at the click and writes nothing.
+  proposed (an edit in the routine dialog, another tab, another card) is stale at the click and writes nothing.
   Stale is checked in the transaction that writes: the routine's schedule, instruction and paused
   flag against the old routine the card stored to show, so no digest is kept. A card for a new
   routine whose name now exists is stale too.
@@ -637,7 +640,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   retried run finds the one it set and sets none twice; it gets the same "set f3 for …" answer, with
   the first one's time. Why not the time or the instruction too: a retry can choose another minute or
   reword it, and the first one stands. Replaces "name and time". `list_timers` lists routines by
-  name, then follow-ups soonest first, as Work does; a paused routine says ", paused" in place of
+  name, then follow-ups soonest first, as the side panel does; a paused routine says ", paused" in place of
   its next run (the mock-up hid paused routines). After an outside read, `schedule_followup` makes a follow-up card ("Set") and schedules nothing until the click;
   its card is keyed the same way, so a retry with another time or wording finds the existing card;
   a discarded or waiting follow-up card counts only in the run that proposed it, so a later run's
@@ -647,8 +650,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   routine's id, name and schedule, then the active follow-ups as the mock-up lists them. Ids are
   `r<id>` and `f<id>`. The mock-up listed follow-ups only; `TestPrompt`'s bot has no timers, so the
   block is empty there and no gap is listed for it.
-- **Work › Follow-ups** lists each follow-up that hasn't run, with when it runs ("Thu 10:00 ·
-  once") and Cancel: the owner's own action, no card. Coding jobs: Coding.
+- **The side panel's Up next** lists each follow-up that hasn't run, with when it runs ("Thu
+  10:00"), and Cancel follow-up in its row menu: the owner's own action, no card. Queued jobs sit
+  there too (Coding).
 - **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
   (migration 013).
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
@@ -753,8 +757,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   timers naming it; deleting it removes it from them, after the dialog says which. Both write the
   timers first and put them back if the folder can't move, so neither half-applies. Replaces
   `schedule_followup` without `skills`, a prompt-diff gap.
-- **The owner edits skills in the drawer's Memory tab:** a Skills list and + New skill; a row opens
-  the skill dialog (name, description, text; Save, Delete; Create for a new one). Save writes at
+- **The owner edits skills in the profile's Skills tab:** the skills, with the routines that use
+  each, and + New skill; a row opens the skill dialog, 1040×760 like Settings: the name in mono,
+  "<bot>'s skill" and a chip per routine using it (a chip opens that routine), Name and When to
+  use it side by side, How to do it filling the rest with its count; Save, Delete; Create for a new
+  one. Replaces a 560 px dialog of stacked fields, where the skill's text had no room. Save writes at
   once and is never a card; Delete, and a rename of a skill routines use, ask in place and name
   those routines. The chat
   snapshot carries the skills, so a change anywhere shows in every open tab.
@@ -771,7 +778,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   with the known names, so the model asks the owner and never guesses; two saved repos of one name
   are refused and the path asked for; a path that isn't a repo's top folder is refused. The
   `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
-  repo; Settings › Coding agent lists the repos, each with Remove (a job keeps its own path). A
+  repo; Settings › Reef coding agent lists the repos, each with Remove (a job keeps its own path). A
   `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
   repos: the owner never edits a list, and the bot learns the known names only when it names a
   wrong one. Also replaces this file's earlier "No repo list", which was an allowlist: the table
@@ -793,7 +800,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   Start (the owner's click is the consent, as for every card), and a job running when Coding goes
   Off still ends with a wake line; the bot, now without `jobs`, answers from that line alone. A
   chat run started by job ends alone that fails after its retries shows nothing in the chat, as no
-  owner message carries the failure; the job's state is still in Work. Open: show such a failure.
+  owner message carries the failure; the job's state is still in the side panel. Open: show such a failure.
 - **Jobs run inside reefd, beside the bots' run loop (`backend/jobs`), one engine each.** A job is
   a `jobs` row; its states are `queued`, `running`, `needs_input`, `done`, `failed`, `stuck`,
   `limited`, `interrupted` and `stopped`. At most 3 run at once; the rest wait `queued`, oldest first,
@@ -1001,31 +1008,36 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   our rule, went to auto mode's classifier, which the real model's run would ask. A repo that commits
   its own `.claude/settings.json` can't have a job edit it. Not run on Linux. Replaces trusting the
   worktree's settings.
-- **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
+- **The owner sees jobs in the side panel, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
-  when a job is made, started, resumed or stopped, and a job's end already does. Work › Coding jobs
-  lists the jobs that work or wait, then the last 3 that ended, with "View all N" for a dialog of
-  every job. A row opens the job dialog: goal, state, repo and kind, branch, each check and its exit
+  when a job is made, started, resumed or stopped, and a job's end already does. The side panel's
+  Now shows the running job (a pulsing dot, its title, its step, Stop) and Up next the queued ones;
+  "View all jobs (N)" under Now lists every job. A job opens in the side panel: goal, state, repo and kind, branch, each check and its exit
   code, the verifier's verdict, the pull request link (or the push outcome), cost, and the report;
   these come from `GET /api/bots/{bot}/jobs/{job}`, read again when the job's state changes. Stop
   is there while the job works or waits (`POST /api/bots/{bot}/jobs/{job}/stop`, the same
   `Runner.Stop` as the `stop` tool; no event, no wake). Why the detail is its own request: the
-  report and the checks are long and only one dialog shows them. The checks are the verifier's
+  report and the checks are long and only the job's view shows them. The checks are the verifier's
   stored list of command and exit code; the push outcome as the PR's URL, `pushed, no PR (…)`,
   `pushed, PR not opened: …` or `not pushed: …`; the link is the open PR's (`pr`), so a failed push
   whose message holds a URL shows no link. A job the verifier hasn't
-  judged has no verdict or checks, and one not pushed no push outcome: the dialog leaves those rows
-  out. Replaces "Coming soon".
+  judged has no verdict or checks, and one not pushed no push outcome: the view leaves those rows
+  out. Replaces the job dialog over the drawer's Work tab.
+- **Job states** (the design's "Job states" board): the job open in the side panel shows queued
+  (how many ahead), needs your answer (its question), failed (checks and verdict), stuck, stopped,
+  or done (checks, verdict, the draft PR link, and Ran: time, cost, runs). The crab never moves;
+  the status line carries the colour. There is no push card: Reef pushes a verified job itself, so
+  the design's old Push / See diff card is gone.
 - **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief
   badge: a chip centred above the reply, in the crab's clay, with the crab as its icon in the chip's
-  text colour. It opens the job's dialog in Work. Why the id, not a number: jobs have no other
+  text colour. It opens the job in the side panel. Why the id, not a number: jobs have no other
   number.
 - **The crab is the coding agent's mark:** clay `#d97757`, drawn in the creatures' 64-unit style,
-  in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Coding agent, small
-  before the titles of the jobs dialogs, and the badge's icon. It uses `currentColor`, so one
+  in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Reef coding agent, small
+  before a job's title in the side panel, and the badge's icon. It uses `currentColor`, so one
   drawing serves every size and colour.
-- **Settings › Coding agent** sets the job model and the verifier model (a segmented control each,
+- **Settings › Reef coding agent** sets the job model and the verifier model (a segmented control each,
   saved at once; the server refuses the same model for both and the control stays at what is
   saved, with the server's words under it) and lists the repos, each with Remove. A repo's row
   starts with a branch icon in one of the nine creature colours, picked from a hash of its name, so
@@ -1172,116 +1184,190 @@ Each result is the tool result the model got.
 
 ## Layout
 
-Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat app's shape.
+Atoll's creatures, Geist and calm colour, in the look of the "Reef bot layout" design's Experimental
+page (claude.ai artifact `KrCYnMHLnvD1agLBysnWBn`); a chat app's shape. The design is the source:
+where the code and the design differ, the code changes (slice 11, #107).
 
-- **Atoll's UI files are copied as they are** (`creature`, `creature-shape`, `settings-ui`,
-  `text-field`, `button`, `segmented`, `field`, `switch`, tokens and Geist in `index.css`), changed
-  only where Reef differs (numeric bot ids, `still`, no naming hints). Why: they are designed and
-  tested; a rewrite would drift from the look. Replaces slice 1's plain CSS.
-
-- **Sidebar:** 300 px. Pinned bots as creature tiles, three a row, other bots as rows with a
-  preview; search and New bot as two round buttons on top; the owner and, as a gear, Settings at the
-  bottom. Search is the field itself, drawn as a round button
-  until it has focus or text, then widened: no open state to keep, and typing into it works at once.
-  Replaces two tiles a row, which made wide tiles, and an always-open search field. It lists the bots as the stream
-  sends them: the server decides the order, the browser only filters by name. A bot with a chat run
-  open shows as a working creature and three dots; a timer run shows nothing.
+- **Our own components, built to the design's tokens,** not atoll's copied as they are. Why: the
+  fonts and colours matched, but atoll's components brought outlined pill buttons, bordered boxes,
+  radii from 9 to 28, 15px controls and no shared icons, so the app drifted from the design.
+  Replaces "atoll's UI files are copied as they are". `creature` and `creature-shape` stay atoll's.
+  - **Surfaces, darkest to lightest:** ground `#131313` (page, sidebar, side panel), dialog
+    `#161616` (nav `#141414`), group `#1a1a1a`, field `#1c1c1c`, divider and selected `#222`, icon
+    tile `#242424`, button `#262626`. One ladder, used for the same role everywhere.
+  - **Type:** Geist and Geist Mono. Body 14/1.5 with no tracking; secondary 12.5 `#8e8e93`;
+    section heads 12.5/500 `#8e8e93`; label column 13.5 `#9b9b9b`; page titles 20/500; a bot's
+    name 24/500 on its profile, 17/500 in the side panel. Changing numbers are tabular.
+  - **Radius:** 6 inside a control, 8 for controls, rows and menus, 12 for groups and tiles, 16
+    for cards, bubbles, the composer, dialogs and the profile cover; round only for chips, tags,
+    avatars, dots and the round buttons. Tailwind's `md`/`lg`/`xl`/`2xl`, set in `index.css`.
+  - **Groups are fills with hairline dividers;** never a box inside a box, no border on a group
+    or a secondary button. Buttons are filled (radius 8, height 30, 13px): primary `#ececec`,
+    secondary `#262626`, ghost. Why: structure is felt, not seen; outlines everywhere made the
+    screens busy.
+  - **One icon set** (`components/icons.tsx`): a 24 grid, stroke 1.75, round caps and joins. Only
+    creatures, logos, the crab and avatars draw their own SVG.
+  - **Dialogs** share `Modal`: radius 16, `#161616`, border `#262626`, the shadow `0 24px 80px
+    rgba(0,0,0,.6)` and a 1px top highlight. Settings and the skill dialog are 1040×760; the
+    routine dialog 560 wide, New bot and Change look 480, a memory file 520.
+- **Colour:** every accent on a bot's screens is that bot's exact colour, never a lighter or nearby
+  tone and never the generic running blue: the thinking dots, the Now dot, routine icons, the brief
+  badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
+  and file icons are neutral `#9b9b9b` everywhere. Why: the colour is how the owner tells bots
+  apart; files must not compete with it.
+- **Motion is subtle and the same everywhere.** Three tokens: state 120ms ease (colours,
+  backgrounds), enter 180ms `cubic-bezier(.2,.8,.2,1)` (opacity with a 6px rise, or scale from
+  .98), layout 220ms on the same curve (widths, the tab underline); press is scale .97 for 90ms on
+  pills and round buttons. What moves: hover and selected states; a message, card or brief
+  arriving live; a card's buttons cross-fading into its outcome; dialogs opening (with the
+  backdrop fading); the side panel opening (a 12px slide, no exit); the next setup question; the
+  island's arrow; the thinking dots (a 3px bounce, 150ms apart) and the Now dot's pulse. Never
+  animated: creatures other than the open bot's, creature morphs, progress bars, old messages on
+  reload or bot switch, the composer growing, costs and counts, error lines. Only `transform` and
+  `opacity` move (colours use the state transition); transitions, not keyframes, except the two
+  loops. Reduced motion: nothing moves. Why: animate in proportion to how rarely something
+  happens, only to show cause and effect, and never make the owner wait (#107's review sources).
+- **Sidebar:** 272 px on the ground with a hairline at its right. An always-open search field on
+  top, then the bots as rows (36 px creature, name, time, preview), then the owner (avatar and
+  name) and, as a gear, Settings at the bottom. No pinned tiles: a row's menu (⋯ on hover, or
+  right-click) has Pin to the top, Open profile and Change look; pinned bots sit above the rest,
+  in pin order. Every row shows a focus ring from the keyboard. It lists the bots as the stream
+  sends them: the server decides the order, the browser only filters by name. A bot with a chat
+  run open shows as working; a timer run shows nothing. Replaces the 300 px sidebar with three
+  pinned tiles a row and a search drawn as a round button. Why: tiles took the top of the list
+  for a few bots, and a hidden search was one click too many.
 - **Each look is centred in its box:** a creature's view box is centred on the bounds of its still
   idle drawing, worked out once per look from the drawing's own path. Why: the shapes sit up to 3
   units off the middle of their 64-unit box, so at small sizes a look sat high or to one side in the
   island, rows and tiles. Replaces the fixed `0 0 64 64` box. Sizes are not equalised; only centred.
 - **Only the open bot's creature animates:** `Creature` takes `still`, which draws it with no bob,
-  sway, blink or work motion (atoll's small creature moves through CSS); tiles and rows pass it, the
-  header island and the drawer don't. Why: a list of moving creatures is busy and costs frames; the
-  open bot is where the owner looks.
+  sway, blink or work motion (atoll's small creature moves through CSS); rows, cards, Usage and the
+  sidebar pass it; the header island, the side panel and the profile don't. First run's creatures
+  float there only. Why: a list of moving creatures is busy and costs frames; the open bot is where
+  the owner looks.
 - **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
-  props; the owner's name comes through TanStack Query. The open bot is the URL (`/bots/:id`; `/`
-  redirects to the first bot, and a `/bots/:id` the list doesn't have goes to `/`). With no bots the
-  page is a calm empty state with a New bot button. The drawer's open state is not in the URL.
-- **New bot** opens a modal (a native `<dialog>`: Escape, focus and the backdrop come with it) in
-  atoll's form shape, with the drawer's controls: the Name field with its label above, the same
-  creature block (showing the typed name), and the Brain card. A random look and colour to start. Create opens the bot's chat once the list
-  stream has the new bot: opening it on the POST's answer would find the bot missing from a list
-  that is a moment behind, and the unknown-id rule would send the owner away. A blank name is
-  refused by the form and, failing that, by the server; a server error shows in the modal. The new
-  bot's chat opens on its greeting and chips (Bot setup in chat). The
-  carousel drops atoll's "a blue octopus is Ada" hints; nothing in Reef needs them yet.
-- **Chat:** messages and composer in one centred column, at most 920 px with 40 px sides; bubbles on
-  both sides; a brief under its badge (Routines and briefs); outcomes of cards as quiet lines; the status line, after three
-  dots in the bot's colour. Replaces a column the full width of the window and a running label under
-  each waiting message.
-- **Header:** 64 px, the window's own colour. The island (the bot's creature and name) sits in the
-  middle of the chat column; a round panel button sits at the right. Both open and close the drawer.
-  Under it a short fade, as in atoll. Replaces a left-aligned island and no panel button.
-- **Composer: atoll's, ported.** A text area that grows to 194 px; Enter sends, Shift+Enter adds a
+  props; the owner comes through TanStack Query. The open bot is the URL (`/bots/:id`, its profile
+  `/bots/:id/profile`; `/` redirects to the first bot, and a `/bots/:id` the list doesn't have goes
+  to `/`). With no bots the whole window, sidebar too, says "No bots yet" with New bot. The side
+  panel's open state is not in the URL.
+- **Header:** the island, centred over the chat column: the bot's creature (22 px) and name in a
+  pill, nothing else (no description line). Clicking it opens the bot's profile; on hover or
+  keyboard focus a → slides in after the name. The panel button sits at the right and opens and
+  closes the side panel. Replaces an island and button that both toggled the drawer.
+- **Chat:** messages and composer in one centred column, at most 760 px with 28 px sides; bubbles
+  (radius 16, 14px, 6 px apart) on both sides; a brief under its badge (Routines and briefs);
+  outcomes of cards as quiet lines; the status line after three dots in the bot's colour. Replaces
+  the 920 px column with 40 px sides, which ran lines too long beside the side panel.
+  - **Claude banner:** while runs are blocked (`claude` missing or below the minimum) a thin banner
+    above the chat says why, with Check again, and the composer says "Bots are paused until Claude
+    Code works". Signed out doesn't block a run, so it has no banner. Why: a run that can't start
+    should say so before the owner types, not after.
+- **Composer: atoll's, ported,** restyled: height 46, radius 16, `#1c1c1c` with a `#2a2a2a`
+  border, 14.5px. A text area that grows to 194 px; Enter sends, Shift+Enter adds a
   line (and continues a markdown list), Enter inside an open ``` fence adds a line, and typing with
   an input method never sends. Placeholder "Message" and the bot's name, "Working…" during a run.
-  Round icon buttons: Send (off while the box is empty) and, during a run, Stop beside it. The draft
-  is kept per bot in local storage (`reef.draft.<id>`); deleting a bot clears it, since SQLite gives
-  the next bot the deleted bot's id. Reef's own send path stays: a client id per
+  Round icon buttons, 30 px: Send (off while the box is empty) and, during a run, Stop beside it.
+  The draft is kept per bot in local storage (`reef.draft.<id>`); deleting a bot clears it, since
+  SQLite gives the next bot the deleted bot's id. Reef's own send path stays: a client id per
   message, the box cleared and given back on an error, and a plain error line. No attachments: a
   message has no images yet. Why: the owner wanted atoll's composer; one input line with text
   buttons was hard to write in. Replaces that line.
-- **Cards** are rounded boxes in the chat, after the owner message whose run proposed them: what the
-  bot wants ("Reef wants to send a message to Sam Lee (`U0SAM`)", "in a thread" for a reply), the
-  text, and the pills Send, Approve or Set (primary), Edit and Discard. Edit turns the text into a
-  box; the primary pill then sends the edit. An ended card keeps its text (the final one when edited) and shows one
-  quiet line in place of the pills, in the mock-up's words: "Sent", "Edited and sent", "Saved",
-  "Edited and saved", "Discarded", "Stale — redraft?", "Replaced", "Not done — …", "May have been
-  sent — check Slack". A persona card uses the memory card's words, and an unsure memory or persona
-  card says what to check ("May have been saved — check me.md"); neither has a mock-up source. Only
-  a click ends a card (#43); replying in chat doesn't. Replaces "Replying in chat also resolves a
-  card".
-- **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
-  button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
-  one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
-  connections it can use (a Slack switch with the connector's status under it; anything but
-  connected says to see Settings › Connections), how far it may code,
-  pin, delete), Work (routines, follow-ups, jobs), Memory
-  (the bot's files, read-only, and its skills: Skills). Each field has its label above it; Model and Effort share one Brain card.
-  Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
-  - **So far** Profile has name, persona, model, effort, time zone, creature and colour, pin and
-    delete, and Coding (Coding); Work has routines and follow-ups (Routines and briefs) and coding jobs
-    (Coding); Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
-    with its first line, opening in a read-only dialog, then the skills (Skills). `me.md` and
-    `people.md` are in Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
-    setup in chat).
+- **Cards** are rounded groups in the chat, after the owner message whose run proposed them: what the
+  bot wants (a send card names Slack with its logo, and who it goes to, "in a thread" for a reply),
+  the text, and filled buttons Send, Approve or Set (primary), Edit and Discard. Edit turns the text
+  into a field; the primary button then sends the edit. An ended card keeps its text (the final one
+  when edited) and shows one quiet line in place of the buttons, in the design's words: "Sent to
+  <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set:
+  <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>",
+  "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack",
+  "Not done — …". An unsure memory or persona card says what to check ("May have been saved —
+  check me.md"). Only a click ends a card (#43); replying in chat doesn't. Replaces the mock-up's
+  bare "Sent", "Saved" and "Replaced". Why: the line is all that's left of the card, so it says
+  what happened and to whom.
+- **Side panel**, docked on the right, 320 px on the ground, one scroll and no tabs: the open bot's
+  creature (76 px), its name, and Profile and Routine pills (Routine makes a new routine); then
+  **Now** (the running job: a pulsing dot in the bot's colour, its title, its current step in mono,
+  and Stop; "View all jobs (n) →" under it), **Routines** (one line each, its schedule or "Paused"
+  on the right; a row opens the routine dialog) and **Up next** (queued jobs and follow-ups; a
+  follow-up's menu cancels it). No status line under the name: thinking shows only in the chat. A
+  job opens in the panel, in its state (Job states, under Coding). Replaces the 420 px drawer with
+  sticky Profile, Work and Memory tabs. Why: the owner opens the panel to see what the bot is doing
+  and will do; settings moved to the profile, where they have room.
+- **Profile** is a page beside the sidebar (`/bots/:id/profile`), opened from the island, the
+  panel's Profile pill or a row's menu; Back and Escape return to the chat. A content column of at
+  most 720 px with 32 px sides. Replaces the drawer's Profile and Memory tabs and their "label above
+  each field" rows.
+  - **The cover** (height 112, radius 16) is computed from the bot's colour `c`, never stored:
+    `radial-gradient(60% 140% at 15% 0%, lift(c,.25) at .30 alpha, transparent 65%)`,
+    `radial-gradient(55% 130% at 90% 100%, lift(c,.1) at .14 alpha, transparent 65%)`, over
+    `linear-gradient(115deg, mix(c,.34), mix(c,.20), mix(c,.08))`, where `mix(c,t)` is
+    `c·t + #131313·(1−t)` and `lift(c,k)` is `c + (255−c)·k`. Nothing else on it. Why: one formula
+    serves all nine colours and any later one.
+  - **The creature** sits on the cover's bottom edge at 92 px, with an outline that is its own
+    silhouette in the ground colour behind it (stroke 7, round join), never a circle. Its body,
+    the name (24/500) with Change look, the tabs and every section share one left edge, 20 px in
+    from the cover's.
+  - **Tabs:** General (job and voice with Edit; Model, Effort, Time zone and Coding in a 120 px
+    label column, Coding's line under it; Delete below a hairline), Connections (the Settings
+    connection cards with this bot's switch; one that isn't connected shows its state and a
+    disabled switch), Memory (the bot's files, neutral icons, each opening read-only) and Skills
+    (the skills, with the routines that use each, and + New skill). No Lately, thinking status or
+    Open chat.
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
-  - **Model is a small segmented control,** like Effort, not the design's select: three choices fit,
-    and the tests choose them as radios. Revisit when the model list grows.
-  - **Pin is a pill, "Pin to sidebar", or "Unpin" when pinned,** next to "Delete bot". It is a
-    switch to assistive tech (`role="switch"`). Replaces a Pin switch at the bottom of the tab,
-    which the owner couldn't find. The persona is typed here: the New bot modal leaves it empty.
-  - **Saving:** each change is one `PATCH`, with no Save button. Segmented choices and the switch
-    save at once; name and persona save 500 ms after typing stops and on blur. A text field shows
-    what was typed until the list stream catches up to it, so an update of the list never overwrites
-    typing. The switch and choices follow the stream, not the click, so they lag by a round trip. A
-    text field sends one save at a time, each after the last settles: a blur right after the timer
+  - **Saving:** each change is one `PATCH`, with no Save button. Choices and switches save at
+    once; the persona saves 500 ms after typing stops and on blur. A text field shows what was typed
+    until the list stream catches up to it, so an update of the list never overwrites typing.
+    Choices and switches follow the stream, not the click, so they lag by a round trip. A text
+    field sends one save at a time, each after the last settles: a blur right after the timer
     would otherwise put two `PATCH`es in flight that can land in the wrong order.
-  - **Delete** asks in place of the two pills (Cancel, Delete), then goes to `/`.
-- **Settings:** a dialog the sidebar's gear opens, a list of pages on the left: General, Claude,
-  Connections, Coding agent, Shared memory, Usage, in that order; it opens on General. The design's
-  Settings screen, less what #48 dropped. Replaces a dialog with Coding agent alone.
-  - **General:** "Your name" at the top, saved 500 ms after typing stops and on blur, one save at a
-    time (as Profile's fields), as the name alone; on blur the personas follow (above). A blank name
-    is a 400 that changes nothing. Then the data folder,
-    read-only (under the owner's home written from `~`), with Show in Finder (`POST
-    /api/home/show`: reefd runs `open <home>`), then the app's version, from the desktop app's
-    config at build time. Slice 10 adds launch at login and updates here. Replaces the name being
-    fixed after first run. The mock-up import is dropped (below).
-  - **Claude:** one card: the Claude Code mark, its sign-in ("Signed in · subscription" or "· API
-    key", from `claude auth status`), Ready or Needs you, and Check again in its three-dots menu;
-    then Version (with "Needs 2.1.332 or newer") and Path. A problem shows under it, with its fix.
-    No path override: Reef uses the `claude` it finds (PATH, then `~/.local/bin`). No "For new bots" model or effort pickers:
-    each bot's Profile sets its own, and a new bot starts at the defaults.
-  - **Connections:** tiles in a grid, so later connectors (Gmail, slice 6) sit side by side. Slack
-    only for now, under "Borrowed from Claude": its connected state (or what to do in Claude Code),
-    and Check again in the tile's three-dots menu. No workspace name, last read, Used by or Manage
-    in Claude: Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved
-    out of first run.
+  - **Delete** asks in place (Cancel, Delete), then goes to `/`.
+- **New bot** opens a 480 px dialog: Name, the creature picker (‹ creature ›, look dots, the nine
+  colour dots, showing the typed name), Model and Effort, Create; a create error shows in the
+  footer. A random look and colour to start. **Change look** (from the profile or a row's menu) is
+  the same picker with Save. Create opens the bot's chat once the list stream has the new bot:
+  opening it on the POST's answer would find the bot missing from a list that is a moment behind,
+  and the unknown-id rule would send the owner away. A blank name is refused by the form and,
+  failing that, by the server. The new bot's chat opens on its greeting and chips (Bot setup in
+  chat).
+- **Settings:** a 1040×760 dialog the sidebar's gear opens, with a 232 px nav of icon and label:
+  General, Claude, Connections, Reef coding agent, Shared memory, Usage, in that order; it opens on
+  General. Each page is a title (20/500) and one line, then rows in a 150 px label column with the
+  control on the right and hairlines between them, no boxes. Replaces a 920 px dialog of titles
+  over details in boxes and labels above fields. "Coding agent" is renamed **Reef coding agent**:
+  the agent is Reef's, run in Reef's sandbox, not a separate product.
+  - **General:** Your name as text beside your avatar, with Edit, which turns it into a field
+    saved 500 ms after typing stops and on blur, one save at a time (as the profile's fields), as
+    the name alone; when editing ends the personas follow (above). A blank name is a 400 that
+    changes nothing. Then Avatar, with its picker; then the data folder, read-only (under the
+    owner's home written from `~`, in mono), with Show in Finder (`POST /api/home/show`: reefd runs
+    `open <home>`), then the app's version, from the desktop app's config at build time. Slice 10
+    adds launch at login and updates here. Replaces the name as an always-open field. The mock-up
+    import is dropped (below).
+  - **Avatar:** the owner is one of 12 Reef objects (shell, drop, anchor, lighthouse, sailboat,
+    waves, sun, moon, buoy, compass, gem, island), each a line icon on a circle of its colour mixed
+    22% over the ground. reefd picks one at random for a home that has none, at start, and keeps it;
+    the picker changes it at once. An unknown value shows as the shell, and saving one is a 400.
+    Why: objects, never animals, so the owner never looks like a bot. Replaces initials.
+  - **Claude:** the Claude mark in a 52 px tile, Ready or Needs you beside the title, and Check
+    again in the header's three-dots menu; then rows Sign-in ("Signed in · subscription" or "·
+    API key", from `claude auth status`), Version (with "Needs 2.1.332 or newer", amber when older)
+    and Path. A problem shows its fix. No path override: Reef uses the `claude` it finds (PATH,
+    then `~/.local/bin`). No "For new bots" pickers: each bot's profile sets its own, and a new bot
+    starts at the defaults.
+  - **Connections:** a search field and a grid of cards, two a row, the same card as on the
+    profile: a logo tile (the real logo), the name, what it reads, a hairline, then borrowed or
+    provided on the left and the state and Check again on the right (Connected; "Sign in again in
+    Claude Code (/mcp)"; "Not set up in Claude Code"; "Couldn't reach Slack"; "Checking…"). Slack
+    only for now, borrowed from Claude. No workspace name, last read, Used by or Manage in Claude:
+    Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved out of
+    first run. Replaces tiles with Check again in a three-dots menu.
+  - **Reef coding agent:** the crab in a 52 px tile and "Codes in a sandbox; another model checks
+    the work."; Models as two rows, Does the work and Checks the work, refusing the same model for
+    both; Repos with a count, one line each (folder icon, name, path in mono) with Remove in its
+    menu, "None yet" when empty. No limits and no safety line (Coding).
   - **Shared memory:** `me.md` and `people.md`, each with its first line and line count, and Edit,
-    which opens the Memory tab's file dialog with the text editable and Cancel / Save. Save writes
+    which opens the memory file dialog with the text editable and Cancel / Save. Save writes
     the file directly (`PUT /api/shared-memory/{name}`), with no card and no notice; a bot's next
     run sees it as a changed file. The read (`GET`) carries the text's hash and Save sends it back;
     when a bot wrote the file in between, the answer is a 409, nothing is written, and the dialog
@@ -1292,13 +1378,18 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     what a bot wants. A Daily tidy row shows 03:00 and when the latest tidy of any bot ended without
     failing ("Not run yet" before one).
   - **Usage:** "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what
-    you pay." Tiles Today, Last 7 days and Coding jobs; a bar per day for the last 7 (today and the
-    6 before, oldest first); a bar and total per bot, most first. Days are this Mac's local days.
+    you pay." Totals Today, Last 7 days and Coding jobs in a plain row; a bar per day for the last
+    7 (today and the 6 before, oldest first, today highlighted); a row per bot, most first, with its
+    coding jobs' cost under its name. Days are this Mac's local days.
     Runs count from `runs.usd`, jobs from `jobs.usd` plus `jobs.verifier_usd`, under the bot that started them, on the day
     they started (`GET /api/usage`). A deleted bot's cost goes with its rows. Why "API-equivalent":
     on a subscription the owner pays a flat fee, and claude's numbers are what the API would charge.
+- **Memory file dialog:** a bot's own file opens read-only ("The bot keeps this file. Ask it in the
+  chat to change it."); `me.md` and `people.md` open to edit ("Saved as it is, with no card."); a
+  file that can't load says so. Mono text on one surface.
 - **First run:** your name, then Claude, then your first bot; the layout shows the steps, with no
-  sidebar, while `GET /api/owner` gives an empty name, and the step dots count three. The name is
+  sidebar, while `GET /api/owner` gives an empty name, and the step dots count three. The Claude
+  step's row says Ready, Not installed, Signed out, Too old or Couldn't check. The name is
   typed, never read from macOS; Settings › General changes it later.
   - **Claude** shows `claude`'s state (`GET /api/claude`): missing, signed out, below the minimum or
     couldn't be checked says which, with the command that fixes it, and Check again. Continue stays off until `claude`
@@ -1319,7 +1410,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     bot with no name, and the name step saves nothing alone, so leaving halfway keeps the home on
     the first-run steps. Replaces the name step's own `PUT /api/owner` and a first bot made with a
     second request. The catch-up bot has no greeting and no routine: its persona is set, so it skips
-    setup. The template's morning brief is not made for it: the owner sets one in Work or asks in
+    setup. The template's morning brief is not made for it: the owner sets one in the side panel or asks in
     the chat, which shows a routine card. Why: a routine that starts by itself reads Slack before
     the owner chose a time.
 
