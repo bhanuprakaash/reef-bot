@@ -58,14 +58,16 @@ func TestRemember(t *testing.T) {
 			day + ": Omar Haddad covers billing",
 			"- " + day + " | Dana Li is on call",
 			day + " Tomas Ruiz leads infra",
-			"2026-12-14: Netflix renews",
+			day + "T09:00 standup",
+			"2026-11-30: Netflix renewed",
 		} {
 			call(m, 7, "memory", "remember", `{"file":"notes","line":"`+line+`"}`)
 		}
 
 		got := call(m, 7, "memory", "read_memory", `{"file":"notes"}`)
 		want := "# notes\n- " + day + ": Omar Haddad covers billing\n- " + day + ": Dana Li is on call\n- " +
-			day + ": Tomas Ruiz leads infra\n- " + day + ": 2026-12-14: Netflix renews\n"
+			day + ": Tomas Ruiz leads infra\n- " + day + ": " + day + "T09:00 standup\n- " + day +
+			": 2026-11-30: Netflix renewed\n"
 		if !strings.HasPrefix(got, want) {
 			t.Errorf("notes.md:\n%s\nwant:\n%s", got, want)
 		}
