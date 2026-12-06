@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import type { Bot, MemoryFile, Skill } from "@/api.gen";
+import type { Bot, MemoryFile, Skill, Timer } from "@/api.gen";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getMemoryFile } from "@/lib/api-client";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
@@ -32,14 +32,18 @@ export function MemoryTab({
   bot,
   files,
   skills,
+  timers,
   skill,
   onSkill,
+  onOpenRoutine,
 }: {
   bot: Bot;
   files: MemoryFile[];
   skills: Skill[];
+  timers: Timer[];
   skill?: string;
   onSkill: (skill?: string) => void;
+  onOpenRoutine: (timer: Timer) => void;
 }) {
   const [file, setFile] = useState<string>();
   const open = skills.find((s) => s.name === skill);
@@ -79,7 +83,14 @@ export function MemoryTab({
       </Section>
       {file && <FileDialog bot={bot} name={file} onClose={() => setFile(undefined)} />}
       {(skill === "" || open) && (
-        <SkillDialog key={open?.name ?? ""} bot={bot} skill={open} onClose={() => onSkill()} />
+        <SkillDialog
+          key={open?.name ?? ""}
+          bot={bot}
+          skill={open}
+          timers={timers}
+          onOpenRoutine={onOpenRoutine}
+          onClose={() => onSkill()}
+        />
       )}
     </>
   );
