@@ -87,12 +87,12 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
   });
   expect(made.status()).toBe(201);
   const nav = page.getByRole("navigation", { name: "Bots" });
-  await nav.getByRole("link", { name: /^Quill/ }).click();
+  await nav.getByRole("link").filter({ hasText: "Quill" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
     "placeholder",
     "Message Quill",
   );
-  await nav.getByRole("link", { name: /^Reef/ }).click();
+  await nav.getByRole("link").filter({ hasText: "Reef" }).click();
   await expect(bot(page, "First reply.")).toBeVisible();
   expect(await log(page).evaluate(running)).toBe(0);
 
@@ -115,8 +115,14 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
   // The composer grows as lines are typed, with no transition on its height.
   const box = page.getByRole("textbox", { name: "Message" });
   await box.fill("one\ntwo\nthree\nfour");
-  expect(await box.evaluate((el) => getComputedStyle(el).transitionProperty)).not.toMatch(
-    /height|all/,
+  expect(
+    await box.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.transitionProperty, s.transitionDuration];
+    }),
+  ).not.toEqual(expect.arrayContaining([expect.stringMatching(/height/)]));
+  expect(await box.evaluate((el) => getComputedStyle(el).transitionDuration)).toMatch(
+    /^0s(, 0s)*$/,
   );
   expect(await box.evaluate(running)).toBe(0);
 });
@@ -225,7 +231,9 @@ test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and th
   expect(frames.some((f) => String(f.transform).includes("scale"))).toBe(false);
 
   const nav = page.getByRole("navigation", { name: "Bots" });
-  const still = await nav.locator("svg").evaluateAll((els) => els.map(running));
+  const still = await nav
+    .locator("svg")
+    .evaluateAll((els) => els.map((el) => el.getAnimations({ subtree: true }).length));
   expect(still.length).toBeGreaterThan(0);
   expect(still.every((n) => n === 0)).toBe(true);
   await release();
@@ -270,7 +278,7 @@ test("motion.5 a card's buttons cross-fade into its outcome line at the same hei
 }) => {
   await open(page);
   await send(page, "tell eng we ship today");
-  const card = page.locator("article").filter({ hasText: "Shipping 4.2 today" });
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
   const before = (await card.boundingBox())?.height ?? 0;
 

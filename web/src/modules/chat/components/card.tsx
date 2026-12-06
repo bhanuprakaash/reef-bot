@@ -217,7 +217,7 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
 // The head of a card: what it is, and where it stands.
 function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand: string }) {
   return (
-    <div className="flex items-center gap-2 px-0.5">
+    <div className="flex min-h-5.5 items-center gap-2 px-0.5">
       <span className="flex flex-none">{icon}</span>
       <span className="min-w-0 flex-1 text-sm">{title}</span>
       {stand && (

@@ -125,7 +125,8 @@ func TestUI(t *testing.T) {
 				t.Errorf("Slack was sent %v, want %s once", sent, want)
 			}
 		},
-		"chat.31": func(*testing.T, *fakeslack.Server) {},
+		"chat.31":  func(*testing.T, *fakeslack.Server) {},
+		"motion.5": func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
 			for _, c := range slack.Calls() {
 				if c.Tool == "slack_send_message" {
@@ -384,9 +385,9 @@ func TestUI(t *testing.T) {
 			}
 			if f.id == "motion.3" {
 				now := time.Now().UnixMilli()
-				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
-					created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore', '{"goal":"How late runs are skipped"}',
-					'/tmp/x', 'running', ?, ?, ?)`, r.bot, now, now, now)
+				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+					base, created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore',
+					'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
 				if err != nil {
 					t.Fatal(err)
 				}
