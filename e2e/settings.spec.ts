@@ -140,11 +140,8 @@ test("settings.3 the name saves 500 ms after typing stops and on blur, shows in 
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Reef" }).click();
-  const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
-  await expect(drawer.getByRole("textbox", { name: "Persona" })).toHaveValue(
-    "You help Robin plan the week.",
-  );
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("tabpanel").getByText("You help Robin plan the week.")).toBeVisible();
   await page.reload();
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 });

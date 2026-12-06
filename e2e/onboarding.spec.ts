@@ -117,8 +117,18 @@ test("firstrun.4 the first bot is Catch-up with Slack on; unconnected, its Slack
   await toClaudeStep(page);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Create" }).click();
-  await page.getByRole("button", { name: "Catch-up" }).click();
-  const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
-  await expect(drawer.getByRole("switch", { name: "Slack" })).toBeChecked();
-  await expect(drawer.getByText("Not connected: see Settings › Connections")).toBeVisible();
+  await page.getByRole("link", { name: "Open Catch-up's profile" }).click();
+  await page.getByRole("tab", { name: "Connections" }).click();
+  const panel = page.getByRole("tabpanel");
+  const card = panel.getByRole("region", { name: "Slack" });
+  await expect(card.getByRole("switch", { name: "Slack" })).toBeChecked();
+  await expect(card.getByRole("switch", { name: "Slack" })).toBeDisabled();
+  await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
+  await panel.getByRole("button", { name: "Settings › Connections" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Settings" }).getByRole("heading", {
+      name: "Connections",
+      level: 2,
+    }),
+  ).toBeVisible();
 });

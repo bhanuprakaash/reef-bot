@@ -144,6 +144,10 @@ func TestUI(t *testing.T) {
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
 	seeded := map[string]map[string]string{
+		"profile.7": {
+			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
+		},
 		"memory.26": {
 			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
 			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
@@ -195,6 +199,14 @@ func TestUI(t *testing.T) {
 		{"bots.1", nil},
 		{"bots.3", nil},
 		{"bots.29", nil},
+		{"profile.1", nil},
+		{"profile.2", nil},
+		{"profile.3", nil},
+		{"profile.4", nil},
+		{"profile.5", nil},
+		{"profile.6", nil},
+		{"profile.7", nil},
+		{"profile.8", nil},
 		{"profile.9", nil},
 		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
 		{"bots.6", nil},
@@ -283,7 +295,6 @@ func TestUI(t *testing.T) {
 				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["weekly-notes"]}`}
 			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}, {Tool: &drop}, {Text: "Card's up."}, {Tool: &swap}, {Text: "Card's up."}}
 		}},
-		{"skills.20", nil},
 		{"skills.21", nil},
 		{"skills.22", nil},
 		{"skills.24", nil},

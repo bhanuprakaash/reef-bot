@@ -14,7 +14,7 @@ import { TextField } from "@/components/text-field";
 import { getConnections, refreshConnections } from "@/lib/api-client";
 import { Page } from "@/modules/settings/components/page";
 
-// The card says what to do in Claude Code; the Profile line (slack-status.tsx) points here instead.
+// The card says what to do in Claude Code; a bot's profile points here instead.
 const states: Record<string, { words: string; tone: string }> = {
   [ConnectionConnected]: { words: "Connected", tone: "text-ok" },
   [ConnectionNeedsAuth]: { words: "Sign in again in Claude Code (/mcp)", tone: "text-warn" },

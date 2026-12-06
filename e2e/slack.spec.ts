@@ -7,14 +7,15 @@ const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
 
 const bots = (page: Page) => page.getByRole("navigation", { name: "Bots" }).getByRole("link");
-const drawer = (page: Page) => page.getByRole("complementary", { name: "Bot", exact: true });
 
-async function openDrawer(page: Page) {
+// openConnections opens Quill's profile on its Connections tab and gives the Slack card.
+async function openConnections(page: Page) {
   await bots(page)
     .filter({ hasText: /^Quill/ })
     .click();
-  await page.getByRole("button", { name: "Quill" }).click();
-  await expect(drawer(page)).toBeVisible();
+  await page.getByRole("link", { name: "Open Quill's profile" }).click();
+  await page.getByRole("tab", { name: "Connections" }).click();
+  return page.getByRole("region", { name: "Slack" });
 }
 
 test("slack.8 a new bot has Slack off; Profile turns it on and off, also after a reload", async ({
@@ -26,20 +27,20 @@ test("slack.8 a new bot has Slack off; Profile turns it on and off, also after a
   expect(res.status()).toBe(201);
   expect((await res.json()).connections).toEqual([]);
 
-  await openDrawer(page);
-  const slack = drawer(page).getByRole("switch", { name: "Slack" });
+  const card = await openConnections(page);
+  const slack = card.getByRole("switch", { name: "Slack" });
   await expect(slack).not.toBeChecked();
-  await expect(drawer(page).getByText("Connected", { exact: true })).toBeVisible();
+  await expect(slack).toBeEnabled();
 
   await slack.click();
   await expect(slack).toBeChecked();
   await page.reload();
-  await openDrawer(page);
+  await page.getByRole("tab", { name: "Connections" }).click();
   await expect(slack).toBeChecked();
 
   await slack.click();
   await expect(slack).not.toBeChecked();
   await page.reload();
-  await openDrawer(page);
+  await page.getByRole("tab", { name: "Connections" }).click();
   await expect(slack).not.toBeChecked();
 });

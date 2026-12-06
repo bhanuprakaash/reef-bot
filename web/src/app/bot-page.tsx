@@ -10,9 +10,17 @@ import { Chat } from "@/modules/chat/components/chat";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 import { saveSeen } from "@/utils/seen";
 
-// The side panel stays open when the owner opens another bot; everything else is per bot.
-export function BotPage({ bot }: { bot: Bot }) {
-  const [panel, setPanel] = useState(false);
+// The side panel stays open when the owner opens another bot or a profile; everything else is per
+// bot. Layout holds it.
+export function BotPage({
+  bot,
+  panel,
+  setPanel,
+}: {
+  bot: Bot;
+  panel: boolean;
+  setPanel: (open: boolean) => void;
+}) {
   return <BotView key={bot.id} bot={bot} panel={panel} setPanel={setPanel} />;
 }
 

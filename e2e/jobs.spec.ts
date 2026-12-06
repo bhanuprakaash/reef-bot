@@ -53,14 +53,6 @@ async function startJob(page: Page, goal: string, wake?: string) {
 const panel = (page: Page) => page.getByRole("complementary", { name: "Reef's work" });
 const jobRegion = (page: Page) => panel(page).getByRole("region", { name: /^Job j[0-9a-f]{6}$/ });
 
-// drawer is the old tabbed drawer, until the profile page (#111) has Profile's controls.
-async function drawer(page: Page, tab: string): Promise<Locator> {
-  await page.getByRole("button", { name: "Reef" }).click();
-  const panel = page.getByRole("complementary", { name: "Bot", exact: true });
-  await panel.getByRole("tab", { name: tab }).click();
-  return panel;
-}
-
 async function settings(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -164,19 +156,20 @@ test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its
   await send(page, "hello");
   await expect(bot(page, "Hi.")).toBeVisible();
 
-  const panel = await drawer(page, "Profile");
-  const choice = panel.getByRole("radiogroup", { name: "Coding" });
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  const profile = page.getByRole("tabpanel");
+  const choice = profile.getByRole("radiogroup", { name: "Coding" });
   await expect(choice.getByRole("radio", { name: "Off" })).toBeChecked();
-  await expect(panel.getByText("This bot can't start jobs. It has no job tools.")).toBeVisible();
+  await expect(profile.getByText("This bot can't start jobs. It has no job tools.")).toBeVisible();
   await choice.getByRole("radio", { name: "Code and explore" }).click();
   await expect(choice.getByRole("radio", { name: "Code and explore" })).toBeChecked();
   await expect(
-    panel.getByText("It can ask questions and hand code changes to a job."),
+    profile.getByText("It can ask questions and hand code changes to a job."),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/profile-coding.png" });
   await page.reload();
-  await page.getByRole("button", { name: "Reef" }).click();
   await expect(page.getByRole("radio", { name: "Code and explore" })).toBeChecked();
+  await page.getByRole("link", { name: "Back to chat" }).click();
 
   await send(page, "hello again");
   await expect(bot(page, "Hi again.")).toBeVisible();
