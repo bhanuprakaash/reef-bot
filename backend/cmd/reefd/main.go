@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"reefbot/claude"
 	"reefbot/engine"
 	"reefbot/jobs"
 	"reefbot/memory"
@@ -125,7 +126,7 @@ func serve(ctx context.Context) (err error) {
 		return err
 	}
 	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), skills.New(*home, log),
-		jobs.New(st, eng, *home, stuck, log), log)
+		jobs.New(st, eng, *home, stuck, log), claude.New(eng.Env), log)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, server.Handler(w, st), app(ui)),
+		Handler:           guard(token, bound, server.Handler(w, st, *home), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -217,7 +218,8 @@ func jobStuck() (time.Duration, error) {
 	return stuck, nil
 }
 
-// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.
+// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH. With
+// no claude yet, reefd still starts: first run says how to install it, and runs find it once it is.
 func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 	path := os.Getenv("REEF_ENGINE")
 	if path == "" {
@@ -227,10 +229,7 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 		}
 		path = filepath.Join(filepath.Dir(self), "reef-engine")
 	}
-	claude, err := exec.LookPath("claude")
-	if err != nil {
-		return engine.Config{}, errors.New("claude not found on PATH")
-	}
+	claude, _ := exec.LookPath("claude")
 	dir := filepath.Join(home, "work")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return engine.Config{}, fmt.Errorf("create work dir: %w", err)

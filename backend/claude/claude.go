@@ -1,0 +1,152 @@
+// Package claude checks the owner's Claude Code: where `claude` is, its version and its sign-in.
+// Below Minimum, or with no `claude` at all, no run may start it.
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"reefbot/api"
+)
+
+// Minimum is the oldest `claude` Reef runs: the engine's Agent SDK's claudeCodeVersion.
+const Minimum = "2.1.332"
+
+const (
+	_install = "curl -fsSL https://claude.ai/install.sh | bash"
+	_update  = "claude update"
+	_login   = "claude auth login"
+	_timeout = 20 * time.Second
+)
+
+// Checker keeps the last check, made on the first call and again on Refresh.
+type Checker struct {
+	env []string // what `claude` runs with: the same as the engines'
+
+	mu   sync.Mutex
+	last *api.Claude
+}
+
+// New returns a Checker whose checks run the `claude` on reefd's PATH, with env.
+func New(env []string) *Checker {
+	return &Checker{env: env}
+}
+
+// Status returns the last check, checking first when there is none.
+func (c *Checker) Status(ctx context.Context) api.Claude {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last == nil {
+		st := check(ctx, c.env)
+		c.last = &st
+	}
+	return *c.last
+}
+
+// Refresh checks again and returns the new state.
+func (c *Checker) Refresh(ctx context.Context) api.Claude {
+	st := check(ctx, c.env)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last = &st
+	return st
+}
+
+// Blocked is why no run may start `claude` now, "" when one may: the line the owner sees.
+func (c *Checker) Blocked(ctx context.Context) string {
+	st := c.Status(ctx)
+	switch st.Problem {
+	case api.ClaudeMissing:
+		return "Reef can't find Claude Code on this Mac. Install it with `" + _install + "`."
+	case api.ClaudeOld:
+		return fmt.Sprintf("Reef needs Claude Code %s or newer. This Mac has %s: run `%s`.",
+			Minimum, st.Version, _update)
+	}
+	return ""
+}
+
+func check(ctx context.Context, env []string) api.Claude {
+	st := api.Claude{Minimum: Minimum}
+	path, err := exec.LookPath("claude")
+	if err != nil {
+		st.Problem, st.Fix = api.ClaudeMissing, _install
+		return st
+	}
+	st.Path = path
+	out, err := run(ctx, env, path, "--version")
+	if err == nil {
+		st.Version, _, _ = strings.Cut(strings.TrimSpace(out), " ")
+	}
+	if !atLeast(st.Version, Minimum) {
+		st.Problem, st.Fix = api.ClaudeOld, _update
+		return st
+	}
+	out, _ = run(ctx, env, path, "auth", "status", "--json") // signed out exits non-zero, with its JSON
+	var auth struct {
+		LoggedIn   bool   `json:"loggedIn"`
+		AuthMethod string `json:"authMethod"`
+	}
+	if json.Unmarshal([]byte(out), &auth) != nil || !auth.LoggedIn {
+		st.Problem, st.Fix = api.ClaudeSignedOut, _login
+		return st
+	}
+	st.SignedIn, st.Method = true, method(auth.AuthMethod)
+	return st
+}
+
+func run(ctx context.Context, env []string, path string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, _timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = env
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+// method is how `claude` is signed in, in the owner's words.
+func method(authMethod string) string {
+	switch authMethod {
+	case "api_key":
+		return "API key"
+	case "":
+		return ""
+	}
+	return "subscription"
+}
+
+// atLeast is whether version v ("2.1.336") is least or newer; a version it can't read is not.
+func atLeast(v, least string) bool {
+	a, ok := parts(v)
+	b, _ := parts(least)
+	if !ok {
+		return false
+	}
+	for i := range b {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return true
+}
+
+func parts(v string) ([3]int, bool) {
+	var p [3]int
+	fields := strings.Split(v, ".")
+	if len(fields) != 3 {
+		return p, false
+	}
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return p, false
+		}
+		p[i] = n
+	}
+	return p, true
+}

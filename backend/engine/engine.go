@@ -30,7 +30,7 @@ const (
 // Config says how to start engines. reefd builds it once at start-up.
 type Config struct {
 	Path   string // the reef-engine binary
-	Claude string // the claude binary
+	Claude string // the claude binary; "" finds it on PATH at each run
 	// Dir is claude's working directory: outside any repo, and the same for every run so a
 	// session can be resumed later.
 	Dir string
@@ -38,6 +38,16 @@ type Config struct {
 	// is in it.
 	Env    []string
 	Stderr io.Writer // reefd's log
+}
+
+// claude is the claude binary: Claude, else the one on PATH now, so one installed after reefd
+// started is found. "" when there is none; the SDK then says so.
+func (c Config) claude() string {
+	if c.Claude != "" {
+		return c.Claude
+	}
+	path, _ := exec.LookPath("claude")
+	return path
 }
 
 // Spec is what changes from one run to the next.
@@ -224,7 +234,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 // Connectors returns only after it is gone.
 func Connectors(ctx context.Context, cfg Config) ([]protocol.Connector, error) {
 	params, err := json.Marshal(protocol.ConnectorsParams{
-		Cwd: cfg.Dir, Env: envMap(cfg.Env), PathToClaudeCodeExecutable: cfg.Claude,
+		Cwd: cfg.Dir, Env: envMap(cfg.Env), PathToClaudeCodeExecutable: cfg.claude(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode connectors: %w", err)
@@ -342,7 +352,7 @@ func options(cfg Config, spec Spec) protocol.RunOptions {
 		DisallowedTools:            spec.DisallowedTools,
 		Cwd:                        cmp.Or(spec.Dir, cfg.Dir),
 		Env:                        envMap(cfg.Env),
-		PathToClaudeCodeExecutable: cfg.Claude,
+		PathToClaudeCodeExecutable: cfg.claude(),
 	}
 }
 
@@ -494,14 +504,16 @@ func outcome(r protocol.RunResult) (Result, error) {
 		if r.Result != "" {
 			msg = r.Result
 		}
+		// A failed run cost what it spent before it failed.
+		spent := Result{CostUSD: r.TotalCostUSD}
 		if r.Error == "" {
-			return Result{}, errors.New(msg)
+			return spent, errors.New(msg)
 		}
 		e := &APIError{Kind: r.Error, Message: msg}
 		if r.RateLimitResetsAt != nil {
 			e.ResetsAt = *r.RateLimitResetsAt
 		}
-		return Result{}, e
+		return spent, e
 	}
 	return Result{
 		Reply:    r.Result,

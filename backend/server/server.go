@@ -7,8 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"reefbot/api"
 	"reefbot/run"
@@ -18,11 +22,13 @@ import (
 type server struct {
 	wk    *run.Worker
 	store *store.Store
+	home  string
 }
 
-// Handler serves /api (see package api for the routes). Auth is reefd's: it wraps this handler.
-func Handler(wk *run.Worker, st *store.Store) http.Handler {
-	s := &server{wk: wk, store: st}
+// Handler serves /api (see package api for the routes) for the data under home. Auth is reefd's:
+// it wraps this handler.
+func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
+	s := &server{wk: wk, store: st, home: home}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots", s.listBots)
 	mux.HandleFunc("POST /api/bots", s.createBot)
@@ -31,6 +37,14 @@ func Handler(wk *run.Worker, st *store.Store) http.Handler {
 	mux.HandleFunc("GET /api/owner", s.owner)
 	mux.HandleFunc("PUT /api/owner", s.setOwner)
 	mux.HandleFunc("POST /api/first-run", s.firstRun)
+	mux.HandleFunc("GET /api/home", s.homeFolder)
+	mux.HandleFunc("POST /api/home/show", s.showHome)
+	mux.HandleFunc("GET /api/claude", s.claude)
+	mux.HandleFunc("POST /api/claude/refresh", s.refreshClaude)
+	mux.HandleFunc("GET /api/shared-memory", s.sharedMemory)
+	mux.HandleFunc("GET /api/shared-memory/{name}", s.sharedFile)
+	mux.HandleFunc("PUT /api/shared-memory/{name}", s.setSharedFile)
+	mux.HandleFunc("GET /api/usage", s.usage)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
 	mux.HandleFunc("GET /api/coding", s.coding)
@@ -111,18 +125,14 @@ func (s *server) owner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.Owner{Name: name})
 }
 
-// setOwner decodes api.Owner -> 204; a blank name is a 400.
+// setOwner decodes api.Owner -> 204, the old name replaced in every persona; a blank name is a 400.
 func (s *server) setOwner(w http.ResponseWriter, r *http.Request) {
 	var req api.Owner
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
 		return
 	}
-	if strings.TrimSpace(req.Name) == "" {
-		fail(w, fmt.Errorf("%w: name is blank", run.ErrInvalid))
-		return
-	}
-	if err := s.store.SetOwnerName(r.Context(), req.Name); err != nil {
+	if err := s.wk.RenameOwner(r.Context(), req.Name); err != nil {
 		fail(w, err)
 		return
 	}
@@ -143,6 +153,80 @@ func (s *server) firstRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, run.APIBot(b))
+}
+
+// homeFolder answers with the data folder, under the owner's home written from "~".
+func (s *server) homeFolder(w http.ResponseWriter, _ *http.Request) {
+	path := s.home
+	if user, err := os.UserHomeDir(); err == nil {
+		if rest, ok := strings.CutPrefix(path, user+string(filepath.Separator)); ok {
+			path = filepath.Join("~", rest)
+		}
+	}
+	writeJSON(w, http.StatusOK, api.Home{Path: path})
+}
+
+// showHome opens the data folder in Finder -> 204.
+func (s *server) showHome(w http.ResponseWriter, r *http.Request) {
+	if out, err := exec.CommandContext(r.Context(), "open", s.home).CombinedOutput(); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("open %s: %w: %s", s.home, err, out))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// claude answers with Claude Code's state, checked on the first call.
+func (s *server) claude(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.wk.Claude(r.Context()))
+}
+
+// refreshClaude checks Claude Code again and answers with its state.
+func (s *server) refreshClaude(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.wk.RefreshClaude(r.Context()))
+}
+
+// sharedMemory answers with me.md, people.md and the nightly tidy.
+func (s *server) sharedMemory(w http.ResponseWriter, r *http.Request) {
+	m, err := s.wk.SharedMemory(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+// sharedFile answers with me.md or people.md; run.ErrNoFile -> 404.
+func (s *server) sharedFile(w http.ResponseWriter, r *http.Request) {
+	f, err := s.wk.SharedFile(r.PathValue("name"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+// setSharedFile decodes api.MemoryText -> 204 with the file written; run.ErrNoFile -> 404.
+func (s *server) setSharedFile(w http.ResponseWriter, r *http.Request) {
+	var req api.MemoryText
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if err := s.wk.SetSharedFile(r.PathValue("name"), req.Text); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// usage answers with the last 7 days' cost.
+func (s *server) usage(w http.ResponseWriter, r *http.Request) {
+	u, err := s.wk.Usage(r.Context(), time.Now())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
 }
 
 // connections answers with the owner's connections, probed on the first call.
@@ -426,13 +510,14 @@ func timerID(r *http.Request) int64 {
 }
 
 // fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer,
-// run.ErrNoSkill, run.ErrNoRepo and run.ErrNoJob a 404, run.ErrOwnerSet a 409, anything else a 500.
+// run.ErrNoSkill, run.ErrNoRepo, run.ErrNoJob and run.ErrNoFile a 404, run.ErrOwnerSet a 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
 	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer),
-		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob):
+		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob),
+		errors.Is(err, run.ErrNoFile):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, run.ErrOwnerSet):
 		writeError(w, http.StatusConflict, err)

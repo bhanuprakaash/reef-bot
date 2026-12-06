@@ -1,0 +1,213 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"reefbot/api"
+	"reefbot/internal/fakeapi"
+)
+
+func (r *reefd) owner(t *testing.T) string {
+	t.Helper()
+	var o api.Owner
+	decode(t, r.get(t, "/api/owner"), &o)
+	return o.Name
+}
+
+func (r *reefd) persona(t *testing.T, id int64) string {
+	t.Helper()
+	for _, b := range r.bots(t) {
+		if b.ID == id {
+			return b.Persona
+		}
+	}
+	t.Fatalf("no bot %d", id)
+	return ""
+}
+
+func TestRename(t *testing.T) {
+	t.Parallel()
+	fake, home := fakeapi.New(t), t.TempDir()
+	r := start(t, home, fake)
+	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("set owner: %d", res.StatusCode)
+	}
+	const before = "You help Sam plan their week. Sam's calendar first, Sam. Not Samantha's, not Sam2."
+	r.patch(t, r.bot, fmt.Sprintf(`{"persona":%q}`, before))
+	other := r.create(t, "Scout")
+	r.patch(t, other, `{"persona":"You keep {owner} posted."}`)
+	me := filepath.Join(home, "memory", "me.md")
+	writeFile(t, me, _meHead+"- Sam likes short replies\n")
+
+	t.Run("settings.6 a blank name is a 400 and changes nothing", func(t *testing.T) {
+		for _, body := range []string{`{"name":""}`, `{"name":"  "}`} {
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s: %d, want 400", body, res.StatusCode)
+			}
+		}
+		if got := r.owner(t); got != "Sam" {
+			t.Errorf("owner %q", got)
+		}
+		if got := r.persona(t, r.bot); got != before {
+			t.Errorf("persona %q", got)
+		}
+	})
+
+	t.Run("settings.4 a rename replaces the old name as a whole word in every persona, and memory stays", func(t *testing.T) {
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Alex"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("rename: %d", res.StatusCode)
+		}
+		if got := r.owner(t); got != "Alex" {
+			t.Errorf("owner %q", got)
+		}
+		want := "You help Alex plan their week. Alex's calendar first, Alex. Not Samantha's, not Sam2."
+		if got := r.persona(t, r.bot); got != want {
+			t.Errorf("persona %q, want %q", got, want)
+		}
+		if got := r.persona(t, other); got != "You keep {owner} posted." {
+			t.Errorf("the other persona %q", got)
+		}
+		if got := readFile(t, me); got != _meHead+"- Sam likes short replies\n" {
+			t.Errorf("me.md changed: %q", got)
+		}
+	})
+
+	parent := t
+	t.Run("settings.3 the new name survives a restart", func(t *testing.T) {
+		r.quit(t)
+		bot := r.bot
+		r = start(parent, home, fake).as(bot)
+		if got := r.owner(t); got != "Alex" {
+			t.Errorf("after a restart the owner is %q", got)
+		}
+	})
+
+	t.Run("settings.5 the next run's prompt has the new name, in {owner} and the persona", func(t *testing.T) {
+		feed := r.watch(t)
+		fake.Queue(fakeapi.Reply{Text: "Hi Alex."})
+		r.send(t, "m1", "Hello")
+		feed.until(t, "the run commits", committed(2))
+		var req struct {
+			System []block `json:"system"`
+		}
+		if err := json.Unmarshal(fake.Requests()[0], &req); err != nil {
+			t.Fatal(err)
+		}
+		sys := req.System[len(req.System)-1].Text
+		for _, want := range []string{
+			"You are a personal bot for Alex.",
+			"<persona>\nYou help Alex plan their week. Alex's calendar first, Alex.",
+		} {
+			if !strings.Contains(sys, want) {
+				t.Errorf("system prompt lacks %q:\n%s", want, sys)
+			}
+		}
+		if strings.Contains(strings.ReplaceAll(sys, "Samantha", ""), "Sam ") {
+			t.Errorf("system prompt still names Sam:\n%s", sys)
+		}
+	})
+}
+
+func TestShowHome(t *testing.T) {
+	t.Parallel()
+	bin := t.TempDir()
+	opened := filepath.Join(bin, "opened")
+	writeFile(t, filepath.Join(bin, "open"), "#!/bin/sh\necho \"$@\" > "+opened+"\n")
+	if err := os.Chmod(filepath.Join(bin, "open"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	r := start(t, home, fakeapi.New(t), "PATH="+bin+":"+os.Getenv("PATH"))
+
+	t.Run("settings.7 Show in Finder opens the home folder", func(t *testing.T) {
+		var h api.Home
+		decode(t, r.get(t, "/api/home"), &h)
+		if h.Path != home {
+			t.Errorf("home %q, want %q", h.Path, home)
+		}
+		if res := request(t, r.client, http.MethodPost, r.url+"/api/home/show", ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("show: %d", res.StatusCode)
+		}
+		if got := readFile(t, opened); got != home+"\n" {
+			t.Errorf("open was given %q, want %q", got, home)
+		}
+	})
+}
+
+func TestSharedMemory(t *testing.T) {
+	t.Parallel()
+
+	t.Run("settings.9 me.md and people.md are listed, and an edit writes the file with no card", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		var m api.SharedMemory
+		decode(t, r.get(t, "/api/shared-memory"), &m)
+		want := []api.MemoryFile{
+			{Name: "me.md", About: "Me: who the owner is and how they like things", Lines: 1},
+			{Name: "people.md", About: "People: who's who and how to reach them", Lines: 1},
+		}
+		if len(m.Files) != 2 || m.Files[0] != want[0] || m.Files[1] != want[1] {
+			t.Errorf("files %+v, want %+v", m.Files, want)
+		}
+		text := _meHead + "- Prefers Slack DMs over email\n"
+		body, _ := json.Marshal(api.MemoryText{Name: "me.md", Text: text})
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/me.md", string(body)); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("save: %d", res.StatusCode)
+		}
+		if got := readFile(t, filepath.Join(home, "memory", "me.md")); got != text {
+			t.Errorf("me.md %q", got)
+		}
+		var f api.MemoryText
+		decode(t, r.get(t, "/api/shared-memory/me.md"), &f)
+		if f.Text != text {
+			t.Errorf("read back %q", f.Text)
+		}
+		for _, name := range []string{"loops.md", "..%2Freef.db"} {
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/"+name, string(body)); res.StatusCode != http.StatusNotFound {
+				t.Errorf("save %s: %d, want 404", name, res.StatusCode)
+			}
+		}
+
+		feed := r.watch(t)
+		fake.Queue(fakeapi.Reply{Text: "Noted."})
+		r.send(t, "m1", "Hello")
+		snap := feed.until(t, "the run commits", committed(2))
+		if len(snap.Cards) != 0 || len(snap.Notices) != 0 {
+			t.Errorf("cards %+v, notices %+v, want none", snap.Cards, snap.Notices)
+		}
+		if !strings.Contains(string(fake.Requests()[0]), "Prefers Slack DMs over email") {
+			t.Error("the next run's request lacks the edit")
+		}
+	})
+
+	t.Run("settings.10 the Daily tidy row says when a tidy last ran", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		var m api.SharedMemory
+		decode(t, b.r.get(t, "/api/shared-memory"), &m)
+		if m.TidyAt != "03:00" || m.TidyLast != nil {
+			t.Fatalf("before a tidy: %+v", m)
+		}
+		before := time.Now()
+		for name, head := range map[string]string{"me.md": _meHead, "people.md": _peopleHead} {
+			writeFile(t, b.shared(name), head)
+		}
+		for name, head := range map[string]string{"loops.md": _loopsHead, "done.md": _doneHead} {
+			writeFile(t, b.own(name), head)
+		}
+		b.tidied(t, "me.md", "people.md", "loops.md", "done.md") // nothing to tidy: no model call
+		b.night(t)
+		decode(t, b.r.get(t, "/api/shared-memory"), &m)
+		if m.TidyLast == nil || time.UnixMilli(*m.TidyLast).Before(before.Add(-time.Second)) {
+			t.Errorf("after a tidy: %+v", m)
+		}
+	})
+}

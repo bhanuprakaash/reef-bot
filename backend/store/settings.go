@@ -1,0 +1,158 @@
+package store
+
+// settings.go is what Settings reads and writes beyond the bots: the owner's name and the
+// personas that use it, what runs and jobs cost, and when a tidy last ran.
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// RenameOwner sets the owner's name and, in the same transaction, replaces the old name, as a whole
+// word, in every bot's persona. Memory is not the store's and stays as it is.
+func (s *Store) RenameOwner(ctx context.Context, name string) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var old string
+		err := tx.QueryRowContext(ctx,
+			"SELECT COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '')").Scan(&old)
+		if err != nil {
+			return fmt.Errorf("read owner name: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name)
+		if err != nil {
+			return fmt.Errorf("set owner name: %w", err)
+		}
+		if old == "" || old == name {
+			return nil
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT id, persona FROM bots")
+		if err != nil {
+			return fmt.Errorf("read personas: %w", err)
+		}
+		changed := map[int64]string{}
+		for rows.Next() {
+			var id int64
+			var persona string
+			if err := rows.Scan(&id, &persona); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("read personas: %w", err)
+			}
+			if p := replaceWord(persona, old, name); p != persona {
+				changed[id] = p
+			}
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return fmt.Errorf("read personas: %w", err)
+		}
+		for id, persona := range changed {
+			_, err := tx.ExecContext(ctx, "UPDATE bots SET persona = ? WHERE id = ?", persona, id)
+			if err != nil {
+				return fmt.Errorf("rename in persona: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// AddRunUSD adds what part of the run cost, as claude reported it.
+func (s *Store) AddRunUSD(ctx context.Context, runID int64, usd float64) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE runs SET usd = usd + ? WHERE id = ?", usd, runID)
+	if err != nil {
+		return fmt.Errorf("add run cost: %w", err)
+	}
+	return nil
+}
+
+// AddSendRun stores a Send click's run, already ended, with what it cost.
+func (s *Store) AddSendRun(ctx context.Context, botID int64, usd float64) error {
+	now := nowMs()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
+		VALUES (?, ?, ?, 'send', ?)`, botID, now, now, usd)
+	if err != nil {
+		return fmt.Errorf("store send run: %w", err)
+	}
+	return nil
+}
+
+// TidyLast is when the latest nightly tidy, of any bot, ended without failing; zero before the
+// first.
+func (s *Store) TidyLast(ctx context.Context) (time.Time, error) {
+	var last sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT max(r.ended_at) FROM runs r
+		JOIN events e ON e.run_id = r.id AND e.source = 'timer'
+		WHERE e.payload->>'kind' = ? AND r.error IS NULL`, TimerSystem).Scan(&last)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read last tidy: %w", err)
+	}
+	if !last.Valid {
+		return time.Time{}, nil
+	}
+	return time.UnixMilli(last.Int64), nil
+}
+
+// Cost is what one run or job cost: a job counts under the bot that started it, on the day it
+// started.
+type Cost struct {
+	Bot int64
+	At  time.Time
+	USD float64
+	Job bool
+}
+
+// Costs lists the runs and jobs with a cost that started at since or later.
+func (s *Store) Costs(ctx context.Context, since time.Time) ([]Cost, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT bot_id, started_at, usd, 0 FROM runs WHERE usd > 0 AND started_at >= ?
+		UNION ALL
+		SELECT bot_id, created_at, usd, 1 FROM jobs WHERE usd > 0 AND created_at >= ?`,
+		since.UnixMilli(), since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("read costs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Cost
+	for rows.Next() {
+		var c Cost
+		var at int64
+		if err := rows.Scan(&c.Bot, &at, &c.USD, &c.Job); err != nil {
+			return nil, fmt.Errorf("read costs: %w", err)
+		}
+		c.At = time.UnixMilli(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// replaceWord replaces old with `with` in s wherever old is a whole word: no letter or digit right
+// before or after it. "Sam" changes in "Sam's" and "Sam," but not in "Samantha".
+func replaceWord(s, old, with string) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(s, old)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[i+len(old):])
+		b.WriteString(s[:i])
+		if wordRune(before) || wordRune(after) {
+			b.WriteString(old)
+		} else {
+			b.WriteString(with)
+		}
+		s = s[i+len(old):]
+	}
+}
+
+func wordRune(r rune) bool {
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_')
+}
