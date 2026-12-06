@@ -15,6 +15,8 @@ CREATE TABLE repos (
 -- it works or waits.
 -- remote is the push URL taken at start ('' for an explore job or a repo with no origin). verdict,
 -- checks, verifier, push and pr are what the verifier and the push leave: pr is the draft PR's URL.
+-- usd is what the job's own session has cost, as claude reports it (a resumed session reports its
+-- total); verifier_usd is what its verifiers have cost, added at each run's end. Its cost is both.
 CREATE TABLE jobs (
   id            TEXT    PRIMARY KEY,
   bot_id        INTEGER NOT NULL REFERENCES bots(id),
@@ -29,6 +31,7 @@ CREATE TABLE jobs (
   remote        TEXT    NOT NULL DEFAULT '',
   run_no        INTEGER NOT NULL DEFAULT 1,
   usd           REAL    NOT NULL DEFAULT 0,
+  verifier_usd  REAL    NOT NULL DEFAULT 0,
   last_activity TEXT,
   report        TEXT,
   error         TEXT,

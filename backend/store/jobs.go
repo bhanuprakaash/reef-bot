@@ -34,7 +34,7 @@ var (
 )
 
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
-	run_no, usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
+	run_no, usd + verifier_usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
 	COALESCE(pr, ''), created_at, last_event_at, COALESCE(ended_at, 0)`
 
@@ -72,7 +72,7 @@ type NewJob struct {
 }
 
 // JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
-// found, empty when it did not run; USD is what it cost. Push and PR are what the push left, empty
+// found, empty when it did not run; USD is what the verifier cost. Push and PR are what the push left, empty
 // when it did not run: they keep the job's earlier ones.
 type JobEnd struct {
 	State    string
@@ -227,7 +227,8 @@ func (s *Store) SetJobActivity(ctx context.Context, id, activity string) error {
 	return s.setJob(ctx, "last_activity = ?", id, activity)
 }
 
-// SetJobUSD records what the job has cost.
+// SetJobUSD records what the job's own session has cost in all: claude reports a resumed session's
+// total. The verifiers' cost is EndJob's, kept apart so a follow-up's total can't erase it.
 func (s *Store) SetJobUSD(ctx context.Context, id string, usd float64) error {
 	return s.setJob(ctx, "usd = ?", id, usd)
 }
@@ -275,7 +276,7 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, report = ?, error = NULLIF(?, ''),
 			verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), push = COALESCE(NULLIF(?, ''), push),
-			pr = COALESCE(NULLIF(?, ''), pr), usd = usd + ?, ended_at = ?, updated_at = ?
+			pr = COALESCE(NULLIF(?, ''), pr), verifier_usd = verifier_usd + ?, ended_at = ?, updated_at = ?
 			WHERE id = ? AND state = 'running'`,
 			end.State, end.Report, end.Error, end.Verdict, end.Checks, end.Verifier, end.Push, end.PR, end.USD,
 			now, now, id)

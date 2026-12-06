@@ -822,8 +822,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
      and no session (Settings refuses equal models, but rows can still be equal).
   3. *The state.* Only `pass` is `done`. Anything else is `failed` with `check "x" exited 1; check
      "y" never ran; verifier verdict fail`, so `blocked` is a verdict, never a job state. The
-     verdict, the checks, the verifier's summary and its cost (added to the job's) are stored with
-     the end, in the transaction that stores the event, so the wake comes after the verdict.
+     verdict, the checks, the verifier's summary and its cost are stored with the end, in the
+     transaction that stores the event, so the wake comes after the verdict. A job's cost is two
+     columns: `usd`, what its own session has cost (claude reports a resumed session's whole total,
+     so a follow-up's number replaces the last), and `verifier_usd`, what its verifiers cost, added at
+     each end. In one column the follow-up's total erased the verifiers' earlier costs.
   `jobs <id>` shows `verdict:`, then `checks:` with `- <command>: exit N` or `never ran` per check,
   then `verifier:` and its summary. The checks are stored as a JSON array in the brief's order,
   `[{"command":…,"exit":0}]` with `null` for never run; replaces the mock-up's object keyed by

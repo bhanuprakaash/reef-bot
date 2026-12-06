@@ -252,7 +252,9 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			if errors.Is(cause, errStopped) || r.ctx.Err() != nil {
 				return
 			}
+			usd := end.USD
 			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
+			end.USD = usd
 		} else if end.State == store.JobDone {
 			end.Push, end.PR = r.push(ctx, j, b, end, sha)
 			if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {

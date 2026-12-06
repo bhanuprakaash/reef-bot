@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1376,6 +1377,39 @@ func TestJobs(t *testing.T) {
 		}
 		equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
 		equal(t, "the pushes it took", pushes(bare), "")
+	})
+
+	t.Run("jobs.52 a job's cost is its sessions' and its verifiers' together, across follow-ups", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		dear := func(r fakeapi.Reply) fakeapi.Reply {
+			r.Usage = map[string]int{"input_tokens": 100_000}
+			return r
+		}
+		cost := func(id string) float64 {
+			var usd float64
+			if err := openDB(t, c.home).QueryRow("SELECT usd + verifier_usd FROM jobs WHERE id = ?", id).Scan(&usd); err != nil {
+				t.Fatal(err)
+			}
+			return usd
+		}
+		c.job("U52", dear(commits()), dear(finishes(_success)))
+		c.verifier("U52", dear(passes()))
+		c.say("go", startCall("U52 x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		first := cost(id)
+
+		c.job("U52", dear(bash("toolu_c2", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'")), dear(finishes(_success)))
+		c.verifier("U52", dear(passes()))
+		c.say("go on", followUpCall(id, "go on"))
+		c.wakes("It finished.")
+		c.ended(t, 6)
+		if got := cost(id); math.Abs(got-2*first) > 1e-9 {
+			t.Errorf("the job cost $%v after its follow-up, want twice its first $%v: two sessions and two verifiers", got, first)
+		}
 	})
 
 	t.Run("jobs.49 the verifier loads no settings from the repo it checks: a committed .claude/settings.json reaches the job, not the verifier", func(t *testing.T) {

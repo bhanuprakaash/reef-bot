@@ -56,6 +56,7 @@ lives with the evals, not here.
 - `jobs.26` A verifier that can't run a check gives `blocked`, never `done`.
 - `jobs.27` A verifier model equal to the job model gives `blocked`, said in `jobs`.
 - `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
+- `jobs.52` A job's cost is the sum of its sessions' and its verifiers', across follow-ups.
 - `jobs.49` The verifier loads the owner's settings only, not the checked repo's `.claude` settings, which the job may have written: a committed `env` reaches the job, not the verifier.
 - `jobs.50` A code job that moves a ref other than its own branch (`git update-ref refs/heads/main`) fails with the ref named, with no verifier and no push; another job's `reef/` branch moving doesn't fail it.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
