@@ -102,7 +102,11 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await expect(answered(page)).toHaveCount(1);
   await expect(answered(page)).toContainText("What do you write most?");
   await expect(answered(page)).toContainText("Slack replies");
-  await expect(answered(page).getByRole("button", { name: "Change" })).toBeVisible();
+  const change = answered(page).getByRole("button", { name: "Change" });
+  await expect(change).toBeVisible();
+  await expect(change).toHaveCSS("height", "26px");
+  await expect(change).toHaveCSS("font-size", "12.5px");
+  await expect(change).toHaveCSS("color", "rgb(142, 142, 147)");
 
   const q2 = card(page, 2);
   await expect(q2).toBeVisible();

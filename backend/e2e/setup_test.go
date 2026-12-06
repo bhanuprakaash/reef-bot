@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -149,6 +150,28 @@ func TestSetup(t *testing.T) {
 			equal(t, "bad ask", last(5), "give 2 to 4 different options")
 			if len(got.Questions) != 2 {
 				t.Errorf("questions %+v, want two", got.Questions)
+			}
+		})
+
+		t.Run("text written beside an ask is not the reply", func(t *testing.T) {
+			fake.Queue(
+				fakeapi.Reply{Text: "Here is the brief. Is it right?", Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: _ask,
+					Input: question}},
+				fakeapi.Reply{Text: "Okay."},
+			)
+			r.send(t, "m3", "Docs")
+			got := feed.until(t, "the run commits", committed(7))
+			equal(t, "reply", got.Messages[6].Text, "Okay.")
+		})
+
+		t.Run("a new session is told the questions it asked", func(t *testing.T) {
+			ageLastRun(t, r.home, 61*time.Minute)
+			fake.Queue(fakeapi.Reply{Text: "Okay."})
+			r.send(t, "m4", "Emails")
+			feed.until(t, "the run commits", committed(9))
+			if p := fake.Prompts()[8]; !strings.Contains(p, "<recent_chat>") ||
+				!strings.Contains(p, "I asked: What do you write most? (Emails / Slack replies / Docs)") {
+				t.Errorf("the new session was not told the question:\n%s", p)
 			}
 		})
 	})

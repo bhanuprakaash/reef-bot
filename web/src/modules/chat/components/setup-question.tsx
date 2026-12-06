@@ -6,7 +6,7 @@ import type { SetupState } from "@/modules/chat/hooks/use-setup-questions";
 
 const skip = "Skip";
 
-// A setup question the bot asked with its ask tool. Open it is a card with numbered options; once
+// A setup question the bot asked with its ask tool. Open it lists numbered options; once
 // answered it folds into one row with Change. Every accent is the bot's colour (--bot).
 export function SetupQuestion({
   botId,
@@ -54,7 +54,7 @@ export function SetupQuestion({
           <button
             type="button"
             onClick={() => onReopen(question.id)}
-            className={`${ghostButton} h-6.5 flex-none text-[12.5px] text-label`}
+            className="motion-state h-6.5 flex-none rounded-lg px-2 text-[12.5px] text-label hover:bg-button hover:text-ink"
           >
             Change
           </button>

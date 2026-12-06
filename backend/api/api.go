@@ -277,7 +277,7 @@ type Notice struct {
 }
 
 // Question is a setup question the bot asked with its ask tool: shown after the bot message that
-// asked, as a card with its options. The owner's answer goes back as an ordinary message.
+// asked, with its options. The owner's answer goes back as an ordinary message.
 type Question struct {
 	ID       int64    `json:"id"`
 	After    string   `json:"after"` // the ID of the bot message that asked

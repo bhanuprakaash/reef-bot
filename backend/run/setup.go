@@ -36,7 +36,7 @@ func setupServer(owner string, setup bool) protocol.Server {
 	if setup {
 		srv.Tools = append(srv.Tools, protocol.Tool{
 			Name: "ask",
-			Description: "Ask " + owner + " one setup question as a card with 2 to 4 options to pick from. " +
+			Description: "Ask " + owner + " one setup question with 2 to 4 options to pick from. " +
 				"They answer in their next message: an option's words, their own, or \"Skip\". Ask only one " +
 				"question per turn, then end your turn with no more text.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"question":{"type":"string"},` +
