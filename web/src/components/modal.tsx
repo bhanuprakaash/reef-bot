@@ -19,7 +19,7 @@ export function Modal({
       }}
       aria-label={label}
       onClose={onClose}
-      className={`m-auto max-h-[calc(100vh-48px)] w-full rounded-2xl border border-button bg-dialog p-6 text-ink open:flex shadow-[0_24px_80px_rgba(0,0,0,.6),inset_0_1px_0_rgb(255_255_255/.04)] backdrop:bg-scrim ${className}`}
+      className={`modal m-auto max-h-[calc(100vh-48px)] w-full rounded-2xl border border-button bg-dialog p-6 text-ink open:flex shadow-[0_24px_80px_rgba(0,0,0,.6),inset_0_1px_0_rgb(255_255_255/.04)] backdrop:bg-scrim ${className}`}
     >
       {children}
     </dialog>

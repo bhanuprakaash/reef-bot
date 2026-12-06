@@ -348,3 +348,55 @@ body {
     }
   }
 }
+/* A live arrival (message, card, notice): fades in with a 6px rise. Old items never get it. */
+@utility motion-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+/* The side panel opening: a fade and a 12px slide; it closes at once. */
+@utility motion-slide {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+  }
+}
+/* A cross-fade: the next state fades in where the last one was (a card's outcome, a status line). */
+@utility motion-fade {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.modal[open] {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  dialog.modal[open]::backdrop {
+    transition: opacity 180ms var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
