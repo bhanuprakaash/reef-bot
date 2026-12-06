@@ -65,4 +65,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   no worktree, verifier or push. A bot whose Coding is Explore only may start these alone.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
-  (`~/.reef`; a temp folder in tests).
+  (`~/.reef`; a temp folder in tests). Settings calls it the data folder.
+- **Minimum version:** the oldest `claude` Reef runs, the engine's Agent SDK's `claudeCodeVersion`.
+  Below it no run starts `claude`.
+- **API-equivalent cost:** what a run or job would cost on the API, from claude's own numbers; what
+  Usage shows. On a subscription it isn't what the owner pays.

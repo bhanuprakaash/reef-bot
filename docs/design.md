@@ -102,6 +102,11 @@ users other than the owner.
     `look` and `colour` (atoll's creature names; the web owns their lists), `timezone`, `coding`
     (`off`, `explore` or `code`; a new bot is `off`) and `pinned_at` (pin order is pin time). The
     owner's name is the one `settings` row, `owner_name`.
+  - **Renaming the owner renames them in every persona** (`PUT /api/owner`): the old name is
+    replaced as a whole word (no letter, digit or `_` either side, so "Sam's" changes and
+    "Samantha" doesn't) in every bot's persona, in the same transaction as the setting. Memory files
+    are not touched. Why: a persona the owner typed names them, and a half-renamed persona would
+    talk to two people; memory is the bots' record of what was said, under the name it was said to.
   - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
@@ -267,6 +272,13 @@ users other than the owner.
     Replaces the mock-up's in-memory `seen`, whose loss on a restart started a new session.
   - **A run's cost is its own:** claude reports a resumed session's running total, so a resumed run
     stores that less what the session's earlier runs recorded (`outbox.meta`).
+  - **Every run keeps its cost on its `runs` row** (`usd`, migration 020): chat, timer and tidy runs
+    when the engine returns, a failed one too (claude reports what it spent before the error), and a
+    Send click's run as an ended row of kind `send`. Older runs took their outbox row's cost. Why:
+    Usage must count what each run cost, and a routine that tells the owner nothing, a tidy, a Send
+    run or a failed run leaves no outbox row. Replaces #48's "outbox.meta and jobs.usd, no new
+    table": a column, still no table. A run the owner stopped mid-call may show nothing, as claude
+    reports a cost only when the run returns.
   - **The zone name in `[Now: …]` is written as JavaScript's en-US writes it** (`UTC`, `EST`,
     `GMT+5:30`), as the mock-up did. Go matches it for 813 of 838 zone and date pairs tried against
     Node; the rest are mostly Canadian and Mexican zones and Portugal's. Revisit if the owner uses one.
@@ -1219,7 +1231,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **Bot drawer**, docked on the right, at most 420 px, saves as you change it: "Saved" and a Close
   button on top; a large creature with arrows, the bot's name, look dots and colour dots; the tabs as
   one sticky segmented control; tabs Profile (name, persona, model, effort, time zone, which
-  connections it can use (a Slack switch with the connector's status under it), how far it may code,
+  connections it can use (a Slack switch with the connector's status under it; anything but
+  connected says to see Settings › Connections), how far it may code,
   pin, delete), Work (routines, follow-ups, jobs), Memory
   (the bot's files, read-only, and its skills: Skills). Each field has its label above it; Model and Effort share one Brain card.
   Replaces label-left rows in one card and loose tabs, which the owner found hard to read.
@@ -1227,7 +1240,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     delete, and Coding (Coding); Work has routines and follow-ups (Routines and briefs) and coding jobs
     (Coding); Memory lists `loops.md`, `done.md`, each `progress/` item and each `done/` archive, each
     with its first line, opening in a read-only dialog, then the skills (Skills). `me.md` and
-    `people.md` stay for Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
+    `people.md` are in Settings › Shared memory. Replaces Memory's "Coming soon". An empty persona means the bot is in setup (see Bot
     setup in chat).
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
@@ -1243,19 +1256,50 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     text field sends one save at a time, each after the last settles: a blur right after the timer
     would otherwise put two `PATCH`es in flight that can land in the wrong order.
   - **Delete** asks in place of the two pills (Cancel, Delete), then goes to `/`.
-- **Settings:** a dialog the sidebar's gear opens, a list of pages on the left. General (data
-  folder, launch at login, updates, import from the mock-up), Claude, Connections, Coding agent,
-  Shared memory, Usage; only Coding agent exists so far, so it is the only page listed.
-- **First run:** ask the owner's name, check `claude` is installed and signed in, create `~/.reef`,
-  offer the import, connect Slack, make a first bot from a catch-up template. Three steps exist so
-  far: the name, Connect Slack and Your first bot; the layout shows them, with no sidebar, while
-  `GET /api/owner` gives an empty name, and the step dots count the steps that exist. The name is
-  typed, never read from macOS. It can't be edited until Settings; the sidebar's bottom only shows
-  it.
-  - **Connect Slack** shows the connection's state (`GET /api/connections`, `POST
-    /api/connections/refresh` for Check again) and lets the owner go on whatever it is; Slack can
-    also be turned on later in a bot's Profile. Why: signing in happens in Claude Code, not in Reef,
-    so a missing connector must not block the first bot.
+- **Settings:** a dialog the sidebar's gear opens, a list of pages on the left: General, Claude,
+  Connections, Coding agent, Shared memory, Usage, in that order; it opens on General. The design's
+  Settings screen, less what #48 dropped. Replaces a dialog with Coding agent alone.
+  - **General:** "Your name" at the top, saved 500 ms after typing stops and on blur, one save at a
+    time (as Profile's fields); a blank name is a 400 that changes nothing. Then the data folder,
+    read-only (under the owner's home written from `~`), with Show in Finder (`POST
+    /api/home/show`: reefd runs `open <home>`), then the app's version, from the desktop app's
+    config at build time. Slice 10 adds launch at login and updates here. Replaces the name being
+    fixed after first run. The mock-up import is dropped (below).
+  - **Claude:** one card: the Claude Code mark, its sign-in ("Signed in · subscription" or "· API
+    key", from `claude auth status`), Ready or Needs you, and Check again in its three-dots menu;
+    then Version (with "Needs 2.1.332 or newer") and Path. A problem shows under it, with its fix.
+    No path override: Reef uses the `claude` on PATH. No "For new bots" model or effort pickers:
+    each bot's Profile sets its own, and a new bot starts at the defaults.
+  - **Connections:** tiles in a grid, so later connectors (Gmail, slice 6) sit side by side. Slack
+    only for now, under "Borrowed from Claude": its connected state (or what to do in Claude Code),
+    and Check again in the tile's three-dots menu. No workspace name, last read, Used by or Manage
+    in Claude: Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved
+    out of first run.
+  - **Shared memory:** `me.md` and `people.md`, each with its first line and line count, and Edit,
+    which opens the Memory tab's file dialog with the text editable and Cancel / Save. Save writes
+    the file directly (`PUT /api/shared-memory/{name}`), with no card and no notice; a bot's next
+    run sees it as a changed file. Why: the owner decides what is true about them; a card is for
+    what a bot wants. A Daily tidy row shows 03:00 and when the latest tidy of any bot ended without
+    failing ("Not run yet" before one).
+  - **Usage:** "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what
+    you pay." Tiles Today, Last 7 days and Coding jobs; a bar per day for the last 7 (today and the
+    6 before, oldest first); a bar and total per bot, most first. Days are this Mac's local days.
+    Runs count from `runs.usd`, jobs from `jobs.usd`, under the bot that started them, on the day
+    they started (`GET /api/usage`). A deleted bot's cost goes with its rows. Why "API-equivalent":
+    on a subscription the owner pays a flat fee, and claude's numbers are what the API would charge.
+- **First run:** your name, then Claude, then your first bot; the layout shows the steps, with no
+  sidebar, while `GET /api/owner` gives an empty name, and the step dots count three. The name is
+  typed, never read from macOS; Settings › General changes it later.
+  - **Claude** shows `claude`'s state (`GET /api/claude`): missing, signed out or below the minimum
+    says which, with the command that fixes it, and Check again. Continue stays off until `claude`
+    works. Why: no bot can run without it, and the fix is one command in Terminal.
+  - **No Connect Slack step.** Slack is in Settings › Connections and never blocks using Reef; the
+    first bot is still Catch-up with Slack on, and while Slack isn't connected its Profile line
+    points to Settings › Connections. Why: signing in happens in Claude Code, not in Reef, and a
+    step the owner can skip whatever it says is a step too many. Replaces the Connect Slack step.
+  - **No mock-up import.** No `reefd import-mockup` and no import offer. Why: the mock-up's
+    `data/real` held only empty memory headers and one routine. Replaces "offer the import" here
+    and "import from the mock-up" in General.
   - **Your first bot's Create is one request, `POST /api/first-run`, which holds the name too,** and
     does all of it in one store transaction: sets the owner's name, deletes the seeded bot ("Reef",
     with its original persona; one the owner renamed or gave another persona stays) and creates
@@ -1412,6 +1456,21 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   Install.
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
+  - **The minimum is a constant in reefd (`claude.Minimum`), equal to the engine's Agent SDK
+    `claudeCodeVersion`** (2.1.332); a test fails when they differ. Why: the SDK speaks to the
+    `claude` it was built against; an older one drops options it sends.
+  - **reefd checks `claude` itself** (`backend/claude`): its path on PATH, `claude --version` and
+    `claude auth status --json`, on first need and again on Check again (`POST /api/claude/refresh`).
+    The problem is one of missing, too old or signed out, each with its fix (the install script,
+    `claude update`, `claude auth login`). reefd starts without `claude`; the engine then looks it
+    up at each run, so one installed during first run is found. Replaces reefd refusing to start
+    without `claude` on PATH.
+  - **Below the minimum, or with no `claude`, nothing starts it:** a message fails with "Reef needs
+    Claude Code 2.1.332 or newer. This Mac has …: run `claude update`.", a routine or follow-up that
+    comes due ends with the same line in its error box, a job click or a Send click fails with it,
+    and the nightly tidy fails quietly and runs again the next night. No engine starts. Signed out
+    does not block: the run's own error says so. Why: an old `claude` fails in ways the owner can't
+    read; one line says what to do.
 - **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
 - **One database backup per start that migrates**, of the database before its first migration;
   last 3 kept. A fresh home has nothing to back up. Replaces a backup before each migration: a start
