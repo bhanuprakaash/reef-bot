@@ -42,6 +42,8 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(Reefd::default())
         .setup(|app| {
             let mut signals = Signals::new([SIGTERM, SIGINT, SIGHUP])?;
