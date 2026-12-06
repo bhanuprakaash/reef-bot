@@ -145,3 +145,113 @@ test("cards.20 a persona card highlights what it adds to the persona", async ({ 
   await expect(persona).toContainText("You keep Sam on top of Slack.");
   await expect(persona.locator("mark").filter({ hasText: "You keep Sam" })).toHaveCount(0);
 });
+
+// cards.21 to cards.24 share one model script: three me.md changes (add "Likes oat milk", replace
+// "Reviews PRs at 9" with "Reviews PRs at 10", add "Prefers tea"), then a text reply. me.md starts
+// with the line "Reviews PRs at 9". cards.23 has REEF_HOOK rewrite me.md so that line is gone.
+const meHead = "# Me: who the owner is and how they like things\n";
+const day = String.raw`\d{4}-\d{2}-\d{2}`;
+
+const stack = (page: Page) => page.locator("article[data-card]");
+
+async function askStack(page: Page) {
+  await open(page);
+  await page.getByRole("textbox", { name: "Message" }).fill("Update my notes");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(stack(page)).toContainText("1 of 3");
+}
+
+async function meText(page: Page): Promise<string> {
+  return (await (await page.request.get(api("/api/shared-memory/me.md"))).json()).text;
+}
+
+test("cards.21 pending me.md cards after one message show as one card that steps through them", async ({
+  page,
+}) => {
+  await askStack(page);
+  await expect(card(page)).toHaveCount(1);
+  await expect(stack(page)).toContainText("Likes oat milk");
+  await expect(stack(page).getByRole("button", { name: "Back" })).toBeDisabled();
+  await page.screenshot({ path: "test-results/cards-stack.png" });
+
+  await stack(page).getByRole("button", { name: "Next" }).click();
+  await expect(stack(page)).toContainText("2 of 3");
+  await expect(stack(page)).toContainText("Reviews PRs at 10");
+  await expect(stack(page)).toContainText("Replaces: Reviews PRs at 9");
+
+  // Edit acts on the change on screen.
+  await stack(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(stack(page).getByRole("textbox", { name: "Card text" })).toHaveValue(
+    "Reviews PRs at 10",
+  );
+  await stack(page).getByRole("button", { name: "Cancel" }).click();
+
+  await stack(page).getByRole("button", { name: "Next" }).click();
+  await expect(stack(page)).toContainText("3 of 3");
+  await expect(stack(page)).toContainText("Prefers tea");
+  await expect(stack(page).getByRole("button", { name: "Next" })).toBeDisabled();
+  for (const name of ["Approve", "Edit", "Discard", "Approve all", "Discard all"]) {
+    await expect(stack(page).getByRole("button", { name, exact: true })).toBeVisible();
+  }
+
+  await stack(page).getByRole("button", { name: "Back" }).click();
+  await expect(stack(page)).toContainText("2 of 3");
+  await expect(stack(page)).toContainText("Reviews PRs at 10");
+  await expect(card(page)).toHaveCount(1);
+});
+
+test("cards.22 answering the change on screen ends that card alone and the stack shows the next", async ({
+  page,
+}) => {
+  await askStack(page);
+  await stack(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(card(page).first()).toHaveText("Saved to me.md");
+  await expect(stack(page)).toHaveCount(1);
+  await expect(stack(page)).toContainText("1 of 2");
+  await expect(stack(page)).toContainText("Reviews PRs at 10");
+
+  await stack(page).getByRole("button", { name: "Next" }).click();
+  await expect(stack(page)).toContainText("2 of 2");
+  await expect(stack(page)).toContainText("Prefers tea");
+  await stack(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(card(page).nth(2)).toHaveText("Discarded"); // after the change still stacked
+
+  // The last change looks as a single me.md card does.
+  await expect(stack(page)).toContainText("Reviews PRs at 10");
+  await expect(stack(page)).not.toContainText(" of ");
+  await expect(stack(page).getByRole("button", { name: /Back|Next|all/ })).toHaveCount(0);
+  await expect(stack(page).getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await expect(card(page)).toHaveCount(3);
+  expect(await meText(page)).toMatch(
+    new RegExp(`^${meHead}- Reviews PRs at 9\\n- ${day}: Likes oat milk\\n$`),
+  );
+});
+
+test("cards.23 Approve all applies the stacked changes in order, each with its own outcome", async ({
+  page,
+}) => {
+  await askStack(page);
+  await page.request.get(process.env.REEF_HOOK ?? ""); // a bot rewrites me.md
+  await stack(page).getByRole("button", { name: "Approve all" }).click();
+
+  await expect(card(page)).toHaveCount(3);
+  await expect(card(page).nth(0)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(1)).toContainText("Stale — redraft?");
+  await expect(card(page).nth(2)).toHaveText("Saved to me.md");
+  await expect(stack(page)).toHaveCount(0);
+  expect(await meText(page)).toMatch(
+    new RegExp(
+      `^${meHead}- Reviews PRs at noon\\n- ${day}: Likes oat milk\\n- ${day}: Prefers tea\\n$`,
+    ),
+  );
+});
+
+test("cards.24 Discard all discards every stacked change", async ({ page }) => {
+  await askStack(page);
+  await stack(page).getByRole("button", { name: "Discard all" }).click();
+
+  await expect(card(page)).toHaveCount(3);
+  for (const i of [0, 1, 2]) await expect(card(page).nth(i)).toHaveText("Discarded");
+  await expect(stack(page)).toHaveCount(0);
+  expect(await meText(page)).toBe(`${meHead}- Reviews PRs at 9\n`);
+});

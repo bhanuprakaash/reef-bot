@@ -106,6 +106,17 @@ func TestUI(t *testing.T) {
 		return []fakeapi.Reply{{Tool: &first}, {Text: "Card's up."}, {Tool: &plain}, {Text: "Sent."},
 			{Tool: &second}, {Text: "Card's up."}}
 	}
+	// A stacked flow's model script: three me.md changes, then the reply; me.md has the line the
+	// second one replaces.
+	stack := func(chan struct{}) []fakeapi.Reply {
+		var out []fakeapi.Reply
+		for i, c := range []call{remember("me.md", "Likes oat milk"), editMe("Reviews PRs at 9", "Reviews PRs at 10"),
+			remember("me.md", "Prefers tea")} {
+			out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
+		}
+		return append(out, fakeapi.Reply{Text: "Three changes are waiting."})
+	}
+	stacked := map[string]bool{"cards.21": true, "cards.22": true, "cards.23": true, "cards.24": true}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -287,6 +298,10 @@ func TestUI(t *testing.T) {
 		{"bots.20", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
+		{"cards.21", stack},
+		{"cards.22", stack},
+		{"cards.23", stack},
+		{"cards.24", stack},
 		{"slack.8", nil},
 		{"firstrun.1", nil},
 		{"firstrun.2", nil},
@@ -470,6 +485,9 @@ func TestUI(t *testing.T) {
 			for name, body := range seeded[f.id] {
 				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
 			}
+			if stacked[f.id] {
+				writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at 9\n")
+			}
 			if slackOn {
 				r.connect(t, `["slack"]`)
 			}
@@ -498,6 +516,9 @@ func TestUI(t *testing.T) {
 				}
 				if f.id == "settings.13" {
 					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
+				}
+				if f.id == "cards.23" {
+					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at noon\n")
 				}
 			}))
 			t.Cleanup(hook.Close)
