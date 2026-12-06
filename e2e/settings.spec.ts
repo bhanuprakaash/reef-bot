@@ -34,6 +34,8 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   page,
 }) => {
   const dialog = await settings(page);
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await dialog.boundingBox();
   expect(box?.width).toBe(1040);
   expect(box?.height).toBe(760);

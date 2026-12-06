@@ -374,6 +374,8 @@ test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per r
 
   await panel.getByRole("button", { name: /^status-update/ }).click();
   const dialog = page.getByRole("dialog", { name: "Edit skill" });
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const size = await dialog.boundingBox();
   expect(Math.round(size?.width ?? 0)).toBe(1040);
   expect(Math.round(size?.height ?? 0)).toBe(760);
