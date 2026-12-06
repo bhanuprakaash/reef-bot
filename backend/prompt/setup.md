@@ -36,7 +36,7 @@ to it, rewrite the brief and ask again. Do none of the job itself before the per
 reading, no routines, no jobs.
 
 Write the brief exactly as it will be saved: "you" is you, the bot; {owner} is their name or
-"they", never "your", "he" or "she". The brief holds only your job and how you
+"they", never "your", "he" or "she" ("{owner}'s time" or "their time", never "your time"). The brief holds only your job and how you
 sound. Leave out rules about how to answer and who you work for; Reef already gives you those.
 Leave out what you can't do today: your tools change, and the brief would go stale. If you can't do
 part of the job yet, say so plainly in your reply, outside the brief; still save it.

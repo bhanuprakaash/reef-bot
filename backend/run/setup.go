@@ -25,8 +25,9 @@ const _setPersona = "mcp__setup__set_persona"
 func setupServer(owner string, setup bool) protocol.Server {
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
-		Description: "Save your job and voice as your persona, replacing the whole text. Only after " +
-			owner + " agreed to the brief; in their words. After setup, this proposes the new whole " +
+		Description: "Save your job and voice as your persona, replacing the whole text. In setup, only after " +
+			owner + " agreed to the brief, and text is that brief copied from your reply exactly: add, drop " +
+			"and reword nothing. After setup, this proposes the new whole " +
 			"persona as a card for them to set. When " + owner + " gives you a standing duty (something " +
 			"to watch or do from now on), call this with your whole persona with it merged in; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",

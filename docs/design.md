@@ -380,7 +380,10 @@ users other than the owner.
     ordering and a line the owner never saw); none of the job is done before the persona is saved
     (Librarian ran a full audit first); today's tool limits stay out of the brief and are said in
     the reply instead (a persona saying "I can't start a background job" goes stale once Coding is
-    on). The `ask` description says the options name only what the tools can do.
+    on). The `ask` description says the options name only what the tools can do. The `set_persona`
+    description says its text in setup is the agreed brief copied from the reply exactly (it said "in
+    their words", and the round-1 eval saved reworded briefs in 3 of 6 runs of "setup clear" and
+    "setup no work").
     Replaces a `setup.md` that allowed a "can't do yet" line in the saved persona, and said nothing of options, voice or word-for-word saving. Checks: the
     setup evals ("setup tools", "setup no work", and the word-for-word and no-filler checks of
     "setup clear", "setup vague", "setup category" and "setup changed mind").
