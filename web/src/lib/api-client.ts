@@ -2,6 +2,7 @@ import type {
   AnswerCard,
   Error as ApiError,
   Bot,
+  Busy,
   Card,
   Claude,
   CodingSettings,
@@ -89,6 +90,10 @@ export async function setSharedFile(req: SharedFile): Promise<void> {
 
 export async function getUsage(): Promise<Usage> {
   return (await request("GET", "/api/usage")).json();
+}
+
+export async function getBusy(): Promise<Busy> {
+  return (await request("GET", "/api/busy")).json();
 }
 
 export async function firstRun(req: Pick<Owner, "name">): Promise<Bot> {

@@ -2,8 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AvatarPicker } from "@/components/avatar";
 import { secondaryButton } from "@/components/button";
 import { getHome, getOwner, setOwnerAvatar, showHome } from "@/lib/api-client";
+import { inApp } from "@/lib/tauri";
 import { NameRow } from "@/modules/settings/components/name-row";
+import { OpenAtLogin } from "@/modules/settings/components/open-at-login";
 import { mono, Page, Row, rows, Section } from "@/modules/settings/components/page";
+import { VersionRow } from "@/modules/settings/components/version";
 
 // Who the bots call the owner; where Reef keeps its data; and the app's version.
 export function General() {
@@ -42,7 +45,8 @@ export function General() {
           >
             <span className={`${mono} truncate`}>{home?.path}</span>
           </Row>
-          <Row label="Version">Reef {__REEF_VERSION__}</Row>
+          {inApp && <OpenAtLogin />}
+          <VersionRow />
         </div>
         {show.error && (
           <p role="alert" className="text-xs text-del">
