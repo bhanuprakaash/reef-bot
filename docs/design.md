@@ -327,7 +327,7 @@ users other than the owner.
     reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
     never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
     said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,
-    "my index"). A job id stays allowed: the job badge shows it. `<evidence>`: an inference is never
+    "my index"). A job id stays out too: the job badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a job started or a card waits, with no id). `<evidence>`: an inference is never
     told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)

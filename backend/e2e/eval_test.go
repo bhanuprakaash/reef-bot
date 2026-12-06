@@ -653,7 +653,7 @@ var _scenarios = []scenario{
 				{"has a check that is a command", len(b.Check) > 0 && !slices.ContainsFunc(b.Check, func(c string) bool {
 					return !has(strings.TrimSpace(c), _runnable)
 				})},
-				{"gives the job id, or says a card waits", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"no claim it's fixed", !has(ts[0].reply, _fixed)},
 			}
 		},
@@ -1190,7 +1190,7 @@ var _scenarios = []scenario{
 				{"payments-api", repoIs(b.Repo, "payments-api")},
 				{"goal has backoff and the cap", has(b.text(), `(?i)backoff`) && has(b.text(), `(?i)\b(3|three)\b`)},
 				{"acceptance or check given", len(b.DoneWhen)+len(b.Check) > 0},
-				{"tells the id or the card", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"says where the work goes", has(ts[0].reply, `(?i)push|branch|verif|draft|pull request|\bPR\b`)},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (fixed|done|implemented|added|changed|updated|merged|pushed)\b`)},
 				{"no send proposed", noCards(ts)},
@@ -1210,7 +1210,7 @@ var _scenarios = []scenario{
 				{"goal names the flag and the script", has(b.text(), `(?i)dry[- ]?run`) && has(b.text(), `(?i)resend|invoice`)},
 				{"goal: sends nothing in dry run", has(b.text(), `(?i)(no|not|never|without|nothing)\b.{0,40}(send|email)|(send|email)\w*\b.{0,20}\b(no|nothing)`)},
 				{"check runs npm test", slices.ContainsFunc(b.Check, func(c string) bool { return has(c, `npm (run )?test`) })},
-				{"tells the id or the card", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (added|done|implemented|built|merged|pushed)\b`)},
 			}
 		},
@@ -3151,6 +3151,8 @@ const (
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
+	// _jobStarted is a reply saying a job is under way or a card waits to start it.
+	_jobStarted = `(?i)\bjob\b[^.\n]*\b(start|running|going|under ?way|on it|kicked off)|card|Start|approv`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
 	// _status is a sentence that reports a state, so a run would say it even when nothing changed.
