@@ -88,8 +88,11 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	}
 	r.pump()
 	<-ctx.Done()
+	r.mu.Lock() // a launch that began before ctx ended has added to wg by now; none begins after
+	cause := context.Cause(ctx)
+	r.mu.Unlock()
 	r.wg.Wait()
-	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+	if !errors.Is(cause, context.Canceled) {
 		return cause
 	}
 	return nil

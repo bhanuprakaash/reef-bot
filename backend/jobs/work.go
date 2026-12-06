@@ -226,11 +226,14 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		before, readErr = refs(ctx, j.Repo)
 	}
 	watched, stopWatch := context.WithCancel(ctx)
-	defer stopWatch()
 	watching := make(chan struct{})
 	go func() {
 		r.watch(watched, s, b, &last)
 		close(watching)
+	}()
+	defer func() {
+		stopWatch()
+		<-watching
 	}()
 
 	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
