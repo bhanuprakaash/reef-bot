@@ -288,8 +288,19 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   const seenLine = (await seen(page)).filter((s) => s.text.includes("Discarded"));
   expect(seenLine.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 
+  await send(page, "remember I like oat milk");
+  const memory = page.locator("[data-card]").filter({ hasText: "Likes oat milk" });
+  await expect(memory.getByRole("button", { name: "Approve" })).toBeVisible();
+  await memory.getByRole("button", { name: "Approve" }).click();
+  const saved = page.locator("[data-card]").filter({ hasText: "Saved to me.md" });
+  await expect(saved).toBeVisible();
+  const seenSaved = (await seen(page)).filter((s) => s.text.includes("Saved to me.md"));
+  expect(seenSaved.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
+
   // After a reload the line is there at once, with nothing fading.
   await page.reload();
   await expect(line).toBeVisible();
   expect(await line.evaluate(running)).toBe(0);
+  await expect(saved).toBeVisible();
+  expect(await saved.evaluate(running)).toBe(0);
 });

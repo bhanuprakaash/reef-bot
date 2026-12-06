@@ -283,7 +283,7 @@ function Card({
   const asked = card.state === CardAnswered;
   const timer = card.routine || card.followup;
   const shown = card.final || card.text;
-  const busy = answer.isPending || answer.isSuccess;
+  const busy = answer.isPending || answer.isSuccess || stack?.busy;
   const editing = pending && edit !== undefined;
   const ended = !pending && !asked ? outcome(card, zone) : undefined;
   // A card that ended before the chat showed it keeps its line still; one that ends here fades in.
@@ -434,7 +434,7 @@ function Card({
           <button
             type="button"
             className={ghostButton}
-            disabled={busy || stack.busy || editing || stack.at === 0}
+            disabled={busy || editing || stack.at === 0}
             onClick={() => stack.step(-1)}
           >
             <Icon name="chevronLeft" size={15} />
@@ -446,7 +446,7 @@ function Card({
           <button
             type="button"
             className={ghostButton}
-            disabled={busy || stack.busy || editing || stack.at === stack.of - 1}
+            disabled={busy || editing || stack.at === stack.of - 1}
             onClick={() => stack.step(1)}
           >
             Next
@@ -456,7 +456,7 @@ function Card({
           <button
             type="button"
             className={ghostButton}
-            disabled={busy || stack.busy || editing}
+            disabled={busy || editing}
             onClick={() => stack.all(true)}
           >
             Approve all
@@ -464,7 +464,7 @@ function Card({
           <button
             type="button"
             className={ghostButton}
-            disabled={busy || stack.busy || editing}
+            disabled={busy || editing}
             onClick={() => stack.all(false)}
           >
             Discard all
@@ -550,17 +550,13 @@ function Stacked({
         botName={botName}
         zone={zone}
         card={pending[now]}
-        stack={
-          pending.length > 1
-            ? {
-                at: now,
-                of: pending.length,
-                step: (by) => setAt(now + by),
-                all: all.mutate,
-                busy: all.isPending,
-              }
-            : undefined
-        }
+        stack={{
+          at: now,
+          of: pending.length,
+          step: (by) => setAt(now + by),
+          all: all.mutate,
+          busy: all.isPending,
+        }}
       />
       {all.isError && (
         <small role="alert" className="text-[12.5px] text-del">
@@ -571,9 +567,9 @@ function Stacked({
   );
 }
 
-// Cards are the cards after one message, in order: each its own card or outcome line, except the
-// pending me.md changes, which stack as one where the first of them is. live says a card arrived
-// after the chat loaded.
+// Cards are the cards in order: each its own card or outcome line, except that two or more pending
+// me.md changes after the same message stack as one where the first of them is. live says a card
+// arrived after the chat loaded.
 export function Cards({
   botId,
   botName,
@@ -587,18 +583,20 @@ export function Cards({
   cards: CardData[];
   live: (id: number) => boolean;
 }) {
-  const pending = cards.filter(stacked);
-  return cards.map((c) =>
-    stacked(c) ? (
+  return cards.map((c) => {
+    const pending = stacked(c) ? cards.filter((k) => stacked(k) && k.after === c.after) : [];
+    if (pending.length < 2)
+      return (
+        <Live key={c.id} on={live(c.id)}>
+          <Card botId={botId} botName={botName} zone={zone} card={c} />
+        </Live>
+      );
+    return (
       c === pending[0] && (
-        <Live key="stack" on={pending.some((p) => live(p.id))}>
+        <Live key={`stack ${c.after}`} on={pending.some((p) => live(p.id))}>
           <Stacked botId={botId} botName={botName} zone={zone} pending={pending} />
         </Live>
       )
-    ) : (
-      <Live key={c.id} on={live(c.id)}>
-        <Card botId={botId} botName={botName} zone={zone} card={c} />
-      </Live>
-    ),
-  );
+    );
+  });
 }

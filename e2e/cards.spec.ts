@@ -230,7 +230,19 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
 }) => {
   await askStack(page);
   await page.request.get(process.env.REEF_HOOK ?? ""); // a bot rewrites me.md
+  let go = () => {};
+  const held = new Promise<void>((resolve) => {
+    go = resolve;
+  });
+  await page.route("**/api/bots/*/cards/*", async (route) => {
+    await held;
+    await route.continue();
+  });
   await stack(page).getByRole("button", { name: "Approve all" }).click();
+  for (const name of ["Approve", "Edit", "Discard", "Back", "Next"]) {
+    await expect(stack(page).getByRole("button", { name, exact: true })).toBeDisabled();
+  }
+  go();
 
   await expect(card(page)).toHaveCount(3);
   await expect(card(page).nth(0)).toHaveText("Saved to me.md");
@@ -252,4 +264,13 @@ test("cards.24 Discard all discards every stacked change", async ({ page }) => {
   for (const i of [0, 1, 2]) await expect(card(page).nth(i)).toHaveText("Discarded");
   await expect(stack(page)).toHaveCount(0);
   expect(await meText(page)).toBe(`${meHead}- Reviews PRs at 9\n`);
+});
+
+test("cards.25 pending me.md cards after different messages stack apart", async ({ page }) => {
+  // backend/e2e/ui_test.go seeds two waiting changes after each of two messages, past the
+  // snapshot's window, so all four follow the chat's end until their messages load.
+  await open(page);
+  await expect(stack(page)).toHaveCount(2);
+  await expect(stack(page).nth(0)).toContainText("1 of 2");
+  await expect(stack(page).nth(1)).toContainText("1 of 2");
 });

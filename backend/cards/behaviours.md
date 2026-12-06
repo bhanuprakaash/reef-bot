@@ -25,5 +25,6 @@ lives with the evals, not here.
 - `cards.20` A persona card shows the new persona with what it adds to the current one highlighted.
 - `cards.21` Pending `me.md` cards after the same message show as one card: "1 of N", Back and Next step through the changes, and Approve, Edit and Discard act on the change on screen. A single `me.md` card looks as it did before.
 - `cards.22` Answering the change on screen ends that card alone: it shows its own outcome line, and the stacked card shows the next change with the count one lower.
-- `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest.
+- `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest. While it works, the buttons of the change on screen are disabled.
 - `cards.24` Discard all discards every stacked change, each showing "Discarded".
+- `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.

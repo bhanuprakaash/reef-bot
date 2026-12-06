@@ -335,6 +335,7 @@ func TestUI(t *testing.T) {
 		{"cards.22", stack},
 		{"cards.23", stack},
 		{"cards.24", stack},
+		{"cards.25", nil},
 		{"slack.8", nil},
 		{"firstrun.1", nil},
 		{"firstrun.2", nil},
@@ -379,7 +380,11 @@ func TestUI(t *testing.T) {
 		{"motion.4", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Still here.", Pause: release}}
 		}},
-		{"motion.6", proposal()},
+		{"motion.6", func(release chan struct{}) []fakeapi.Reply {
+			c := remember("me.md", "Likes oat milk")
+			save := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: c.name, Input: c.input}}
+			return proposal(save, fakeapi.Reply{Text: "Noted."})(release)
+		}},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -433,7 +438,7 @@ func TestUI(t *testing.T) {
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
 	// a chat taller than the screen; chat.38 to chat.41 need more than the 40 messages a snapshot holds.
 	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30, "chat.38": 50, "chat.39": 50,
-		"chat.40": 50, "chat.41": 50}
+		"chat.40": 50, "chat.41": 50, "cards.25": 50}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -498,6 +503,19 @@ func TestUI(t *testing.T) {
 				} {
 					if _, err := openDB(t, home).Exec(q); err != nil {
 						t.Fatal(err)
+					}
+				}
+			}
+			if f.id == "cards.25" {
+				// Two me.md changes waiting after m15 and two after m16, past the snapshot's window.
+				for _, after := range []string{"m15", "m16"} {
+					for _, line := range []string{"Likes oat milk", "Prefers tea"} {
+						_, err := openDB(t, home).Exec(`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text,
+							state, created_at, updated_at) SELECT bot_id, run_id, id, 'memory', ?, ?, 'pending',
+							created_at + 500, created_at + 500 FROM events WHERE source_id = ?`, after+line, line, after)
+						if err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 			}
