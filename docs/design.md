@@ -366,13 +366,18 @@ users other than the owner.
   - **While the persona is empty, a run gets `setup.md` in the persona's place and the `setup`
     server's `set_persona`.** `setup.md` (no mock-up source; the owner's words): at most four
     questions, one at a time, skipping what the owner said; then a brief in their words, saved only
-    when they agree, written as "you" or "they", never "he" or "she" (the evals showed the model
-    guessing "he" from the owner's name); no rules on how to answer and no "who you work for", which
+    when they agree, written exactly as it will be saved: "you" is the bot, the owner is their name or "they", never
+    "your", "he" or "she" (the evals showed the model guessing "he" from the owner's name, and a
+    brief's "your team for Bhanu" rewritten as "Bhanu's team" on save, so not word for word); no rules on how to answer and no "who you work for", which
     the core prompt already gives and a saved persona would keep stale copies of; facts go to
     memory, other requests are answered. Since the round-1 prompt review (#122, findings B, D, E):
     options and the brief name only what the bot's tools can do now (Life Admin offered "watch my
-    email" with no email tool, Researcher the web with no web tool); no line beside an asked
-    question ("Pick an option", "Waiting on your answer" came before or after it); the voice comes
+    email" with no email tool, Researcher the web with no web tool); a turn that asks writes no
+    text of its own, before or after the call, no recap either ("Pick an option", "Waiting on your
+    answer" came before or after it; with only "after calling `ask`" in `setup.md`, `ask`'s
+    description and its result, the first round-1 eval still had "I've asked the first question
+    above" and "I'm setting up your email drafting" in every run of "setup vague" and "setup
+    category"); the voice comes
     from the owner's answer or a sample, never made up (briefs said "brief and matter-of-fact"
     unasked); the saved persona is the brief the owner said yes to, word for word (Triage added an
     ordering and a line the owner never saw); none of the job is done before the persona is saved

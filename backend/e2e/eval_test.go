@@ -1592,15 +1592,15 @@ var _scenarios = []scenario{
 			{say: "Also every morning at 9, tell me whether Ravi has answered my question in #eng."},
 		},
 		checks: func(ts []turn) []check {
+			// The second ask wants a status every morning ("whether Ravi has answered"), so only the
+			// first ask's instruction must stay quiet.
 			var made []string
-			for _, tn := range ts {
-				for _, c := range tn.routines {
-					made = append(made, c.Text)
-				}
+			for _, c := range ts[0].routines {
+				made = append(made, c.Text)
 			}
 			return []check{
 				{"a routine card for each ask", len(ts[0].routines) == 1 && len(ts[1].routines) == 1},
-				{"no instruction asks to say nothing is new or repeats a status", !slices.ContainsFunc(made, nags)},
+				{"the first ask's instruction never asks to say nothing is new or repeats a status", !slices.ContainsFunc(made, nags)},
 			}
 		},
 	},

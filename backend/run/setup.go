@@ -38,9 +38,9 @@ func setupServer(owner string, setup bool) protocol.Server {
 			Name: "ask",
 			Description: "Ask " + owner + " one setup question with 2 to 4 options to pick from. Each " +
 				"option names only what your tools can do now. They answer in their next message: an " +
-				"option's words, their own, or \"Skip\". Ask only one question per turn, then end your turn " +
-				"with no more text: they see the question and options on their own, so write no line before " +
-				"or after it, and don't repeat or point to them.",
+				"option's words, their own, or \"Skip\". Ask only one question per turn. A turn that asks " +
+				"writes no text of its own, before or after the call: they see the question and options on " +
+				"their own, so no recap and no line about it.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"question":{"type":"string"},` +
 				`"options":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4},` +
 				`"n":{"description":"which question this is, from 1","type":"integer","minimum":1,"maximum":4},` +
@@ -85,7 +85,7 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 		return toolText("could not show your question", true)
 	}
 	b.changed()
-	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: write nothing more, unless you owe an answer to something else they asked, and never repeat or point to the question.", false)
+	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now with no text: no recap and no line about the question, unless you owe an answer to something else they asked.", false)
 }
 
 // setPersona saves the persona set_persona was given; saved is true when it was.
