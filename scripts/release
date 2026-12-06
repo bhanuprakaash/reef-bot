@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# make release VERSION=x.y.z: builds the signed app at that version and publishes it as a GitHub
+# release, which the app's updater reads. Only the owner runs it, on this Mac. The version comes
+# from here, not from the committed config.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=${1:-}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release: VERSION must be x.y.z"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "release: the tree has uncommitted changes"; exit 1; }
+git fetch --quiet origin
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "release: HEAD is not origin/main"; exit 1; }
+[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD+x}" ] || { echo "release: TAURI_SIGNING_PRIVATE_KEY_PASSWORD is not set"; exit 1; }
+
+make check
+
+export REEF_VERSION=$version
+export TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/reef-bot.key}
+# make rebuilds the UI when web/ changes, and a new version is not a change there.
+rm -f backend/cmd/reefd/ui/index.html
+make app "TAURI_ARGS=--config '{\"version\":\"$version\"}'"
+
+bundle=desktop/src-tauri/target/release/bundle/macos
+dist=$(mktemp -d)
+trap 'rm -rf "$dist"' EXIT
+# GitHub stores "Reef Bot.app.tar.gz" as "Reef.Bot.app.tar.gz"; name it so before uploading.
+cp "$bundle/Reef Bot.app.tar.gz" "$dist/Reef.Bot.app.tar.gz"
+jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+	--arg signature "$(cat "$bundle/Reef Bot.app.tar.gz.sig")" \
+	--arg url "https://github.com/bhanuprakaash/reef-bot/releases/download/v$version/Reef.Bot.app.tar.gz" \
+	'{version: $version, notes: "Reef \($version)", pub_date: $date,
+	  platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' >"$dist/latest.json"
+
+git tag "v$version"
+git push origin "v$version"
+gh release create "v$version" --generate-notes "$dist/Reef.Bot.app.tar.gz" "$dist/latest.json"
