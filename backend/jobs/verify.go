@@ -78,15 +78,26 @@ type verification struct {
 	verdict string
 	checks  []check
 	summary string
-	sha     string // the commit it checked
 	usd     float64
 }
 
 // verified is end, the end of a job that reported success, once it is judged: it is done only when
-// the verifier passes it, else failed with why. A done job comes with the sha the verifier checked.
+// the verifier passes it, else failed with why. The branch's tip is read once: the forbidden paths,
+// the verifier and the push all take that sha, which a done job comes with.
 func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, verifier string,
 	last *atomic.Int64, end store.JobEnd) (store.JobEnd, string) {
-	files, err := touched(ctx, j, b.PathsForbidden)
+	sha, err := git(ctx, j.Repo, "rev-parse", "refs/heads/"+j.Branch)
+	sha = strings.TrimSpace(sha)
+	if err != nil {
+		end.State, end.Error = store.JobFailed, "can't read the branch: "+err.Error()
+		return end, ""
+	}
+	if sha == j.Base {
+		end.State, end.Error = store.JobFailed, fmt.Sprintf("committed nothing: %s is still at its base %s",
+			j.Branch, sha[:12])
+		return end, ""
+	}
+	files, err := touched(ctx, j, sha, b.PathsForbidden)
 	switch {
 	case err != nil:
 		end.State, end.Error = store.JobFailed, "can't check the forbidden paths: "+err.Error()
@@ -95,14 +106,14 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 		end.State, end.Error = store.JobFailed, "changed forbidden paths: "+strings.Join(files, ", ")
 		return end, ""
 	}
-	v := r.verify(ctx, j, b, model, verifier, last)
+	v := r.verify(ctx, j, b, model, verifier, last, sha)
 	end.Verdict, end.Verifier, end.USD = v.verdict, v.summary, v.usd
 	if len(v.checks) > 0 {
 		raw, _ := json.Marshal(v.checks)
 		end.Checks = string(raw)
 	}
 	if v.verdict == _pass {
-		return end, v.sha
+		return end, sha
 	}
 	var why []string
 	for _, c := range v.checks {
@@ -117,13 +128,13 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 	return end, ""
 }
 
-// touched is the files the job committed since its base that are in or under a forbidden path.
-// Our git reads the owner's repo only, never the job's worktree.
-func touched(ctx context.Context, j store.Job, forbidden []string) ([]string, error) {
+// touched is the files the job committed up to sha since its base that are in or under a forbidden
+// path. Our git reads the owner's repo only, never the job's worktree.
+func touched(ctx context.Context, j store.Job, sha string, forbidden []string) ([]string, error) {
 	if len(forbidden) == 0 {
 		return nil, nil
 	}
-	args := []string{"diff", "--name-only", "--no-renames", "-z", j.Base + "...refs/heads/" + j.Branch, "--"}
+	args := []string{"diff", "--name-only", "--no-renames", "-z", j.Base + "..." + sha, "--"}
 	out, err := git(ctx, j.Repo, append(args, forbidden...)...)
 	if err != nil {
 		return nil, err
@@ -131,10 +142,10 @@ func touched(ctx context.Context, j store.Job, forbidden []string) ([]string, er
 	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
-// verify runs the verifier on the job's commit. It never fails: what it can't do is blocked. ctx
+// verify runs the verifier on the commit sha. It never fails: what it can't do is blocked. ctx
 // ends the verifier's session; its checkout is removed whatever ends it.
 func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifier string,
-	last *atomic.Int64) verification {
+	last *atomic.Int64, sha string) verification {
 	write := context.WithoutCancel(ctx)
 	v := verification{verdict: _blocked}
 	for _, c := range b.Check {
@@ -151,12 +162,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	}
 	// Outside the home, which the sandbox makes unreadable.
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("reef-verify-%s-%d", j.ID, j.RunNo))
-	sha, err := git(write, j.Repo, "rev-parse", "refs/heads/"+j.Branch)
-	if err == nil {
-		sha = strings.TrimSpace(sha)
-		v.sha = sha
-		err = removeWorktree(write, j.Repo, dir) // one a restart left
-	}
+	err := removeWorktree(write, j.Repo, dir) // one a restart left
 	if err == nil {
 		_, err = git(write, j.Repo, "worktree", "add", "--detach", dir, sha)
 	}

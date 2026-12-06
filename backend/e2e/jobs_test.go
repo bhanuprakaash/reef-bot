@@ -460,7 +460,7 @@ func TestJobs(t *testing.T) {
 	t.Run("jobs.2 start's result names the repo and its path", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		c.job("G2", finishes(_success))
+		c.job("G2", commits(), finishes(_success))
 		c.verifier("G2", passes())
 		c.say("fix it", startCall("G2 fix it", c.repo))
 		c.wakes("Done.")
@@ -475,7 +475,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t, _retryEnv...)
 		release := make(chan struct{})
-		c.job("G3", holds(release))
+		c.job("G3", commits(), holds(release))
 		c.verifier("G3", passes())
 		// The run's second model call fails, so reefd runs the same message again, and the bot starts the job again.
 		c.fake.Queue(
@@ -510,7 +510,7 @@ func TestJobs(t *testing.T) {
 			release := make(chan struct{})
 			releases = append(releases, release)
 			marker := fmt.Sprintf("Q%d", i+1)
-			c.job(marker, holds(release))
+			c.job(marker, commits(), holds(release))
 			c.verifier(marker, passes())
 			calls = append(calls, startCall(marker+" work", repo))
 		}
@@ -556,7 +556,7 @@ func TestJobs(t *testing.T) {
 		if res := request(t, c.r.client, http.MethodPut, c.r.url+"/api/coding", `{"jobModel":"opus","verifierModel":"haiku"}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("set the models: %d", res.StatusCode)
 		}
-		c.job("G5", finishes(_success))
+		c.job("G5", commits(), finishes(_success))
 		c.verifier("G5", passes())
 		c.say("look around", startCall("G5 look", c.repo))
 		c.wakes("Done.")
@@ -586,7 +586,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		release := make(chan struct{})
-		c.job("G6", holds(release))
+		c.job("G6", commits(), holds(release))
 		c.verifier("G6", passes())
 		c.say("go", startCall("G6 go", c.repo))
 		c.ended(t, 2)
@@ -611,9 +611,9 @@ func TestJobs(t *testing.T) {
 	t.Run("jobs.7 start with a full path to a git repo saves it, named for its folder, and a later start with that name finds it", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		c.job("G7a", finishes(_success))
+		c.job("G7a", commits(), finishes(_success))
 		c.verifier("G7a", passes())
-		c.job("G7b", finishes(_success))
+		c.job("G7b", commits(), finishes(_success))
 		c.verifier("G7b", passes())
 		if got := repoList(t, c.r); len(got) != 0 {
 			t.Fatalf("repos before any start: %+v", got)
@@ -713,7 +713,7 @@ func TestJobs(t *testing.T) {
 			seedRepo(t, c.home, "app", newRepoAt(t, resolved))
 			paths = append(paths, resolved)
 		}
-		c.job("G9", finishes(_success))
+		c.job("G9", commits(), finishes(_success))
 		c.verifier("G9", passes())
 		c.say("fix app", startCall("G9 x", "app"), startCall("G9 x", paths[1]))
 		c.wakes("Done.")
@@ -779,7 +779,7 @@ func TestJobs(t *testing.T) {
 		}
 
 		c.coding(api.CodingCode)
-		c.job("G11", finishes(_success))
+		c.job("G11", commits(), finishes(_success))
 		c.verifier("G11", passes())
 		c.say("code it", startCall("G11 x", c.repo))
 		c.wakes("Done.")
@@ -987,7 +987,7 @@ func TestJobs(t *testing.T) {
 	t.Run("jobs.19 follow_up resumes the job's session with the owner's words, and its end wakes the bot again", func(t *testing.T) {
 		t.Parallel()
 		c, id := blockedJob(t, "B19")
-		c.job("B19", finishes(_success))
+		c.job("B19", commits(), finishes(_success))
 		c.verifier("B19", passes())
 		c.say("use main", followUpCall(id, "use main"))
 		c.wakes("It finished.")
@@ -995,8 +995,8 @@ func TestJobs(t *testing.T) {
 		equal(t, "follow_up's result", c.results(t)[0], "Job "+id+" is running again (run 2) with your message.")
 		equal(t, "the report", jobIn(t, c.home, id, "done"), _success)
 		reqs := c.requests("Goal: B19")
-		if len(reqs) != 2 {
-			t.Fatalf("the job made %d model calls, want 2", len(reqs))
+		if len(reqs) != 3 {
+			t.Fatalf("the job made %d model calls, want 3: its blocked report, the follow-up's commit and its report", len(reqs))
 		}
 		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule)
 		events := jobEvents(t, c.home)
@@ -1045,7 +1045,7 @@ func TestJobs(t *testing.T) {
 			release := make(chan struct{})
 			releases = append(releases, release)
 			marker := fmt.Sprintf("E%d", i+1)
-			c.job(marker, holds(release))
+			c.job(marker, commits(), holds(release))
 			c.verifier(marker, passes())
 			calls = append(calls, startCall(marker+" work", repo))
 		}
@@ -1358,6 +1358,26 @@ func TestJobs(t *testing.T) {
 		noVerifierCheckout(t, c, tmp)
 	})
 
+	t.Run("jobs.54 a code job whose branch is still at its base fails as committed nothing, with no verifier and no push", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", bare)
+		main := gitIn(t, bare, "rev-parse", "main")
+		c.job("N54", bash("toolu_edit", "echo hi > a.txt"), finishes(_success))
+		c.say("add a.txt", startCall("N54 add a.txt", c.repo))
+		c.wakes("It failed.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "failed")
+		equal(t, "the error", verdictOf(t, c.home, id).err, "committed nothing: reef/"+id+" is still at its base "+main[:12])
+		if n := len(c.requests("You verify another agent's work")); n != 0 {
+			t.Errorf("a verifier made %d model calls on a job that committed nothing", n)
+		}
+		equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
+		equal(t, "the pushes it took", pushes(bare), "")
+	})
+
 	t.Run("jobs.35 an explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderOn(t, api.CodingExplore)
@@ -1446,7 +1466,7 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
 		release, exploring := make(chan struct{}), make(chan struct{})
-		c.job("K37", holds(release))
+		c.job("K37", commits(), holds(release))
 		c.job("L37", holds(exploring))
 		c.verifier("K37", passes())
 		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startCall("K37 fix", c.repo),
@@ -1515,7 +1535,7 @@ func TestJobs(t *testing.T) {
 	t.Run("jobs.38 a new session's known lists the jobs that still hold a worktree, one line each", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		c.job("N38", finishes(_success))
+		c.job("N38", commits(), finishes(_success))
 		c.verifier("N38", passes())
 		c.say("go", startCall("N38 x", c.repo))
 		c.wakes("Done.")
@@ -1585,7 +1605,7 @@ func TestJobs(t *testing.T) {
 		c := newCoder(t)
 		other, explored := newRepo(t), newRepo(t)
 		c.job("D40a", held())
-		c.job("D40b", finishes(_success))
+		c.job("D40b", commits(), finishes(_success))
 		c.job("D40c", held())
 		c.verifier("D40b", passes())
 		c.say("three", startCall("D40a x", c.repo), startCall("D40b x", other), exploreCall("D40c x", explored))
@@ -1655,6 +1675,7 @@ func TestJobs(t *testing.T) {
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_glob", Name: "Glob", Input: toolInput(map[string]any{"pattern": "*.txt"})}},
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_own_edit", Name: "Edit", Input: toolInput(map[string]any{
 				"file_path": "r.txt", "old_string": "r", "new_string": "edited"})}},
+			commits(),
 			finishes(_success),
 		)
 		c.say("try everything", startCall("X41 x", c.repo))

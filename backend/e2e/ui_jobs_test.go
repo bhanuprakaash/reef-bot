@@ -106,8 +106,8 @@ func jobsFlows() map[string]jobsFlow {
 }
 
 // queueJobs makes each job's repo, a git repo in a temp folder, and queues the model's replies: the
-// bot's start and its words after it, the job's report, and for a job that ends the verifier's pass
-// and the bot's words.
+// bot's start and its words after it, the job's commit if it ends, its report, and for a job that ends
+// the verifier's pass and the bot's words.
 func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -127,8 +127,13 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 		fake.Queue(
 			fakeapi.Reply{Match: _bot, Tool: &start},
 			fakeapi.Reply{Match: _bot, Text: "On it: " + j.goal + "."},
-			fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold},
 		)
+		if j.wake != "" { // a job that ends has committed, or it fails
+			commit := commits()
+			commit.Match = "Goal: " + j.goal
+			fake.Queue(commit)
+		}
+		fake.Queue(fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold})
 		if j.wake != "" {
 			verdict := passes()
 			verdict.Match = "You verify another agent's work on this goal: " + j.goal

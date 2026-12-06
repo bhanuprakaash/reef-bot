@@ -55,6 +55,8 @@ lives with the evals, not here.
 - `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
 
+- `jobs.54` A code job whose branch is still at its base (it committed nothing) fails with "committed nothing: …": no verifier, no push.
+
 ## Pushing
 
 - `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.

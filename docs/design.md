@@ -797,8 +797,12 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   is `failed` with "no report". A job cut off (stuck, limited, stopped, a session that fails) has our
   own report: "No report from the job (why). Last activity: …. This run took …", so `jobs` always has
   something to show.
-- **A success report is verified before the job is done.** Our code decides, in this order:
-  1. *Forbidden paths.* `git diff --name-only base...reef/<id> -- <paths_forbidden>` in the owner's
+- **A success report is verified before the job is done.** Our code reads `reef/<id>`'s tip once
+  and every step below, and the push, takes that sha. A branch still at its base is `failed` with
+  "committed nothing: reef/<id> is still at its base <sha>", with no verifier and no push: a code
+  job that has nothing to commit is an explore job, and without this a "done" job pushed `base`
+  and opened a PR of no change. Our code then decides, in this order:
+  1. *Forbidden paths.* `git diff --name-only base...<sha> -- <paths_forbidden>` in the owner's
      repo, so a path is git's own pathspec (`vendor` is the folder, `*` crosses `/`). Any file there
      is `failed` with "changed forbidden paths: …", and no checkout or verifier is made. Only
      committed files count: nothing else is ever pushed.

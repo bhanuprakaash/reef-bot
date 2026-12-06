@@ -65,7 +65,7 @@ func TestSandbox(t *testing.T) {
 		for _, p := range probes {
 			replies = append(replies, bash(p.id, p.command))
 		}
-		c.job("X47", append(replies, finishes(_success))...)
+		c.job("X47", append(append([]fakeapi.Reply{commits()}, replies...), finishes(_success))...)
 		c.say("probe the sandbox", startCall("X47 x", c.repo))
 		c.verifier("X47", passes())
 		c.wakes("Done.")
