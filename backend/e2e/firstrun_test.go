@@ -42,7 +42,7 @@ func TestFirstRun(t *testing.T) {
 	}
 
 	var made api.Bot
-	res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"Sam"}`)
+	res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"  Sam "}`)
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("first run: %d", res.StatusCode)
 	}

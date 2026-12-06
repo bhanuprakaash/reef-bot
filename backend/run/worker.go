@@ -299,10 +299,11 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	return nil
 }
 
-// FirstRun sets the owner's name and replaces the seeded bot with a catch-up bot that has Slack on,
-// as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
+// FirstRun sets the owner's name, trimmed, and replaces the seeded bot with a catch-up bot that
+// has Slack on, as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
-	if strings.TrimSpace(owner) == "" {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
 		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
 	}
 	wk.firstRun.Lock()
