@@ -286,6 +286,12 @@ func TestUI(t *testing.T) {
 		{"settings.15", nil},
 		{"settings.16", nil},
 		{"settings.19", nil},
+		{"settings.20", nil},
+		{"settings.21", nil},
+		{"settings.22", nil},
+		{"settings.23", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
+		}},
 		{"settings.3", nil},
 		{"settings.17", nil},
 		{"settings.9", nil},
@@ -425,7 +431,7 @@ func TestUI(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if f.id == "motion.3" {
+			if f.id == "motion.3" || f.id == "settings.23" {
 				now := time.Now().UnixMilli()
 				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
 					base, created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore',

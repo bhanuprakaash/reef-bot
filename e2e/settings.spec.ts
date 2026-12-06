@@ -4,6 +4,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
 // settings.17 has the fake Slack signed out; REEF_HOOK?state=signed-in signs it in, and any other
 // REEF_HOOK takes it down. None calls the model.
+// settings.23 has a job running and a held reply, so a run is open; REEF_RELEASE lets it go.
 // usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -102,6 +103,137 @@ test("settings.19 In the app, General shows Open at login with its hint and a sw
   dialog = await settings(page, "General");
   await expect(toggle()).toHaveAttribute("aria-checked", "false");
   await shot(page, "open-at-login");
+});
+
+declare global {
+  interface Window {
+    updater: {
+      checks: number;
+      installs: number;
+      relaunches: number;
+      found: string;
+      failWith: string;
+      finish: () => void;
+    };
+  }
+}
+
+// Stands in for Tauri's updater and process plugins. A check finds `found` (none when empty) or
+// fails with `failWith`; an install waits for window.updater.finish().
+async function updater(page: Page, found = "", failWith = "") {
+  await page.addInitScript(
+    (start) => {
+      const state = { checks: 0, installs: 0, relaunches: 0, ...start, finish: () => {} };
+      window.updater = state;
+      (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {
+        transformCallback: () => 0,
+        invoke: async (cmd: string) => {
+          if (cmd === "plugin:updater|check") {
+            state.checks++;
+            if (state.failWith) throw state.failWith;
+            if (!state.found) return null;
+            return { rid: 1, currentVersion: "0.1.0", version: state.found, rawJson: {} };
+          }
+          if (cmd === "plugin:updater|download_and_install") {
+            state.installs++;
+            await new Promise<void>((done) => {
+              state.finish = done;
+            });
+          }
+          if (cmd === "plugin:process|restart") state.relaunches++;
+          return false;
+        },
+      };
+    },
+    { found, failWith },
+  );
+}
+
+const updates = (page: Page) => page.evaluate(() => window.updater);
+const busy = async (page: Page) =>
+  (await page.request.get(new URL("/api/busy", reefUrl).href)).json();
+
+test("settings.20 In the app, the Version row says Up to date and when it checked; a check runs at start and every 24 h, and Check now checks again", async ({
+  page,
+}) => {
+  await updater(page);
+  await page.clock.install();
+  await page.goto(reefUrl);
+  await expect.poll(async () => (await updates(page)).checks).toBe(1);
+  await page.clock.fastForward(24 * 60 * 60 * 1000);
+  await expect.poll(async () => (await updates(page)).checks).toBe(2);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByText(/^Reef \d+\.\d+\.\d+$/)).toBeVisible();
+  const status = dialog.getByText(/^Up to date · checked today \d+:\d\d$/);
+  await expect(status).toBeVisible();
+  const was = (await status.textContent()) ?? "";
+  await shot(page, "version");
+  await page.clock.fastForward(2 * 60 * 1000);
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect.poll(async () => (await updates(page)).checks).toBe(3);
+  await expect(status).not.toHaveText(was);
+});
+
+test("settings.21 A newer version shows Reef x.y.z is ready with Install; Install says Downloading… and then the app relaunches", async ({
+  page,
+}) => {
+  await updater(page, "0.2.0");
+  const dialog = await settings(page, "General");
+  await expect(dialog.getByText("Reef 0.2.0 is ready")).toBeVisible();
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await expect(dialog.getByText("Downloading…")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Install" })).toBeDisabled();
+  await expect(dialog.getByText("will stop")).toHaveCount(0);
+  expect((await updates(page)).relaunches).toBe(0);
+  await page.evaluate(() => window.updater.finish());
+  await expect.poll(async () => (await updates(page)).relaunches).toBe(1);
+});
+
+test("settings.22 A failed check shows Couldn't check with the error, and Check now checks again", async ({
+  page,
+}) => {
+  await updater(page, "", "network unreachable");
+  const dialog = await settings(page, "General");
+  await expect(dialog.getByText("Couldn't check: network unreachable")).toBeVisible();
+  await shot(page, "version-failed");
+  await page.evaluate(() => {
+    window.updater.failWith = "";
+  });
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog.getByText(/^Up to date · checked today \d+:\d\d$/)).toBeVisible();
+  expect((await updates(page)).checks).toBe(2);
+});
+
+test("settings.23 Install with a run and a job running asks first and names them; Cancel installs nothing and leaves them running", async ({
+  page,
+}) => {
+  await updater(page, "0.2.0");
+  await page.goto(reefUrl);
+  await page.getByRole("textbox", { name: "Message" }).fill("anything new?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect.poll(() => busy(page)).toEqual({ runs: 1, jobs: 1 });
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const confirm = page.getByRole("dialog", { name: "Install update" });
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await expect(confirm.getByText("1 job and 1 run will stop")).toBeVisible();
+  await shot(page, "version-confirm");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(dialog.getByText("Reef 0.2.0 is ready")).toBeVisible();
+  expect((await updates(page)).installs).toBe(0);
+  expect(await busy(page)).toEqual({ runs: 1, jobs: 1 });
+
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await confirm.getByRole("button", { name: "Install" }).click();
+  await expect(dialog.getByText("Downloading…")).toBeVisible();
+  expect((await updates(page)).installs).toBe(1);
+  await page.evaluate(() => window.updater.finish());
+  await fetch(process.env.REEF_RELEASE ?? "");
+  await expect.poll(() => busy(page)).toEqual({ runs: 0, jobs: 1 });
 });
 
 test("settings.16 Edit turns the name into a focused field, saving as they type; Enter or leaving the field shows text again", async ({
