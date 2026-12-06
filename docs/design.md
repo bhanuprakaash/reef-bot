@@ -1233,7 +1233,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     creatures, logos, the crab and avatars draw their own SVG.
   - **Dialogs** share `Modal`: radius 16, `#161616`, border `#262626`, the shadow `0 24px 80px
     rgba(0,0,0,.6)` and a 1px top highlight. Settings and the skill dialog are 1040×760; the
-    routine dialog 560 wide, New bot and Change look 480, a memory file 520.
+    routine dialog 560 wide, New bot and Change look 480, a memory file 520. A click outside one
+    closes it as Escape does, writing nothing; a press that starts inside it (a drag out of a
+    field) doesn't. Why: the owner expected it; a native dialog closes only on Escape.
 - **Colour:** every accent on a bot's screens is that bot's exact colour, never a lighter or nearby
   tone and never the generic running blue: the thinking dots, the Now dot, routine icons, the brief
   badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
@@ -1331,6 +1333,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     silhouette in the ground colour behind it (stroke 7, round join), never a circle. Its body,
     the name (24/500) with Change look, the tabs and every section share one left edge, 20 px in
     from the cover's.
+  - **Job and voice folds:** longer than four lines, it shows four, fading out, with Show more
+    and Show less. Its hard-wrapped lines read as one paragraph, as markdown would; a blank line or
+    a list item starts its own; the stored text is unchanged. Why: the catch-up persona is long and
+    hard-wrapped, and it pushed Settings off the screen in ragged lines.
   - **Tabs:** General (job and voice with Edit; Model, Effort, Time zone and Coding in a 120 px
     label column, Coding's line under it; Delete below a hairline), Connections (the Settings
     connection cards with this bot's switch; one that isn't connected shows its state and a

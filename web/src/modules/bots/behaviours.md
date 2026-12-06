@@ -22,3 +22,4 @@ lives with the evals, not here.
 - `profile.7` Memory with no files says "No memory files yet. <bot> writes them as it learns."
 - `profile.8` Connections shows the Settings card for each connection with this bot's switch (`slack.8`); a connection that isn't connected shows its state, and its switch is disabled.
 - `profile.9` Change look opens the creature picker on the bot's look and colour; Save changes them, and Cancel or Escape changes nothing.
+- `profile.10` A job and voice longer than four lines shows its first four with Show more, which shows it whole, and Show less folds it again; its hard-wrapped lines read as one paragraph, and the stored text is unchanged.

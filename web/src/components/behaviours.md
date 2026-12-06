@@ -16,3 +16,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `motion.3` The thinking dots bounce, 150 ms apart, and the Now dot pulses; creatures in the sidebar, cards and Usage don't move.
 - `motion.4` With reduced motion on nothing moves: the dialogs, side panel, messages, island arrow and dots have no transform transition or animation, and everything still works.
 - `motion.5` A card's buttons turn into its outcome line by a cross-fade that holds its height; error, "Not done" and "may have been sent" lines appear with no movement.
+
+## Dialogs
+
+- `dialog.1` A click outside a dialog closes it as Escape does, writing nothing; a press that starts inside it (a drag out of a field) leaves it open.

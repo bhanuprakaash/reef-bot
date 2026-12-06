@@ -13,6 +13,56 @@ import { saveDraft } from "@/utils/draft";
 import { saveSeen } from "@/utils/seen";
 import { useDraft } from "@/utils/use-draft";
 
+// soft joins a persona's hard-wrapped lines for reading, as markdown would; a blank line or a list
+// item still starts its own line. The stored text is unchanged.
+const soft = (text: string) => text.replace(/([^\n])\n(?!\n|\s*(?:[-*•]|\d+\.)\s)/g, "$1 ");
+
+// Folded shows a long persona as its first four lines with Show more; a short one shows whole.
+function Folded({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text changes what fits
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    measure();
+    return () => seen.disconnect();
+  }, [text]);
+  if (!text) return <p className="text-[15px] leading-[1.65] text-label">Not set yet.</p>;
+  const folded = !open && long;
+  return (
+    <>
+      <div
+        ref={box}
+        className={`flex flex-col gap-2.5 text-[15px] leading-[1.65] ${open ? "" : "max-h-[6.6em] overflow-hidden"} ${folded ? "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]" : ""}`}
+      >
+        {soft(text)
+          .split(/\n{2,}/)
+          .map((part, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one text, in order
+            <p key={i} className="whitespace-pre-wrap">
+              {part}
+            </p>
+          ))}
+      </div>
+      {(long || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="motion-state mt-1 text-[13px] text-muted hover:text-ink"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </>
+  );
+}
+
 const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
 const zones = Intl.supportedValuesOf("timeZone");
 
@@ -113,9 +163,7 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
           }}
         />
       ) : (
-        <p className="text-[15px] leading-[1.65] whitespace-pre-wrap">
-          {persona.value || <span className="text-label">Not set yet.</span>}
-        </p>
+        <Folded text={persona.value} />
       )}
       <p className="mt-2.5 text-[12.5px] text-hint">
         The bot's job and voice. How the platform works is Reef's part.

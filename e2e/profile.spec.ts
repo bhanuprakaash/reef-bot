@@ -652,3 +652,45 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
   await panel.getByRole("textbox", { name: "Search connections" }).fill("gmail");
   await expect(panel.getByRole("region")).toHaveCount(0);
 });
+
+test("profile.10 a long job and voice folds to four lines with Show more and Show less, its hard-wrapped lines read as one paragraph", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const reef = await botId(page);
+  const persona =
+    "You keep Sam on top of Slack: what they missed, who is waiting on\nthem, and what they promised.\n\n" +
+    "When they ask what they missed, read the channels first. Lead with what needs them, then\nwhat's useful to know.\n\n" +
+    "Keep track of promises Sam made and people waiting on them, until each is done.\n\n" +
+    "Your tone is a calm colleague: direct, no cheerleading.";
+  const res = await page.request.patch(api(`/api/bots/${reef}`), { data: { persona } });
+  expect(res.status()).toBe(200);
+  const panel = await toProfile(page);
+
+  const text = panel.locator("p").filter({ hasText: "who is waiting on them" });
+  await expect(text).toHaveText(
+    "You keep Sam on top of Slack: what they missed, who is waiting on them, and what they promised.",
+  );
+  const body = text.locator("xpath=..");
+  const line = 15 * 1.65;
+  expect((await body.boundingBox())?.height ?? 0).toBeLessThanOrEqual(4 * line + 1);
+  await expect(panel.getByText("Your tone is a calm colleague")).not.toBeInViewport({ ratio: 1 });
+
+  await panel.getByRole("button", { name: "Show more" }).click();
+  await expect(panel.getByRole("button", { name: "Show less" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect((await body.boundingBox())?.height ?? 0).toBeGreaterThan(4 * line + 1);
+  await expect(panel.getByText("Your tone is a calm colleague")).toBeVisible();
+
+  await panel.getByRole("button", { name: "Show less" }).click();
+  expect((await body.boundingBox())?.height ?? 0).toBeLessThanOrEqual(4 * line + 1);
+  expect((await bot(page, reef)).persona).toBe(persona);
+
+  // A short one shows whole, with no Show more.
+  await page.request.patch(api(`/api/bots/${reef}`), { data: { persona: "Short and plain." } });
+  await expect(panel.getByText("Short and plain.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Show more" })).toHaveCount(0);
+});

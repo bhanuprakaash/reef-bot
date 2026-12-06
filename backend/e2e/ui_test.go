@@ -202,6 +202,7 @@ func TestUI(t *testing.T) {
 		{"bots.3", nil},
 		{"bots.29", nil},
 		{"profile.1", nil},
+		{"profile.10", nil},
 		{"profile.2", nil},
 		{"profile.3", nil},
 		{"profile.4", nil},
@@ -275,6 +276,7 @@ func TestUI(t *testing.T) {
 		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
 		{"look.2", nil},
 		{"look.3", nil},
+		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
 		}},

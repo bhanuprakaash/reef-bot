@@ -148,3 +148,40 @@ test("look.3 every icon comes from the shared set at stroke 1.75; only creatures
   const icons = readFileSync(join(src, "components", "icons.tsx"), "utf8");
   expect(icons.match(/strokeWidth="([\d.]+)"/g)).toEqual(['strokeWidth="1.75"']);
 });
+
+test("dialog.1 a click outside a dialog closes it as Escape does; a press that starts inside leaves it open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await page.getByRole("button", { name: "New bot" }).click();
+  const dialog = page.getByRole("dialog", { name: "New bot" });
+  await expect(dialog).toBeVisible();
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("Drafty");
+
+  // A drag that starts in the field and ends outside keeps the dialog.
+  const field = await name.boundingBox();
+  if (!field) throw new Error("no field");
+  await page.mouse.move(field.x + 10, field.y + field.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(20, 450);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+
+  // A click inside the box, off any control, keeps it too.
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error("no dialog");
+  await page.mouse.click(box.x + 8, box.y + 8);
+  await expect(dialog).toBeVisible();
+
+  await page.mouse.click(20, 450);
+  await expect(dialog).toHaveCount(0);
+  const bots: { name: string }[] = await (await page.request.get(api("/api/bots"))).json();
+  expect(bots.map((b) => b.name)).not.toContain("Drafty");
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await page.mouse.click(1430, 450);
+  await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+});
