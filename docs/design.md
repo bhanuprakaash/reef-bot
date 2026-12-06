@@ -1294,7 +1294,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **Usage:** "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what
     you pay." Tiles Today, Last 7 days and Coding jobs; a bar per day for the last 7 (today and the
     6 before, oldest first); a bar and total per bot, most first. Days are this Mac's local days.
-    Runs count from `runs.usd`, jobs from `jobs.usd`, under the bot that started them, on the day
+    Runs count from `runs.usd`, jobs from `jobs.usd` plus `jobs.verifier_usd`, under the bot that started them, on the day
     they started (`GET /api/usage`). A deleted bot's cost goes with its rows. Why "API-equivalent":
     on a subscription the owner pays a flat fee, and claude's numbers are what the API would charge.
 - **First run:** your name, then Claude, then your first bot; the layout shows the steps, with no
