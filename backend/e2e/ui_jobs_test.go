@@ -17,8 +17,8 @@ import (
 type jobsFlow struct {
 	// jobs are the jobs the flow starts, one owner message each, in order.
 	jobs func(release chan struct{}) []uiJob
-	// hook runs when the flow fetches REEF_HOOK.
-	hook func(t *testing.T, r *reefd)
+	// hook runs when the flow fetches REEF_HOOK?state=…, with the state it names.
+	hook func(t *testing.T, r *reefd, state string)
 	// after runs once the flow has passed.
 	after func(t *testing.T, r *reefd, fake *fakeapi.Server)
 }
@@ -55,7 +55,7 @@ func jobsFlows() map[string]jobsFlow {
 			// While no job works, the flow has the newest job's row say what a verifier with checks and
 			// a push leave (the flow's jobs have no checks and nothing pushes them). While one works,
 			// an engine must be there.
-			hook: func(t *testing.T, r *reefd) {
+			hook: func(t *testing.T, r *reefd, _ string) {
 				db := openDB(t, r.home)
 				var running int
 				if err := db.QueryRow(`SELECT count(*) FROM jobs WHERE state = 'running'`).Scan(&running); err != nil {
@@ -95,6 +95,65 @@ func jobsFlows() map[string]jobsFlow {
 					{repo: "payments-api", goal: "Job B", hold: make(chan struct{}), step: true},
 					{repo: "payments-api", goal: "Job C", hold: make(chan struct{}), step: true},
 					{repo: "payments-api", goal: "Job D", queued: true},
+				}
+			},
+		},
+		// The first job ends; REEF_HOOK?state=… then has it read as each state a job ends in, as a
+		// verifier, a push or a cut-off leave it. Three jobs work until the session ends and two are
+		// queued behind them.
+		"jobs.58": {
+			jobs: func(chan struct{}) []uiJob {
+				return []uiJob{
+					{repo: "payments-api", goal: "Fix the flaky timer test", wake: "The timer test is fixed."},
+					{repo: "payments-api", goal: "Job A", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job B", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job C", hold: make(chan struct{}), step: true},
+					{repo: "payments-api", goal: "Job D", queued: true},
+					{repo: "payments-api", goal: "Job E", queued: true},
+				}
+			},
+			hook: func(t *testing.T, r *reefd, state string) {
+				const done = `[{"command":"make test","exit":0}]`
+				const failed = `[{"command":"make test","exit":1}]`
+				const pr = "https://github.com/acme/payments-api/pull/41"
+				minute := time.Minute.Milliseconds()
+				end := map[string]struct {
+					state, report, verdict, checks, pr string
+					usd                                float64
+					runs                               int
+					took                               int64
+				}{
+					"done": {"done", "Waits on the fake clock instead of sleeping; 212 tests pass.", "pass", done, pr, 0.42, 1, 6 * minute},
+					"failed": {"failed", "No report from the job (stopped by its checks). Last activity: Ran make test.", "fail", failed, "",
+						0.84, 1, 12 * minute},
+					"needs_input": {"needs_input", "Which retry limit should I use: 3 like the queue, or 5 like the docs say?", "", "", "",
+						0.2, 1, minute},
+					"stuck": {"stuck", "No report from the job (stuck). Last activity: Read importer/legacy.go. This run took 41 min.", "", "", "",
+						1.92, 2, 41 * minute},
+					"stopped": {"stopped", "No report from the job (the owner stopped it). Last activity: Ran make test.", "", "", "",
+						0.11, 1, 2 * minute},
+				}[state]
+				if end.state == "" {
+					t.Errorf("no job state %q", state)
+					return
+				}
+				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET state = ?1, report = ?2, verdict = ?3, checks = ?4,
+					push = ?5, pr = ?5, usd = ?6, verifier_usd = 0, run_no = ?7, ended_at = created_at + ?8
+					WHERE id = (SELECT id FROM jobs ORDER BY created_at, rowid LIMIT 1)`,
+					end.state, end.report, end.verdict, end.checks, end.pr, end.usd, end.runs, end.took)
+				if err != nil {
+					t.Error(err)
+				}
+			},
+			after: func(t *testing.T, r *reefd, _ *fakeapi.Server) {
+				for end := time.Now().Add(10 * time.Second); len(processes(t, r.bin)) > 0; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatalf("a stopped job's engine is still there: %q", processes(t, r.bin))
+					}
+				}
+				// Only the job that ended woke the bot; the stopped ones did not.
+				if events := jobEvents(t, r.home); len(events) != 1 {
+					t.Errorf("job events %q after stop, want the one job's end", events)
 				}
 			},
 		},

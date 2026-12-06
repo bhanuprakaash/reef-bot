@@ -157,8 +157,8 @@ func TestUI(t *testing.T) {
 	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
-		"firstrun.3": true, "firstrun.4": true}
-	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
+		"firstrun.3": true, "firstrun.4": true, "firstrun.5": true}
+	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "firstrun.5": "missing", "claude.1": "working",
 		"claude.2": "old", "claude.3": "missing", "claude.9": "old", "claude.10": "working"}
 	// A flow in costs finds the seeded bot with a run that cost this much today.
 	costs := map[string]float64{"usage.1": 0.42, "usage.6": 0.42}
@@ -236,6 +236,7 @@ func TestUI(t *testing.T) {
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
 		{"firstrun.4", nil},
+		{"firstrun.5", nil},
 		{"settings.14", nil},
 		{"settings.15", nil},
 		{"settings.16", nil},
@@ -303,6 +304,7 @@ func TestUI(t *testing.T) {
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more)},
 		{"jobs.57", nil},
+		{"jobs.58", nil},
 		{"settings.18", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
@@ -383,7 +385,7 @@ func TestUI(t *testing.T) {
 			}
 			hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 				if jf.hook != nil {
-					jf.hook(t, r)
+					jf.hook(t, r, req.URL.Query().Get("state"))
 				}
 				if fc != nil {
 					fc.to(t, req.URL.Query().Get("state"))

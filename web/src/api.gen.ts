@@ -479,6 +479,10 @@ export interface Job {
    * Step is the latest tool call of a running job, as the job's session made it; "" before its first.
    */
   step: string;
+  /**
+   * Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+   */
+  ahead: number /* int */;
 }
 /**
  * JobDetail is one job as its dialog shows it.

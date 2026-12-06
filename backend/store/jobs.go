@@ -36,7 +36,9 @@ var (
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
 	run_no, usd + verifier_usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
-	COALESCE(pr, ''), created_at, last_event_at, COALESCE(ended_at, 0)`
+	COALESCE(pr, ''), created_at, last_event_at, COALESCE(ended_at, 0),
+	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
+		AND (q.created_at, q.rowid) < (jobs.created_at, jobs.rowid)) ELSE 0 END`
 
 // Job is a coding job.
 type Job struct {
@@ -63,6 +65,7 @@ type Job struct {
 	Created      time.Time
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
+	Ahead        int       // the queued jobs of any bot that start before this one; 0 unless it is queued
 }
 
 // NewJob is a job a start makes. Key is what a retried run makes again.
@@ -331,7 +334,7 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 		var created, beat, ended int64
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Remote, &j.Push, &j.PR, &created, &beat, &ended)
+			&j.Remote, &j.Push, &j.PR, &created, &beat, &ended, &j.Ahead)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}

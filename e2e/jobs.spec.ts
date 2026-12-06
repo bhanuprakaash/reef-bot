@@ -7,11 +7,16 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // lets a held job end; REEF_HOOK runs the flow's hook.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
 //     "Your retry fix is done."
+//   jobs.58: "Fix the flaky timer test" in payments-api ends with "The timer test is fixed."; then
+//     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
+//     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
+//     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
 //   settings.18: "Fix the payments retry backoff" in payments-api, "Add a dry-run flag" in billing.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."
 test.use({ viewport: { width: 1280, height: 1200 } });
 
 const reefUrl = process.env.REEF_URL ?? "";
+const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
 const api = (path: string) => new URL(path, reefUrl).href;
 const crab = { name: "The coding agent's crab" };
 const sameModel = "invalid request: the verifier must run on a different model than the job";
@@ -92,6 +97,189 @@ test("jobs.57 a job-end reply carries the badge Job N · state with the crab, wh
   await expect(detail.getByText("Fix the payments retry backoff")).toBeVisible();
   await expect(detail.getByRole("img", crab)).toBeVisible();
   await page.screenshot({ path: "test-results/jobs-badge.png" });
+});
+
+const colours = {
+  running: "rgb(79, 179, 232)",
+  done: "rgb(126, 224, 164)",
+  needs: "rgb(245, 199, 106)",
+  failed: "rgb(241, 154, 157)",
+  label: "rgb(142, 142, 147)",
+};
+
+test("jobs.58 a job open in the side panel shows its state: queued with how many ahead, needs your answer, failed, stuck, stopped or done, with the crab still; Stop stops a queued or running job, and there is no push card", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await allowCoding(page);
+  const goal = "Fix the flaky timer test";
+  await startJob(page, goal, "The timer test is fixed.");
+  for (const g of ["Job A", "Job B", "Job C", "Job D", "Job E"]) await startJob(page, g);
+
+  const side = panel(page);
+  const section = (name: string) => side.getByRole("region", { name, exact: true });
+  const openPanel = async () => {
+    await page.getByRole("button", { name: "Show side panel" }).click();
+    await expect(side).toBeVisible();
+  };
+  const crabStill = async () => {
+    const mark = jobRegion(page).getByRole("img", crab);
+    await expect(mark).toBeVisible();
+    for (const el of await mark.locator("xpath=ancestor-or-self::*").all()) {
+      await expect(el).toHaveCSS("animation-name", "none");
+    }
+  };
+  const noPush = async () => {
+    await expect(jobRegion(page).getByRole("button", { name: /push|approve/i })).toHaveCount(0);
+    await expect(page.locator("[data-card]")).toHaveCount(0);
+  };
+
+  // Queued: the queue is global, so a job's place is how many queued jobs start before it.
+  await openPanel();
+  await section("Up next")
+    .getByRole("button", { name: /^Job E/ })
+    .click();
+  let job = jobRegion(page);
+  await expect(job.getByText("Job E", { exact: true })).toBeVisible();
+  const queued = job.getByText("Queued · 1 ahead", { exact: true });
+  await expect(queued).toHaveCSS("color", colours.label);
+  await expect(
+    job.getByText("Starts when a slot frees: at most 3 jobs run at once."),
+  ).toBeVisible();
+  await expect(job.getByText("payments-api · code", { exact: true })).toBeVisible();
+  await crabStill();
+  await noPush();
+  await page.screenshot({ path: "test-results/jobs-queued.png" });
+
+  // Stopping the job ahead moves it up; both stop while queued, and nothing starts in their place.
+  await job.getByRole("button", { name: "Reef", exact: true }).click();
+  await section("Up next")
+    .getByRole("button", { name: /^Job D/ })
+    .click();
+  await expect(job.getByText("Queued · next", { exact: true })).toBeVisible();
+  await job.getByRole("button", { name: "Stop job" }).click();
+  await expect(job.getByText("Stopped by you", { exact: true })).toBeVisible();
+  await expect(job.getByRole("button", { name: "Stop job" })).toBeHidden();
+  await job.getByRole("button", { name: "Reef", exact: true }).click();
+  await section("Up next")
+    .getByRole("button", { name: /^Job E/ })
+    .click();
+  await expect(job.getByText("Queued · next", { exact: true })).toBeVisible();
+  await job.getByRole("button", { name: "Stop job" }).click();
+  await expect(job.getByText("Stopped by you", { exact: true })).toBeVisible();
+  await job.getByRole("button", { name: "Reef", exact: true }).click();
+
+  // Running: the step it is on, and Stop.
+  await section("Now")
+    .getByRole("button", { name: /^Open job Job A/ })
+    .click();
+  await expect(job.getByText("Running", { exact: true })).toHaveCSS("color", colours.running);
+  await expect(job.locator(".font-mono")).toHaveText(/^Bash /);
+  await expect(job.getByRole("button", { name: "Stop job" })).toBeVisible();
+  await crabStill();
+  await noPush();
+  await page.screenshot({ path: "test-results/jobs-running.png" });
+  await job.getByRole("button", { name: "Stop job" }).click();
+  await expect(job.getByText("Stopped by you", { exact: true })).toBeVisible();
+  await job.getByRole("button", { name: "Reef", exact: true }).click();
+  for (const g of ["Job B", "Job C"]) {
+    await section("Now")
+      .getByRole("button", { name: `Stop job ${g}` })
+      .click();
+  }
+  await expect(section("Now")).toHaveCount(0);
+
+  const ended = [
+    {
+      state: "done",
+      line: "Done in 6 min",
+      colour: colours.done,
+      has: [
+        ["make test · exit 0", colours.done],
+        ["pass", colours.done],
+        ["Draft PR #41"],
+        ["6 min · $0.42 · 1 run"],
+        ["Waits on the fake clock instead of sleeping; 212 tests pass."],
+      ],
+      links: 1,
+    },
+    {
+      state: "failed",
+      line: "Failed · checks",
+      colour: colours.failed,
+      has: [
+        ["make test · exit 1", colours.failed],
+        ["fail", colours.failed],
+        ["12 min · $0.84 · 1 run"],
+        ["No report from the job (stopped by its checks). Last activity: Ran make test."],
+      ],
+      links: 0,
+    },
+    {
+      state: "needs_input",
+      line: "Needs your answer",
+      colour: colours.needs,
+      has: [
+        ["Which retry limit should I use: 3 like the queue, or 5 like the docs say?"],
+        ["Answer in the chat; the job picks up from here."],
+      ],
+      links: 0,
+    },
+    {
+      state: "stuck",
+      line: "Stuck · stopped when it went quiet",
+      colour: colours.needs,
+      has: [
+        ["41 min · $1.92 · 2 runs"],
+        [
+          "No report from the job (stuck). Last activity: Read importer/legacy.go. This run took 41 min.",
+        ],
+      ],
+      links: 0,
+    },
+    {
+      state: "stopped",
+      line: "Stopped by you",
+      colour: colours.label,
+      has: [
+        ["2 min · $0.11 · 1 run"],
+        ["Ask again in the chat to start a new one."],
+        ["No report from the job (the owner stopped it). Last activity: Ran make test."],
+      ],
+      links: 0,
+    },
+  ];
+  for (const e of ended) {
+    await hook(e.state);
+    await page.reload();
+    await openPanel();
+    await side.getByRole("button", { name: /^View all jobs/ }).click();
+    await section("All jobs").getByRole("button").filter({ hasText: goal }).click();
+    job = jobRegion(page);
+    await expect(job.getByText(goal, { exact: true })).toBeVisible();
+    await expect(job.getByText(e.line, { exact: true })).toHaveCSS("color", e.colour);
+    for (const [text, colour] of e.has) {
+      const line = job.getByText(text, { exact: true });
+      await expect(line).toBeVisible();
+      if (colour) await expect(line).toHaveCSS("color", colour);
+    }
+    await expect(job.getByRole("link")).toHaveCount(e.links);
+    await expect(job.getByRole("button", { name: "Stop job" })).toBeHidden();
+    await crabStill();
+    await noPush();
+    await page.screenshot({ path: `test-results/jobs-${e.state}.png` });
+  }
+  await hook("done");
+  await page.reload();
+  await openPanel();
+  await side.getByRole("button", { name: /^View all jobs/ }).click();
+  await section("All jobs").getByRole("button").filter({ hasText: goal }).click();
+  await expect(jobRegion(page).getByRole("link")).toHaveAttribute(
+    "href",
+    "https://github.com/acme/payments-api/pull/41",
+  );
 });
 
 test("settings.18 Reef coding agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({

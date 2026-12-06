@@ -2,7 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and leaves the owner's name unset for these flows. bots.1,
 // firstrun.1 and firstrun.4 run the real claude, which works; firstrun.2 and firstrun.3 have a fake
-// one that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working.
+// one that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working; firstrun.5
+// starts it missing.
 const reefUrl = process.env.REEF_URL ?? "";
 
 async function claudeIs(page: Page, state: string) {
@@ -12,16 +13,16 @@ async function claudeIs(page: Page, state: string) {
 
 async function toClaudeStep(page: Page) {
   await page.goto(reefUrl);
-  await page.getByRole("textbox", { name: "What should your bots call you?" }).fill("Sam");
+  await page.getByRole("textbox", { name: "Your name" }).fill("Sam");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Claude Code" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect Claude" })).toBeVisible();
 }
 
 test("bots.1 a home with no owner name opens on the first-run name step; finishing the steps opens the app", async ({
   page,
 }) => {
   await page.goto(reefUrl);
-  const name = page.getByRole("textbox", { name: "What should your bots call you?" });
+  const name = page.getByRole("textbox", { name: "Your name" });
   const next = page.getByRole("button", { name: "Continue" });
   await expect(page.getByRole("heading", { name: "Welcome to Reef Bot" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeHidden();
@@ -32,7 +33,7 @@ test("bots.1 a home with no owner name opens on the first-run name step; finishi
   await name.fill("Sam");
   await next.click();
   await expect(name).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Claude Code" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect Claude" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeHidden();
 
   await next.click();
@@ -121,4 +122,64 @@ test("firstrun.4 the first bot is Catch-up with Slack on; unconnected, its Slack
   const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
   await expect(drawer.getByRole("switch", { name: "Slack" })).toBeChecked();
   await expect(drawer.getByText("Not connected: see Settings › Connections")).toBeVisible();
+});
+
+test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, Too old or Couldn't check, each with its fix command, and Check again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(reefUrl);
+  await expect(page.getByRole("listitem", { name: "Step 1, current" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Reef Bot" }).locator("..")).toHaveCSS(
+    "opacity",
+    "1",
+  );
+  await page.screenshot({ path: "test-results/firstrun-name.png" });
+  await page.getByRole("textbox", { name: "Your name" }).fill("Sam");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Connect Claude" })).toBeVisible();
+  const row = page.getByText("Claude Code", { exact: true });
+  const check = page.getByRole("button", { name: "Check again" });
+  const next = page.getByRole("button", { name: "Continue" });
+  const steps = [
+    [
+      "missing",
+      "Not installed",
+      "rgb(241, 154, 157)",
+      "curl -fsSL https://claude.ai/install.sh | bash",
+    ],
+    ["signed-out", "Signed out", "rgb(245, 199, 106)", "claude auth login"],
+    ["old", "Too old", "rgb(245, 199, 106)", "claude update"],
+    ["unchecked", "Couldn't check", "rgb(245, 199, 106)", "claude --version"],
+  ];
+  for (const [state, word, colour, fix] of steps) {
+    if (state !== "missing") {
+      await claudeIs(page, state);
+      await check.click();
+    }
+    const pill = page.getByText(word, { exact: true });
+    await expect(pill).toBeVisible();
+    await expect(pill).toHaveCSS("color", colour);
+    await expect(page.getByRole("alert").getByText(fix, { exact: true })).toBeVisible();
+    await expect(page.getByText("Continue turns on when Claude Code works.")).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(check).toBeEnabled();
+    await expect(next).toBeDisabled();
+    await expect(page.getByText("Ready", { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: `test-results/firstrun-${state}.png` });
+  }
+
+  await claudeIs(page, "working");
+  await check.click();
+  const ready = page.getByText("Ready", { exact: true });
+  await expect(ready).toBeVisible();
+  await expect(ready).toHaveCSS("color", "rgb(126, 224, 164)");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("Terminal")).toHaveCount(0);
+  await expect(check).toBeEnabled();
+  await expect(next).toBeEnabled();
+  await page.screenshot({ path: "test-results/firstrun-ready.png" });
+  await next.click();
+  await expect(page.getByRole("listitem", { name: "Step 3, current" })).toBeVisible();
+  await page.screenshot({ path: "test-results/firstrun-bot.png" });
 });

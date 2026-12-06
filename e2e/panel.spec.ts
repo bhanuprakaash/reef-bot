@@ -153,7 +153,7 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
   await listed.nth(1).click();
   const detail = job(page);
   await expect(detail.getByText("Job two", { exact: true })).toBeVisible();
-  await expect(detail.getByText("done", { exact: true })).toBeVisible();
+  await expect(detail.getByText(/^Done in /)).toBeVisible();
   await expect(detail.getByText("payments-api · code")).toBeVisible();
   await expect(detail.getByText("## Status")).toBeVisible();
   await expect(detail.getByText("Added a.txt.")).toBeVisible();
@@ -205,7 +205,7 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
   await page.screenshot({ path: "test-results/panel-up-next.png" });
 
   await next.getByRole("button", { name: /^Job D/ }).click();
-  await expect(job(page).getByText("queued", { exact: true })).toBeVisible();
+  await expect(job(page).getByText(/^Queued · /)).toBeVisible();
   await job(page).getByRole("button", { name: "Reef", exact: true }).click();
 
   await next.getByText("check-ravi", { exact: true }).hover();
@@ -217,7 +217,7 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
 
   await next.getByRole("button", { name: /^Job D/ }).click();
   await job(page).getByRole("button", { name: "Stop job" }).click();
-  await expect(job(page).getByText("stopped", { exact: true })).toBeVisible();
+  await expect(job(page).getByText("Stopped by you", { exact: true })).toBeVisible();
   await job(page).getByRole("button", { name: "Reef", exact: true }).click();
   await expect(next).toContainText(
     "Nothing scheduled. Ask Reef in the chat to remind you of something.",

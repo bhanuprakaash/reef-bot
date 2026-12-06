@@ -371,6 +371,8 @@ type Job struct {
 	Ended int64 `json:"ended"`
 	// Step is the latest tool call of a running job, as the job's session made it; "" before its first.
 	Step string `json:"step"`
+	// Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+	Ahead int `json:"ahead"`
 }
 
 // JobDetail is one job as its dialog shows it.
