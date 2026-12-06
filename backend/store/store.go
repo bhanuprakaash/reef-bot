@@ -1029,7 +1029,8 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			}
 		}
 		c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
-			AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`, botID, since)
+			AND (c.state IN ('pending', 'answered') OR c.created_at >= ? OR c.updated_at >= ?)`,
+			botID, since, since)
 		if err != nil {
 			return err
 		}

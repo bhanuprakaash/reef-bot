@@ -446,6 +446,10 @@ test("chat.40 older messages come with their notices, setup questions and ended 
   await expect(beside.nth(0)).toHaveText("Updated people.md");
   await expect(beside.nth(1)).toContainText("Sent to Sam Lee");
   await expect(beside.nth(2)).toContainText("Later");
+
+  await pending.getByRole("button", { name: "Discard" }).click();
+  await expect(beside.nth(2)).toHaveText("Discarded");
+  await expect(pending).toHaveCount(0);
 });
 
 test("chat.41 a snapshot after older messages loaded keeps them", async ({ page }) => {

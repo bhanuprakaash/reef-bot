@@ -392,7 +392,8 @@ func TestHistory(t *testing.T) {
 			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
 				SELECT run_id, id, 'remember', 'loops.md', created_at + 500 FROM events WHERE source_id = 'm3'`,
 			`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
-				SELECT bot_id, run_id, id, 'send', 'ended', 'Hi', 'done', created_at + 500, created_at + 600
+				SELECT bot_id, run_id, id, 'send', 'ended', 'Hi', 'done', created_at + 500,
+				       strftime('%s', 'now') * 1000
 				FROM events WHERE source_id = 'm15'`,
 			`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
 				SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
@@ -409,8 +410,9 @@ func TestHistory(t *testing.T) {
 		if len(snap.Messages) != 40 || snap.Messages[0].ID != ids[60] || snap.Messages[39].ID != ids[99] {
 			t.Fatalf("snapshot has %d messages from %q", len(snap.Messages), snap.Messages[0].ID)
 		}
-		if len(snap.Cards) != 1 || snap.Cards[0].State != api.CardPending {
-			t.Fatalf("snapshot cards %+v, want the pending one", snap.Cards)
+		if len(snap.Cards) != 2 || snap.Cards[0].State != api.CardDone || snap.Cards[1].State != api.CardPending {
+			t.Fatalf("snapshot cards %+v, want the pending one and the one that ended since the window began",
+				snap.Cards)
 		}
 
 		older := r.before(t, snap.Messages[0].ID)
