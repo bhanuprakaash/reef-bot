@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
@@ -69,7 +69,20 @@ function Unsent({ m }: { m: Message }) {
 }
 
 export function Chat({
-  chat: { messages, notices, questions, cards, running, loaded, files, more, old, older },
+  chat: {
+    messages,
+    notices,
+    questions,
+    cards,
+    running,
+    loaded,
+    files,
+    more,
+    old,
+    older,
+    loadingOlder,
+    olderError,
+  },
   botId,
   botName,
   zone,
@@ -153,12 +166,12 @@ export function Chat({
   const near = useRef(true);
   const lastOwner = useRef<string>(undefined);
   const lastFirst = useRef<string>(undefined);
-  const height = useRef<number>(undefined);
+  const anchor = useRef<{ node: Element; top: number }>(undefined);
   const owner = messages.findLast((m) => m.from === FromOwner)?.id;
   // The log goes to its bottom when it opens, when the owner sent, and when it was near the bottom
   // before the change: `near` holds that state, as scrolling and this effect last left it. Older
-  // messages above keep the owner's place: the log's growth is added to scrollTop, from `height`,
-  // its scrollHeight when the load began.
+  // messages above keep the owner's place: the first message that was on screen, `anchor`, is put
+  // back where it was.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes the log's content
   useLayoutEffect(() => {
     const el = log.current;
@@ -166,18 +179,37 @@ export function Chat({
     const sent = owner !== lastOwner.current;
     lastOwner.current = owner;
     const first = messages[0]?.id;
-    const grown = height.current;
-    const above = grown !== undefined && first !== lastFirst.current;
+    const held = anchor.current;
+    const above = held !== undefined && first !== lastFirst.current;
     lastFirst.current = first;
     if (above) {
-      el.scrollTop += el.scrollHeight - grown;
-      height.current = undefined;
+      el.scrollTop +=
+        held.node.getBoundingClientRect().top - el.getBoundingClientRect().top - held.top;
+      anchor.current = undefined;
       return;
     }
     if (!sent && !near.current) return;
     el.scrollTop = el.scrollHeight;
     near.current = true;
   }, [messages, notices, cards, questions, running, owner]);
+  const loadOlder = () =>
+    older(() => {
+      const el = log.current;
+      const node = el?.querySelector("[data-from]");
+      if (el && node) {
+        const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        anchor.current = { node, top };
+      }
+    });
+  // A log that does not fill its box has no scroll to reach the top with, so it loads on its own,
+  // until it fills or an error stops it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadOlder is new each render
+  useEffect(() => {
+    const el = log.current;
+    if (el && more && !loadingOlder && !olderError && el.scrollHeight <= el.clientHeight) {
+      loadOlder();
+    }
+  }, [messages, more, loadingOlder, olderError]);
   const asked = useSetupQuestions(questions, messages);
   const chips =
     setup &&
@@ -195,12 +227,7 @@ export function Chat({
         onScroll={(e) => {
           const el = e.currentTarget;
           near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
-          if (more && el.scrollTop <= nearTop) {
-            height.current ??= el.scrollHeight;
-            older().catch(() => {
-              height.current = undefined;
-            });
-          }
+          if (more && el.scrollTop <= nearTop) loadOlder();
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
       >
@@ -208,6 +235,11 @@ export function Chat({
           style={{ "--bot": colour } as CSSProperties}
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
+          {olderError && (
+            <small role="alert" className="self-center text-[12.5px] text-del">
+              Couldn't load older messages: {olderError.message}
+            </small>
+          )}
           {messages.map((m) => (
             <Fragment key={m.id}>
               <Live on={live(m.id)}>

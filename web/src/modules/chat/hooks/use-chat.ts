@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { CardAnswered, CardPending, EventSnapshot, type Snapshot } from "@/api.gen";
 import { getHistory, streamUrl } from "@/lib/api-client";
 
@@ -20,11 +21,13 @@ export type ChatState = Snapshot & {
   loaded: boolean;
   more: boolean;
   old: Set<string>;
-  older: () => Promise<void>;
+  older: (beforeApply: () => void) => void;
+  loadingOlder: boolean;
+  olderError: Error | null;
 };
 
 export function useChat(botId: number): ChatState {
-  const [chat, setChat] = useState<Omit<ChatState, "older">>({
+  const [chat, setChat] = useState<Omit<ChatState, "older" | "loadingOlder" | "olderError">>({
     messages: [],
     notices: [],
     questions: [],
@@ -37,7 +40,6 @@ export function useChat(botId: number): ChatState {
     more: true,
     old: new Set(),
   });
-  const loading = useRef(false);
 
   useEffect(() => {
     const events = new EventSource(streamUrl(botId));
@@ -61,16 +63,15 @@ export function useChat(botId: number): ChatState {
     return () => events.close();
   }, [botId]);
 
-  // older loads the page before the oldest message held, one at a time.
-  async function older() {
-    const first = chat.messages[0];
-    if (!first || !chat.more || loading.current) return;
-    loading.current = true;
-    try {
-      const h = await getHistory(botId, first.id);
+  // load asks for the page before the oldest message held, one at a time; beforeApply runs just
+  // before the page joins the chat, while the log still shows what it did.
+  const older = useMutation({
+    mutationFn: (req: { before: string; beforeApply: () => void }) => getHistory(botId, req.before),
+    onSuccess: (h, req) => {
       const ids = [...h.messages, ...h.notices, ...h.questions, ...h.cards].map((i) =>
         String(i.id),
       );
+      req.beforeApply();
       setChat((c) => ({
         ...c,
         messages: merge(h.messages, c.messages),
@@ -80,10 +81,14 @@ export function useChat(botId: number): ChatState {
         more: h.messages.length === page,
         old: new Set([...c.old, ...ids]),
       }));
-    } finally {
-      loading.current = false;
-    }
+    },
+  });
+
+  function load(beforeApply: () => void) {
+    const first = chat.messages[0];
+    if (!first || !chat.more || older.isPending) return;
+    older.mutate({ before: first.id, beforeApply });
   }
 
-  return { ...chat, older };
+  return { ...chat, older: load, loadingOlder: older.isPending, olderError: older.error };
 }
