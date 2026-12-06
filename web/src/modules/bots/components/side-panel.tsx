@@ -88,7 +88,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               aria-label={`Stop job ${j.goal}`}
               disabled={stop.isPending}
               onClick={() => stop.mutate(j.id)}
-              className={`${ghost} size-7 bg-button text-ink hover:bg-segment ${focus}`}
+              className={`motion-state flex size-7 flex-none items-center justify-center rounded-lg bg-button text-ink hover:bg-segment ${focus}`}
             >
               <Icon name="stop" size={22} />
             </button>
