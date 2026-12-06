@@ -14,9 +14,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::Color, AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    webview::Color,
+    AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 const MAX_RESTARTS: usize = 3;
 // reefd's own stop is bounded (HTTP shutdown and a run's Stop ladder, at once: about 9 s); past
@@ -34,6 +38,10 @@ struct Reefd {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .manage(Reefd::default())
         .setup(|app| {
             let mut signals = Signals::new([SIGTERM, SIGINT, SIGHUP])?;
@@ -48,7 +56,8 @@ fn main() {
                 "main",
                 WebviewUrl::External("about:blank".parse().expect("valid URL")),
             )
-            .title("Reef Bot");
+            .title("Reef Bot")
+            .visible(!std::env::args().any(|arg| arg == "--hidden"));
             // No title bar: the traffic lights sit in the sidebar's top row, centred on its 44 px.
             #[cfg(target_os = "macos")]
             let builder = builder
@@ -61,12 +70,24 @@ fn main() {
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(700.0, 500.0)
                 .build()?;
+            enable_open_at_login_once(app.handle())?;
+            let open = MenuItem::with_id(app, "open", "Open Reef", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Reef", true, None::<&str>)?;
+            TrayIconBuilder::new()
+                .icon_templated(tauri::include_image!("icons/tray.png"))
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
             let handle = app.handle().clone();
             *app.state::<Reefd>().thread.lock().unwrap() =
                 Some(thread::spawn(move || supervise(handle, window)));
             Ok(())
         })
-        // Closing the window hides it; the app keeps running until Cmd+Q. The Dock icon shows it again.
+        // Closing the window hides it; the app keeps running until Quit Reef or Cmd+Q. The Dock icon and Open Reef show it again.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -77,14 +98,28 @@ fn main() {
         .expect("build Reef Bot")
         .run(|app, event| match event {
             RunEvent::Exit => stop(app),
-            RunEvent::Reopen { .. } => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }
+            RunEvent::Reopen { .. } => show_main(app),
             _ => {}
         });
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+// Turned on at the first launch only; the marker keeps a later switch-off from being undone.
+fn enable_open_at_login_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = app.path().app_config_dir()?;
+    let marker = dir.join("open-at-login-set");
+    if !marker.exists() {
+        app.autolaunch().enable()?;
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(marker, "")?;
+    }
+    Ok(())
 }
 
 // Closing reefd's stdin makes it stop its runs and exit; wait for that, at most QUIT_LIMIT, then

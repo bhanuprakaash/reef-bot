@@ -285,6 +285,7 @@ func TestUI(t *testing.T) {
 		{"settings.14", nil},
 		{"settings.15", nil},
 		{"settings.16", nil},
+		{"settings.19", nil},
 		{"settings.3", nil},
 		{"settings.17", nil},
 		{"settings.9", nil},

@@ -78,6 +78,32 @@ test("settings.15 General has Your name as text beside the avatar slot with Edit
   await shot(page, "general");
 });
 
+test("settings.19 In the app, General shows Open at login with its hint and a switch for the login item, still off after a reload", async ({
+  page,
+}) => {
+  // Stands in for Tauri: the login item is a value in localStorage, so it outlives a reload.
+  await page.addInitScript(() => {
+    const flag = "reef-test-login-item";
+    (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string) => {
+        if (cmd === "plugin:autostart|enable") localStorage.setItem(flag, "on");
+        if (cmd === "plugin:autostart|disable") localStorage.setItem(flag, "off");
+        return (localStorage.getItem(flag) ?? "on") === "on";
+      },
+    };
+  });
+  let dialog = await settings(page, "General");
+  await expect(dialog.getByText("Open at login", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Routines only run while Reef is running.")).toBeVisible();
+  const toggle = () => dialog.getByRole("switch", { name: "Open at login" });
+  await expect(toggle()).toHaveAttribute("aria-checked", "true");
+  await toggle().click();
+  await expect(toggle()).toHaveAttribute("aria-checked", "false");
+  dialog = await settings(page, "General");
+  await expect(toggle()).toHaveAttribute("aria-checked", "false");
+  await shot(page, "open-at-login");
+});
+
 test("settings.16 Edit turns the name into a focused field, saving as they type; Enter or leaving the field shows text again", async ({
   page,
 }) => {
