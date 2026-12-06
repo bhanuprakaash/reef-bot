@@ -410,8 +410,8 @@ func TestUI(t *testing.T) {
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
-		{"setup.9", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		{"setup.16", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it."}, {Text: "Got it."}}
 		}},
 		{"setup.11", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
@@ -539,6 +539,29 @@ func TestUI(t *testing.T) {
 						slack.SignIn(t)
 					} else {
 						slack.Stop()
+					}
+				}
+				if f.id == "setup.16" {
+					// Scout asks its first question with no owner message before it: a reply that
+					// asked, stored like any other.
+					db := openDB(t, home)
+					now := time.Now().UnixMilli()
+					res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)
+						SELECT id, ?1, ?1 FROM bots WHERE name = 'Scout'`, now)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					run, _ := res.LastInsertId()
+					for _, q := range []string{
+						`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+							SELECT bot_id, id, '', '', '{}', ?2 FROM runs WHERE id = ?1`,
+						`INSERT INTO questions (run_id, question, options, n, total, created_at)
+							VALUES (?1, 'What do you write most?', '["Emails","Slack replies","Docs"]', 1, 3, ?2)`,
+					} {
+						if _, err := db.Exec(q, run, now); err != nil {
+							t.Error(err)
+						}
 					}
 				}
 				if f.id == "settings.13" {

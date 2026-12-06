@@ -177,7 +177,12 @@ export function Chat({
   }, [messages, notices, cards, questions, running, owner]);
   const asked = useSetupQuestions(questions, messages);
   const chips =
-    setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
+    setup &&
+    messages.length > 0 &&
+    questions.length === 0 &&
+    !messages.some((m) => m.from === FromOwner)
+      ? categories
+      : [];
   return (
     <>
       <div

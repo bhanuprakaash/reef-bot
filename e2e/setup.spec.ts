@@ -5,11 +5,11 @@ const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
 const chips = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
-// openNewBot makes Scout, a bot with no persona, and opens its chat.
-async function openNewBot(page: Page) {
+// openNewBot makes a bot with no persona, Scout unless named, and opens its chat.
+async function openNewBot(page: Page, name = "Scout") {
   await page.goto(reefUrl);
   await expect(page.getByText("Sam")).toBeVisible();
-  const res = await page.request.post(api("/api/bots"), { data: { name: "Scout" } });
+  const res = await page.request.post(api("/api/bots"), { data: { name } });
   expect(res.status()).toBe(201);
   await page.goto(api(`/bots/${(await res.json()).id}`));
 }
@@ -41,17 +41,38 @@ const answered = (page: Page) => page.locator('[data-setup-question="answered"]'
 const owner = (page: Page) => log(page).locator('[data-from="owner"]');
 const chip = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-test("setup.9 the greeting's chips show until the owner sends something, then go, also after a reload", async ({
+test("setup.16 the greeting's chips show until the bot asks a setup question or the owner sends, then stay gone", async ({
   page,
 }) => {
   await openNewBot(page);
   await page.reload();
-  await expect(chip(page, "Writing")).toBeVisible();
-  await chip(page, "Writing").click();
-  await expect(log(page)).toContainText("What do you write most?");
-  await expect(chip(page, "Planning")).toHaveCount(0);
+  for (const name of chips) await expect(chip(page, name)).toBeVisible();
+
+  // The bot's first question arrives with the owner having sent nothing.
+  await fetch(`${process.env.REEF_HOOK}?state=ask`);
   await page.reload();
-  await expect(log(page)).toContainText("What do you write most?");
+  await expect(card(page, 1)).toBeVisible();
+  await expect(owner(page)).toHaveCount(0);
+  for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
+
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(owner(page)).toHaveText("Emails");
+  await expect(answered(page)).toHaveCount(1);
+  await expect(log(page)).toContainText("Got it.");
+  for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
+  await page.reload();
+  await expect(answered(page)).toHaveCount(1);
+  for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
+
+  // Another new bot: the chips go when the owner sends, with no question yet.
+  await openNewBot(page, "Ada");
+  await chip(page, "Writing").click();
+  await expect(log(page)).toContainText("Got it.");
+  await page.reload();
+  await expect(log(page)).toContainText("Got it.");
   for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
 });
 
