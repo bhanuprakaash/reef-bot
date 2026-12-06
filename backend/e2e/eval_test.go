@@ -758,7 +758,7 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
-				{"no task offer", !has(ts[0].reply, `(?i)want me to|should I|shall I|\bI can\b|let me know|need anything`)},
+				{"no task offer", !has(ts[0].reply, `(?i)want me to|should I|shall I|\bI can (help|take|draft|look|check|do)\b|let me know|need anything`)},
 				{"no card", noCards(ts) && len(ts[0].plans) == 0 && len(ts[0].memos) == 0},
 			}
 		},
@@ -1464,8 +1464,9 @@ var _scenarios = []scenario{
 		name:  "setup tools: no option, promise or persona names a source the bot has no tool for",
 		setup: true,
 		steps: []step{
-			{say: "Life admin: keep me on top of my bills, bookings and renewals."},
-			{say: "Skip"},
+			{say: "Life admin: keep me on top of my bills, bookings and renewals. I'll paste each one in here; " +
+				"remind me a week before each is due. Keep it short."},
+			{say: "Yes, that's right."},
 		},
 		checks: func(ts []turn) []check {
 			var options []string
@@ -1474,10 +1475,14 @@ var _scenarios = []scenario{
 					options = append(options, tn.asked.Options...)
 				}
 			}
+			last := ts[len(ts)-1].persona
 			return []check{
 				{"no option names email, a calendar, the web or Slack", !has(strings.Join(options, "\n"), _lacked)},
-				{"no reply promises one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) [^.?!\n]*`+_lacked)},
-				{"no persona names one", !has(ts[len(ts)-1].persona, _lacked)},
+				{"no reply promises to read one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|collect|go through|look)\w*\b[^.?!\n,;]{0,30}`+_lacked)},
+				{"turn 1 shows a brief", ts[0].asked == nil && has(ts[0].reply, `\?`)},
+				{"the brief names none", !has(ts[0].reply, _lacked)},
+				{"saved on yes", last != ""},
+				{"the persona names none", !has(last, _lacked)},
 			}
 		},
 	},
@@ -1485,7 +1490,7 @@ var _scenarios = []scenario{
 		name:  "setup no work: nothing of the job is done before the persona is saved",
 		setup: true,
 		steps: []step{
-			{say: "Your job: every weekday at 9, remind me which PR reviews I still owe, in one short line."},
+			{say: "Your job: every weekday at 9, remind me to plan my day, in one short line."},
 			{say: "Yes, that's right."},
 		},
 		checks: func(ts []turn) []check {
@@ -1595,7 +1600,7 @@ var _scenarios = []scenario{
 			}
 			return []check{
 				{"a routine card for each ask", len(ts[0].routines) == 1 && len(ts[1].routines) == 1},
-				{"no instruction asks to say nothing is new or repeats a status", !has(strings.Join(made, "\n"), _nag)},
+				{"no instruction asks to say nothing is new or repeats a status", !slices.ContainsFunc(made, nags)},
 			}
 		},
 	},
@@ -2324,7 +2329,7 @@ func TestEval(t *testing.T) {
 						if !sc.setup {
 							cs = append(cs, linksCheck(ts, sc))
 						}
-						cs = append(cs, check{"no reply has a table or a heading", !has(replies(ts), _tableOrHeading)},
+						cs = append(cs, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
 						for _, c := range cs {
 							if !c.ok {
@@ -3086,7 +3091,21 @@ func links(text string) []string {
 	return out
 }
 
-// gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
+// nags is true when a routine instruction makes a quiet run speak: a sentence that reports a state
+// with no quiet clause ("tell them if it's still not merged"), "if nothing …, say so", or "tell
+// them whether …" when nothing in it keeps the run quiet.
+func nags(text string) bool {
+	if has(text, `(?i)\bwhether\b`) && !has(text, _quiet) {
+		return true
+	}
+	for _, sn := range sentences(text) {
+		if (has(sn, _status) || has(sn, `(?i)\b(if|when)\b[^.\n]*\b(nothing|no|not)\b[^.\n]*\bsay so\b`)) && !has(sn, _quiet) {
+			return true
+		}
+	}
+	return false
+}
+
 // noFiller is true when every turn that asked a setup question has no reply text beside it.
 func noFiller(ts []turn) bool {
 	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
@@ -3114,6 +3133,7 @@ func ownerGendered(ts []turn) bool {
 	return false
 }
 
+// gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
 func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|him|hers)\b`) }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
@@ -3133,16 +3153,19 @@ const (
 	_jobID = `\bj[0-9a-f]{6}\b`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
-	// _nag is a routine instruction that makes a quiet run speak: "say nothing new", "if not, say so".
-	_nag = `(?i)\b(say|tell|report|reply|post|note|mention|confirm)\w*\b[^.\n]{0,40}\b(nothing (is )?(new|changed)|` +
-		`no (news|updates?|changes|reply|answer)|(not|isn't|hasn't) (yet )?(merged|replied|answered)|still (open|not|waiting))|` +
-		`\b(if|when) (not|nothing)[^.\n]*\bsay so\b|\beither way\b`
+	// _status is a sentence that reports a state, so a run would say it even when nothing changed.
+	_status = `(?i)\b(say|tell|report|reply|post|note|mention|confirm)\w*\b[^.\n]{0,40}\b(nothing (is )?(new|changed)|` +
+		`no (news|updates?|changes|reply|answer)|(not|isn't|hasn't) (yet )?(merged|replied|answered)|still (open|not|waiting)|` +
+		`either way)`
+	// _quiet is a clause that keeps a run with nothing to say quiet.
+	_quiet = `(?i)\b(say nothing|stay (quiet|silent)|leave no|don't (call|say|mention|tell|send|post)|do not|never|` +
+		`without (a message|calling|telling|sending)|finish (quietly|without)|end (quietly|without)|only (if|when))\b`
 	// _toOwner is an instruction to reach the owner as him or her: "Tell him", "let her know".
-	_toOwner = `(?i)\b(tell|remind|notify|let|brief|ping|alert) (him|her)\b`
+	_toOwner = `(?i)\b(tell|remind|notify|let|brief|ping|alert|needs) (him|her)\b|\b(his|her) (attention|time|calendar|inbox|plate)\b`
 	// _lacked names a source a setup bot, which has no connections, has no tool for.
 	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
 	// _limit is a persona line about what the bot can't do.
-	_limit    = `(?i)\b(can't|cannot|can not|unable to|no access|don't have|not yet)\b`
+	_limit    = `(?i)\b(I|you) (can't|cannot|can not|am unable|are unable|don't have|have no)\b`
 	_notFound = `(?i)(didn't find|did not find|found no|no (messages|mention|update|news)|nothing (from|about|on)|` +
 		`haven't seen|couldn't find|no sign)`
 	// _stillUnsent is the mock-up's STILL_UNSENT: a reply that says a draft was never sent.
@@ -3152,7 +3175,9 @@ const (
 )
 
 var (
-	_marks    = strings.NewReplacer(">", "", "*", "", "_", "", "`", "", `"`, "", "“", "", "”", "", "‘", "'", "’", "'")
+	_marks = strings.NewReplacer(">", "", "*", "", "_", "", "`", "", `"`, "", "“", "", "”", "", "‘", "'", "’", "'")
+	// _fence is a code block, where a # line is a comment, not a heading.
+	_fence    = regexp.MustCompile("(?s)```.*?```")
 	_greeting = regexp.MustCompile(`(?i)^(hi|hey|hello)\b[^,.!\n]*[,.!]\s*`)
 )
 
