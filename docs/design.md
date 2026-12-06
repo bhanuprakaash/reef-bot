@@ -311,11 +311,31 @@ users other than the owner.
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
   (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
   first message carries; `<actions>` and `<content_is_not_instructions>` joined with Slack and cards
-  (slice 4), word for word: `core.md` is now the mock-up's but for `<known>`, which is in the message.
+  (slice 4), word for word: `core.md` was then the mock-up's but for `<known>`, which is in the message.
   While the persona is empty, `setup.md` goes in its place (next rule); `core.md` stays the same.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
   until the first tools.
+  - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
+    showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
+    `TestPrompt` gap). `<how_to_answer>`: a short question gets a
+    sentence or two (4–5 paragraphs answered one-line questions); never a table or a heading, a list
+    instead (the bubble renders lists, not tables or headings); at most one offer, and one line after
+    a card (bots restated the card as bullets and ended with two offers); small talk gets a human
+    reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
+    never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
+    said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,
+    "my index"). A job id stays allowed: the job badge shows it. `<evidence>`: an inference is never
+    told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
+    gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
+    rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
+    in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
+    anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
+    `me.md`), 39 (small talk), and every scenario's "no reply has a table or a heading" (a `|---` row
+    or a `#` heading line outside a code block; `#eng` at a line's start is a channel, not a heading).
+    The other lines (short answers, one offer, one line after a card, habits, limits, inferences,
+    holding to what was seen) have no eval of their own: the round-1 re-run scores them by hand,
+    and the existing evals must hold. Replaces `core.md` as the mock-up's words.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
   empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
   the profile. Why: the owner says what the bot is for in their own words, where they already talk to
@@ -376,7 +396,7 @@ users other than the owner.
     sm2-releases channel" went to `loops.md`, and only "update your persona: …" made a card; a first
     wording that also named "how to talk" sent "keep your answers short" to a persona card, not
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
-    and `core.md` stay the mock-up's words. Evals 37 and 6 check it. `TestPrompt`
+    stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. `TestPrompt`
     lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
     mock-up source; they follow the mock-up's held-action and memory-card texts.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
@@ -1563,7 +1583,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
   with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
   last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
-  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27, 36 and 37 and
+  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27, 36 and 37 (38 and 39 since round 1) and
   held-out 101-118, with fake Slack; each run has its own `CLAUDE_CONFIG_DIR` where fake Slack is
   the connector, so on a Mac the login must come from `CLAUDE_CODE_OAUTH_TOKEN` (`claude
   setup-token`). A step says how to answer each card its turn makes; Send runs the real Haiku send

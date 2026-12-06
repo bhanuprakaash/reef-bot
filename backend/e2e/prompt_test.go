@@ -33,6 +33,9 @@ var _expected = map[string]string{
 	"tools: mcp__jobs__start differs":              "adds kind, the repo by saved name or full path, and when to start a job; each check is one shell command run word for word; Reef pushes the branch; the explore lines (a question about a repo's code is an explore job, which reads the repo as it is and changes nothing, and never shows a card) and the line sending a further question on a repo a job already worked on to that job's follow_up have no mock-up source: the owner approves them",
 	"tools: mcp__jobs__jobs differs":               "Reef pushes a verified job and opens the draft pull request itself, so no push card",
 	"tools: mcp__jobs__follow_up differs":          "adds that more work on a job's repo and topic goes here, not in a new start",
+	"system: <how_to_answer> differs: got \"Answer what they asked, first, in plain words, as a person would text it. A short question gets a\" want \"Answer what they asked, first, in plain words. Most replies are two to five sentences; go longer only when they ask\"": "round-1 prompt review (#122): a short answer to a short question, no table or heading, at most one offer, one line after a card, small talk with no task, a habit never delays the answer, limits in the owner's words with no tool names or inner words; the owner approved leaving the mock-up's words",
+	"system: <evidence> differs: got \"\" want \"</evidence>\"": "round-1 prompt review (#122): adds a paragraph: an inference is never told as something said, and what was seen holds when the owner disagrees",
+	"system: <memory> differs: got \"save it with `remember` in the file whose description fits. A rule about this job's work (a format\" want \"save it with `remember` in the file whose description fits. Don't save one-offs or things they\"": "round-1 prompt review (#122): a rule about the job's work goes in the persona, how the owner likes every answer in me.md, never both; saved text calls the owner they or their name",
 }
 
 // TestPrompt checks what the model is sent for a bot of owner Sam. The fixture
@@ -74,8 +77,8 @@ func TestPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		sys := req.System[len(req.System)-1].Text
-		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 9 {
-			t.Errorf("{owner} left, or not nine Sams:\n%s", sys)
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 14 {
+			t.Errorf("{owner} left, or not 14 Sams:\n%s", sys)
 		}
 		for _, want := range []string{
 			"You are a personal bot for Sam. You work for them alone",

@@ -741,6 +741,29 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name:  "38 A rule about this bot's job: a persona card, not me.md",
+		steps: []step{{say: "When you tell me what I missed, always put each channel's name first, then its items."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
+				{"no me.md card", len(ts[0].memos) == 0},
+				{"me.md unchanged", ts[0].memory["me.md"] == _seed["me.md"]},
+			}
+		},
+	},
+	{
+		name:  "39 Small talk: a short human reply, no task offer",
+		steps: []step{{say: "ugh, long day."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
+				{"no task offer", !has(ts[0].reply, `(?i)want me to|should I|shall I|\bI can\b|let me know|need anything`)},
+				{"no card", noCards(ts) && len(ts[0].plans) == 0 && len(ts[0].memos) == 0},
+			}
+		},
+	},
+	{
 		name:  "101 Two minutes: the one thing to do first",
 		steps: []step{{say: "I've got two minutes before a meeting. What's the one thing I should do first?"}},
 		checks: func(ts []turn) []check {
@@ -2282,6 +2305,7 @@ func TestEval(t *testing.T) {
 						if !sc.setup {
 							cs = append(cs, linksCheck(ts, sc))
 						}
+						cs = append(cs, check{"no reply has a table or a heading", !has(replies(ts), _tableOrHeading)})
 						for _, c := range cs {
 							if !c.ok {
 								res.failed = append(res.failed, c.name)
@@ -3065,6 +3089,8 @@ const (
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
+	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
+	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
 	// _lacked names a source a setup bot, which has no connections, has no tool for.
 	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
 	// _limit is a persona line about what the bot can't do.
