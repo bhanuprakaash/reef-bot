@@ -1210,7 +1210,8 @@ Each result is the tool result the model got.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
 - **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
-  `make app`.
+  `make app`. It needs a terminal: reefd exits when stdin closes, so from a non-interactive shell run
+  `tail -f /dev/null | make dev`.
 - **Logs:** `~/.reef/logs/reefd.log`, with each engine's stderr.
 - **No title bar:** the window uses macOS's overlay title bar, hides the title and draws the
   traffic lights inside the sidebar's top row, on the app's own dark colour (atoll's window setup).
