@@ -81,10 +81,10 @@ func TestUI(t *testing.T) {
 				}
 			}
 		},
-		"slack.8":    func(*testing.T, *fakeslack.Server) {},
-		"skills.11":  func(*testing.T, *fakeslack.Server) {},
-		"skills.12":  func(*testing.T, *fakeslack.Server) {},
-		"settings.8": func(*testing.T, *fakeslack.Server) {},
+		"slack.8":     func(*testing.T, *fakeslack.Server) {},
+		"skills.11":   func(*testing.T, *fakeslack.Server) {},
+		"skills.12":   func(*testing.T, *fakeslack.Server) {},
+		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
@@ -103,9 +103,11 @@ func TestUI(t *testing.T) {
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
 		"firstrun.3": true, "firstrun.4": true}
 	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
-		"claude.2": "old", "claude.3": "missing"}
+		"claude.2": "old", "claude.3": "missing", "claude.10": "working"}
 	// A flow in costs finds the seeded bot with a run that cost this much today.
-	costs := map[string]float64{"usage.1": 0.42}
+	costs := map[string]float64{"usage.1": 0.42, "usage.6": 0.42}
+	// A flow in jobCosts also finds a job of the seeded bot today: its session cost 2.00, its verifier 0.50.
+	jobCosts := map[string]bool{"usage.6": true}
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -158,10 +160,11 @@ func TestUI(t *testing.T) {
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
 		{"firstrun.4", nil},
-		{"settings.1", nil},
-		{"settings.2", nil},
+		{"settings.14", nil},
+		{"settings.15", nil},
+		{"settings.16", nil},
 		{"settings.3", nil},
-		{"settings.8", nil},
+		{"settings.17", nil},
 		{"settings.9", nil},
 		{"settings.10", nil},
 		{"settings.12", nil},
@@ -169,9 +172,11 @@ func TestUI(t *testing.T) {
 		{"claude.1", nil},
 		{"claude.2", nil},
 		{"claude.3", nil},
+		{"claude.10", nil},
 		{"usage.1", nil},
 		{"avatar.2", nil},
 		{"avatar.3", nil},
+		{"usage.6", nil},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -221,11 +226,10 @@ func TestUI(t *testing.T) {
 		{"jobs.22", nil},
 		{"jobs.42", nil},
 		{"jobs.43", nil},
-		{"jobs.44", nil},
+		{"settings.18", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
-		{"jobs.46", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
@@ -239,7 +243,7 @@ func TestUI(t *testing.T) {
 			check, slackOn := withSlack[f.id]
 			var slack *fakeslack.Server
 			if slackOn {
-				slack = fakeslack.New(t, fake, fakeslack.Config{})
+				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17"})
 			}
 			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				n, err := strconv.Atoi(req.URL.Query().Get("call"))
@@ -277,6 +281,16 @@ func TestUI(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if jobCosts[f.id] {
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+					base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
+					VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
+					r.bot, now, now, now, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			for name, body := range seeded[f.id] {
 				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
 			}
@@ -297,8 +311,14 @@ func TestUI(t *testing.T) {
 				if fc != nil {
 					fc.to(t, req.URL.Query().Get("state"))
 				}
-				if f.id == "settings.8" {
-					slack.Stop() // the connector is gone, so Check again finds it down
+				if f.id == "settings.17" {
+					// The connector starts signed out; state=signed-in signs it in again, and any other
+					// fetch takes it down, so Check again finds it gone.
+					if req.URL.Query().Get("state") == "signed-in" {
+						slack.SignIn(t)
+					} else {
+						slack.Stop()
+					}
 				}
 				if f.id == "settings.13" {
 					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")

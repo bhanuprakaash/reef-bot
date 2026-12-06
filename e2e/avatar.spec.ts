@@ -38,7 +38,7 @@ test("avatar.2 the picker shows the 12 in order, a pick saves at once, and the f
   expect(await picker.getByRole("radio").evaluateAll((els) => els.map((e) => e.ariaLabel))).toEqual(
     names,
   );
-  const nameRow = dialog.getByRole("textbox", { name: "Your name" }).locator("xpath=..");
+  const nameRow = dialog.getByRole("button", { name: "Edit" }).locator("xpath=..");
   const was = await picker.getByRole("radio", { checked: true }).getAttribute("aria-label");
   await expect(footer(page)).toHaveAttribute("data-avatar", was ?? "");
   await expect(nameRow.locator("[data-avatar]")).toHaveAttribute("data-avatar", was ?? "");

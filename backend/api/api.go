@@ -577,8 +577,10 @@ type UsageDay struct {
 type UsageBot struct {
 	ID     int64   `json:"id"`
 	Name   string  `json:"name"`
+	Look   string  `json:"look"`
 	Colour string  `json:"colour"`
 	USD    float64 `json:"usd"`
+	Jobs   float64 `json:"jobs"` // the coding jobs' part of USD
 }
 
 // Running is the chat run in progress; a timer run is never shown. Its reply shows only once

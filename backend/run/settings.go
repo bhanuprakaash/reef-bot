@@ -115,7 +115,7 @@ func (wk *Worker) Usage(ctx context.Context, now time.Time) (api.Usage, error) {
 	for i := range out.Days {
 		out.Days[i].Date = start.AddDate(0, 0, i).Format(time.DateOnly)
 	}
-	perBot := map[int64]float64{}
+	perBot, perBotJobs := map[int64]float64{}, map[int64]float64{}
 	for _, c := range costs {
 		day := c.At.Local().Format(time.DateOnly)
 		i := slices.IndexFunc(out.Days, func(d api.UsageDay) bool { return d.Date == day })
@@ -129,12 +129,14 @@ func (wk *Worker) Usage(ctx context.Context, now time.Time) (api.Usage, error) {
 		}
 		if c.Job {
 			out.Jobs += c.USD
+			perBotJobs[c.Bot] += c.USD
 		}
 		perBot[c.Bot] += c.USD
 	}
 	for _, b := range bots {
 		if usd := perBot[b.ID]; usd > 0 {
-			out.Bots = append(out.Bots, api.UsageBot{ID: b.ID, Name: b.Name, Colour: b.Colour, USD: usd})
+			out.Bots = append(out.Bots, api.UsageBot{ID: b.ID, Name: b.Name, Look: b.Look, Colour: b.Colour, USD: usd,
+				Jobs: perBotJobs[b.ID]})
 		}
 	}
 	slices.SortStableFunc(out.Bots, func(a, b api.UsageBot) int { return cmp.Compare(b.USD, a.USD) })
