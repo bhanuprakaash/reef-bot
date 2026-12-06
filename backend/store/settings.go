@@ -13,6 +13,15 @@ import (
 	"unicode/utf8"
 )
 
+// Cost is what one run or job cost: a job counts under the bot that started it, on the day it
+// started.
+type Cost struct {
+	Bot int64
+	At  time.Time
+	USD float64
+	Job bool
+}
+
 // RenameOwner sets the owner's name. With old set, it also replaces old, as a whole word, with the
 // name in every bot's persona, in the same transaction. Memory is not the store's and stays as it
 // is.
@@ -91,15 +100,6 @@ func (s *Store) TidyLast(ctx context.Context) (time.Time, error) {
 		return time.Time{}, nil
 	}
 	return time.UnixMilli(last.Int64), nil
-}
-
-// Cost is what one run or job cost: a job counts under the bot that started it, on the day it
-// started.
-type Cost struct {
-	Bot int64
-	At  time.Time
-	USD float64
-	Job bool
 }
 
 // Costs lists the runs and jobs with a cost that started at since or later.

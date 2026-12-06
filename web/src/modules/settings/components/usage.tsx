@@ -12,6 +12,11 @@ export function Usage() {
   const { data } = useQuery({ queryKey: ["usage"], queryFn: getUsage, gcTime: 0 });
   const dayMax = Math.max(...(data?.days.map((d) => d.usd) ?? []), 0);
   const botMax = Math.max(...(data?.bots.map((b) => b.usd) ?? []), 0);
+  const tiles = [
+    { label: "Today", total: data?.today ?? 0 },
+    { label: "Last 7 days", total: data?.week ?? 0 },
+    { label: "Coding jobs", total: data?.jobs ?? 0 },
+  ];
   return (
     <Page
       title="Usage"
@@ -20,17 +25,13 @@ export function Usage() {
       {data && (
         <>
           <dl className="grid grid-cols-3 gap-3">
-            {[
-              ["Today", data.today],
-              ["Last 7 days", data.week],
-              ["Coding jobs", data.jobs],
-            ].map(([label, n]) => (
+            {tiles.map(({ label, total }) => (
               <div
                 key={label}
                 className="flex flex-col gap-1 rounded-2xl border border-tile bg-box p-4"
               >
                 <dt className="text-xs text-label">{label}</dt>
-                <dd className="text-[22px] tabular-nums">{usd(n as number)}</dd>
+                <dd className="text-[22px] tabular-nums">{usd(total)}</dd>
               </div>
             ))}
           </dl>

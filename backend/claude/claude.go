@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,7 +58,7 @@ type Checker struct {
 
 // New returns a Checker whose checks run the `claude` Find gives, with env.
 func New(env []string) *Checker {
-	return &Checker{env: env}
+	return &Checker{env: slices.Clone(env)}
 }
 
 // Status returns the last check, checking first when there is none.
