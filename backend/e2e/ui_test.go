@@ -271,7 +271,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
 		}},
 		{"motion.2", nil},
-		{"look.1", nil},
+		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
 		{"look.2", nil},
 		{"look.3", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {

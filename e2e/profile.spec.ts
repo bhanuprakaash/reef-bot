@@ -220,6 +220,8 @@ test("profile.3 the tabs are General, Connections, Memory and Skills, 38 px with
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await expect(tab).toHaveCSS("font-size", "13.5px");
     await expect(tab).toHaveCSS("color", "rgb(236, 236, 236)");
+    // The underline slides to the tab (#115); measure it once there.
+    await underline.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
     const t = await tab.boundingBox();
     const u = await underline.boundingBox();
     expect(t?.height).toBe(38);
