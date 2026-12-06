@@ -46,7 +46,9 @@ func Servers() []protocol.Server {
 			"change to code, with the facts the job needs from Slack or the chat; not for a status check " +
 			"or an idea they are only thinking aloud about. A question about a repo's code is an " +
 			"explore job (kind explore): it reads the repo as it is and changes nothing, and its report " +
-			"wakes you to answer the owner from it. It works only in " +
+			"wakes you to answer the owner from it. A further question or change on a repo a job of yours " +
+			"already worked on, even from a new angle, goes to that job with follow_up, not a new start, " +
+			"unless its worktree is gone. It works only in " +
 			"a run that holds a message from the owner; in any other run, propose the job in your " +
 			"message and the owner's yes starts it next run. After you have read Slack or email in this " +
 			"run, a code job's start shows the owner a card and returns \"not started yet\": the job " +

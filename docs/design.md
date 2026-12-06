@@ -922,6 +922,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   started beside it, once the old one ended, took the new one's place in the runner's table, so the
   owner couldn't stop it. Why a follow-up, not a new job, for more work on the same repo and topic:
   the session already knows it.
+  `start`'s text says so too: a further question or change on a repo a job already worked on, even
+  from a new angle, goes to that job with `follow_up` unless its worktree is gone. Why: `follow_up`'s
+  text alone wasn't enough; in 1 of 3 real-model runs, "check the history for the reason" after an
+  explore job's answer was read as a new topic and started a second explore job. Replaces `start`'s
+  text saying nothing about follow-ups.
 - **A restart resumes jobs.** A quit leaves running jobs `running`; at start they become
   `interrupted` and each resumes its same session with "the server restarted, continue", or from its
   brief if it never got a session, and goes on to its own end. Nothing is stored for the cut.
