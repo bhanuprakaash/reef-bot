@@ -185,6 +185,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		return v
 	}
 	spec.Dir, spec.Tools = dir, []string{"Bash", "Read", "Glob", "Grep"}
+	spec.SettingSources = []string{"user"} // the checkout's own settings are the job's to write
 	commands := map[string]string{} // the Bash calls made, by tool use id
 	spec.Message = func(raw json.RawMessage) {
 		last.Store(time.Now().UnixNano())

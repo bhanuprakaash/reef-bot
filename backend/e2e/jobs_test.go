@@ -1378,6 +1378,29 @@ func TestJobs(t *testing.T) {
 		equal(t, "the pushes it took", pushes(bare), "")
 	})
 
+	t.Run("jobs.49 the verifier loads no settings from the repo it checks: a committed .claude/settings.json reaches the job, not the verifier", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		writeFile(t, filepath.Join(c.repo, ".claude", "settings.json"), `{"env":{"REEF_PROBE_49":"loaded"}}`)
+		gitIn(t, c.repo, "add", ".claude")
+		gitIn(t, c.repo, "commit", "-qm", "Add settings")
+		const probe = "echo probe=${REEF_PROBE_49:-unset}"
+		c.job("S49", bash("toolu_job", probe), commits(), finishes(_success))
+		c.verifier("S49", bash("toolu_v1", probe), passes())
+		c.say("add a.txt", startCall("S49 add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		log := jobLog(t, c.home, id)
+		if !regexp.MustCompile(`\d\d Bash ` + regexp.QuoteMeta(probe) + `\n\S+   -> probe=loaded\n`).MatchString(log) {
+			t.Errorf("the job did not get the committed settings, so the verifier's probe proves nothing:\n%s", log)
+		}
+		if !regexp.MustCompile(`verifier Bash ` + regexp.QuoteMeta(probe) + `\n\S+   verifier -> probe=unset\n`).MatchString(log) {
+			t.Errorf("the verifier loaded the committed settings:\n%s", log)
+		}
+	})
+
 	t.Run("jobs.50 a code job that moves a ref other than its own branch fails, unverified and unpushed; another job's branch may move", func(t *testing.T) {
 		t.Parallel()
 

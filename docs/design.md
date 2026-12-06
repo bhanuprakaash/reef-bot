@@ -869,7 +869,12 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   most test runners) still runs; what is pushed is the verified sha, taken before the verifier
   starts, so nothing it writes there can reach the branch. The checkout is
   `$TMPDIR/reef-verify-<id>-<run>`, not under the home, which the sandbox makes unreadable. It is
-  removed when the verifier ends (and one a restart left, before the next is made). Replaces the
+  removed when the verifier ends (and one a restart left, before the next is made). Its settings
+  come from the owner's user settings only (`settingSources: ["user"]`; the job's are `user`,
+  `project`, `local`): the checkout holds what the job committed, so a `.claude/settings.json` there
+  with an `env.ANTHROPIC_BASE_URL` or an `apiKeyHelper` would run outside the sandbox, in the
+  verifier's own process (measured: a committed `env` reached the verifier). The cost is that the
+  verifier doesn't read the repo's own `CLAUDE.md`. Replaces the
   mock-up's checkout under its data dir and its "branch moved during verification" check, which a
   verifier that can't write the repo's refs makes unnecessary. A first cut also denied writes to
   the checkout; it was dropped because every check that writes would then fail.
