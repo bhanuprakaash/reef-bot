@@ -39,6 +39,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await page.getByRole("textbox", { name: "Message" }).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator('[data-from="owner"] p').first()).toBeVisible();
+  await expect(page.locator('[data-from="bot"]').filter({ hasText: "Hi." })).toBeVisible();
   expect(await css(page, '[data-from="owner"] p', "border-radius", "font-size")).toEqual([
     "16px",
     "14px",
