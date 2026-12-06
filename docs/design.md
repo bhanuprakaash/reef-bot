@@ -183,6 +183,10 @@ users other than the owner.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
     `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
     two tools; `save_progress` without an `id` still makes a new item.
+  - **`remember` dates a line once:** a line that already starts with today's date, then `:`, `|`
+    or a space, loses that date before reefd adds its own; any other date stays, as a fact's date.
+    Why: the tool asks for "a dated line", so the model writes one, and every line read
+    `- 2026-12-06: 2026-12-06: …`. Replaces adding the date to whatever the model wrote.
   - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
     with the mock-up's "Proposed, not written yet…" text, and Approve writes it under the mutex. An
     edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal
@@ -1206,7 +1210,8 @@ Each result is the tool result the model got.
 - **Headless:** `reefd --home <dir>` runs without Tauri, for development, tests and verify skills.
 - **`make dev`:** `reefd --home .dev/home --port 7700` (`--port` is for development only) plus Vite
   proxying `/api` to it; prints the URL with the token. Real model, the owner's `claude`. Tauri is
-  `make app`.
+  `make app`. It needs a terminal: reefd exits when stdin closes, so from a non-interactive shell run
+  `tail -f /dev/null | make dev`.
 - **Logs:** `~/.reef/logs/reefd.log`, with each engine's stderr.
 - **No title bar:** the window uses macOS's overlay title bar, hides the title and draws the
   traffic lights inside the sidebar's top row, on the app's own dark colour (atoll's window setup).
