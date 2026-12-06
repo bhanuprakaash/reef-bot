@@ -508,10 +508,12 @@ type Claude struct {
 	Minimum  string `json:"minimum"` // the oldest version Reef runs
 	SignedIn bool   `json:"signedIn"`
 	Method   string `json:"method"` // "subscription" or "API key", when signed in
-	// Problem is "" when it works, else "missing", "old" or "signed-out". Below the minimum, or
-	// missing, no run starts claude.
+	// Problem is "" when it works, else "missing", "old", "signed-out" or "unchecked" (the check
+	// itself failed: Error says how, and nothing is kept). Below the minimum, or missing, no run
+	// starts claude.
 	Problem string `json:"problem"`
-	Fix     string `json:"fix"` // the command that fixes Problem
+	Fix     string `json:"fix"`   // the command that fixes Problem
+	Error   string `json:"error"` // why the check failed, for "unchecked"
 }
 
 // Claude problems.
@@ -519,6 +521,7 @@ const (
 	ClaudeMissing   = "missing"
 	ClaudeOld       = "old"
 	ClaudeSignedOut = "signed-out"
+	ClaudeUnchecked = "unchecked"
 )
 
 // SharedMemory is what Settings › Shared memory shows.

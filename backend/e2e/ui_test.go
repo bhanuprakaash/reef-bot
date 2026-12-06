@@ -28,7 +28,7 @@ import (
 // fetching REEF_ANSWERING?call=n. Every flow but bots.1 and the firstrun ones first sets the
 // owner's name, so the app opens on the bots; those leave it unset, to start on the first-run
 // steps. A flow in claudeFlows has a fake claude in the state it names, which REEF_HOOK?state=…
-// changes: missing, signed-out, old or working. A
+// changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow that starts coding jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
@@ -320,7 +320,7 @@ func TestUI(t *testing.T) {
 	}
 }
 
-// to puts claude in a state: missing, signed-out, old or working.
+// to puts claude in a state: missing, signed-out, old, unchecked or working.
 func (f *fakeClaude) to(t *testing.T, state string) {
 	t.Helper()
 	script := filepath.Join(f.dir, "claude")
@@ -330,6 +330,8 @@ func (f *fakeClaude) to(t *testing.T, state string) {
 			t.Fatal(err)
 		}
 		return
+	case "unchecked":
+		f.broke(t)
 	case "signed-out":
 		f.set(t, claude.Minimum, _signedOut)
 	case "old":

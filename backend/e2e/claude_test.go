@@ -40,7 +40,7 @@ func newFakeClaude(t *testing.T, version, auth string) *fakeClaude {
 	writeFile(t, filepath.Join(f.dir, "claude"), `#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
---version) echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
+--version) [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
 auth) cat "$here/auth"; grep -q '"loggedIn":true' "$here/auth" ;;
 *) exec `+claudePath+` "$@" ;;
 esac
@@ -52,9 +52,18 @@ esac
 	return f
 }
 
+// broke makes `claude --version` exit non-zero, until the next set.
+func (f *fakeClaude) broke(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(f.dir, "broken"), "")
+}
+
 // set is `claude` updated, or signed in or out, while reefd runs.
 func (f *fakeClaude) set(t *testing.T, version, auth string) {
 	t.Helper()
+	if err := os.Remove(filepath.Join(f.dir, "broken")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	writeFile(t, filepath.Join(f.dir, "version"), version+"\n")
 	writeFile(t, filepath.Join(f.dir, "auth"), auth+"\n")
 }
@@ -104,6 +113,37 @@ func TestClaude(t *testing.T) {
 					t.Errorf("got %+v, want %+v", got, tt.want)
 				}
 			})
+		}
+	})
+
+	t.Run("claude.7 a claude whose --version fails is Couldn't check: kept nowhere, blocking nothing", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fc := newFakeClaude(t, "2.1.340", _signedIn)
+		fc.broke(t)
+		r := start(t, t.TempDir(), fake, fc.path)
+		for _, call := range []struct{ method, path string }{
+			{http.MethodGet, "/api/claude"}, {http.MethodPost, "/api/claude/refresh"},
+		} {
+			got := r.claude(t, call.method, call.path)
+			if got.Problem != api.ClaudeUnchecked || !strings.Contains(got.Error, "exit status 1") ||
+				got.Fix != "claude --version" || got.SignedIn || got.Version != "" {
+				t.Errorf("%s %s: %+v, want an unchecked state with the error", call.method, call.path, got)
+			}
+		}
+		feed := r.watch(t)
+		fake.Queue(fakeapi.Reply{Text: "Morning."})
+		r.send(t, "m1", "Hi")
+		feed.until(t, "the message runs", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == "Morning."
+		})
+		fc.set(t, "2.1.340", _signedIn)
+		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != "" || got.Version != "2.1.340" {
+			t.Errorf("after claude works again, with no Check again: %+v, want it ready", got)
+		}
+		fc.set(t, "2.1.340", "not json")
+		if got := r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != api.ClaudeUnchecked {
+			t.Errorf("a sign-in status that isn't JSON: %+v, want unchecked, not signed out", got)
 		}
 	})
 

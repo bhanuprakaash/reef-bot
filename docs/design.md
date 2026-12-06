@@ -1295,8 +1295,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
 - **First run:** your name, then Claude, then your first bot; the layout shows the steps, with no
   sidebar, while `GET /api/owner` gives an empty name, and the step dots count three. The name is
   typed, never read from macOS; Settings › General changes it later.
-  - **Claude** shows `claude`'s state (`GET /api/claude`): missing, signed out or below the minimum
-    says which, with the command that fixes it, and Check again. Continue stays off until `claude`
+  - **Claude** shows `claude`'s state (`GET /api/claude`): missing, signed out, below the minimum or
+    couldn't be checked says which, with the command that fixes it, and Check again. Continue stays off until `claude`
     works. Why: no bot can run without it, and the fix is one command in Terminal.
   - **No Connect Slack step.** Slack is in Settings › Connections and never blocks using Reef; the
     first bot is still Catch-up with Slack on, and while Slack isn't connected its Profile line
@@ -1466,8 +1466,12 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     `claude` it was built against; an older one drops options it sends.
   - **reefd checks `claude` itself** (`backend/claude`): its path on PATH, `claude --version` and
     `claude auth status --json`, on first need and again on Check again (`POST /api/claude/refresh`).
-    The problem is one of missing, too old or signed out, each with its fix (the install script,
-    `claude update`, `claude auth login`). reefd starts without `claude`; the engine then looks it
+    The problem is one of missing, too old, signed out or unchecked, each with its fix (the install
+    script, `claude update`, `claude auth login`, `claude --version`). Unchecked is a `--version`
+    that failed or a sign-in status that isn't JSON: it carries the error, shows "Couldn't check"
+    instead of Ready, keeps first run's Continue off, is not kept (the next call checks again) and
+    blocks no run. Replaces reading a failed `--version` as no problem, which showed Ready and
+    turned Continue on for a `claude` nobody had seen work. reefd starts without `claude`; the engine then looks it
     up at each run, so one installed during first run is found. Replaces reefd refusing to start
     without `claude` on PATH.
   - **Below the minimum, or with no `claude`, nothing starts it:** a message fails with "Reef needs
@@ -1475,8 +1479,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     comes due ends with the same line in its error box, a job click or a Send click fails with it,
     a queued job, or one a restart would resume, ends `failed` with it as its report, the
     connections probe answers it as its error, and the nightly tidy fails quietly and runs again the
-    next night. No engine starts. A check whose `claude --version` call itself failed is not kept
-    and blocks nothing, and it runs apart from the request or run that asked, so a closed page or a
+    next night. No engine starts. A check that couldn't run (unchecked) is not kept and blocks
+    nothing, and it runs apart from the request or run that asked, so a closed page or a
     Stop can't leave a false "too old" behind. Signed out
     does not block: the run's own error says so. Why: an old `claude` fails in ways the owner can't
     read; one line says what to do.

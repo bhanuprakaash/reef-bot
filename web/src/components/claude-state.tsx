@@ -1,4 +1,4 @@
-import { type Claude, ClaudeMissing, ClaudeOld, ClaudeSignedOut } from "@/api.gen";
+import { type Claude, ClaudeMissing, ClaudeOld, ClaudeSignedOut, ClaudeUnchecked } from "@/api.gen";
 
 export const claudeKey = ["claude"];
 
@@ -7,6 +7,7 @@ export function ClaudeProblem({ claude }: { claude: Claude }) {
   const why = {
     [ClaudeMissing]: "Claude Code isn't installed on this Mac.",
     [ClaudeSignedOut]: "Claude Code isn't signed in.",
+    [ClaudeUnchecked]: `Reef couldn't check Claude Code (${claude.error}).`,
     [ClaudeOld]: `Claude Code ${claude.version || "on this Mac"} is too old: Reef needs ${claude.minimum} or newer. Until then your bots can't run.`,
   }[claude.problem];
   if (!why) return null;

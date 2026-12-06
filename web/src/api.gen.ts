@@ -708,11 +708,13 @@ export interface Claude {
   signedIn: boolean;
   method: string; // "subscription" or "API key", when signed in
   /**
-   * Problem is "" when it works, else "missing", "old" or "signed-out". Below the minimum, or
-   * missing, no run starts claude.
+   * Problem is "" when it works, else "missing", "old", "signed-out" or "unchecked" (the check
+   * itself failed: Error says how, and nothing is kept). Below the minimum, or missing, no run
+   * starts claude.
    */
   problem: string;
   fix: string; // the command that fixes Problem
+  error: string; // why the check failed, for "unchecked"
 }
 /**
  * Claude problems.
@@ -726,6 +728,10 @@ export const ClaudeOld = "old";
  * Claude problems.
  */
 export const ClaudeSignedOut = "signed-out";
+/**
+ * Claude problems.
+ */
+export const ClaudeUnchecked = "unchecked";
 /**
  * SharedMemory is what Settings › Shared memory shows.
  */

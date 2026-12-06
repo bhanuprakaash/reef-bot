@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
-// have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old or working;
+// have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
 // settings.8 has the fake Slack connected, and REEF_HOOK takes it down. None calls the model.
 const reefUrl = process.env.REEF_URL ?? "";
 
@@ -221,7 +221,7 @@ test("claude.2 Check again in the card's menu checks claude again and shows its 
   await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
-test("claude.3 Settings › Claude says when claude is missing, signed out or too old, with the fix", async ({
+test("claude.3 Settings › Claude says when claude is missing, signed out, too old or couldn't be checked, with the fix", async ({
   page,
 }) => {
   const dialog = await settings(page, "Claude");
@@ -247,6 +247,13 @@ test("claude.3 Settings › Claude says when claude is missing, signed out or to
   );
   await expect(problem.getByText("claude update", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Needs you")).toBeVisible();
+
+  await claudeIs(page, "unchecked");
+  await check();
+  await expect(dialog.getByText("Couldn't check", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Ready")).toHaveCount(0);
+  await expect(problem).toContainText("Reef couldn't check Claude Code (exit status 1).");
+  await expect(problem.getByText("claude --version", { exact: true })).toBeVisible();
 });
 
 test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({

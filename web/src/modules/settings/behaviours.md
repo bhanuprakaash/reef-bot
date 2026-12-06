@@ -21,7 +21,7 @@ lives with the evals, not here.
 ## First run
 
 - `firstrun.1` First run has three steps: your name, Claude, your first bot. It has no Connect Slack step.
-- `firstrun.2` The Claude step shows `claude`'s state. When `claude` is missing, signed out or too old, the step says which, gives the command that fixes it, and offers Check again. Next stays off until `claude` works.
+- `firstrun.2` The Claude step shows `claude`'s state. When `claude` is missing, signed out, too old or couldn't be checked, the step says which, gives the command that fixes it, and offers Check again. Next stays off until `claude` works.
 - `firstrun.3` Check again, after the fix, turns Next on with no reload.
 - `firstrun.4` The first bot is Catch-up with Slack on, even when Slack isn't connected. Its Profile's Slack line then points to Settings › Connections.
 

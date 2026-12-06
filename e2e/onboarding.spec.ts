@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and leaves the owner's name unset for these flows. bots.1,
 // firstrun.1 and firstrun.4 run the real claude, which works; firstrun.2 and firstrun.3 have a fake
-// one that REEF_HOOK?state=… makes missing, signed out, too old or working.
+// one that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working.
 const reefUrl = process.env.REEF_URL ?? "";
 
 async function claudeIs(page: Page, state: string) {
@@ -63,7 +63,7 @@ test("firstrun.1 first run is three steps: your name, Claude, your first bot, wi
   await expect(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
 });
 
-test("firstrun.2 the Claude step says when claude is missing, signed out or too old, with the fix, and Continue stays off", async ({
+test("firstrun.2 the Claude step says when claude is missing, signed out, too old or couldn't be checked, with the fix, and Continue stays off", async ({
   page,
 }) => {
   await toClaudeStep(page);
@@ -87,6 +87,13 @@ test("firstrun.2 the Claude step says when claude is missing, signed out or too 
     "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer. Until then your bots can't run.",
   );
   await expect(problem.getByText("claude update", { exact: true })).toBeVisible();
+  await expect(next).toBeDisabled();
+
+  await claudeIs(page, "unchecked");
+  await check.click();
+  await expect(problem).toContainText("Reef couldn't check Claude Code (exit status 1).");
+  await expect(problem.getByText("claude --version", { exact: true })).toBeVisible();
+  await expect(page.getByText(/is ready/)).toHaveCount(0);
   await expect(next).toBeDisabled();
 });
 

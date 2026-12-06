@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClaudeOld } from "@/api.gen";
+import { ClaudeOld, ClaudeUnchecked } from "@/api.gen";
 import { ClaudeProblem, claudeKey } from "@/components/claude-state";
 import { ClaudeLogo } from "@/components/logos";
 import { MoreMenu } from "@/components/more-menu";
@@ -18,9 +18,11 @@ export function ClaudePage() {
   });
   const sign = claude?.signedIn
     ? ["Signed in", claude.method].filter(Boolean).join(" · ")
-    : claude?.path
-      ? "Signed out"
-      : "Not installed";
+    : claude?.problem === ClaudeUnchecked
+      ? "Sign-in not checked"
+      : claude?.path
+        ? "Signed out"
+        : "Not installed";
   return (
     <Page title="Claude" lead="Your bots think with Claude Code, signed in as you.">
       {claude && (
@@ -30,7 +32,13 @@ export function ClaudePage() {
               <ClaudeLogo />
             </span>
             <RowText title="Claude Code" detail={sign} />
-            {claude.problem ? <Tag tone="warn">Needs you</Tag> : <Tag tone="ok">Ready</Tag>}
+            {claude.problem ? (
+              <Tag tone="warn">
+                {claude.problem === ClaudeUnchecked ? "Couldn't check" : "Needs you"}
+              </Tag>
+            ) : (
+              <Tag tone="ok">Ready</Tag>
+            )}
             <MoreMenu
               label="More for Claude Code"
               items={[

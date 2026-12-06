@@ -3,6 +3,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,7 @@ const (
 	_install = "curl -fsSL https://claude.ai/install.sh | bash"
 	_update  = "claude update"
 	_login   = "claude auth login"
+	_version = "claude --version"
 	_timeout = 20 * time.Second
 )
 
@@ -76,8 +78,9 @@ func (c *Checker) Blocked(ctx context.Context) string {
 	return ""
 }
 
-// check looks at `claude` now. ok is false when `claude --version` itself failed (cut off or
-// timed out): that state is not kept and blocks nothing, so one bad call can't stop every run.
+// check looks at `claude` now. ok is false when it couldn't be checked (`claude --version` or the
+// sign-in status failed, was cut off or timed out): that state, Problem unchecked, is not kept and
+// blocks nothing, so one bad call can't stop every run.
 // The caller's context is not the check's: a closed page or a Stop must not cut it short.
 func check(ctx context.Context, env []string) (st api.Claude, ok bool) {
 	ctx = context.WithoutCancel(ctx)
@@ -90,24 +93,33 @@ func check(ctx context.Context, env []string) (st api.Claude, ok bool) {
 	st.Path = path
 	out, err := run(ctx, env, path, "--version")
 	if err != nil {
-		return st, false
+		return unchecked(st, err), false
 	}
 	st.Version, _, _ = strings.Cut(strings.TrimSpace(out), " ")
 	if !atLeast(st.Version, Minimum) {
 		st.Problem, st.Fix = api.ClaudeOld, _update
 		return st, true
 	}
-	out, _ = run(ctx, env, path, "auth", "status", "--json") // signed out exits non-zero, with its JSON
+	out, err = run(ctx, env, path, "auth", "status", "--json") // signed out exits non-zero, with its JSON
 	var auth struct {
 		LoggedIn   bool   `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
 	}
-	if json.Unmarshal([]byte(out), &auth) != nil || !auth.LoggedIn {
+	if parseErr := json.Unmarshal([]byte(out), &auth); parseErr != nil {
+		return unchecked(st, cmp.Or(err, parseErr)), false
+	}
+	if !auth.LoggedIn {
 		st.Problem, st.Fix = api.ClaudeSignedOut, _login
 		return st, true
 	}
 	st.SignedIn, st.Method = true, method(auth.AuthMethod)
 	return st, true
+}
+
+// unchecked is st for a check that failed with err.
+func unchecked(st api.Claude, err error) api.Claude {
+	st.Problem, st.Fix, st.Error = api.ClaudeUnchecked, _version, err.Error()
+	return st
 }
 
 func run(ctx context.Context, env []string, path string, args ...string) (string, error) {
