@@ -477,11 +477,11 @@ func TestJobs(t *testing.T) {
 		release := make(chan struct{})
 		c.job("G3", commits(), holds(release))
 		c.verifier("G3", passes())
-		// The run's second model call fails, so reefd runs the same message again, and the bot starts the job again.
+		// The run's second model call fails, so reefd runs the same message again, and the bot starts the job again, its goal spaced differently.
 		c.fake.Queue(
 			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
 			fakeapi.Reply{Match: _bot, Status: http.StatusInternalServerError},
-			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
+			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__jobs__start", Input: startCall(" G3  once\n", c.repo).input}},
 			fakeapi.Reply{Match: _bot, Text: "Done."},
 		)
 		c.r.send(t, "m1", "do it once")
@@ -1530,6 +1530,63 @@ func TestJobs(t *testing.T) {
 		if ids := jobIDs(t, c.home); len(ids) != 2 {
 			t.Errorf("jobs %v after two clicks, want the explore job and one more", ids)
 		}
+	})
+
+	t.Run("jobs.51 two starts with different goals in one repo from one message make two jobs, and each card's click starts its own", func(t *testing.T) {
+		t.Parallel()
+		t.Run("start", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			c.job("K51a", held())
+			c.job("K51b", held())
+			c.say("two things", startCall("K51a one", c.repo), startCall("K51b two", c.repo))
+			c.ended(t, 2)
+			ids := c.jobsStarted(t, 2)
+			c.jobCalled(t, "K51a", 1)
+			c.jobCalled(t, "K51b", 1)
+			got := c.results(t)
+			for i, id := range ids {
+				if want := "Job " + id + " is running in "; len(got) != 2 || !strings.HasPrefix(got[i], want) {
+					t.Errorf("start %d answered %q, want it to begin %q", i+1, got, want)
+				}
+			}
+		})
+
+		t.Run("cards", func(t *testing.T) {
+			t.Parallel()
+			c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
+			c.job("K51a", held())
+			c.job("K51b", held())
+			c.say("read eng, then fix both", slackCall("read_channel", `{"channel_id":"eng"}`),
+				startCall("K51a one", c.repo), startCall("K51b two", c.repo))
+			snap := c.ended(t, 2)
+			if len(snap.Cards) != 2 {
+				t.Fatalf("cards %+v, want two", snap.Cards)
+			}
+			click := func(card api.Card) api.Card {
+				res := request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, card.ID), `{"accept":true}`)
+				if res.StatusCode != http.StatusOK {
+					t.Fatalf("the click on %q answered %d", card.Text, res.StatusCode)
+				}
+				var done api.Card
+				decode(t, res, &done)
+				return done
+			}
+			second, first := click(snap.Cards[1]), click(snap.Cards[0])
+			ids := c.jobsStarted(t, 2)
+			c.jobCalled(t, "K51a", 1)
+			c.jobCalled(t, "K51b", 1)
+			for i, card := range []api.Card{second, first} { // oldest job first: the second card was clicked first
+				var goal string
+				if err := openDB(t, c.home).QueryRow("SELECT json_extract(brief, '$.goal') FROM jobs WHERE id = ?", ids[i]).Scan(&goal); err != nil {
+					t.Fatal(err)
+				}
+				if want := "job " + ids[i] + " is running in " + filepath.Base(c.repo); card.Result != want {
+					t.Errorf("the card %q ended %q, want %q", card.Text, card.Result, want)
+				}
+				equal(t, "the goal of the job that card started", goal, card.Text)
+			}
+		})
 	})
 
 	t.Run("jobs.38 a new session's known lists the jobs that still hold a worktree, one line each", func(t *testing.T) {

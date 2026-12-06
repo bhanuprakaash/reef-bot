@@ -786,10 +786,14 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to
   hours, and a bot's one open run per kind would make the bot wait on it.
 - **A retried run gets its job back.** The job's key is a hash of the owner messages the run held
-  and the job's kind and repo path; a second `start` with all three returns "already started" and
-  starts nothing. Two code jobs from one message therefore need two repos; a second one in a repo is
-  another message. The kind is in the key so a code job's card and an explore job from one message
-  in one repo don't meet: without it the card's click returned the explore job.
+  and the job's kind, repo path and goal (its spaces collapsed); a second `start` with all four
+  returns "already started" and starts nothing. Two code jobs in one repo from one message are
+  therefore two jobs when their goals differ, and a retry that words the goal differently makes a
+  second job. The kind is in the key so a code job's card and an explore job from one message in
+  one repo don't meet: without it the card's click returned the explore job. The goal is in it
+  for the same reason between two cards: without it the click on the second card returned the
+  first card's job and marked the second done. Replaces a key of messages, kind and repo, which
+  allowed one job per repo per message.
 - **A job ends with a report in four headings, and its Status says how.** The job is told to end
   with `## Status` (success, partial or blocked), `## What I did`, `## Verification`, `## Notes`,
   and that it never pushes. `success` goes to the done check below and is `done` only if that
