@@ -34,6 +34,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Outbox:** what a bot said; the record the chat shows.
 - **Card:** an action waiting for the owner's click: a send, a `me.md` change, a persona change, a
   routine, a follow-up, a skill, a job start. The click does it at most once, with no model judgement.
+- **Stacked card:** the pending `me.md` cards after one message, shown as one card that steps
+  through them ("1 of 3"); each change is still its own card.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading Slack (later email): after it, actions the bot could take
   alone wait for a card.
