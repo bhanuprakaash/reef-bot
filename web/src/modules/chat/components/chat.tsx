@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, type ReactNode, useRef } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
 import {
   FromOwner,
   type MemoryFile,
@@ -19,6 +19,8 @@ import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
+// The chat counts as at the bottom within this many pixels of it.
+const nearBottom = 80;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
 
@@ -142,14 +144,35 @@ export function Chat({
         ))}
     </>
   );
+  const log = useRef<HTMLDivElement>(null);
+  const near = useRef(true);
+  const lastOwner = useRef<string>(undefined);
+  const owner = messages.findLast((m) => m.from === FromOwner)?.id;
+  // The log goes to its bottom when it opens, when the owner sent, and when it was near the bottom
+  // before the change: `near` holds that state, as scrolling and this effect last left it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes the log's content
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const sent = owner !== lastOwner.current;
+    lastOwner.current = owner;
+    if (!sent && !near.current) return;
+    el.scrollTop = el.scrollHeight;
+    near.current = true;
+  }, [messages, notices, cards, questions, running, owner]);
   const asked = useSetupQuestions(questions, messages);
   const chips =
     setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (
     <>
       <div
+        ref={log}
         role="log"
         aria-label="Messages"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+        }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         <div
