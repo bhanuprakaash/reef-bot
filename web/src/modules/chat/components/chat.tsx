@@ -1,12 +1,5 @@
 import { type CSSProperties, Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
-import {
-  FromOwner,
-  type MemoryFile,
-  type Message,
-  type Notice,
-  type Snapshot,
-  StatusFailed,
-} from "@/api.gen";
+import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
@@ -15,12 +8,15 @@ import { Cards } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
+import type { ChatState } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
 // The chat counts as at the bottom within this many pixels of it.
 const nearBottom = 80;
+// Older messages load within this many pixels of the top.
+const nearTop = 80;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
 
@@ -80,7 +76,7 @@ function Unsent({ m }: { m: Message }) {
 }
 
 export function Chat({
-  chat: { messages, notices, questions, cards, running, loaded, files },
+  chat: { messages, notices, questions, cards, running, loaded, files, more, old, older },
   botId,
   botName,
   zone,
@@ -93,7 +89,7 @@ export function Chat({
   onFile,
   onPersona,
 }: {
-  chat: Snapshot & { loaded: boolean };
+  chat: ChatState;
   botId: number;
   botName: string;
   zone: string;
@@ -112,7 +108,8 @@ export function Chat({
       [...messages, ...notices, ...cards, ...questions].map((item) => String(item.id)),
     );
   }
-  const live = (id: string | number) => seen.current !== undefined && !seen.current.has(String(id));
+  const live = (id: string | number) =>
+    seen.current !== undefined && !seen.current.has(String(id)) && !old.has(String(id));
   // The notices and cards that follow the messages whose ids match; those of a message that is no
   // longer in the window go at the end.
   const following = (match: (id: string) => boolean) => (
@@ -162,15 +159,28 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
   const lastOwner = useRef<string>(undefined);
+  const lastFirst = useRef<string>(undefined);
+  const height = useRef<number>(undefined);
   const owner = messages.findLast((m) => m.from === FromOwner)?.id;
   // The log goes to its bottom when it opens, when the owner sent, and when it was near the bottom
-  // before the change: `near` holds that state, as scrolling and this effect last left it.
+  // before the change: `near` holds that state, as scrolling and this effect last left it. Older
+  // messages above keep the owner's place: the log's growth is added to scrollTop, from `height`,
+  // its scrollHeight when the load began.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes the log's content
   useLayoutEffect(() => {
     const el = log.current;
     if (!el) return;
     const sent = owner !== lastOwner.current;
     lastOwner.current = owner;
+    const first = messages[0]?.id;
+    const grown = height.current;
+    const above = grown !== undefined && first !== lastFirst.current;
+    lastFirst.current = first;
+    if (above) {
+      el.scrollTop += el.scrollHeight - grown;
+      height.current = undefined;
+      return;
+    }
     if (!sent && !near.current) return;
     el.scrollTop = el.scrollHeight;
     near.current = true;
@@ -192,8 +202,14 @@ export function Chat({
         onScroll={(e) => {
           const el = e.currentTarget;
           near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+          if (more && el.scrollTop <= nearTop) {
+            height.current ??= el.scrollHeight;
+            older().catch(() => {
+              height.current = undefined;
+            });
+          }
         }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
       >
         <div
           style={{ "--bot": colour } as CSSProperties}
