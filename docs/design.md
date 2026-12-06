@@ -1479,8 +1479,11 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
     comes due ends with the same line in its error box, a job click or a Send click fails with it,
     a queued job, or one a restart would resume, ends `failed` with it as its report, the
     connections probe answers it as its error, and the nightly tidy fails quietly and runs again the
-    next night. No engine starts. A check that couldn't run (unchecked) is not kept and blocks
-    nothing, and it runs apart from the request or run that asked, so a closed page or a
+    next night. No engine starts. A run that finds the cached state blocking (missing or too old) looks
+    again before refusing, one `--version`, so `claude update` or an auto-update lifts the block
+    with no Check again; a look that can't check (unchecked) keeps the block, since nothing disproved
+    it. Replaces a block that stayed until Check again or a restart. A check that couldn't run
+    (unchecked) is not kept and blocks nothing, and it runs apart from the request or run that asked, so a closed page or a
     Stop can't leave a false "too old" behind. Signed out
     does not block: the run's own error says so. Why: an old `claude` fails in ways the owner can't
     read; one line says what to do.

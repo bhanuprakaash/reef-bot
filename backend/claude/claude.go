@@ -65,9 +65,16 @@ func (c *Checker) Refresh(ctx context.Context) api.Claude {
 	return st
 }
 
-// Blocked is why no run may start `claude` now, "" when one may: the line the owner sees.
+// Blocked is why no run may start `claude` now, "" when one may: the line the owner sees. A block
+// is checked again first, so `claude update`, or an update of its own, lifts it with no Check
+// again; a look that can't check keeps the block.
 func (c *Checker) Blocked(ctx context.Context) string {
 	st := c.Status(ctx)
+	if st.Problem == api.ClaudeMissing || st.Problem == api.ClaudeOld {
+		if again := c.Refresh(ctx); again.Problem != api.ClaudeUnchecked {
+			st = again
+		}
+	}
 	switch st.Problem {
 	case api.ClaudeMissing:
 		return "Reef can't find Claude Code on this Mac. Install it with `" + _install + "`."

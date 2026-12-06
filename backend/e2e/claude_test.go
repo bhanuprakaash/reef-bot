@@ -200,6 +200,40 @@ func TestClaude(t *testing.T) {
 		})
 	})
 
+	t.Run("claude.5 a run that finds the block looks again, unless it can't check: an update lifts it with no Check again", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fc := newFakeClaude(t, _tooOld, _signedIn)
+		r := start(t, t.TempDir(), fake, fc.path)
+		feed := r.watch(t)
+		const line = "Reef needs Claude Code 2.1.332 or newer. This Mac has 2.1.300: run `claude update`."
+		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != api.ClaudeOld {
+			t.Fatalf("first check: %+v", got)
+		}
+
+		fc.broke(t)
+		r.send(t, "m1", "Morning")
+		snap := feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Error != ""
+		})
+		if got := snap.Messages[0].Error; got != line {
+			t.Errorf("with a check that can't run, the message failed with %q, want %q", got, line)
+		}
+
+		fc.set(t, "2.1.340", _signedIn)
+		fake.Queue(fakeapi.Reply{Text: "Morning."})
+		r.send(t, "m2", "Again")
+		feed.until(t, "the reply lands", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == "Morning."
+		})
+		if n := len(fake.Requests()); n != 1 {
+			t.Errorf("%d model calls, want 1", n)
+		}
+		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != "" || got.Version != "2.1.340" {
+			t.Errorf("after the run: %+v, want the new check kept", got)
+		}
+	})
+
 	t.Run("claude.4 below the minimum the nightly tidy is skipped", func(t *testing.T) {
 		t.Parallel()
 		fc := newFakeClaude(t, _tooOld, _signedIn)
