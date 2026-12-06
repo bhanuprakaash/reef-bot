@@ -220,6 +220,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			subtype = st
 		}
 	}
+	var before map[string]string
+	var readErr error
+	if j.Kind == KindCode {
+		before, readErr = refs(ctx, j.Repo)
+	}
 	watched, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	watching := make(chan struct{})
@@ -233,6 +238,9 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		return
 	}
 	end := r.end(write, j, s, b, res, err, subtype)
+	if end.State != "" && j.Kind == KindCode {
+		end = refsKept(write, j, before, readErr, end)
+	}
 	if end.State == store.JobDone && j.Kind == KindCode {
 		var sha string
 		end, sha = r.verified(ctx, j, b, model, verifier, &last, end)
@@ -267,6 +275,27 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	case applied:
 		r.wake(j.Bot)
 	}
+}
+
+// refsKept is end, or a failure when the session moved a ref other than its own branch since before:
+// its repo's git folder is writable, so it could. Nothing is put back, as the owner may have moved
+// a ref too.
+func refsKept(ctx context.Context, j store.Job, before map[string]string, readErr error,
+	end store.JobEnd) store.JobEnd {
+	moved, err := "", readErr
+	if err == nil {
+		moved, err = movedRefs(ctx, j.Repo, before)
+	}
+	why := ""
+	switch {
+	case err != nil:
+		why = "can't check the repo's refs: " + err.Error()
+	case moved != "":
+		why = "it moved refs other than its own branch (Reef did not put them back): " + moved
+	default:
+		return end
+	}
+	return store.JobEnd{State: store.JobFailed, Error: why, Report: "Not verified or pushed: " + why + "."}
 }
 
 // watch stops the session when it has sent no message for the stuck time, or has run past its

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,6 +40,42 @@ func run(ctx context.Context, env []string, name string, args ...string) (string
 		return "", errors.New(msg)
 	}
 	return string(out), nil
+}
+
+// refs is every ref of the repo and the sha it points at, but for the job branches under
+// refs/heads/reef/, which jobs of one repo move each their own.
+func refs(ctx context.Context, repo string) (map[string]string, error) {
+	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname) %(objectname)")
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]string{}
+	for line := range strings.Lines(out) {
+		name, sha, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if !strings.HasPrefix(name, "refs/heads/reef/") {
+			found[name] = sha
+		}
+	}
+	return found, nil
+}
+
+// movedRefs says which of the refs in before are gone or elsewhere now, "" when none are.
+func movedRefs(ctx context.Context, repo string, before map[string]string) (string, error) {
+	after, err := refs(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	var moved []string
+	for name, sha := range before {
+		switch now, ok := after[name]; {
+		case !ok:
+			moved = append(moved, name+" (deleted)")
+		case now != sha:
+			moved = append(moved, fmt.Sprintf("%s (%s -> %s)", name, sha[:12], now[:12]))
+		}
+	}
+	slices.Sort(moved)
+	return strings.Join(moved, ", "), nil
 }
 
 // removeWorktree removes the job's worktree from its repo, branch kept. A repo that can't do it

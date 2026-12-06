@@ -873,6 +873,17 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   mock-up's checkout under its data dir and its "branch moved during verification" check, which a
   verifier that can't write the repo's refs makes unnecessary. A first cut also denied writes to
   the checkout; it was dropped because every check that writes would then fail.
+- **A job can't move another ref.** A job's sandbox must let it write the repo's git folder to
+  commit, so it can also `git update-ref refs/heads/main …` (measured: it did). Reef lists the repo's
+  refs when a code session starts and again when it ends; a ref that was there and is gone or elsewhere
+  now fails the job with `it moved refs other than its own branch (Reef did not put them back): <ref>
+  (<old> -> <new>)`, with no verifier and no push. Not compared: the job branches under `refs/heads/reef/`
+  (jobs of one repo move their own), and refs the session made new. Nothing is put back, since the
+  owner can move a ref during a job too, and putting it back would undo their commit. So a commit the
+  owner makes to `main`, a `git fetch` (it moves `refs/remotes/*`) or a stash push while a job works
+  fails that job; the report names the ref, and the owner starts it again. Open: compare branches
+  and tags only, which the owner's fetch doesn't touch. A cheaper rule can't tell the two apart without a sandbox that denies the refs.
+  Replaces trusting the sandbox with the repo's refs.
 - **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
   `stuck`; tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`). A job past its minutes
   ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a

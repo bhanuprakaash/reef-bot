@@ -1378,6 +1378,52 @@ func TestJobs(t *testing.T) {
 		equal(t, "the pushes it took", pushes(bare), "")
 	})
 
+	t.Run("jobs.50 a code job that moves a ref other than its own branch fails, unverified and unpushed; another job's branch may move", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("main moved", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			bare := c.bareRemote()
+			gitIn(t, c.repo, "remote", "add", "origin", bare)
+			main := gitIn(t, c.repo, "rev-parse", "main")
+			c.job("M50", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' && "+
+				"git update-ref refs/heads/main HEAD"), finishes(_success))
+			c.say("add a.txt", startCall("M50 add a.txt", c.repo))
+			c.wakes("It failed.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "failed")
+			moved := gitIn(t, c.repo, "rev-parse", "main")
+			equal(t, "the error", verdictOf(t, c.home, id).err, "it moved refs other than its own branch (Reef did not put "+
+				"them back): refs/heads/main ("+main[:12]+" -> "+moved[:12]+")")
+			if n := len(c.requests("You verify another agent's work")); n != 0 {
+				t.Errorf("a verifier made %d model calls on a job that moved main", n)
+			}
+			equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
+			equal(t, "the pushes it took", pushes(bare), "")
+		})
+
+		t.Run("another job's branch moved", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			gitIn(t, c.repo, "branch", "reef/jother")
+			release := make(chan struct{})
+			c.job("M50b", commits(), holds(release))
+			c.verifier("M50b", passes())
+			c.say("add a.txt", startCall("M50b add a.txt", c.repo))
+			c.wakes("It is done.")
+			c.ended(t, 2)
+			id := c.soleJob(t)
+			c.jobCalled(t, "M50b", 2) // its commit is made
+			other := gitIn(t, c.repo, "commit-tree", "-m", "another job's commit", "main^{tree}")
+			gitIn(t, c.repo, "update-ref", "refs/heads/reef/jother", other)
+			close(release)
+			c.ended(t, 3)
+			jobIn(t, c.home, id, "done")
+		})
+	})
+
 	t.Run("jobs.35 an explore job reads the repo folder as it is, with no edit tools and every write denied: no file changes, no branch or worktree, no verifier, no push", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderOn(t, api.CodingExplore)
