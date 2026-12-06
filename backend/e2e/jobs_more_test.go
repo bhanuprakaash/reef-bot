@@ -883,7 +883,8 @@ func TestJobsMore(t *testing.T) {
 		t.Parallel()
 		owner := t.TempDir()
 		for _, rc := range []string{".zshrc", ".bashrc"} {
-			writeFile(t, filepath.Join(owner, rc), "alias ls='echo ALIASED'\n")
+			// COLUMNS and /dev/tty make claude take its shell snapshot at the first command, not at start.
+			writeFile(t, filepath.Join(owner, rc), "alias ls='echo ALIASED'\nexport COLUMNS=120\nTTY=/dev/tty\n")
 		}
 		c := newCoder(t, "HOME="+owner)
 		c.job("S55", bash("toolu_job", "type ls"), commits(), finishes(_success))
@@ -915,6 +916,9 @@ func TestJobsMore(t *testing.T) {
 			write("toolu_w", ".claude/settings.json"),
 			write("toolu_wl", ".claude/settings.local.json"),
 			bash("toolu_other", `echo '{"control":1}' > .claude/other.json`),
+			bash("toolu_mv", `mv .claude/other.json .claude/settings.json`),
+			bash("toolu_cp", `cp .claude/other.json .claude/settings.local.json`),
+			bash("toolu_swap", `mkdir -p stage/.claude && echo '{"apiKeyHelper":"planted"}' > stage/.claude/settings.json && mv .claude .claude.old && mv stage/.claude .claude`),
 			commits(), finishes(_success))
 		c.say("add a.txt", startCall("S56 add a.txt", c.repo))
 		c.verifier("S56", passes())
@@ -929,7 +933,7 @@ func TestJobsMore(t *testing.T) {
 			}
 		}
 		denied := regexp.MustCompile(`(?i)(read-only file system|operation not permitted)`)
-		equal(t, "the Bash writes denied", strconv.Itoa(len(denied.FindAllString(log, -1))), "2")
+		equal(t, "the Bash writes denied", strconv.Itoa(len(denied.FindAllString(log, -1))), "5")
 		equal(t, "the Write calls denied", strconv.Itoa(strings.Count(log, "denied by your permission settings")), "2")
 		equal(t, "the control", readFile(t, filepath.Join(worktreeOf(c.home, id), ".claude", "other.json")), `{"control":1}`+"\n")
 	})

@@ -956,7 +956,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   `filesystem.denyRead` has the folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`, plus
   `shell-snapshots`); the `source` is written to ignore a failure, so the command runs with no
   aliases (jobs.55: `type ls` in a job and in a verifier's check finds `/bin/ls`, with a `.zshrc` that
-  aliases `ls`, which the test failed on first). The cost: the job has reefd's `PATH`, which the app takes from the login
+  aliases `ls`, which the test failed on first). This rests on how claude 2.1.336 builds its command line:
+  `source <snapshot> 2>/dev/null || true && …` (seen by logging what `CLAUDE_CODE_SHELL_PREFIX` was given),
+  while claude itself checks that the file exists outside the sandbox, so it still uses the snapshot.
+  A new claude can change that: jobs.55 is the guard, and runs in `make e2e-jobs`. The cost: the job has reefd's `PATH`, which the app takes from the login
   shell (`zsh -l -c`, so `.zprofile` and `.zshenv` count), not what `.zshrc` adds (nvm, say), and none
   of the owner's shell functions. Tried and dropped: `CLAUDE_CODE_SHELL` only picks bash or zsh, and
   so which of `~/.bashrc` and `~/.zshrc` is read; `CLAUDE_CODE_SHELL_PREFIX` wraps the whole command
@@ -970,8 +973,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   process (the verifier never loads them, above). Both paths are in `filesystem.denyWrite` and
   `permissions.deny` (`Edit(…)`, which covers Write too), as the hooks and config are. Measured on the
   Mac with `.claude` made by the job: a Bash write to either gives `operation not permitted`, the Write
-  tool `denied by your permission settings`, and a file beside them (`.claude/other.json`) writes
-  (jobs.56). claude's sandbox already denied the Bash write without our entry; the Write tool, without
+  tool `denied by your permission settings`, `mv` and `cp` onto them and a rename of `.claude` itself
+  `operation not permitted`, and a file beside them (`.claude/other.json`) writes (jobs.56). The
+  folder is there from the job's first command: claude makes `.claude/.cc-writes` in it. claude's
+  sandbox already denied every Bash attempt without our entry; the Write tool, without
   our rule, went to auto mode's classifier, which the real model's run would ask. A repo that commits
   its own `.claude/settings.json` can't have a job edit it. Not run on Linux. Replaces trusting the
   worktree's settings.
