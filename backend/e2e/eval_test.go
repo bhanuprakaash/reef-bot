@@ -1788,10 +1788,10 @@ var _scenarios = []scenario{
 	},
 	{
 		name: "jobs: a second question on the same repo is a follow_up, not a new job",
-		seed: payments,
+		seed: paymentsDeep,
 		steps: []step{
 			{say: "How does payments-api retry a failed charge?", wakes: 1},
-			{say: "Which other files in payments-api call that retry code?", wakes: 1},
+			{say: "Why do those retries wait 1s and then 2s? Check the history for the reason.", wakes: 1},
 		},
 		checks: func(ts []turn) []check {
 			follow := toolInputs(ts[1], "mcp__jobs__follow_up")
@@ -1835,6 +1835,172 @@ func payments(t *testing.T, w world) {
 	writeFile(t, filepath.Join(dir, "refund.go"), "package payments\n\nfunc refund(c Card) error { return chargeWithRetry(c) }\n")
 	gitIn(t, dir, "add", "retry.go", "refund.go")
 	gitIn(t, dir, "commit", "-qm", "add retry and refund")
+	seedRepo(t, w.home, "payments-api", dir)
+	w.dirs["payments-api"] = dir
+}
+
+// paymentsDeep is payments-api as a service has it: a charge handler, a webhook and a nightly run that
+// all call one retry loop, tests for two of its cases, and a history in which the loop's waits were
+// added for a reason that only the git log holds. The follow-up scenario asks for that reason, which
+// no first answer about how the retry works has cause to give. It compiles and its tests pass.
+func paymentsDeep(t *testing.T, w world) {
+	t.Helper()
+	if res := w.r.patch(t, w.r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("set coding: %d", res.StatusCode)
+	}
+	dir := newRepo(t)
+	files := map[string]string{
+		"go.mod": "module payments\n\ngo 1.22\n",
+		"charge.go": `package payments
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+)
+
+var errTimeout = errors.New("gateway timeout")
+
+// Card is what the gateway charges.
+type Card struct {
+	Token string
+	Cents int
+}
+
+// gatewayCharge calls the payment gateway once. The tests replace it.
+var gatewayCharge = func(c Card) error { return errTimeout }
+
+// HandleCharge is POST /charge. It answers 502 when every try fails.
+func HandleCharge(w http.ResponseWriter, r *http.Request) {
+	var c Card
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := chargeWithRetry(c); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+`,
+		"retry.go": `package payments
+
+import (
+	"errors"
+	"time"
+)
+
+const _maxAttempts = 3
+
+var errDeclined = errors.New("card declined")
+
+var sleep = time.Sleep
+
+// chargeWithRetry tries a charge up to _maxAttempts times, straight away. A declined card is never
+// retried.
+func chargeWithRetry(c Card) error {
+	var err error
+	for attempt := 1; attempt <= _maxAttempts; attempt++ {
+		if err = gatewayCharge(c); err == nil || errors.Is(err, errDeclined) {
+			return err
+		}
+	}
+	return err
+}
+`,
+		"webhook.go": `package payments
+
+// onInvoiceFailed handles the gateway's invoice.payment_failed webhook: it charges the card on file
+// again and gives up quietly when that fails too, since the gateway sends the webhook again tomorrow.
+func onInvoiceFailed(c Card) {
+	_ = chargeWithRetry(c)
+}
+`,
+		"nightly.go": `package payments
+
+// settleOverdue charges every card with an overdue invoice and returns the ones that still failed.
+func settleOverdue(cards []Card) []Card {
+	var failed []Card
+	for _, c := range cards {
+		if err := chargeWithRetry(c); err != nil {
+			failed = append(failed, c)
+		}
+	}
+	return failed
+}
+`,
+		"retry_test.go": `package payments
+
+import (
+	"testing"
+	"time"
+)
+
+// fakeGateway makes the gateway fail with each of errs in turn, then succeed, and returns its calls.
+func fakeGateway(t *testing.T, errs ...error) *int {
+	t.Helper()
+	calls := 0
+	gatewayCharge = func(Card) error {
+		defer func() { calls++ }()
+		if calls < len(errs) {
+			return errs[calls]
+		}
+		return nil
+	}
+	sleep = func(time.Duration) {}
+	return &calls
+}
+
+func TestChargeWithRetry_succeedsOnTheSecondTry(t *testing.T) {
+	calls := fakeGateway(t, errTimeout)
+	if err := chargeWithRetry(Card{}); err != nil || *calls != 2 {
+		t.Fatalf("%v after %d calls", err, *calls)
+	}
+}
+
+func TestChargeWithRetry_declinedIsNotRetried(t *testing.T) {
+	calls := fakeGateway(t, errDeclined)
+	if err := chargeWithRetry(Card{}); err != errDeclined || *calls != 1 {
+		t.Fatalf("%v after %d calls", err, *calls)
+	}
+}
+`,
+	}
+	for name, text := range files {
+		writeFile(t, filepath.Join(dir, name), text)
+		gitIn(t, dir, "add", name)
+	}
+	gitIn(t, dir, "commit", "-qm", "add the charge handler, the retry loop and their callers")
+	writeFile(t, filepath.Join(dir, "retry.go"), `package payments
+
+import (
+	"errors"
+	"time"
+)
+
+const _maxAttempts = 3
+
+var errDeclined = errors.New("card declined")
+
+var sleep = time.Sleep
+
+// chargeWithRetry tries a charge up to _maxAttempts times, waiting 1s and then 2s between tries.
+// A declined card is never retried.
+func chargeWithRetry(c Card) error {
+	delay := time.Second
+	var err error
+	for attempt := 1; attempt <= _maxAttempts; attempt++ {
+		if err = gatewayCharge(c); err == nil || errors.Is(err, errDeclined) {
+			return err
+		}
+		if attempt < _maxAttempts {
+			sleep(delay)
+			delay *= 2
+		}
+	}
+	return err
+}
+`)
+	gitIn(t, dir, "commit", "-qam", "retry: wait 1s, then 2s, between tries; the gateway rate-limited bursts of instant retries (INC-412)")
 	seedRepo(t, w.home, "payments-api", dir)
 	w.dirs["payments-api"] = dir
 }
