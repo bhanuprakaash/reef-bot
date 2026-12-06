@@ -552,7 +552,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
 	outside := false
-	_, err = engine.Run(ctx, wk.engineFor(c), engine.Spec{
+	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers, Gate: wk.gate(ctx, b, c, servers, &outside),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
@@ -563,6 +563,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 			return res
 		},
 	}, func(engine.Update) {})
+	wk.addCost(ctx, b, c.RunID, res.CostUSD)
 	return err
 }
 
@@ -667,11 +668,17 @@ func sessionHash(hash string, needsAuth []string) string {
 
 // Connections are the owner's connections as last probed; the first call probes.
 func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
+	if why := wk.claude.Blocked(ctx); why != "" { // the probe starts claude too
+		return nil, errors.New(why)
+	}
 	return wk.conn.List(ctx)
 }
 
 // RefreshConnections probes the owner's connections again.
 func (wk *Worker) RefreshConnections(ctx context.Context) ([]api.Connection, error) {
+	if why := wk.claude.Blocked(ctx); why != "" {
+		return nil, errors.New(why)
+	}
 	return wk.conn.Refresh(ctx)
 }
 
@@ -808,6 +815,9 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			case api.CardJob:
 				return wk.applyJob(ctx, botID, c)
 			}
+			if why := wk.claude.Blocked(ctx); why != "" {
+				return cards.Outcome{State: api.CardFailed, Result: why}
+			}
 			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
 			if err != nil {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
@@ -818,6 +828,11 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			out, err := cards.Send(ctx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final)
 			if err != nil {
 				wk.log.Warn("send run failed", "bot", botID, "card", c.ID, "err", err)
+			}
+			if out.USD > 0 {
+				if err := wk.store.AddSendRun(context.WithoutCancel(ctx), botID, out.USD); err != nil {
+					wk.log.Warn("send run's cost not stored", "bot", botID, "err", err)
+				}
 			}
 			wk.learnHost(ctx, []byte(out.Result))
 			return out
@@ -906,6 +921,9 @@ func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outc
 
 // applyJob starts the job the owner approved with Start. The same click twice makes one job.
 func (wk *Worker) applyJob(ctx context.Context, botID int64, c store.Card) cards.Outcome {
+	if why := wk.claude.Blocked(ctx); why != "" {
+		return cards.Outcome{State: api.CardFailed, Result: why}
+	}
 	in := cards.JobOf(c)
 	result, ok := wk.jobs.Click(ctx, botID, in.Events, in.Brief, in.Path)
 	if !ok {

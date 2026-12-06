@@ -21,6 +21,7 @@ const (
 type Outcome struct {
 	State  string
 	Result string
+	USD    float64 // what a send run cost
 }
 
 // Send posts text to channel, in the thread replyTo when that isn't "", through a narrow run over
@@ -64,18 +65,20 @@ func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessa
 			return protocol.HookResult{}
 		},
 	}
-	_, err := engine.Run(ctx, eng, spec, func(engine.Update) {})
+	res, err := engine.Run(ctx, eng, spec, func(engine.Update) {})
+	out := Outcome{State: api.CardFailed,
+		Result: "the send run tried a different channel or text, or made no call; nothing was sent"}
 	switch {
 	case outcome != nil:
-		return *outcome, err
+		out = *outcome
 	case allowed != "":
-		return Outcome{State: api.CardUnsure,
-			Result: "the send run ended before Slack answered; check Slack"}, err
+		out = Outcome{State: api.CardUnsure,
+			Result: "the send run ended before Slack answered; check Slack"}
 	case err != nil:
-		return Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}, err
+		out = Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}
 	}
-	return Outcome{State: api.CardFailed,
-		Result: "the send run tried a different channel or text, or made no call; nothing was sent"}, nil
+	out.USD = res.CostUSD
+	return out, err
 }
 
 // answered is the outcome a hook of the one call carries: done with what Slack said, or failed

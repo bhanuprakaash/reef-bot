@@ -52,6 +52,11 @@
   --color-warn-bg: #3a2e12;
   --color-claude: #e8875f;
   --color-claude-bg: #3a2418;
+  --color-claude-mark: #d97757;
+  --color-slack-pink: #e3066a;
+  --color-slack-blue: #00b3ff;
+  --color-slack-green: #41b658;
+  --color-slack-yellow: #fcc003;
   --color-crab-bg: #241a15;
   --color-gitlab: #fc6d26;
   --color-gitlab-dark: #e24329;

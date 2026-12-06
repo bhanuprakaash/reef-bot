@@ -1,12 +1,13 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
+import { ClaudeProblem, claudeKey } from "@/components/claude-state";
 import { Creature, type CreatureLook } from "@/components/creature";
+import { ClaudeLogo } from "@/components/logos";
 import { outlineButton, solidButton } from "@/components/settings-ui";
-import { connectionsKey, SlackStatus } from "@/components/slack-status";
 import { TextField } from "@/components/text-field";
-import { firstRun, refreshConnections } from "@/lib/api-client";
+import { firstRun, getClaude, refreshClaude } from "@/lib/api-client";
 
 const floaters: { look: CreatureLook; size: number; place: string; drift: string }[] = [
   {
@@ -87,7 +88,7 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
           ))}
         </ol>
         {step === 0 && <NameStep name={name} onName={setName} onNext={() => setStep(1)} />}
-        {step === 1 && <SlackStep onNext={() => setStep(2)} />}
+        {step === 1 && <ClaudeStep onNext={() => setStep(2)} />}
         {step === 2 && (
           <BotStep
             creating={create.isPending || made !== undefined}
@@ -148,20 +149,29 @@ function StepHead({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function SlackStep({ onNext }: { onNext: () => void }) {
+// Claude Code must work before a bot can: Continue stays off until it does. Check again looks
+// again once the owner has run the fix in Terminal.
+function ClaudeStep({ onNext }: { onNext: () => void }) {
   const queryClient = useQueryClient();
+  const { data: claude } = useQuery({ queryKey: claudeKey, queryFn: getClaude });
   const check = useMutation({
-    mutationFn: refreshConnections,
-    onSuccess: (connections) => queryClient.setQueryData(connectionsKey, connections),
+    mutationFn: refreshClaude,
+    onSuccess: (c) => queryClient.setQueryData(claudeKey, c),
   });
   return (
     <div className={stepClass}>
-      <StepHead title="Connect Slack">
-        Bots read Slack through Claude Code. To connect it, sign in to Slack in Claude Code (type{" "}
-        <code className="font-mono text-[14px] text-ink">/mcp</code> there), then check again. You
-        can also turn Slack on later, in a bot's profile.
+      <ClaudeLogo size={56} />
+      <StepHead title="Claude Code">
+        Your bots think with Claude Code, signed in as you. Reef checks it is on this Mac.
       </StepHead>
-      <SlackStatus className="text-[15px]" />
+      {claude &&
+        (claude.problem ? (
+          <ClaudeProblem claude={claude} />
+        ) : (
+          <p className="text-[15px]">
+            Claude Code {claude.version} is ready{claude.method ? ` · ${claude.method}` : ""}.
+          </p>
+        ))}
       {check.error && (
         <p role="alert" className="text-sm text-danger">
           {check.error.message}
@@ -176,7 +186,12 @@ function SlackStep({ onNext }: { onNext: () => void }) {
         >
           Check again
         </button>
-        <button type="button" className={continueClass} onClick={onNext}>
+        <button
+          type="button"
+          className={continueClass}
+          disabled={claude?.problem !== ""}
+          onClick={onNext}
+        >
           Continue
         </button>
       </div>
@@ -197,7 +212,7 @@ function BotStep({
     <div className={stepClass}>
       <StepHead title="Your first bot">
         Reef makes a catch-up bot for Slack: what you missed, who is waiting on you. It replaces the
-        starter bot.
+        starter bot. Slack connects in Claude Code; Settings › Connections shows how it is doing.
       </StepHead>
       {error && (
         <p role="alert" className="text-sm text-danger">

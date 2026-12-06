@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/claude"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
 )
@@ -24,8 +25,10 @@ import (
 // only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
 // the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
 // REEF_RELEASE, once it has seen what it needs, and waits for model call n to begin its reply by
-// fetching REEF_ANSWERING?call=n. Every flow but bots.1 and slack.9 first sets the owner's
-// name, so the app opens on the bots; those two leave it unset, to start on the first-run steps. A
+// fetching REEF_ANSWERING?call=n. Every flow but bots.1 and the firstrun ones first sets the
+// owner's name, so the app opens on the bots; those leave it unset, to start on the first-run
+// steps. A flow in claudeFlows has a fake claude in the state it names, which REEF_HOOK?state=…
+// changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow that starts coding jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
@@ -78,10 +81,10 @@ func TestUI(t *testing.T) {
 				}
 			}
 		},
-		"slack.8":   func(*testing.T, *fakeslack.Server) {},
-		"skills.11": func(*testing.T, *fakeslack.Server) {},
-		"skills.12": func(*testing.T, *fakeslack.Server) {},
-		"slack.9":   func(*testing.T, *fakeslack.Server) {},
+		"slack.8":    func(*testing.T, *fakeslack.Server) {},
+		"skills.11":  func(*testing.T, *fakeslack.Server) {},
+		"skills.12":  func(*testing.T, *fakeslack.Server) {},
+		"settings.8": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
@@ -97,7 +100,12 @@ func TestUI(t *testing.T) {
 		},
 	}
 	// A flow in ownerUnset starts on the first-run steps.
-	ownerUnset := map[string]bool{"bots.1": true, "slack.9": true}
+	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
+		"firstrun.3": true, "firstrun.4": true}
+	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
+		"claude.2": "old", "claude.3": "missing"}
+	// A flow in costs finds the seeded bot with a run that cost this much today.
+	costs := map[string]float64{"usage.1": 0.42}
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -146,7 +154,22 @@ func TestUI(t *testing.T) {
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
 		{"slack.8", nil},
-		{"slack.9", nil},
+		{"firstrun.1", nil},
+		{"firstrun.2", nil},
+		{"firstrun.3", nil},
+		{"firstrun.4", nil},
+		{"settings.1", nil},
+		{"settings.2", nil},
+		{"settings.3", nil},
+		{"settings.8", nil},
+		{"settings.9", nil},
+		{"settings.10", nil},
+		{"settings.12", nil},
+		{"settings.13", nil},
+		{"claude.1", nil},
+		{"claude.2", nil},
+		{"claude.3", nil},
+		{"usage.1", nil},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -228,8 +251,22 @@ func TestUI(t *testing.T) {
 			t.Cleanup(ans.Close)
 			// chat.26 needs a wait long enough to see.
 			env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
+			var fc *fakeClaude
+			if state, ok := claudeFlows[f.id]; ok {
+				fc = newFakeClaude(t, "2.1.340", _signedIn)
+				fc.to(t, state)
+				env[f.id] = append(env[f.id], fc.path, "HOME="+t.TempDir())
+			}
 			home := t.TempDir()
 			r := start(t, home, fake, env[f.id]...)
+			if usd, ok := costs[f.id]; ok {
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
+					VALUES (?, ?, ?, 'chat', ?)`, r.bot, now, now, usd)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			for name, body := range seeded[f.id] {
 				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
 			}
@@ -243,9 +280,18 @@ func TestUI(t *testing.T) {
 			if jf.jobs != nil {
 				queueJobs(t, fake, jf.jobs(release))
 			}
-			hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 				if jf.hook != nil {
 					jf.hook(t, r)
+				}
+				if fc != nil {
+					fc.to(t, req.URL.Query().Get("state"))
+				}
+				if f.id == "settings.8" {
+					slack.Stop() // the connector is gone, so Check again finds it down
+				}
+				if f.id == "settings.13" {
+					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
 				}
 			}))
 			t.Cleanup(hook.Close)
@@ -275,5 +321,33 @@ func TestUI(t *testing.T) {
 				jf.after(t, r, fake)
 			}
 		})
+	}
+}
+
+// to puts claude in a state: missing, signed-out, old, unchecked or working.
+func (f *fakeClaude) to(t *testing.T, state string) {
+	t.Helper()
+	script := filepath.Join(f.dir, "claude")
+	switch state {
+	case "missing":
+		if err := os.Rename(script, script+".gone"); err != nil {
+			t.Fatal(err)
+		}
+		return
+	case "unchecked":
+		f.broke(t)
+	case "signed-out":
+		f.set(t, claude.Minimum, _signedOut)
+	case "old":
+		f.set(t, _tooOld, _signedIn)
+	case "working":
+		f.set(t, "2.1.340", _signedIn)
+	default:
+		t.Fatalf("no claude state %q", state)
+	}
+	if _, err := os.Stat(script + ".gone"); err == nil {
+		if err := os.Rename(script+".gone", script); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

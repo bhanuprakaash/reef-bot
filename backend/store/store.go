@@ -638,16 +638,6 @@ func (s *Store) OwnerName(ctx context.Context) (string, error) {
 	return name, nil
 }
 
-// SetOwnerName sets the owner's name.
-func (s *Store) SetOwnerName(ctx context.Context, name string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name)
-	if err != nil {
-		return fmt.Errorf("set owner name: %w", err)
-	}
-	return nil
-}
-
 // SlackHost returns the link base of the owner's Slack workspace ("https://acme.slack.com"), ""
 // until a Slack result has shown it.
 func (s *Store) SlackHost(ctx context.Context) (string, error) {

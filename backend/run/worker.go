@@ -22,6 +22,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/cards"
+	"reefbot/claude"
 	"reefbot/connections"
 	"reefbot/engine"
 	"reefbot/jobs"
@@ -87,6 +88,7 @@ type Worker struct {
 	skills *skills.Skills
 	jobs   *jobs.Runner
 	conn   *connections.Connections
+	claude *claude.Checker
 	log    *slog.Logger
 
 	firstRun sync.Mutex // one first run at a time: the second finds the name set, not the bot gone
@@ -124,9 +126,10 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A timer run still working after limit is ended.
+// waits, then fails. A timer run still working after limit is ended. ck says whether a run may
+// start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	limit time.Duration, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner,
+	limit time.Duration, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner, ck *claude.Checker,
 	log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
@@ -137,7 +140,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk := &Worker{
 		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, jobs: jr,
-		conn: connections.New(eng), log: log,
+		conn: connections.New(eng), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -296,10 +299,11 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	return nil
 }
 
-// FirstRun sets the owner's name and replaces the seeded bot with a catch-up bot that has Slack on,
-// as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
+// FirstRun sets the owner's name, trimmed, and replaces the seeded bot with a catch-up bot that
+// has Slack on, as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
-	if strings.TrimSpace(owner) == "" {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
 		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
 	}
 	wk.firstRun.Lock()
@@ -498,6 +502,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
+	if why := wk.claude.Blocked(runCtx); why != "" {
+		return wk.finish(ctx, runCtx, b, c, errors.New(why), nil)
+	}
 	if tidying(c) {
 		return wk.finish(ctx, runCtx, b, c, wk.tidy(runCtx, b, c), func(ctx context.Context) error {
 			return wk.store.CommitTimer(ctx, c.RunID, "", nil, store.Wrote{}, store.Meta{})
@@ -526,6 +533,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),
 			func(u engine.Update) { b.update(c.RunID, u, names) })
+		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
 	}
 	return wk.finish(ctx, runCtx, b, c, err, func(ctx context.Context) error {
 		return wk.commit(ctx, c, events, res, pl, outside, tools)
@@ -559,6 +567,17 @@ func (wk *Worker) finish(ctx, runCtx context.Context, b *bot, c store.Claim, err
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// addCost records what part of a run cost; a store error is logged, as the run's outcome matters
+// more.
+func (wk *Worker) addCost(ctx context.Context, b *bot, runID int64, usd float64) {
+	if usd <= 0 {
+		return
+	}
+	if err := wk.store.AddRunUSD(context.WithoutCancel(ctx), runID, usd); err != nil {
+		wk.log.Warn("run's cost not stored", "bot", b.id, "run", runID, "err", err)
+	}
 }
 
 // eventsText is what the run's events say to the model: the updates, one to a line, then the

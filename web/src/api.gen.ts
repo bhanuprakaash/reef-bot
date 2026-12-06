@@ -16,7 +16,19 @@ generated from it.
 	                               for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
-	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
+	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
+	                               renames From to it in every persona, as a whole word, in the
+	                               same transaction; 400 Error on a blank name
+	GET  /api/home                 Home: the data folder
+	POST /api/home/show            opens the data folder in Finder -> 204
+	GET  /api/claude               Claude, checked on the first call, then as last checked
+	POST /api/claude/refresh       Claude, checked again
+	GET  /api/shared-memory        SharedMemory: me.md, people.md and the nightly tidy
+	GET  /api/shared-memory/{name}  SharedFile of me.md or people.md; 404 for any other name
+	PUT  /api/shared-memory/{name}  SharedFile -> 204: writes the file, with no card; 404 as above;
+	                               409 Error, nothing written, when the file isn't the one whose
+	                               Hash came with the text
+	GET  /api/usage                Usage: API-equivalent cost of runs and jobs, by day and by bot
 	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 	                               409 Error once the name is set
@@ -220,6 +232,14 @@ export interface Owner {
   name: string;
 }
 /**
+ * OwnerEdit is the owner's new name. From is the name the personas hold: set when a rename ends,
+ * it becomes Name in every persona; empty saves only the name.
+ */
+export interface OwnerEdit {
+  name: string;
+  from: string;
+}
+/**
  * SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice
  * stores one message.
  */
@@ -382,6 +402,15 @@ export interface MemoryFile {
 export interface MemoryText {
   name: string;
   text: string;
+}
+/**
+ * SharedFile is me.md or people.md for the owner to edit. Hash is the hash of Text as it was read:
+ * a PUT carrying it writes only if the file still has that text.
+ */
+export interface SharedFile {
+  name: string;
+  text: string;
+  hash: string;
 }
 /**
  * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
@@ -674,6 +703,85 @@ export const ConnectionFailed = "failed";
  * Connection statuses.
  */
 export const ConnectionMissing = "missing";
+/**
+ * Home is where Reef keeps its data.
+ */
+export interface Home {
+  path: string; // "~/.reef": under the owner's home, written from "~"
+}
+/**
+ * Claude is the owner's Claude Code as reefd last checked it.
+ */
+export interface Claude {
+  path: string; // "" when there is no `claude` on PATH
+  version: string;
+  minimum: string; // the oldest version Reef runs
+  signedIn: boolean;
+  method: string; // "subscription" or "API key", when signed in
+  /**
+   * Problem is "" when it works, else "missing", "old", "signed-out" or "unchecked" (the check
+   * itself failed: Error says how, and nothing is kept). Below the minimum, or missing, no run
+   * starts claude.
+   */
+  problem: string;
+  fix: string; // the command that fixes Problem
+  error: string; // why the check failed, for "unchecked"
+}
+/**
+ * Claude problems.
+ */
+export const ClaudeMissing = "missing";
+/**
+ * Claude problems.
+ */
+export const ClaudeOld = "old";
+/**
+ * Claude problems.
+ */
+export const ClaudeSignedOut = "signed-out";
+/**
+ * Claude problems.
+ */
+export const ClaudeUnchecked = "unchecked";
+/**
+ * SharedMemory is what Settings › Shared memory shows.
+ */
+export interface SharedMemory {
+  files: MemoryFile[]; // me.md, then people.md
+  /**
+   * TidyAt is the nightly tidy's time in each bot's zone ("03:00"); TidyLast is when the latest
+   * one across bots ended, absent before the first.
+   */
+  tidyAt: string;
+  tidyLast?: number /* int64 */; // unix ms, null before the first
+}
+/**
+ * Usage is the API-equivalent cost of runs and jobs, from claude's own numbers, in USD. Days are
+ * this Mac's local days; the last 7 are today and the 6 before it.
+ */
+export interface Usage {
+  today: number /* float64 */;
+  week: number /* float64 */;
+  jobs: number /* float64 */; // the coding jobs' part of Week
+  days: UsageDay[]; // 7, oldest first, today last
+  bots: UsageBot[]; // each bot with a cost in the last 7 days, most first
+}
+/**
+ * UsageDay is one day's cost.
+ */
+export interface UsageDay {
+  date: string; // "2026-12-05"
+  usd: number /* float64 */;
+}
+/**
+ * UsageBot is one bot's cost over the last 7 days, its jobs' included.
+ */
+export interface UsageBot {
+  id: number /* int64 */;
+  name: string;
+  colour: string;
+  usd: number /* float64 */;
+}
 /**
  * Running is the chat run in progress; a timer run is never shown. Its reply shows only once
  * committed, as a Message.

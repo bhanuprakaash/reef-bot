@@ -58,7 +58,8 @@ func TestPush(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		r := New(st, engine.Config{}, home, time.Minute, slog.New(slog.DiscardHandler))
+		r := New(st, engine.Config{}, home, time.Minute,
+			func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
 		outcome, pr := r.push(ctx, j, Brief{Goal: "g"}, store.JobEnd{}, sha)
 		if pr != "https://github.com/acme/widgets/pull/7" {
 			t.Fatalf("push opened %q: %s", pr, outcome)

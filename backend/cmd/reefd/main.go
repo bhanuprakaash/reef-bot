@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -28,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"reefbot/claude"
 	"reefbot/engine"
 	"reefbot/jobs"
 	"reefbot/memory"
@@ -124,8 +124,9 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	ck := claude.New(eng.Env)
 	w, err := run.New(ctx, st, eng, waits, limit, memory.New(*home, log), skills.New(*home, log),
-		jobs.New(st, eng, *home, stuck, log), log)
+		jobs.New(st, eng, *home, stuck, ck.Blocked, log), ck, log)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, server.Handler(w, st), app(ui)),
+		Handler:           guard(token, bound, server.Handler(w, st, *home), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -217,7 +218,9 @@ func jobStuck() (time.Duration, error) {
 	return stuck, nil
 }
 
-// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH.
+// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it). Each run finds claude
+// itself (claude.Find), so with no claude yet reefd still starts: first run says how to install it,
+// and runs find it once it is.
 func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 	path := os.Getenv("REEF_ENGINE")
 	if path == "" {
@@ -226,10 +229,6 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 			return engine.Config{}, err
 		}
 		path = filepath.Join(filepath.Dir(self), "reef-engine")
-	}
-	claude, err := exec.LookPath("claude")
-	if err != nil {
-		return engine.Config{}, errors.New("claude not found on PATH")
 	}
 	dir := filepath.Join(home, "work")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -241,7 +240,7 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 			env = append(env, k+"="+v)
 		}
 	}
-	return engine.Config{Path: path, Claude: claude, Dir: dir, Env: env, Stderr: stderr}, nil
+	return engine.Config{Path: path, Dir: dir, Env: env, Stderr: stderr}, nil
 }
 
 // app serves the built web app: the file at the path, else index.html, so a reload on a route of the
