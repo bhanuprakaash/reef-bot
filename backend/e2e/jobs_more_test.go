@@ -397,18 +397,20 @@ func TestJobsMore(t *testing.T) {
 
 	t.Run("jobs.14 a job silent for the stuck time is stopped and ends stuck", func(t *testing.T) {
 		t.Parallel()
-		c := newCoder(t, "REEF_JOB_STUCK=2s")
+		// claude's startup must land inside the stuck time, or the job ends before its held call.
+		c := newCoder(t, "REEF_JOB_STUCK=10s")
 		c.job("T14", held())
 		c.say("go", startCall("T14 x", c.repo))
 		c.ended(t, 2)
 		id := c.soleJob(t)
+		c.jobCalled(t, "T14", 1)
 		c.fake.Queue(
 			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_look", Name: "mcp__jobs__jobs", Input: toolInput(map[string]any{"id": id})}},
 			fakeapi.Reply{Match: _bot, Text: "It got stuck."},
 		)
 		c.ended(t, 3)
 		report := jobIn(t, c.home, id, "stuck")
-		if !regexp.MustCompile(`^No report from the job \(no message for 2s, so it was stopped\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+		if !regexp.MustCompile(`^No report from the job \(no message for 10s, so it was stopped\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
 			t.Errorf("the report %q", report)
 		}
 		if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "stuck")}) {
@@ -426,12 +428,14 @@ func TestJobsMore(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
 			c.job("L15", held())
-			c.say("go", limitCall("L15 x", c.repo, map[string]any{"minutes": 0.03}))
+			// claude's startup must land inside the limit, or the job ends before its held call.
+			c.say("go", limitCall("L15 x", c.repo, map[string]any{"minutes": 0.2}))
 			c.wakes("It ran out of time.")
+			c.jobCalled(t, "L15", 1)
 			c.ended(t, 3)
 			id := c.soleJob(t)
 			report := jobIn(t, c.home, id, "limited")
-			if !regexp.MustCompile(`^No report from the job \(its 0\.03 minute limit passed\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+			if !regexp.MustCompile(`^No report from the job \(its 0\.2 minute limit passed\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
 				t.Errorf("the report %q", report)
 			}
 			if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "limited")}) {
