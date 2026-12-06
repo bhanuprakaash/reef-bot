@@ -50,6 +50,27 @@ func TestRemember(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.27 a line that starts with today's date is saved with one date", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		day := time.Now().UTC().Format(time.DateOnly)
+		for _, line := range []string{
+			day + ": Omar Haddad covers billing",
+			"- " + day + " | Dana Li is on call",
+			day + " Tomas Ruiz leads infra",
+			"2026-12-14: Netflix renews",
+		} {
+			call(m, 7, "memory", "remember", `{"file":"notes","line":"`+line+`"}`)
+		}
+
+		got := call(m, 7, "memory", "read_memory", `{"file":"notes"}`)
+		want := "# notes\n- " + day + ": Omar Haddad covers billing\n- " + day + ": Dana Li is on call\n- " +
+			day + ": Tomas Ruiz leads infra\n- " + day + ": 2026-12-14: Netflix renews\n"
+		if !strings.HasPrefix(got, want) {
+			t.Errorf("notes.md:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
 	t.Run("memory.13 a file name's .md suffix is lowercase whatever the model wrote", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)

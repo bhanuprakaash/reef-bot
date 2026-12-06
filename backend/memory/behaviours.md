@@ -17,6 +17,7 @@ lives with the evals, not here.
 - `memory.12` A tool that fails tells the model the file's name, never a path on this Mac.
 - `memory.13` A file name's `.md` suffix is lowercase whatever the model wrote.
 - `memory.14` A notice shows after the message its run answered, also when that message ran behind a newer one.
+- `memory.27` A line that starts with today's date (then `:`, `|` or a space) is saved with one date; another date stays.
 
 ## Nightly tidy
 

@@ -183,6 +183,10 @@ users other than the owner.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
     `save_progress` with an `id` overwrites that item. Replaces the mock-up's open retry gap for these
     two tools; `save_progress` without an `id` still makes a new item.
+  - **`remember` dates a line once:** a line that already starts with today's date, then `:`, `|`
+    or a space, loses that date before reefd adds its own; any other date stays, as a fact's date.
+    Why: the tool asks for "a dated line", so the model writes one, and every line read
+    `- 2026-12-06: 2026-12-06: …`. Replaces adding the date to whatever the model wrote.
   - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
     with the mock-up's "Proposed, not written yet…" text, and Approve writes it under the mutex. An
     edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal

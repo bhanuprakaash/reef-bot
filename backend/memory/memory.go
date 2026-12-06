@@ -581,10 +581,14 @@ func leaf(name string) (base string, ok bool) {
 	return name + ".md", true
 }
 
-// withLine is body with the dated line added, and false when it is a line already: a retried
-// run's.
+// withLine is body with the line added, dated day, and false when it is a line already: a retried
+// run's. A line that starts with day itself, as the model often writes it, keeps one date.
 func withLine(body, day, line string) (string, bool) {
-	entry := "- " + day + ": " + strings.TrimPrefix(line, "- ")
+	line = strings.TrimPrefix(line, "- ")
+	if rest, ok := strings.CutPrefix(line, day); ok && strings.IndexAny(rest, ":| ") == 0 {
+		line = strings.TrimLeft(rest, ":| ")
+	}
+	entry := "- " + day + ": " + line
 	if strings.Contains("\n"+body, "\n"+entry+"\n") {
 		return body, false
 	}
