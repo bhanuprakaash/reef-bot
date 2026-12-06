@@ -1159,9 +1159,18 @@ Each result is the tool result the model got.
   `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, so tests reach the fake API without product code
   knowing about fakes. `CLAUDE_CODE_OAUTH_TOKEN` is the owner's own login: it passes through like
   `ANTHROPIC_API_KEY`, and reefd never sets it. The app sets neither it nor `CLAUDE_CODE_MAX_RETRIES`.
-- **Closing the window doesn't quit:** the app stays in the menu bar so routines run. Until the menu
-  bar icon (packaging), closing hides the window and the Dock icon shows it again; Cmd+Q quits. A
-  quit's cut-off runs retry on the next start; the Stop button's don't.
+- **Closing the window doesn't quit:** the app stays in the menu bar so routines run. The menu bar
+  icon is the jellyfish as a template image (macOS tints it for light and dark bars); its menu is
+  Open Reef and Quit Reef. Closing hides the window; Open Reef and the Dock icon show it again, and
+  the Dock icon stays. Quit Reef and Cmd+Q are the same normal quit. A quit's cut-off runs retry on
+  the next start; the Stop button's don't. Replaces a Dock icon as the only way back, which left
+  nothing in the menu bar to say the app is running.
+- **Open at login:** the autostart plugin writes a LaunchAgent that starts the app with `--hidden`.
+  It is turned on once, at the first launch; the marker `open-at-login-set` in the app's config dir
+  says it was, so a switch-off in Settings › General sticks. A launch with `--hidden` builds the
+  window hidden, so a login shows only the menu bar icon. A failed login-item write is logged and the
+  app starts anyway. Why: routines run only while the app does, and a login item the owner can't
+  turn off would be wrong. Replaces on at every launch, which undid a switch-off.
 - **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
   (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
   then read EOF and kill their groups.
@@ -1210,6 +1219,11 @@ Each result is the tool result the model got.
   `http://127.0.0.1:*/*`: reefd's port is chosen at each launch, and Tauri's URL patterns accept a
   wildcard port (tested against `tauri-utils`). Replaces having no capability, when nothing in the
   page called Tauri.
+- **The page calls Tauri plugins through remote capabilities, only in the app** (`inApp`), as
+  `drag.json` does for dragging: `autostart.json` (enable, disable, is-enabled) and `updater.json`
+  (check, download and install, and the process plugin's restart), each for `http://127.0.0.1:*/*`.
+  Why: reefd's page is a remote URL to Tauri, which allows no plugin call without one. Outside the
+  app (`make dev`, Playwright) there is no Tauri, so the page makes no plugin call.
 - **Open:** a retried run repeats tool side effects (the mock-up's retry gap), except a card, which
   the retry finds (Cards).
 
@@ -1385,9 +1399,20 @@ where the code and the design differ, the code changes (slice 11, #107).
     the name alone; when editing ends the personas follow (above). A blank name is a 400 that
     changes nothing. Then Avatar, with its picker; then the data folder, read-only (under the
     owner's home written from `~`, in mono), with Show in Finder (`POST /api/home/show`: reefd runs
-    `open <home>`), then the app's version, from the desktop app's config at build time. Slice 10
-    adds launch at login and updates here. Replaces the name as an always-open field. The mock-up
-    import is dropped (below).
+    `open <home>`), then Open at login and Version. Replaces the name as an always-open field. The
+    mock-up import is dropped (below).
+    - **Open at login:** the hint "Routines only run while Reef is running." and a switch, which
+      enables or disables the login item (Processes). Only in the app: outside it the row is hidden.
+    - **Version:** Reef's version (the tag's, from the build) and its update state, in text, with
+      one button: "Up to date · checked <time>" and Check now; "Reef x.y.z is ready" and Install;
+      "Downloading…"; "Couldn't check: <error>" and Check now; "Couldn't install: <error>" after a
+      failed Install, with Install to try again. The app checks at start and every 24 h (one query at
+      the app root, so Settings can be closed) and on Check now; nothing about updates shows outside
+      Settings. Install with work running asks first and names what stops ("1 job and 1 run will
+      stop", from `GET /api/busy`: open runs and running jobs); with nothing running it installs at
+      once. The relaunch goes through the normal quit, so reefd stops first and recovery handles cut-off
+      runs (Processes). Outside the app (`make dev`, Playwright) the row shows only the version.
+      Replaces a version line alone.
   - **Avatar:** the owner is one of 12 Reef objects (shell, drop, anchor, lighthouse, sailboat,
     waves, sun, moon, buoy, compass, gem, island), each a line icon on a circle of its colour mixed
     22% over the ground. reefd picks one at random for a home that has none when it opens the store
@@ -1598,8 +1623,23 @@ where the code and the design differ, the code changes (slice 11, #107).
 - **The bundle is signed with the JIT entitlements** (`allow-jit`,
   `allow-unsigned-executable-memory`). Why, tested: under the hardened runtime the Bun engine dies at
   start (`SharedArrayBuffer is not defined`) without them.
-- **`make release`** builds and publishes a GitHub release; Tauri's updater reads it. The owner clicks
-  Install.
+- **The app icon is Reef's, the orange jellyfish, from atoll.** Replaces the placeholder.
+- **`make release VERSION=x.y.z`** (`scripts/release`) builds and publishes a GitHub release; Tauri's
+  updater reads it, and the owner clicks Install (Layout, Settings). Only the owner runs it, on this
+  Mac. Why: it needs the owner's signing key and `gh` login.
+  - **It refuses** a VERSION that isn't `x.y.z`, a dirty tree, a HEAD that isn't `origin/main`, and an
+    unset `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Then it runs `make check`, so a release is a green
+    `main`.
+  - **The version comes from the tag.** The script passes it to Tauri with `--config` and to Vite as
+    `REEF_VERSION`; the committed config keeps the dev version. Why: no PR just to bump a number.
+    Replaces a version bump committed before each release.
+  - **Only a release makes the signed update files** (`createUpdaterArtifacts`, passed by `--config`):
+    they need the owner's key, so a plain `make app` needs no key.
+  - **The signing key is at `~/.tauri/reef-bot.key`,** never in the repo or `~/.reef`; the public key
+    is in `tauri.conf.json`. Why: whoever holds the private key can push an update to every install.
+  - **It writes `latest.json`, tags `v<VERSION>`, pushes the tag and runs `gh release create
+    --generate-notes`,** publishing at once. The updater reads
+    `releases/latest/download/latest.json`.
 - **The owner's installed `claude`**, found through the login shell's PATH, with a minimum version.
   Why: already signed in, jobs already use `~/.claude`, and it saves 368 MB.
   - **The minimum is a constant in reefd (`claude.Minimum`), equal to the engine's Agent SDK
@@ -1634,7 +1674,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     Stop can't leave a false "too old" behind. Signed out
     does not block: the run's own error says so. Why: an old `claude` fails in ways the owner can't
     read; one line says what to do.
-- **Menu bar icon always; launch at login on by default**, since routines run only while the app does.
+- **Menu bar icon always; open at login on at first launch**, since routines run only while the app
+  does (Processes).
 - **One database backup per start that migrates**, of the database before its first migration;
   last 3 kept. A fresh home has nothing to back up. Replaces a backup before each migration: a start
   with four migrations kept only the middle steps and deleted the copy from before the upgrade.
