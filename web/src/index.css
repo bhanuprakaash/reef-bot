@@ -429,3 +429,11 @@ body {
     transition-timing-function: var(--ease-enter);
   }
 }
+/* A layout change: a width or position moving over the layout time (the profile's tab underline). */
+@utility motion-layout {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: left, width;
+    transition-duration: 220ms;
+    transition-timing-function: var(--ease-enter);
+  }
+}

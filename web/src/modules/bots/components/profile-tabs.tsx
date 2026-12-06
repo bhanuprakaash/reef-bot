@@ -43,7 +43,7 @@ export function ProfileTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => voi
       <span
         aria-hidden="true"
         data-underline
-        className="absolute -bottom-px h-0.5 bg-ink"
+        className="motion-layout absolute -bottom-px h-0.5 bg-ink"
         style={{ left: line.left, width: line.width }}
       />
     </div>

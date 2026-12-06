@@ -177,7 +177,7 @@ export function SkillDialog({
         </div>
         <div className="border-t border-line px-7 py-3.5">
           {base && confirming ? (
-            <div className="flex flex-col gap-2.5 rounded-xl bg-del-bg p-3.5">
+            <div className="motion-fade flex flex-col gap-2.5 rounded-xl bg-del-bg p-3.5">
               <span className="text-sm">
                 {confirming === "rename"
                   ? `Rename ${base.name} to ${name}? ${base.usedBy.join(", ")} will follow the new name.`
