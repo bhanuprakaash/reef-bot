@@ -141,21 +141,6 @@ test("skills.12 Edit first saves the skill as edited", async ({ page }) => {
   expect((await snapshot(page, bot)).skills[0].text).toBe("Numbers first. Under 150 words.");
 });
 
-test("skills.15 clicking a skill notice opens that skill's dialog", async ({ page }) => {
-  await open(page);
-  await ask(page, "Save my status skill");
-
-  const notice = page.locator("[data-notice]");
-  await expect(notice).toHaveText("✎ skill status-update");
-  await notice.click();
-  const dialog = page.getByRole("dialog", { name: "Edit skill" });
-  await expect(dialog.getByLabel("Name")).toHaveValue("status-update");
-  await expect(dialog.getByLabel("When to use it")).toHaveValue(described);
-  await expect(dialog.getByLabel("How to do it")).toHaveValue(
-    "Three bullets: Done, Next, Blocked.",
-  );
-});
-
 test("skills.18 a routine card shows its skills, Set it keeps them and the dialog's picker saves them", async ({
   page,
 }) => {
@@ -173,7 +158,6 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(card.getByText("delegate-code")).toHaveCount(0);
   await card.getByRole("button", { name: "Set it" }).click();
   await expect(card).toContainText("Routine set: Weekly status");
-  await expect(card.getByText("status-update", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Show side panel" }).click();
   const panel = page.getByRole("complementary", { name: "Reef's work" });

@@ -259,10 +259,11 @@ func tokyo() *time.Location {
 // dailyAt is the schedule `daily HH:MM` whose slot is at, in the bot's zone.
 func dailyAt(at time.Time) string { return "daily " + at.In(tokyo()).Format("15:04") }
 
-// lateLine is the line a brief that fired late for the slot at starts with.
-func lateLine(slot time.Time) string {
-	slot = slot.In(tokyo())
-	return fmt.Sprintf("Late: due %d:%02d, your Mac was asleep.", slot.Hour(), slot.Minute())
+// lateLine is the line a brief that fired late, at ran (unix ms), for the slot at starts with.
+func lateLine(slot time.Time, ran int64) string {
+	slot, fired := slot.In(tokyo()), time.UnixMilli(ran).In(tokyo())
+	return fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
+		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
 }
 
 // thisMinute is the start of this minute: the slots in a test are minutes before it.
@@ -438,9 +439,13 @@ func TestMissedSlots(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.9 a routine fired over 5 minutes late says so at the top of its brief, and its prompt doesn't", func(t *testing.T) {
-		wantBrief(t, briefs(got)[1], now, "Two PRs wait.", api.Brief{Timer: every.ID, Kind: api.TimerRoutine,
-			Name: "Every thirty", Lines: []string{lateLine(slot)}})
+	t.Run("timers.41 a routine fired over 5 minutes late says when it ran and when it was due, and its prompt doesn't", func(t *testing.T) {
+		late := briefs(got)[1]
+		if late.Brief == nil {
+			t.Fatalf("message %+v has no brief", late)
+		}
+		wantBrief(t, late, now, "Two PRs wait.", api.Brief{Timer: every.ID, Kind: api.TimerRoutine,
+			Name: "Every thirty", Lines: []string{lateLine(slot, late.Brief.Ran)}})
 		want := `[Routine "Every thirty".` + " Sam" + _howToReach + "Poll Slack."
 		if prompt := said(s.fake.Prompts())[2]; prompt != want {
 			t.Errorf("the run was asked %q, want %q", prompt, want)

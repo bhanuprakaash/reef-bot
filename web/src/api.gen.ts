@@ -315,7 +315,7 @@ export interface Brief {
   name: string;
   ran: number /* int64 */; // unix ms when it fired, which the badge shows
   /**
-   * Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+   * Lines are "Late: ran at 9:02, the Mac was asleep at 8:30" and the failed and half-read lines.
    */
   lines: string[];
   error?: string; // "Couldn't run: …", the whole text of the error box
@@ -377,6 +377,7 @@ export interface Notice {
   id: number /* int64 */;
   after: string; // the ID of that message; "" or an id of no message shows at the end
   file: string; // the file saved: "people.md", "progress/p1.md"
+  tool: string; // the tool that saved it: "remember", "save_progress", "set_skill", …
   at: number /* int64 */; // unix ms
 }
 /**
@@ -615,7 +616,7 @@ export interface Card {
   label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"
   replyTo?: string; // send: the thread's ts, when a reply
   file?: string; // memory: "me.md"
-  old?: string; // memory: the text an edit replaces; "" adds a line
+  old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   text: string; // as the bot proposed it
   final?: string; // what was sent or applied, when the owner edited it
   state: string;

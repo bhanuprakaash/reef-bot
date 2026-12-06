@@ -21,7 +21,7 @@ lives with the evals, not here.
 ## Mac asleep
 
 - `timers.8` No backfill: a routine that missed several slots fires once, for the latest one.
-- `timers.9` A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief, when it tells something; the run's prompt has no late line.
+- `timers.9` ~~A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief, when it tells something; the run's prompt has no late line.~~ Retired: the line says when it ran; replaced by `timers.41`.
 - `timers.10` A routine more than half its interval late is skipped to its next slot, with no run.
 - `timers.11` A follow-up missed while the Mac slept always fires, however late.
 - `timers.12` While anything is scheduled a bot checks at least every 10 s, by wall-clock time, so a clock jump fires what is due.
@@ -57,3 +57,4 @@ lives with the evals, not here.
 - `timers.31` A routine changed anywhere (card, Work, another tab) shows the change in every open tab.
 - `timers.39` The routine dialog's Active switch is the routine's pause: off and Save pauses it (its side panel row says "Paused"), on and Save resumes it.
 - `timers.40` The routine dialog picks When as an hour with ‹ › and :00, :15, :30 or :45, and Repeat as Daily, Weekdays, Weekly (with its day) or Every (15m, 30m, 1h, 2h, 4h); a "Runs … · next …" line says what Save will set.
+- `timers.41` A routine fired more than 5 minutes after its slot shows "Late: ran at HH:MM, the Mac was asleep at HH:MM" (fired, then due, in the bot's zone) at the top of its brief.

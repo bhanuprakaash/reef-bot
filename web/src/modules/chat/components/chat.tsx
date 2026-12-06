@@ -1,5 +1,13 @@
 import { type CSSProperties, Fragment, type ReactNode, useRef } from "react";
-import { FromOwner, type Message, type Snapshot, StatusFailed } from "@/api.gen";
+import {
+  FromOwner,
+  type MemoryFile,
+  type Message,
+  type Notice,
+  type Snapshot,
+  StatusFailed,
+} from "@/api.gen";
+import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
@@ -11,7 +19,29 @@ import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
-const notice = "motion-state flex h-6 items-center self-center rounded-lg px-2 text-xs text-label";
+const notice =
+  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
+
+// noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
+// for the persona, the file for a memory file; a progress item opens nothing.
+function noticeOf(
+  n: Notice,
+  bot: string,
+  files: MemoryFile[],
+): { words: string; icon: IconName; open?: "skill" | "persona" | "file" } {
+  if (n.file.startsWith("skill "))
+    return { words: `Saved skill ${n.file.slice(6)}`, icon: "book", open: "skill" };
+  if (n.file === "persona")
+    return { words: `Set ${bot}'s job and voice`, icon: "user", open: "persona" };
+  if (n.file.startsWith("progress/")) {
+    const about = files.find((f) => f.name === n.file)?.about || n.file.slice("progress/".length);
+    return {
+      words: `${n.tool === "drop_progress" ? "Removed" : "Saved"} progress: ${about}`,
+      icon: "file",
+    };
+  }
+  return { words: `Updated ${n.file}`, icon: "file", open: "file" };
+}
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
@@ -35,7 +65,7 @@ function Unsent({ m }: { m: Message }) {
 }
 
 export function Chat({
-  chat: { messages, notices, questions, cards, running, loaded },
+  chat: { messages, notices, questions, cards, running, loaded, files },
   botId,
   botName,
   zone,
@@ -45,6 +75,8 @@ export function Chat({
   onBrief,
   onJob,
   onSkill,
+  onFile,
+  onPersona,
 }: {
   chat: Snapshot & { loaded: boolean };
   botId: number;
@@ -56,6 +88,8 @@ export function Chat({
   onBrief: (timer: number) => void;
   onJob: (job: string) => void;
   onSkill: (name: string) => void;
+  onFile: (name: string) => void;
+  onPersona: () => void;
 }) {
   const seen = useRef<Set<string>>(undefined);
   if (loaded && !seen.current) {
@@ -70,24 +104,35 @@ export function Chat({
     <>
       {notices
         .filter((n) => match(n.after))
-        .map((n) => (
-          <Live key={n.id} on={live(n.id)}>
-            {n.file.startsWith("skill ") ? (
-              <button
-                type="button"
-                data-notice
-                className={`${notice} hover:bg-tilebg hover:text-ink`}
-                onClick={() => onSkill(n.file.slice("skill ".length))}
-              >
-                ✎ {n.file}
-              </button>
-            ) : (
-              <small data-notice className={notice}>
-                ✎ {n.file}
-              </small>
-            )}
-          </Live>
-        ))}
+        .map((n) => {
+          const said = noticeOf(n, botName, files);
+          return (
+            <Live key={n.id} on={live(n.id)}>
+              {said.open ? (
+                <button
+                  type="button"
+                  data-notice
+                  className={`${notice} hover:bg-tilebg hover:text-ink`}
+                  onClick={() =>
+                    said.open === "skill"
+                      ? onSkill(n.file.slice("skill ".length))
+                      : said.open === "persona"
+                        ? onPersona()
+                        : onFile(n.file)
+                  }
+                >
+                  <Icon name={said.icon} size={13} />
+                  {said.words}
+                </button>
+              ) : (
+                <small data-notice className={notice}>
+                  <Icon name={said.icon} size={13} />
+                  {said.words}
+                </small>
+              )}
+            </Live>
+          );
+        })}
       {cards
         .filter((c) => match(c.after))
         .map((c) => (

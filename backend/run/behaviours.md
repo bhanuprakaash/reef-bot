@@ -30,6 +30,8 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
+- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
+- `chat.34` A brief's status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 
 ## Stop
 
@@ -106,7 +108,7 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.1` A new bot's chat opens with the greeting and category chips, with no model call.
 - `setup.2` A chip sends its word as the owner's message.
 - `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
-- `setup.4` `set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.
+- `setup.4` ~~`set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.~~ Retired: the notice reads as the design's; replaced by `setup.15`.
 - `setup.5` ~~Once the persona is set, the next run uses the normal prompt and has no `set_persona`.~~ Retired: replaced by `setup.8` and `cards.15`.
 - `setup.6` A persona typed in Profile ends setup too.
 - `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.
@@ -117,3 +119,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.12` Picking an option (a click or its number key) and Next (or Enter) sends the option's words as the owner's message; the question folds into one line with the answer and Change.
 - `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
 - `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
+- `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.

@@ -176,7 +176,7 @@ func TestSetup(t *testing.T) {
 		})
 	})
 
-	t.Run("setup.4 set_persona saves the persona with a notice and Profile shows it", func(t *testing.T) {
+	t.Run("setup.15 set_persona saves the persona with a set_persona notice and the profile shows it", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
 		fake.Queue(
@@ -187,8 +187,9 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m1", "Draft my emails, short and warm. Yes, that brief is right.")
 		got := feed.until(t, "the run commits", committed(3))
 		equal(t, "tool result", toolResults(t, fake.Requests()[1])[0], "Saved.")
-		if len(got.Notices) != 1 || got.Notices[0].File != "persona" || got.Notices[0].After != "m1" {
-			t.Errorf("notices %+v, want one for persona after m1", got.Notices)
+		if len(got.Notices) != 1 || got.Notices[0].File != "persona" || got.Notices[0].Tool != "set_persona" ||
+			got.Notices[0].After != "m1" {
+			t.Errorf("notices %+v, want one set_persona notice for persona after m1", got.Notices)
 		}
 		equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
 

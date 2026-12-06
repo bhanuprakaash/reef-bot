@@ -22,9 +22,9 @@ func TestLines(t *testing.T) {
 	}{
 		{"on time", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(5 * time.Minute)}, "Asia/Tokyo", []string{}},
 		{"late, in Tokyo", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(9*time.Hour + 30*time.Minute)}, "Asia/Tokyo",
-			[]string{"Late: due 9:00, your Mac was asleep."}},
+			[]string{"Late: ran at 18:30, the Mac was asleep at 9:00"}},
 		{"late, in New York", store.Brief{Kind: api.TimerRoutine, Due: due.Add(30 * time.Minute), Fired: due.Add(2 * time.Hour)}, "America/New_York",
-			[]string{"Late: due 19:30, your Mac was asleep."}},
+			[]string{"Late: ran at 21:00, the Mac was asleep at 19:30"}},
 		{"failed", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due, Failed: []string{"slack"}}, "Asia/Tokyo",
 			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
 		{"half read", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due, Half: []string{"slack", "gmail"}}, "Asia/Tokyo",
@@ -35,7 +35,7 @@ func TestLines(t *testing.T) {
 		{"late, then failed, then half read", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(time.Hour),
 			Failed: []string{"slack"}, Half: []string{"gmail"}}, "Asia/Tokyo",
 			[]string{
-				"Late: due 9:00, your Mac was asleep.",
+				"Late: ran at 10:00, the Mac was asleep at 9:00",
 				"Couldn't read Slack this time, so this doesn't cover it; the next brief will.",
 				"Gmail had more than I read this time; the next brief picks up the rest.",
 			}},

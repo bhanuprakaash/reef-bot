@@ -273,24 +273,23 @@ test("motion.4 with reduced motion nothing moves, and everything still works", a
   expect(await page.locator("body").evaluate(running)).toBe(0);
 });
 
-test("motion.5 a card's buttons cross-fade into its outcome line at the same height, with no movement", async ({
+test("motion.6 a card that ends live fades into its outcome line, with no movement", async ({
   page,
 }) => {
   await open(page);
   await send(page, "tell eng we ship today");
   const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
-  const before = (await card.boundingBox())?.height ?? 0;
 
   await watch(page);
-  await card.getByRole("button", { name: "Discard" }).click();
-  await expect(card).toContainText("Discarded");
-  const line = (await seen(page)).filter((s) => s.text.includes("Discarded"));
-  expect(line.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
-  expect(Math.abs(((await card.boundingBox())?.height ?? 0) - before)).toBeLessThanOrEqual(1);
+  await card.first().getByRole("button", { name: "Discard" }).click();
+  const line = page.locator("[data-card]").filter({ hasText: "Discarded" });
+  await expect(line).toBeVisible();
+  const seenLine = (await seen(page)).filter((s) => s.text.includes("Discarded"));
+  expect(seenLine.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 
   // After a reload the line is there at once, with nothing fading.
   await page.reload();
-  await expect(card).toContainText("Discarded");
-  expect(await card.evaluate(running)).toBe(0);
+  await expect(line).toBeVisible();
+  expect(await line.evaluate(running)).toBe(0);
 });

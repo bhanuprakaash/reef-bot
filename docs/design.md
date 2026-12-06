@@ -434,7 +434,12 @@ users other than the owner.
   counts: `remember`'s repeated line, a read and a failed edit make none. The snapshot lists them
   next to the messages, each naming the owner message its run answered (`after_event`, taken while
   the run still owns its events, so a message that ran after a newer one keeps its own notices), and
-  the chat draws each as a quiet `✎ <file>` line after it. The row has the file, not the saved text.
+  the chat draws each as a quiet line after it, with an icon, saying what was saved (slice 11, the
+  design's notices): "Updated <file>", "Saved progress: <what it holds>" (or "Removed progress"),
+  "Saved skill <name>", "Set <bot>'s job and voice". The snapshot carries the tool, so the words
+  follow it. A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own
+  read-only), a skill's opens its dialog, the persona's the profile; a progress item opens nothing.
+  Replaces a `✎ <file>` line that only a skill's opened. The row has the file, not the saved text.
   Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
   `✎ <file>: <text>`.
 
@@ -521,7 +526,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   with no event between them share that place, so the outbox id breaks the tie: the chat and the
   sidebar preview both put the one written last last.
 - **The app says a brief is late, not the model.** A routine fired more than 5 minutes after its
-  slot shows "Late: due 8:30, your Mac was asleep." at the top of its bubble, when it tells something. The
+  slot shows "Late: ran at 9:02, the Mac was asleep at 8:30" (when it fired, then its slot, in the
+  bot's zone) at the top of its bubble, with a clock, when it tells something; a failed or half read's
+  line has a channel mark. Replaces "Late: due 8:30, your Mac was asleep." (the design's words). The
   run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
   `[Scheduled for …; running late …]` prompt line, a listed prompt-diff gap.
 - **Claim order, with at most one open run per bot and kind:** a chat run takes every ready owner
@@ -1301,15 +1308,19 @@ where the code and the design differ, the code changes (slice 11, #107).
 - **Cards** are rounded groups in the chat, after the owner message whose run proposed them: what the
   bot wants (a send card names Slack with its logo, and who it goes to, "in a thread" for a reply),
   the text, and filled buttons Send, Approve or Set (primary), Edit and Discard. Edit turns the text
-  into a field; the primary button then sends the edit. An ended card keeps its text (the final one
-  when edited) and shows one quiet line in place of the buttons, in the design's words: "Sent to
+  into a field; the primary button then sends the edit. A persona card highlights what it adds to
+  the persona it changes, which the card keeps (an old card without it highlights nothing). An ended
+  card shrinks to one quiet line, an icon and its outcome, green done, grey closed, amber needs a
+  look, red not done, in the design's words: "Sent to
   <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set:
   <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>",
   "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack",
   "Not done — …" (the time is `Card.ended`). An unsure memory or persona card says what to check ("May have been saved —
-  check me.md"). Only a click ends a card (#43); replying in chat doesn't. Replaces the mock-up's
-  bare "Sent", "Saved" and "Replaced". Why: the line is all that's left of the card, so it says
-  what happened and to whom.
+  check me.md"). A stale card's Redraft sends "Redraft it." as the owner's message; the outcome
+  already reaches the bot with it. Only a click ends a card (#43); replying in chat doesn't. Replaces
+  the mock-up's bare "Sent", "Saved" and "Replaced" under a card that kept its text. Why: the line
+  is all that's left of the card, so it says what happened and to whom, and done cards stop
+  crowding the chat.
 - **Side panel**, docked on the right, 320 px on the ground, one scroll and no tabs: the open bot's
   creature (76 px), its name, and Profile and Routine pills (Routine makes a new routine); then
   **Now** (the running job: a pulsing dot in the bot's colour, its title, its current step in mono,

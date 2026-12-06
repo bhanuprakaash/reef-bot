@@ -88,6 +88,10 @@ func TestUI(t *testing.T) {
 			{Text: "Morning. Nothing urgent today.", Pause: release},
 		}
 	}
+	// personaCall is a set_persona that adds a line to "You keep Sam on top of Slack.", which a
+	// persona card shows with the line highlighted.
+	personaCall := fakeapi.ToolUse{ID: "toolu_9", Name: "mcp__setup__set_persona",
+		Input: `{"text":"You keep Sam on top of Slack. You also track #releases."}`}
 	// twoCards is a card flow's model script: two messages each make a Slack send card, and the
 	// first card's click sends it unedited.
 	twoCards := func(chan struct{}) []fakeapi.Reply {
@@ -115,7 +119,7 @@ func TestUI(t *testing.T) {
 				t.Errorf("Slack was sent %v, want %s once", sent, want)
 			}
 		},
-		"cards.18": func(t *testing.T, slack *fakeslack.Server) {
+		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
 				if c.Tool == "slack_send_message" {
@@ -127,7 +131,8 @@ func TestUI(t *testing.T) {
 			}
 		},
 		"chat.31":  func(*testing.T, *fakeslack.Server) {},
-		"motion.5": func(*testing.T, *fakeslack.Server) {},
+		"motion.6": func(*testing.T, *fakeslack.Server) {},
+		"chat.34":  func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
 			for _, c := range slack.Calls() {
 				if c.Tool == "slack_send_message" {
@@ -232,7 +237,31 @@ func TestUI(t *testing.T) {
 		{"bots.30", nil},
 		{"chat.31", proposal()},
 		{"chat.32", held},
-		{"cards.18", twoCards},
+		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
+			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},
+				fakeapi.Reply{Text: "Okay, redrafting."})
+		}},
+		{"cards.20", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Tool: &personaCall}, {Text: "Card's up."}}
+		}},
+		{"chat.33", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+					Input: `{"file":"people.md","line":"Tomas Ruiz leads infra"}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__progress__save_progress",
+					Input: `{"about":"Draft DM to Sam: on-call swap","text":"Happy to swap Thursday."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: "mcp__skills__set_skill",
+					Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
+					Input: `{"text":"You keep Sam on top of Slack."}`}},
+				{Text: "Done."},
+			}
+		}},
+		{"chat.34", func(release chan struct{}) []fakeapi.Reply {
+			notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
+				Input: `{"text":"Two PRs wait.","items":[]}`}
+			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
+		}},
 		{"panel.1", held},
 		{"panel.2", nil},
 		{"panel.3", nil},
@@ -284,7 +313,7 @@ func TestUI(t *testing.T) {
 		{"motion.4", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Still here.", Pause: release}}
 		}},
-		{"motion.5", proposal()},
+		{"motion.6", proposal()},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -301,11 +330,6 @@ func TestUI(t *testing.T) {
 		{"briefs.6", brief},
 		{"skills.11", skillCard},
 		{"skills.12", skillCard},
-		{"skills.15", func(chan struct{}) []fakeapi.Reply {
-			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__skills__set_skill",
-				Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets: Done, Next, Blocked."}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Saved it."}}
-		}},
 		{"skills.18", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["status-update"]}`}
@@ -352,7 +376,7 @@ func TestUI(t *testing.T) {
 			check, slackOn := withSlack[f.id]
 			var slack *fakeslack.Server
 			if slackOn {
-				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17"})
+				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
 			}
 			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				n, err := strconv.Atoi(req.URL.Query().Get("call"))
@@ -386,6 +410,16 @@ func TestUI(t *testing.T) {
 			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.id == "chat.34" {
+				// A routine 10 minutes past its slot, a third of its interval: it fires at once, late.
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, schedule, next_run_at,
+					created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
+					r.bot, now-10*60*1000, now, now)
 				if err != nil {
 					t.Fatal(err)
 				}

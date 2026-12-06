@@ -5,7 +5,16 @@ import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getMemoryFile } from "@/lib/api-client";
 import { EmptyRow, ListRow, SectionHead } from "@/modules/bots/components/profile-parts";
 
-function FileDialog({ bot, name, onClose }: { bot: Bot; name: string; onClose: () => void }) {
+// BotFileDialog opens one of the bot's memory files read-only.
+export function BotFileDialog({
+  bot,
+  name,
+  onClose,
+}: {
+  bot: Bot;
+  name: string;
+  onClose: () => void;
+}) {
   const { data, error } = useQuery({
     queryKey: ["memory", bot.id, name],
     queryFn: () => getMemoryFile(bot.id, name),
@@ -46,7 +55,7 @@ export function ProfileMemory({ bot, files }: { bot: Bot; files: MemoryFile[] })
           </p>
         </>
       )}
-      {file && <FileDialog bot={bot} name={file} onClose={() => setFile(undefined)} />}
+      {file && <BotFileDialog bot={bot} name={file} onClose={() => setFile(undefined)} />}
     </>
   );
 }

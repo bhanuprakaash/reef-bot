@@ -35,6 +35,7 @@ type memoryInput struct {
 
 type personaInput struct {
 	Was string `json:"was"` // the hash of the persona when the card was proposed
+	Old string `json:"old"` // that persona, so the card can show what changes
 }
 
 // MemoryOf is the me.md change a memory card stands for, with final as its text.
@@ -42,6 +43,13 @@ func MemoryOf(c store.Card, final string) MemoryChange {
 	var in memoryInput
 	_ = json.Unmarshal(c.Input, &in)
 	return MemoryChange{Old: in.Old, Text: final, Date: in.Date}
+}
+
+// PersonaOld is the persona a persona card was proposed over; "" for a card from before it was kept.
+func PersonaOld(c store.Card) string {
+	var in personaInput
+	_ = json.Unmarshal(c.Input, &in)
+	return in.Old
 }
 
 // PersonaIs is true when persona is the one a persona card was proposed over.
@@ -73,7 +81,7 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 // the older pending one.
 func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
 	setup bool) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(personaInput{Was: digest(current)})
+	input, _ := json.Marshal(personaInput{Was: digest(current), Old: current})
 	held := "Not set yet. A card with this persona is waiting for " + owner + "'s answer, and it is " +
 		"set when they click Set. Don't retry, and don't say it is set."
 	if setup {

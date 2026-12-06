@@ -14,7 +14,7 @@ lives with the evals, not here.
 
 ## Saving
 
-- `skills.7` `set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a `✎ skill <name>` notice, also after a reload; the next session's `<skills>` lists it.
+- `skills.7` ~~`set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a `✎ skill <name>` notice, also after a reload; the next session's `<skills>` lists it.~~ Retired: the notice reads as the design's; replaced by `skills.28`.
 - `skills.8` `set_skill` with an existing name replaces that skill's description and text whole.
 - `skills.9` A name that breaks the spec rule or holds `anthropic` or `claude`, an empty description or one over 1,024 characters, or text over 8,000 characters is refused with the rule and an example; nothing is written.
 - `skills.10` After an outside read in the session, `set_skill` makes a skill card and writes nothing; Save it writes the skill once, and a second click changes nothing.
@@ -22,7 +22,7 @@ lives with the evals, not here.
 - `skills.12` Edit first saves the skill as edited.
 - `skills.13` A skill card whose skill changed after it was proposed is stale and writes nothing; a newer card for the same skill replaces the older pending one.
 - `skills.14` A retried run that saves the same skill writes once and makes one notice or one card.
-- `skills.15` Clicking a `✎ skill` notice opens that skill's dialog.
+- `skills.15` ~~Clicking a `✎ skill` notice opens that skill's dialog.~~ Retired: notices open what they name; replaced by `chat.33`.
 
 ## Routines and follow-ups
 
@@ -33,6 +33,7 @@ lives with the evals, not here.
 - `skills.25` A timer run that names skills is told, on its own line after the skill blocks, that what a skill calls its reply goes to `notify_owner`; a timer run without skills has no such line.
 - `skills.26` The skill dialog is 1040×760 in a 1440×900 window: the skill's name in mono, "<bot>'s skill" and a chip per routine that uses it; Name and When to use it side by side; How to do it below, with its count "n / 8,000".
 - `skills.27` A routine chip in the skill dialog opens that routine's dialog.
+- `skills.28` `set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a "Saved skill <name>" notice, also after a reload; the next session's `<skills>` lists it.
 
 ## Memory tab
 

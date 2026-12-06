@@ -134,11 +134,12 @@ func Lines(b store.Brief, zone string) []string {
 		return lines
 	}
 	if b.Fired.Sub(b.Due) > _late {
-		due := b.Due
+		due, fired := b.Due, b.Fired
 		if loc, err := time.LoadLocation(zone); err == nil {
-			due = due.In(loc)
+			due, fired = due.In(loc), fired.In(loc)
 		}
-		lines = append(lines, fmt.Sprintf("Late: due %d:%02d, your Mac was asleep.", due.Hour(), due.Minute()))
+		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
+			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
 	}
 	if len(b.Failed) > 0 {
 		lines = append(lines,

@@ -10,7 +10,8 @@ import { when } from "@/utils/time";
 const sharedKey = ["shared-memory"];
 const item = "flex min-h-14 items-center gap-3 py-1.5";
 
-function FileDialog({ name, onClose }: { name: string; onClose: () => void }) {
+// SharedFileDialog opens me.md or people.md to edit, as Settings › Shared memory does.
+export function SharedFileDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [changed, setChanged] = useState(false);
   const { data, error, refetch } = useQuery({
@@ -94,7 +95,7 @@ export function SharedMemory() {
           </Section>
         </>
       )}
-      {open && <FileDialog name={open} onClose={() => setOpen(undefined)} />}
+      {open && <SharedFileDialog name={open} onClose={() => setOpen(undefined)} />}
     </Page>
   );
 }

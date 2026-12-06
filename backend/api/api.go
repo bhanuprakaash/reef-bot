@@ -236,7 +236,7 @@ type Brief struct {
 	Kind  string `json:"kind"`  // TimerRoutine or TimerFollowup
 	Name  string `json:"name"`
 	Ran   int64  `json:"ran"` // unix ms when it fired, which the badge shows
-	// Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+	// Lines are "Late: ran at 9:02, the Mac was asleep at 8:30" and the failed and half-read lines.
 	Lines []string `json:"lines"`
 	Error string   `json:"error,omitempty"` // "Couldn't run: …", the whole text of the error box
 }
@@ -287,6 +287,7 @@ type Notice struct {
 	ID    int64  `json:"id"`
 	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md"
+	Tool  string `json:"tool"`  // the tool that saved it: "remember", "save_progress", "set_skill", …
 	At    int64  `json:"at"`    // unix ms
 }
 
@@ -440,7 +441,7 @@ type Card struct {
 	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md"
-	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces; "" adds a line
+	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
 	Text    string `json:"text"`              // as the bot proposed it
 	Final   string `json:"final,omitempty"`   // what was sent or applied, when the owner edited it
 	State   string `json:"state"`

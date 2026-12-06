@@ -21,7 +21,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
-import { answerCard } from "@/lib/api-client";
+import { answerCard, sendMessage } from "@/lib/api-client";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { clock, when } from "@/utils/time";
@@ -98,6 +98,24 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
     default:
       return undefined;
   }
+}
+
+// Added is a persona card's text with what it adds to the persona it changes highlighted: each
+// sentence or line the old persona lacks. A card with no old persona highlights nothing.
+function Added({ text, old }: { text: string; old: string }) {
+  if (!old) return text;
+  const parts = text.match(/[^.!?\n]+[.!?]*[ \t]*|\n+/g) ?? [text];
+  return parts.map((part, i) =>
+    part.trim() && !old.includes(part.trim()) ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts of one text, in order
+      <mark key={i} className="rounded-xs bg-ok/14 px-0.5 text-ok-soft">
+        {part}
+      </mark>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts of one text, in order
+      <span key={i}>{part}</span>
+    ),
+  );
 }
 
 // The description in a SKILL.md's frontmatter, "" when there is none.
@@ -245,6 +263,9 @@ export function Card({
   const answer = useMutation({
     mutationFn: (req: { accept: boolean; text?: string }) => answerCard(botId, card.id, req),
   });
+  const redraft = useMutation({
+    mutationFn: () => sendMessage(botId, { id: crypto.randomUUID(), text: "Redraft it." }),
+  });
   const pending = card.state === CardPending;
   const asked = card.state === CardAnswered;
   const timer = card.routine || card.followup;
@@ -309,6 +330,29 @@ export function Card({
     </div>
   );
 
+  if (ended) {
+    return (
+      <div
+        data-card
+        data-state={card.state}
+        className={`flex min-h-9 w-110 max-w-full items-center gap-2 self-start px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+      >
+        <Icon name={tones[ended.tone].icon} size={14} />
+        <span className="min-w-0">{ended.words}</span>
+        {card.state === CardStale && (
+          <button
+            type="button"
+            disabled={redraft.isPending || redraft.isSuccess}
+            onClick={() => redraft.mutate()}
+            className="motion-state ml-auto flex-none text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
+          >
+            Redraft
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <article
       data-card
@@ -350,7 +394,15 @@ export function Card({
           </>
         ) : (
           <>
-            {editing ? editor : <p className={body}>{shown}</p>}
+            {editing ? (
+              editor
+            ) : card.kind === CardPersona ? (
+              <p className={body}>
+                <Added text={shown} old={card.old ?? ""} />
+              </p>
+            ) : (
+              <p className={body}>{shown}</p>
+            )}
             {card.kind === CardMemory && card.old && (
               <p className="border-t border-tile px-3 py-2 text-[12.5px] text-label">
                 Replaces: <s className="text-hint">{card.old}</s>
@@ -407,16 +459,7 @@ export function Card({
               </>
             ))}
         </div>
-      ) : (
-        ended && (
-          <p
-            className={`flex min-h-7.5 items-center gap-2 px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
-          >
-            <Icon name={tones[ended.tone].icon} size={14} />
-            {ended.words}
-          </p>
-        )
-      )}
+      ) : null}
     </article>
   );
 }

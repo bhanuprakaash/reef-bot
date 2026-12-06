@@ -318,7 +318,7 @@ func TestSkills(t *testing.T) {
 		d := newDeck(t)
 		path := skillPath(d.home, d.r.bot, "status-update")
 
-		t.Run("skills.7 set_skill writes SKILL.md and leaves a skill notice that survives a reload", func(t *testing.T) {
+		t.Run("skills.28 set_skill writes SKILL.md and leaves a set_skill notice that survives a reload", func(t *testing.T) {
 			snap := d.ask(t, "save it", setSkillCall("status-update", _statusDesc, "  "+_statusText+"\n\n"),
 				setSkillCall("with-colon", "Writes updates: short ones. Use when asked.", "Be short."))
 			equal(t, "the result", d.results(t)[0], "Saved.")
@@ -327,7 +327,7 @@ func TestSkills(t *testing.T) {
 				"---\nname: with-colon\ndescription: \"Writes updates: short ones. Use when asked.\"\n---\nBe short.\n")
 			files := []string{snap.Notices[0].File, snap.Notices[1].File}
 			if len(snap.Notices) != 2 || !slices.Equal(files, []string{"skill status-update", "skill with-colon"}) ||
-				snap.Notices[0].After != "m1" {
+				snap.Notices[0].After != "m1" || snap.Notices[0].Tool != "set_skill" {
 				t.Errorf("notices %+v, want skill status-update and skill with-colon after m1", snap.Notices)
 			}
 			if sk := skillOf(snap, "with-colon"); sk == nil || sk.Description != "Writes updates: short ones. Use when asked." {

@@ -243,6 +243,7 @@ type Notice struct {
 	ID    int64
 	After string // the ID of that message
 	File  string // as the chat names it: "people.md", "progress/p1.md"
+	Tool  string // the tool that saved it: "remember", "save_progress", "set_skill", …
 	At    time.Time
 }
 
@@ -1109,7 +1110,7 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 // which the notice stored when it was made: a run put back to wait or cut off no longer holds its
 // events.
 func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Notice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.created_at
+	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.tool, n.created_at
 		FROM notices n JOIN runs r ON r.id = n.run_id JOIN events e ON e.id = n.after_event
 		WHERE r.bot_id = ? AND n.created_at >= ? ORDER BY n.id`, botID, since.UnixMilli())
 	if err != nil {
@@ -1120,7 +1121,7 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 	for rows.Next() {
 		var n Notice
 		var at int64
-		if err := rows.Scan(&n.ID, &n.After, &n.File, &at); err != nil {
+		if err := rows.Scan(&n.ID, &n.After, &n.File, &n.Tool, &at); err != nil {
 			return nil, fmt.Errorf("scan notice: %w", err)
 		}
 		n.At = time.UnixMilli(at)
