@@ -32,6 +32,7 @@ generated from it.
 	                               409 Error, nothing written, when the file isn't the one whose
 	                               Hash came with the text
 	GET  /api/usage                Usage: API-equivalent cost of runs and jobs, by day and by bot
+	GET  /api/busy                 Busy: the runs and jobs working now, across all bots
 	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 	                               409 Error once the name is set
@@ -802,6 +803,14 @@ export interface Usage {
   jobs: number /* float64 */; // the coding jobs' part of Week
   days: UsageDay[]; // 7, oldest first, today last
   bots: UsageBot[]; // each bot with a cost in the last 7 days, most first
+}
+/**
+ * Busy is the work in progress: the open runs of every kind and the running jobs. Quitting stops
+ * them.
+ */
+export interface Busy {
+  runs: number /* int */;
+  jobs: number /* int */;
 }
 /**
  * UsageDay is one day's cost.

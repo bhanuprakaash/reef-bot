@@ -130,6 +130,17 @@ func (s *Store) Costs(ctx context.Context, since time.Time) ([]Cost, error) {
 	return out, rows.Err()
 }
 
+// Busy counts the runs of every kind that are open, and the jobs that are running.
+func (s *Store) Busy(ctx context.Context) (runs, jobs int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM runs WHERE ended_at IS NULL),
+		(SELECT count(*) FROM jobs WHERE state = 'running')`).Scan(&runs, &jobs)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count busy: %w", err)
+	}
+	return runs, jobs, nil
+}
+
 // replaceWord replaces old with `with` in s wherever old is a whole word: no letter or digit right
 // before or after it. "Sam" changes in "Sam's" and "Sam," but not in "Samantha".
 func replaceWord(s, old, with string) string {

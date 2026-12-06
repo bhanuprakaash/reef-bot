@@ -46,6 +46,7 @@ func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
 	mux.HandleFunc("GET /api/shared-memory/{name}", s.sharedFile)
 	mux.HandleFunc("PUT /api/shared-memory/{name}", s.setSharedFile)
 	mux.HandleFunc("GET /api/usage", s.usage)
+	mux.HandleFunc("GET /api/busy", s.busy)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
 	mux.HandleFunc("GET /api/coding", s.coding)
@@ -249,6 +250,16 @@ func (s *server) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, u)
+}
+
+// busy answers with the runs and jobs working now.
+func (s *server) busy(w http.ResponseWriter, r *http.Request) {
+	runs, jobs, err := s.store.Busy(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.Busy{Runs: runs, Jobs: jobs})
 }
 
 // connections answers with the owner's connections, probed on the first call.
