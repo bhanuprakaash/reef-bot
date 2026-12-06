@@ -55,6 +55,10 @@ func (r *Runner) push(ctx context.Context, j store.Job, b Brief, end store.JobEn
 	if err != nil {
 		return "pushed, PR not opened: " + short(err.Error(), 300), ""
 	}
+	if err := r.st.SetJobPR(context.WithoutCancel(ctx), j.ID, pr); err != nil { // not left for a job end a stop may skip
+		r.broke(err)
+		return "", ""
+	}
 	return pr, pr
 }
 

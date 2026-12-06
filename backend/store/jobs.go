@@ -233,6 +233,11 @@ func (s *Store) SetJobUSD(ctx context.Context, id string, usd float64) error {
 	return s.setJob(ctx, "usd = ?", id, usd)
 }
 
+// SetJobPR records the URL of the job's draft PR.
+func (s *Store) SetJobPR(ctx context.Context, id, pr string) error {
+	return s.setJob(ctx, "pr = ?", id, pr)
+}
+
 // JobBeat records that the job's session sent a message.
 func (s *Store) JobBeat(ctx context.Context, id string) error {
 	return s.setJob(ctx, "last_event_at = ?", id, nowMs())

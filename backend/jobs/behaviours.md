@@ -69,6 +69,7 @@ lives with the evals, not here.
 - `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
 - `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
 - `jobs.33` A follow-up on a pushed job is verified again and pushes the same branch; no second PR is opened.
+- `jobs.53` The draft PR's URL is stored as soon as `gh` or `az` returns it, before the job ends, not with the end that a stop or a quit skips.
 - `jobs.34` The GitHub account is the remote's owner when that is a `gh` account, else the active one.
 
 ## Cards

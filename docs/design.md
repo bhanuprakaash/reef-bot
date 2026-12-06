@@ -854,7 +854,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   owner's when `gh auth token --user <owner>` has one (gh acts as it for that one call, through
   `GH_TOKEN`; nothing is switched), else gh's active account; an organization is not an account. A
   PR that fails is "pushed, PR not opened: <message>". Otherwise `push` is the PR's URL, and `pr`
-  keeps it. A follow-up on a job with a `pr` is verified again and pushed to the same branch, which
+  keeps it, stored the moment `gh` or `az` returns it, not with the job's end, which a stop or a quit
+  skips: the next follow-up would then open a second PR. Open: a stop while `gh` is still running
+  kills it, and a PR it had just made is then not known. A follow-up on a job with a `pr` is verified again and pushed to the same branch, which
   updates that PR, and opens none (`push` is the URL again); a job whose PR failed tries to open it
   again. `jobs` shows `push:`, and the wake line is unchanged: the bot reads `jobs` and gives the
   link. Why `pr` is a column of its own: a failed follow-up push replaces `push`, and the next
