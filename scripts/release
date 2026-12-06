@@ -18,7 +18,8 @@ export REEF_VERSION=$version
 export TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/reef-bot.key}
 # make rebuilds the UI when web/ changes, and a new version is not a change there.
 rm -f backend/cmd/reefd/ui/index.html
-make app "TAURI_ARGS=--config '{\"version\":\"$version\"}'"
+# Only a release makes the signed update files: they need the owner's key.
+make app "TAURI_ARGS=--config '{\"version\":\"$version\",\"bundle\":{\"createUpdaterArtifacts\":true}}'"
 
 bundle=desktop/src-tauri/target/release/bundle/macos
 dist=$(mktemp -d)
