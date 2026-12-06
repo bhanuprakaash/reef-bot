@@ -84,7 +84,7 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 		return toolText("could not show your question", true)
 	}
 	b.changed()
-	return toolText("Asked. Their answer comes as their next message. End your turn now with no more text.", false)
+	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: write nothing more, unless you owe an answer to something else they asked, and never repeat or point to the question.", false)
 }
 
 // setPersona saves the persona set_persona was given; saved is true when it was.

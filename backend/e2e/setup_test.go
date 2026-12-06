@@ -121,7 +121,7 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m1", "Writing")
 		got := feed.until(t, "the run commits", committed(3))
 		equal(t, "tool result", toolResults(t, fake.Requests()[1])[0],
-			"Asked. Their answer comes as their next message. End your turn now with no more text.")
+			"Asked: they see the question and its options. Their answer comes as their next message. End your turn now: write nothing more, unless you owe an answer to something else they asked, and never repeat or point to the question.")
 		want := api.Question{After: got.Messages[2].ID, Question: "What do you write most?",
 			Options: []string{"Emails", "Slack replies", "Docs"}, N: 1, Of: 3}
 		for _, s := range []api.Snapshot{got, r.watch(t).until(t, "a later snapshot", first)} {
