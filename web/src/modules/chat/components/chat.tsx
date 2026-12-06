@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, Fragment, useLayoutEffect, useRef } from "react";
 import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
@@ -7,6 +7,7 @@ import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
 import { Cards } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
+import { Live } from "@/modules/chat/components/live";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import type { ChatState } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
@@ -53,12 +54,6 @@ function grouped(list: Notice[], bot: string, files: MemoryFile[]) {
 
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
-
-// Live wraps an item that arrived after the chat loaded, so it fades in with a rise; an item that
-// was there on load or on switching bots renders as it is.
-function Live({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <div className="motion-enter flex flex-col">{children}</div> : children;
-}
 
 // What an owner's message that did not go says under its bubble: why, and when it is tried again.
 function Unsent({ m }: { m: Message }) {

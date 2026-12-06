@@ -22,6 +22,7 @@ import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard, sendMessage } from "@/lib/api-client";
+import { Live } from "@/modules/chat/components/live";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { clock, when } from "@/utils/time";
@@ -518,11 +519,6 @@ function Card({
   );
 }
 
-// Fade is an item that arrived after the chat loaded: it fades in with a rise.
-function Fade({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <div className="motion-enter flex flex-col">{children}</div> : children;
-}
-
 // The me.md changes still waiting for the owner's answer stack as one card.
 const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPending;
 
@@ -595,14 +591,14 @@ export function Cards({
   return cards.map((c) =>
     stacked(c) ? (
       c === pending[0] && (
-        <Fade key="stack" on={pending.some((p) => live(p.id))}>
+        <Live key="stack" on={pending.some((p) => live(p.id))}>
           <Stacked botId={botId} botName={botName} zone={zone} pending={pending} />
-        </Fade>
+        </Live>
       )
     ) : (
-      <Fade key={c.id} on={live(c.id)}>
+      <Live key={c.id} on={live(c.id)}>
         <Card botId={botId} botName={botName} zone={zone} card={c} />
-      </Fade>
+      </Live>
     ),
   );
 }
