@@ -18,9 +18,15 @@ export type SetupState = {
 // moves the setup on.
 export function useSetupQuestions(questions: Question[], messages: Message[]) {
   const [reopened, setReopened] = useState<{ id: number; sent: number }>();
-  const [fixes, setFixes] = useState<{ question: number; message: string; text: string }[]>([]);
-  const sent = messages.filter((m) => m.from === FromOwner).length;
+  const [saved, setSaved] = useState<{ question: number; message: string; text: string }[]>([]);
+  const owner = messages.filter((m) => m.from === FromOwner);
+  const sent = owner.length;
   const again = reopened?.sent === sent ? reopened.id : undefined;
+  // The first message sent after a reopen answers the reopened question, whether it came from Next or
+  // the composer.
+  const after = reopened && owner[reopened.sent];
+  const late = after ? [{ question: reopened.id, message: after.id, text: after.text }] : [];
+  const fixes = [...saved, ...late];
   const states: SetupState[] = [];
   for (const question of questions) {
     const at = messages.findIndex((m) => m.id === question.after);
@@ -40,8 +46,11 @@ export function useSetupQuestions(questions: Question[], messages: Message[]) {
   return {
     states,
     asking: states.some((s) => s.open),
-    reopen: (id: number) => setReopened({ id, sent }),
+    reopen: (id: number) => {
+      setSaved((f) => [...f, ...late]);
+      setReopened({ id, sent });
+    },
     answered: (question: number, message: string, text: string) =>
-      setFixes((f) => [...f, { question, message, text }]),
+      setSaved((f) => [...f, { question, message, text }]),
   };
 }

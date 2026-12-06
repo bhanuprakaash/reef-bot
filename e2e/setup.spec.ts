@@ -84,6 +84,22 @@ test("setup.11 an ask shows as a setup question under the bot's message, also af
     await expect(page.getByPlaceholder("Or type your answer")).toBeVisible();
   }
   await page.screenshot({ path: "test-results/setup-question.png" });
+
+  // Keys typed in a dialog are the dialog's: a digit in an empty box types, Enter adds a line.
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page
+    .getByRole("complementary", { name: "Scout's work" })
+    .getByRole("button", { name: "Routine", exact: true })
+    .click();
+  const what = page.getByRole("dialog").getByRole("textbox", { name: "What to do" });
+  await what.click();
+  await page.keyboard.press("2");
+  await page.keyboard.press("Enter");
+  await expect(what).toHaveValue("2\n");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card(page, 1).locator('button[aria-pressed="true"]')).toHaveCount(0);
+  await expect(owner(page)).toHaveCount(1);
 });
 
 test("setup.12 an option and Next send its words and fold the question; number keys and Enter do the same", async ({
@@ -192,5 +208,18 @@ test("setup.14 Change and Back reopen a question; Next sends the new answer", as
   await expect(owner(page).last()).toHaveText("Slack replies");
   await expect(card(page, 1)).toHaveCount(0);
   await expect(answered(page).first()).toContainText("Slack replies");
-  await expect(page.getByRole("heading", { name: "Anything else?" })).toBeVisible();
+  const more = card(page, 3);
+  await expect(more.getByRole("heading", { name: "Anything else?" })).toBeVisible();
+
+  // Back, then the answer typed in the composer: it answers the reopened question, not the newest.
+  await more.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { name: "How often should I remind you?" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Message" }).fill("Only on Fridays");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(owner(page).last()).toHaveText("Only on Fridays");
+  await expect(answered(page).filter({ hasText: "How often should I remind you?" })).toContainText(
+    "Only on Fridays",
+  );
+  await expect(answered(page).filter({ hasText: "Only on Fridays" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Is that all?" })).toBeVisible();
 });

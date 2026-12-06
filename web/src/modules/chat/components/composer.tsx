@@ -53,7 +53,7 @@ export function Composer({
   const canSend = !sending && text.trim() !== "";
 
   useEffect(() => {
-    const held = document.activeElement?.closest('input, textarea, [role="dialog"]');
+    const held = document.activeElement?.closest('input, textarea, dialog, [role="dialog"]');
     if (!held) box.current?.focus();
   }, []);
 

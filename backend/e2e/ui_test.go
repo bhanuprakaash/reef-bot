@@ -78,6 +78,7 @@ func TestUI(t *testing.T) {
 		remind = `{"question":"How often should I remind you?","options":["Each morning","Morning and evening",` +
 			`"Only when something is due"],"n":3,"of":3}`
 		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
+		done = `{"question":"Is that all?","options":["Yes","No"],"n":3,"of":3}`
 	)
 	// held is a chat run that reads a note ("Checking your notes…") and holds its reply.
 	held := func(release chan struct{}) []fakeapi.Reply {
@@ -328,7 +329,7 @@ func TestUI(t *testing.T) {
 		{"setup.11", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.13", asks(write, voice, remind, more)},
-		{"setup.14", asks(write, voice, remind, more)},
+		{"setup.14", asks(write, voice, remind, more, done)},
 		{"jobs.57", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},

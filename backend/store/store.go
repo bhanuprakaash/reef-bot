@@ -605,17 +605,19 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 	return b, err
 }
 
-// DeleteBot removes the bot with its timers, cards, outbox, events, notices and runs. ErrNoBot when there
-// is none.
+// DeleteBot removes the bot with its timers, cards, outbox, events, notices, setup questions, runs and
+// jobs. ErrNoBot when there is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
 }
 
 func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx,
-		"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's notices: %w", err)
+	for _, table := range []string{"notices", "questions"} {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM "+table+" WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's %s: %w", table, err)
+		}
 	}
 	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {

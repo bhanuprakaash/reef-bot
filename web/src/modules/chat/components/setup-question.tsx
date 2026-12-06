@@ -116,7 +116,13 @@ function Open({
     // box.
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || t.closest('[role="dialog"]'))
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.isComposing ||
+        t.closest('dialog, [role="dialog"]')
+      )
         return;
       const box = t instanceof HTMLTextAreaElement && t.value === "";
       const free = box || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
