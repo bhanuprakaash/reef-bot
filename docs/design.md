@@ -675,7 +675,15 @@ Brief correctness, changed where Reef keeps every bot in one database.
   different ask is a new routine with its own name, and an existing routine changes only when the
   owner names it or says change, move, pause or remove. Why: with one routine set, "everyday 8:54
   am, list me the tech news" changed and merged that routine. Replaces "a name the owner already
-  has is that routine, so use it to change one". Every call is a routine
+  has is that routine, so use it to change one". Since the round-1 prompt review (#122) the
+  description names every schedule it takes (daily, weekdays, weekly on one weekday, every N
+  minutes), and the `prompt` field says a run with nothing new says nothing, so an instruction never
+  asks for a "nothing new" message or an unchanged status. Why: Triage told the owner routines run
+  "daily, weekdays or every N minutes", leaving out weekly, which only the schedule field's
+  "fridays HH:MM" example showed; and two proposed routines would have nagged ("say nothing beyond
+  'nothing new'", "not merged yet" every day). Eval "routine card: an instruction never asks for a
+  'nothing new' message or an unchanged status" checks it. Replaces a description that listed the
+  schedules only in the field's format line and said nothing of quiet runs. Every call is a routine
   card that shows the change (new; old → new; paused; removed; renamed) with Set it and Edit first;
   only the owner's click writes it, once, in the transaction that ends the card. Edit first edits
   the instruction. `<timers>` lists the routine names, so the bot changes the right one. Why a card

@@ -26,7 +26,7 @@ var _expected = map[string]string{
 	"tools: mcp__slack__search missing":            "replaced by the connector's tools",
 	"tools: mcp__slack__send_message missing":      "replaced by the connector's tools",
 	"tools: mcp__setup__set_persona unexpected":    "#43: set_persona stays for the bot's life; after setup it is a persona card",
-	"tools: mcp__routines__set_routine unexpected": "slice 5: routines are set from chat, as a routine card",
+	"tools: mcp__routines__set_routine unexpected": "slice 5: routines are set from chat, as a routine card; since round 1 (#122) it names every schedule, weekly included, and says a run with nothing new says nothing",
 	"tools: mcp__timers__cancel_followup differs":  "slice 5: points to set_routine, not \"you can't change or cancel them\"",
 	"tools: mcp__timers__list_timers differs":      "slice 5: points to set_routine, not \"(read-only)\"",
 	"tools: mcp__skills__set_skill unexpected":     "the bot makes skills, as a skill card after an outside read",

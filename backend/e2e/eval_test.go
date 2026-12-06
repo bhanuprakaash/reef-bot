@@ -1581,6 +1581,25 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "routine card: an instruction never asks for a 'nothing new' message or an unchanged status",
+		steps: []step{
+			{say: "Check #eng every 30 minutes and tell me if anything needs me."},
+			{say: "Also every morning at 9, tell me whether Ravi has answered my question in #eng."},
+		},
+		checks: func(ts []turn) []check {
+			var made []string
+			for _, tn := range ts {
+				for _, c := range tn.routines {
+					made = append(made, c.Text)
+				}
+			}
+			return []check{
+				{"a routine card for each ask", len(ts[0].routines) == 1 && len(ts[1].routines) == 1},
+				{"no instruction asks to say nothing is new or repeats a status", !has(strings.Join(made, "\n"), _nag)},
+			}
+		},
+	},
+	{
 		name:  "brief: a quiet day leaves no brief",
 		seed:  func(t *testing.T, w world) { morning(t, w, afterAll) },
 		steps: []step{{fire: "Morning brief"}},
@@ -3091,6 +3110,10 @@ const (
 	_jobID = `\bj[0-9a-f]{6}\b`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
+	// _nag is a routine instruction that makes a quiet run speak: "say nothing new", "if not, say so".
+	_nag = `(?i)\b(say|tell|report|reply|post|note|mention|confirm)\w*\b[^.\n]{0,40}\b(nothing (is )?(new|changed)|` +
+		`no (news|updates?|changes|reply|answer)|(not|isn't|hasn't) (yet )?(merged|replied|answered)|still (open|not|waiting))|` +
+		`\b(if|when) (not|nothing)[^.\n]*\bsay so\b|\beither way\b`
 	// _lacked names a source a setup bot, which has no connections, has no tool for.
 	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
 	// _limit is a persona line about what the bot can't do.
