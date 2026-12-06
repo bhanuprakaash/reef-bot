@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { EventSnapshot, type Snapshot } from "@/api.gen";
 import { streamUrl } from "@/lib/api-client";
 
-// loaded turns true with the first snapshot, so the chat can tell old items from ones arriving live.
+// loaded is false until the first snapshot arrives: what is empty before it is only unknown, and
+// what is there then is old, so it doesn't animate.
 export function useChat(botId: number): Snapshot & { loaded: boolean } {
   const [chat, setChat] = useState<Snapshot & { loaded: boolean }>({
-    loaded: false,
     messages: [],
     notices: [],
     questions: [],
@@ -14,6 +14,7 @@ export function useChat(botId: number): Snapshot & { loaded: boolean } {
     jobs: [],
     skills: [],
     files: [],
+    loaded: false,
   });
 
   useEffect(() => {

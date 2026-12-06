@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useMatch, useParams } from "react-router";
 import { BotPage } from "@/app/bot-page";
+import { ProfilePage } from "@/app/profile-page";
 import { Button } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
@@ -17,7 +18,10 @@ export function Layout() {
   const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
-  const [settings, setSettings] = useState(false);
+  // settings is the page of the Settings dialog that is open, if any.
+  const [settings, setSettings] = useState<string>();
+  const [panel, setPanel] = useState(false);
+  const profile = useMatch("/bots/:botId/profile");
   if (!owner) return null;
   if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
@@ -57,13 +61,20 @@ export function Layout() {
             ownerName={owner.name}
             ownerAvatar={owner.avatar}
             onNew={onNew}
-            onSettings={() => setSettings(true)}
+            onSettings={() => setSettings("General")}
           />
-          <main className="flex min-w-0 flex-1">{bot && <BotPage bot={bot} />}</main>
+          <main className="flex min-w-0 flex-1">
+            {bot &&
+              (profile ? (
+                <ProfilePage key={bot.id} bot={bot} onSettings={setSettings} />
+              ) : (
+                <BotPage bot={bot} panel={panel} setPanel={setPanel} />
+              ))}
+          </main>
         </>
       )}
       {creating && <NewBotModal bots={bots} onClose={() => setCreating(false)} />}
-      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      {settings && <SettingsDialog page={settings} onClose={() => setSettings(undefined)} />}
     </div>
   );
 }

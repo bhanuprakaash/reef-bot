@@ -17,9 +17,10 @@ const pages: { name: string; icon: IconName; page: () => ReactNode }[] = [
   { name: "Usage", icon: "chart", page: () => <Usage /> },
 ];
 
-// Settings: a list of pages on the left, the open one on the right. It opens on General.
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const [open, setOpen] = useState(pages[0].name);
+// Settings: a list of pages on the left, the open one on the right. It opens on the page it is
+// given.
+export function SettingsDialog({ page, onClose }: { page: string; onClose: () => void }) {
+  const [open, setOpen] = useState(page);
   return (
     <Modal
       label="Settings"

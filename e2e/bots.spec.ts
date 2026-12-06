@@ -42,12 +42,13 @@ async function tell(page: Page, id: number, text: string) {
 
 const bots = (page: Page) => page.getByRole("navigation", { name: "Bots" }).getByRole("link");
 const named = (...names: string[]) => names.map((name) => new RegExp(`^${name}`));
-const drawer = (page: Page) => page.getByRole("complementary", { name: "Bot", exact: true });
 const modal = (page: Page) => page.getByRole("dialog", { name: "New bot" });
 
-async function openDrawer(page: Page, name: string) {
-  await page.getByRole("button", { name }).click();
-  await expect(drawer(page)).toBeVisible();
+// toProfile opens a bot's profile through its island and gives the General panel.
+async function toProfile(page: Page, name: string): Promise<Locator> {
+  await page.getByRole("link", { name: `Open ${name}'s profile` }).click();
+  await expect(page).toHaveURL(profileUrl);
+  return page.getByRole("tabpanel");
 }
 
 const row = (page: Page, name: string) => bots(page).filter({ hasText: new RegExp(`^${name}`) });
@@ -92,10 +93,14 @@ test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the to
 
   await row(page, "Cy").click({ button: "right" });
   await expect(page.getByRole("menu")).toBeVisible();
-  await page.getByRole("menuitem", { name: "Open profile" }).click();
-  await expect(page).toHaveURL(profileUrl);
-  await row(page, "Cy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change look" }).click();
+  const look = page.getByRole("dialog", { name: "Change look" });
+  await expect(look.getByText("Cy", { exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(profileUrl);
+  await page.keyboard.press("Escape");
+  await expect(look).toBeHidden();
+  await row(page, "Cy").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open profile" }).click();
   await expect(page).toHaveURL(profileUrl);
   await row(page, "Cy").click({ button: "right" });
   await page.keyboard.press("Escape");
@@ -374,12 +379,12 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
   const colour = "Pink";
   const label = (s: string) => s[0].toUpperCase() + s.slice(1);
   await page.reload();
-  await openDrawer(page, "Reef");
+  await toProfile(page, "Reef");
   const dialog = page.getByRole("dialog", { name: "Change look" });
   const picked = (group: string) =>
     dialog.getByRole("radiogroup", { name: group }).getByRole("radio", { checked: true });
 
-  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await page.getByRole("button", { name: "Change look" }).click();
   await expect(dialog.getByText("Reef", { exact: true })).toBeVisible();
   await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
   await expect(picked("Colour")).toHaveAccessibleName(label(before.colour));
@@ -392,7 +397,7 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
   await page.waitForTimeout(500);
   expect(await bot()).toEqual(before);
 
-  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await page.getByRole("button", { name: "Change look" }).click();
   await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
   await dialog.getByRole("button", { name: "Next look" }).click();
   await page.keyboard.press("Escape");
@@ -400,7 +405,7 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
   await page.waitForTimeout(500);
   expect(await bot()).toEqual(before);
 
-  await drawer(page).getByRole("button", { name: "Change look" }).click();
+  await page.getByRole("button", { name: "Change look" }).click();
   await dialog.getByRole("radio", { name: label(other) }).click();
   await dialog.getByRole("radio", { name: colour }).click();
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -412,30 +417,24 @@ test("bots.6 a Profile change saves with no Save button and survives a reload", 
   page,
 }) => {
   await open(page);
-  await openDrawer(page, "Reef");
+  const profile = await toProfile(page, "Reef");
   await expect(page.getByRole("button", { name: /save/i })).toHaveCount(0);
 
-  const profile = drawer(page);
-  await profile.getByRole("textbox", { name: "Name" }).fill("Marlin");
-  await profile.getByRole("textbox", { name: "Persona" }).fill("Keeps the tide table.");
+  await profile.getByRole("button", { name: "Edit" }).click();
+  const persona = profile.getByRole("textbox", { name: "Job and voice" });
+  await persona.fill("Keeps the tide table.");
   await makeBot(page, "Cy");
   await expect(bots(page).filter({ hasText: "Cy" })).toBeVisible();
-  await expect(profile.getByRole("textbox", { name: "Persona" })).toHaveValue(
-    "Keeps the tide table.",
-  );
+  await expect(persona).toHaveValue("Keeps the tide table.");
   await profile.getByRole("button", { name: "Model: Sonnet" }).click();
   await profile.getByRole("menuitemradio", { name: "Opus" }).click();
   await profile.getByRole("radio", { name: "High" }).click();
   await expect
     .poll(() => saved(page))
-    .toContainEqual(["Marlin", "Keeps the tide table.", "opus", "high"]);
+    .toContainEqual(["Reef", "Keeps the tide table.", "opus", "high"]);
 
   await page.reload();
-  await openDrawer(page, "Marlin");
-  await expect(profile.getByRole("textbox", { name: "Name" })).toHaveValue("Marlin");
-  await expect(profile.getByRole("textbox", { name: "Persona" })).toHaveValue(
-    "Keeps the tide table.",
-  );
+  await expect(profile.getByText("Keeps the tide table.")).toBeVisible();
   await expect(profile.getByRole("button", { name: "Model: Opus" })).toBeVisible();
   await expect(profile.getByRole("radio", { name: "High" })).toBeChecked();
 });
@@ -446,18 +445,18 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
   await open(page);
   await makeBot(page, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
-  await openDrawer(page, "Scout");
+  const profile = await toProfile(page, "Scout");
 
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(drawer(page).getByText("Delete Scout?")).toBeVisible();
-  await drawer(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(drawer(page).getByText("Delete Scout?")).toBeHidden();
+  await profile.getByRole("button", { name: "Delete Scout" }).click();
+  await expect(profile.getByText("Delete Scout?")).toBeVisible();
+  await profile.getByRole("button", { name: "Cancel" }).click();
+  await expect(profile.getByText("Delete Scout?")).toBeHidden();
   await expect(bots(page)).toHaveText(named("Scout", "Reef"));
 
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await profile.getByRole("button", { name: "Delete Scout" }).click();
+  await profile.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(bots(page)).toHaveText(named("Reef"));
-  await expect(page.getByRole("button", { name: "Reef" })).toBeVisible();
+  await expect(island(page, "Reef")).toBeVisible();
 
   await page.reload();
   await expect(bots(page)).toHaveText(named("Reef"));
@@ -468,9 +467,9 @@ test("bots.19 deleting a bot clears its draft for the next bot with its id", asy
   const scout = await makeBot(page, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
   await page.getByRole("textbox", { name: "Message" }).fill("half a thought");
-  await openDrawer(page, "Scout");
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  const profile = await toProfile(page, "Scout");
+  await profile.getByRole("button", { name: "Delete Scout" }).click();
+  await profile.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(bots(page)).toHaveText(named("Reef"));
 
   expect(await makeBot(page, "Quill")).toBe(scout);
@@ -482,9 +481,9 @@ test("bots.20 the time zone defaults to this Mac's, saves at once, and survives 
   page,
 }) => {
   await open(page);
-  await openDrawer(page, "Reef");
+  const profile = await toProfile(page, "Reef");
 
-  const zone = drawer(page).getByRole("combobox", { name: "Time zone" });
+  const zone = profile.getByRole("combobox", { name: "Time zone" });
   await expect(zone).toHaveValue("Asia/Tokyo");
   await zone.selectOption("Pacific/Auckland");
   await expect
@@ -492,6 +491,5 @@ test("bots.20 the time zone defaults to this Mac's, saves at once, and survives 
     .toBe("Pacific/Auckland");
 
   await page.reload();
-  await openDrawer(page, "Reef");
   await expect(zone).toHaveValue("Pacific/Auckland");
 });

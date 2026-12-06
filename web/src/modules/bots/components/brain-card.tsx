@@ -3,7 +3,7 @@ import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
 import { Segmented } from "@/components/segmented";
 
-const efforts = [
+export const efforts = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
@@ -18,8 +18,17 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// ModelMenu is a button that opens a short list above it; Escape and a click elsewhere close it.
-function ModelMenu({ value, onChange }: { value: string; onChange: (model: string) => void }) {
+// ModelMenu is a button that opens a short list above it (below, with below); Escape and a click
+// elsewhere close it.
+export function ModelMenu({
+  value,
+  onChange,
+  below,
+}: {
+  value: string;
+  onChange: (model: string) => void;
+  below?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const current = models.find((m) => m.value === value) ?? models[0];
   return (
@@ -50,7 +59,7 @@ function ModelMenu({ value, onChange }: { value: string; onChange: (model: strin
         <div
           role="menu"
           aria-label="Model"
-          className="absolute bottom-full left-0 z-10 mb-1 min-w-32 rounded-lg bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)]"
+          className={`absolute left-0 z-10 min-w-32 rounded-lg bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${below ? "top-full mt-1" : "bottom-full mb-1"}`}
         >
           {models.map((m) => (
             <button

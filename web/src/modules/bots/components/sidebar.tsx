@@ -8,6 +8,7 @@ import { PopupMenu } from "@/components/popup-menu";
 import { Wave } from "@/components/wave";
 import { updateBot } from "@/lib/api-client";
 import { BotCreature, botColour, botVars } from "@/modules/bots/components/bot-creature";
+import { ChangeLook } from "@/modules/bots/components/change-look";
 import { readSeen } from "@/utils/seen";
 import { stamp } from "@/utils/time";
 
@@ -18,6 +19,7 @@ const iconButton =
 
 function Row({ bot }: { bot: Bot }) {
   const [menu, setMenu] = useState(false);
+  const [looking, setLooking] = useState(false);
   const navigate = useNavigate();
   const pinned = bot.pinnedAt != null;
   const pin = useMutation({ mutationFn: () => updateBot(bot.id, { pinned: !pinned }) });
@@ -99,10 +101,11 @@ function Row({ bot }: { bot: Bot }) {
               onSelect: () => pin.mutate(),
             },
             { label: "Open profile", icon: "user", onSelect: profile },
-            { label: "Change look", icon: "pencil", onSelect: profile },
+            { label: "Change look", icon: "pencil", onSelect: () => setLooking(true) },
           ]}
         />
       )}
+      {looking && <ChangeLook bot={bot} onClose={() => setLooking(false)} />}
     </div>
   );
 }
