@@ -1310,6 +1310,15 @@ where the code and the design differ, the code changes (slice 11, #107).
   (radius 16, 14px, 6 px apart) on both sides; a brief under its badge (Routines and briefs);
   outcomes of cards as quiet lines; the status line after three dots in the bot's colour. Replaces
   the 920 px column with 40 px sides, which ran lines too long beside the side panel.
+  - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
+    italics, inline code, links, bullet and numbered lists, code fences and quotes. Headings,
+    tables, rules and raw HTML are never parsed, so they show as typed; the prompt keeps them out.
+    A link opens a new window (`target="_blank"`, as the job panel's PR link) and only for http,
+    https or mailto; any other shows as its text. No images. Single line breaks stay. The owner's messages stay plain
+    text. `react-markdown` without its table and HTML plugins, the parse switched off for the rest:
+    about 37 kB more gzipped script, served from the Mac, against a hand-written parser for nested
+    emphasis, lists and fences. Why: round 0 (#122) found raw markdown in 47 of 87 replies.
+    Replaces bubbles that showed the text as plain text.
   - **Claude banner:** while runs are blocked (`claude` missing or below the minimum) a thin banner
     above the chat says why, with Check again, and the composer says "Bots are paused until Claude
     Code works". Signed out doesn't block a run, so it has no banner. Why: a run that can't start

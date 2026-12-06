@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { type Brief as BriefData, TimerRoutine } from "@/api.gen";
 import { Icon } from "@/components/icons";
 import { botBubble, briefBadge } from "@/modules/chat/components/bubble";
+import { BotText } from "@/modules/chat/components/markdown";
 import { clock } from "@/utils/time";
 
 const couldnt = /^Couldn't run: ([\s\S]*)$/;
@@ -74,7 +75,7 @@ export function Brief({
               ))}
             </div>
           )}
-          <span>{text}</span>
+          <BotText text={text} />
         </div>
       )}
     </div>
