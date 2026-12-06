@@ -1294,13 +1294,26 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - A test claims an id by its name (`t.Run("chat.3 …")`, a Playwright title); several may claim one.
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
     or a retired number is reused. Model judgement stays out; it lives with the evals.
-- **`check`, under 60 s,** fail-fast, cheapest first: generated types stale, format, lint and vet,
-  typecheck, `scripts/behaviours`, the guard, then `go test -shuffle=on` (unit and Go end-to-end).
+- **`check`, about a minute, with a 120 s timeout on the tests,** fail-fast, cheapest first: generated
+  types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
+  -shuffle=on` (unit and Go end-to-end). Why not "under 60 s": the e2e package took 63 s on `main` on
+  the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
+  the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
+  CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps five subtests in `check`, one per path a
+  change to jobs breaks without a sign elsewhere: jobs.1 (start, worktree, commit, verifier, done,
+  the repo's branch untouched), jobs.41 (the sandbox's basics), jobs.13 (stop, with the queue),
+  jobs.19 (needs input, then follow_up) and jobs.35 (explore, read only). The rest, with
+  `TestJobsPush`, run in `make e2e-jobs` (build tag `jobs`: `TestJobsMore`, `TestJobsPush`), before
+  each PR; helpers they share with the evals and the UI flows are in a file tagged `jobs || eval ||
+  ui`, so the default build has none unused. `check` is then 64 s on the Mac, as `main` was.
+  `scripts/behaviours` reads test files with `git ls-files`, not by build tag, so it needs no change:
+  an id claimed in a tagged file counts. Replaces "under 60 s" and every `TestJobs` subtest in `check`.
   The engine binary is a Make prerequisite, rebuilt only when `engine/` changes; the tests run that
   compiled binary, as the app does. Each Go end-to-end test runs its own reefd, home and fake, in
   parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
   the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
-  before the PR. So do the sandbox probes (`make e2e-sandbox`, build tag `sandbox`): a job tries the
+  before the PR. So do the rest of the jobs tests (`make e2e-jobs`) and the sandbox probes (`make
+  e2e-sandbox`, build tag `sandbox`): a job tries the
   owner's SSH key, `gh` login and git credentials, on macOS gh's token in the login keychain, the
   GitHub token variables, and ssh and git to GitHub. The owner's home is a temp folder with planted
   credentials (the keychain is the real one, and its probe prints only whether the token is there),

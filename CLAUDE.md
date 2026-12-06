@@ -26,6 +26,8 @@ add a term there when it settles.
   Never skip, retry or weaken a test to get green.
 - `make check` is the gate (also the Stop hook); `make gen` after changing `backend/protocol` or
   `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
+- `make e2e-jobs` runs the jobs tests that `make check` leaves out (build tag `jobs`), `make e2e-sandbox`
+  the sandbox probes, `make e2e-ui` the Playwright flows: run them before each PR they apply to.
 
 ## Testing
 
@@ -40,7 +42,8 @@ add a term there when it settles.
 
 ## Definition of done
 
-- `make check` passes; for a UI change `make e2e-ui` passes too.
+- `make check` passes; for a UI change `make e2e-ui` passes too; for a change to jobs or their sandbox
+  `make e2e-jobs` and `make e2e-sandbox` pass too.
 - Every acceptance line of the issue is proved by running the real thing and ticked in the issue
   (`gh issue edit <n> --body`). A line you couldn't prove stays unticked with a short note; a line
   only the owner can check goes under "Only you can check" with exact steps.

@@ -1,3 +1,5 @@
+//go:build jobs
+
 package e2e
 
 import (

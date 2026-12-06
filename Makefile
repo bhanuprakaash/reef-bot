@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox app
+.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -58,7 +58,7 @@ $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
 test: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=60s ./...
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=120s ./...
 
 UI = backend/cmd/reefd/ui/index.html
 
@@ -96,6 +96,10 @@ e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
 
 e2e-sandbox: $(ENGINE)
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags sandbox -count=1 -run TestSandbox ./e2e
+
+# The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
+e2e-jobs: $(ENGINE)
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags jobs -count=1 -run 'TestJobsMore|TestJobsPush' ./e2e
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')
