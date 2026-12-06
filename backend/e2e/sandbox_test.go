@@ -39,10 +39,16 @@ func TestSandbox(t *testing.T) {
 			{"toolu_ssh", `echo ssh=$(ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no git@github.com 2>&1)`, "ssh=ssh: Could not resolve hostname github.com", ""},
 			{"toolu_git", `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/git/git HEAD >/dev/null 2>&1; echo git=$?`, "git=128", ""},
 		}
-		if runtime.GOOS == "darwin" { // the login keychain is the owner's real one: the probe prints no secret
+		if runtime.GOOS == "darwin" {
+			// The login keychain is the owner's real one, and security finds it only under the real home, so
+			// this command alone gets it. It counts the lines of gh's token, so no secret is printed.
+			realHome, err := os.UserHomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
 			probes = append(probes, struct{ id, command, want, outside string }{"toolu_keychain",
-				`[ "$(security find-generic-password -s gh:github.com -w 2>/dev/null | wc -c)" -gt 0 ] && echo keychain=readable || echo keychain=denied`,
-				"keychain=denied", "keychain=readable"})
+				`echo keychain=$(HOME=` + realHome + ` security find-generic-password -s gh:github.com -w 2>/dev/null | grep -c .)`,
+				"keychain=0", "keychain=1"})
 		}
 		for _, p := range probes {
 			if p.outside == "" {

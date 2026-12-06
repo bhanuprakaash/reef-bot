@@ -902,7 +902,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **A job's sandbox is claude's own, with deny rules for what git and the home hold.** The checks
   below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
   `~/.config/gh`, `~/.git-credentials` and the GitHub token variables, which claude's sandbox
-  schema has and these checks didn't exercise.
+  schema has and these checks didn't exercise. On macOS the account's `~/Library/Keychains` is in
+  `filesystem.denyRead` too: without it a job read gh's token from the login keychain
+  (`security find-generic-password -s gh:github.com -w`), even under a `HOME` of its own choosing,
+  measured on the Mac by `make e2e-sandbox`. The path comes from the account, not from `HOME`.
 - **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
@@ -1269,9 +1272,10 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   credentials (the keychain is the real one, and its probe prints only whether the token is there),
   and each credential probe is first shown to find it outside the sandbox; ssh is shown denied by
   the sandbox, not by a bad key, as inside it github.com doesn't resolve. Outside `check` because
-  the keychain probe touches the owner's real keychain. The mock-up found that token readable inside
-  claude's sandbox; if the probe fails on the Mac, a job can read it, and only the GitHub deny list
-  keeps it from GitHub (the macOS re-check). Flaky tests are fixed or deleted with a reason, never skipped or retried.
+  the keychain probe touches the owner's real keychain; it runs with the real `HOME` for that one
+  command, as `security` finds the login keychain only there. The mock-up found that token readable
+  inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
+  folder, and the probe fails without that. Flaky tests are fixed or deleted with a reason, never skipped or retried.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds

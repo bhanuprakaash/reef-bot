@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -119,7 +121,12 @@ func age(d time.Duration) string {
 // the GitHub hosts and credentials, and writes to the folders in denyWrite.
 func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 	owner, _ := os.UserHomeDir()
-	files := map[string]any{"denyRead": []string{r.home}}
+	denyRead := []string{r.home}
+	if account, err := user.Current(); err == nil && runtime.GOOS == "darwin" {
+		// A command can set HOME and still reach the login keychain, which holds gh's token, by its path.
+		denyRead = append(denyRead, filepath.Join(account.HomeDir, "Library", "Keychains"))
+	}
+	files := map[string]any{"denyRead": denyRead}
 	if len(denyWrite) > 0 {
 		files["denyWrite"] = denyWrite
 	}
