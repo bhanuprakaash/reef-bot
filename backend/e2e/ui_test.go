@@ -170,6 +170,8 @@ func TestUI(t *testing.T) {
 		{"claude.2", nil},
 		{"claude.3", nil},
 		{"usage.1", nil},
+		{"avatar.2", nil},
+		{"avatar.3", nil},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -263,6 +265,12 @@ func TestUI(t *testing.T) {
 				now := time.Now().UnixMilli()
 				_, err := openDB(t, home).Exec(`INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
 					VALUES (?, ?, ?, 'chat', ?)`, r.bot, now, now, usd)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.id == "avatar.3" {
+				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
 				if err != nil {
 					t.Fatal(err)
 				}

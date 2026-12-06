@@ -304,6 +304,9 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		err = backfillZones(ctx, s.db, s.zone)
 	}
 	if err == nil {
+		err = seedAvatar(ctx, s.db)
+	}
+	if err == nil {
 		err = recoverRuns(ctx, s.db)
 	}
 	if err != nil {
@@ -636,6 +639,26 @@ func (s *Store) OwnerName(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("read owner name: %w", err)
 	}
 	return name, nil
+}
+
+// OwnerAvatar returns the owner's avatar as stored, "" if none.
+func (s *Store) OwnerAvatar(ctx context.Context) (string, error) {
+	var avatar string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'owner_avatar'").Scan(&avatar)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read owner avatar: %w", err)
+	}
+	return avatar, nil
+}
+
+// SetOwnerAvatar stores the owner's avatar; the caller has checked it.
+func (s *Store) SetOwnerAvatar(ctx context.Context, avatar string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_avatar', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, avatar)
+	if err != nil {
+		return fmt.Errorf("set owner avatar: %w", err)
+	}
+	return nil
 }
 
 // SlackHost returns the link base of the owner's Slack workspace ("https://acme.slack.com"), ""

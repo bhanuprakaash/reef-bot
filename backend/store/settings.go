@@ -7,10 +7,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"reefbot/api"
 )
 
 // Cost is what one run or job cost: a job counts under the bot that started it, on the day it
@@ -154,4 +157,14 @@ func replaceWord(s, old, with string) string {
 
 func wordRune(r rune) bool {
 	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_')
+}
+
+// seedAvatar gives a home with no avatar one of api.Avatars at random.
+func seedAvatar(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_avatar', ?)
+		ON CONFLICT (key) DO NOTHING`, api.Avatars[rand.IntN(len(api.Avatars))])
+	if err != nil {
+		return fmt.Errorf("seed owner avatar: %w", err)
+	}
+	return nil
 }

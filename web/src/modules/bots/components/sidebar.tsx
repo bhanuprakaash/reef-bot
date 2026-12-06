@@ -1,17 +1,10 @@
 import { useState } from "react";
 import { NavLink } from "react-router";
 import type { Bot } from "@/api.gen";
+import { Avatar } from "@/components/avatar";
 import { Wave } from "@/components/wave";
 import { BotCreature } from "@/modules/bots/components/bot-creature";
 import { readSeen } from "@/utils/seen";
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join("");
 
 const link = ({ isActive }: { isActive: boolean }) =>
   `outline-none ${isActive ? "bg-selected" : "hover:bg-field"}`;
@@ -94,11 +87,13 @@ function Row({ bot }: { bot: Bot }) {
 export function Sidebar({
   bots,
   ownerName,
+  ownerAvatar,
   onNew,
   onSettings,
 }: {
   bots: Bot[];
   ownerName: string;
+  ownerAvatar: string;
   onNew: () => void;
   onSettings: () => void;
 }) {
@@ -146,12 +141,7 @@ export function Sidebar({
         </div>
       </div>
       <div className="flex flex-none items-center gap-2.5 border-t border-line px-1.5 py-2">
-        <span
-          aria-hidden="true"
-          className="flex size-8 flex-none items-center justify-center rounded-full bg-selected text-xs text-muted"
-        >
-          {initials(ownerName)}
-        </span>
+        <Avatar name={ownerAvatar} size={26} />
         <span className="min-w-0 flex-1 truncate text-sm">{ownerName}</span>
         <button
           type="button"
