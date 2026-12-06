@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/claude"
@@ -312,6 +313,25 @@ func TestClaude(t *testing.T) {
 		}
 	})
 
+	t.Run("claude.4 below the minimum a follow-up that comes due ends with the line in its error box", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fc := newFakeClaude(t, _tooOld, _signedIn)
+		home := t.TempDir()
+		r := start(t, home, fake, fc.path)
+		r.quit(t)
+		addFollowup(t, home, r.bot, "check-ravi", "Did Ravi reply?", time.Now().Add(-time.Minute))
+		r = start(t, home, fake, fc.path)
+		snap := r.watch(t).until(t, "the follow-up ends", hasBriefs(1))
+		const line = "Reef needs Claude Code 2.1.332 or newer. This Mac has 2.1.300: run `claude update`."
+		if got := briefs(snap)[0].Brief.Error; got != "Couldn't run: "+line {
+			t.Errorf("the follow-up's error box says %q", got)
+		}
+		if reqs := fake.Requests(); len(reqs) != 0 {
+			t.Errorf("%d model calls, want none", len(reqs))
+		}
+	})
+
 	t.Run("claude.4 below the minimum the nightly tidy is skipped", func(t *testing.T) {
 		t.Parallel()
 		fc := newFakeClaude(t, _tooOld, _signedIn)
@@ -380,6 +400,43 @@ func TestClaude_Clicks(t *testing.T) {
 		equal(t, "the report", jobIn(t, c.home, id, "failed"), line)
 		if n := len(c.fake.Requests()); n != calls {
 			t.Errorf("%d model calls after the restart, want none", n-calls)
+		}
+	})
+
+	t.Run("claude.4 below the minimum a queued job fails with the line when a slot frees", func(t *testing.T) {
+		t.Parallel()
+		fc := newFakeClaude(t, "2.1.340", _signedIn)
+		c := newCoder(t, fc.path)
+		repos := []string{c.repo, newRepo(t), newRepo(t), newRepo(t)}
+		release := make(chan struct{})
+		var calls []call
+		for i, repo := range repos {
+			marker := fmt.Sprintf("QM%d", i+1)
+			switch i {
+			case 0:
+				c.job(marker, holds(release))
+			case 1, 2:
+				c.job(marker, held())
+			}
+			calls = append(calls, startCall(marker+" work", repo))
+		}
+		c.say("four jobs", calls...)
+		c.ended(t, 2)
+		ids := c.jobsStarted(t, 4)
+		for i := range 3 {
+			c.jobCalled(t, fmt.Sprintf("QM%d", i+1), 1)
+		}
+		if state, _ := jobState(t, c.home, ids[3]); state != "queued" {
+			t.Fatalf("the 4th job is %s, want queued", state)
+		}
+		fc.set(t, _tooOld, _signedIn)
+		if got := c.r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != api.ClaudeOld {
+			t.Fatalf("Check again: %+v", got)
+		}
+		close(release)
+		equal(t, "the queued job's report", jobIn(t, c.home, ids[3], "failed"), line)
+		if n := len(c.requests("Goal: QM4")); n != 0 {
+			t.Errorf("the queued job made %d model calls, want none", n)
 		}
 	})
 }
