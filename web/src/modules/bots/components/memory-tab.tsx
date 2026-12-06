@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import type { Bot, MemoryFile, Skill } from "@/api.gen";
-import { Modal } from "@/components/modal";
-import { solidButton } from "@/components/settings-ui";
+import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getMemoryFile } from "@/lib/api-client";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 
@@ -24,33 +23,7 @@ function FileDialog({ bot, name, onClose }: { bot: Bot; name: string; onClose: (
     queryFn: () => getMemoryFile(bot.id, name),
     gcTime: 0,
   });
-  return (
-    <Modal label={name} onClose={onClose} className="max-w-140">
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-mono text-[15px]">{name}</h2>
-          <span className="text-xs text-label">Read-only</span>
-        </div>
-        {error ? (
-          <p role="alert" className="text-sm text-danger">
-            {error.message}
-          </p>
-        ) : (
-          <pre className="max-h-130 min-h-20 overflow-auto rounded-[14px] border border-composer-line bg-field px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] whitespace-pre-wrap text-ink/85">
-            {data?.text}
-          </pre>
-        )}
-        <span className="text-xs text-label">
-          The bot keeps this file. Tell it in chat to change something.
-        </span>
-        <div className="flex justify-end">
-          <button type="button" className={solidButton} onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
+  return <MemoryFileDialog name={name} file={data} error={error} onClose={onClose} />;
 }
 
 // skill is the one open in the skill dialog: its name, or "" for a new skill. A name that is no

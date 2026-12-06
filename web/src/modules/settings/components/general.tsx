@@ -1,0 +1,64 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { outlineButton } from "@/components/settings-ui";
+import { TextField } from "@/components/text-field";
+import { getHome, getOwner, setOwner, showHome } from "@/lib/api-client";
+import { box, Page, RowText, row, Section } from "@/modules/settings/components/page";
+import { useDraft } from "@/utils/use-draft";
+
+// The owner's name, saved as they type; where Reef keeps its data; and the app's version.
+export function General() {
+  const queryClient = useQueryClient();
+  const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
+  const { data: home } = useQuery({ queryKey: ["home"], queryFn: getHome });
+  const rename = useMutation({
+    mutationFn: (name: string) => setOwner({ name }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["owner"] }),
+  });
+  const name = useDraft(owner?.name ?? "", (text) => rename.mutateAsync(text));
+  const show = useMutation({ mutationFn: showHome });
+  return (
+    <Page title="General" lead="Where Reef keeps your things, and how it runs.">
+      <div className={box}>
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <span className="flex flex-col leading-snug">
+            <label htmlFor="owner-name" className="text-sm">
+              Your name
+            </label>
+            <span id="owner-name-about" className="text-xs text-muted">
+              Bots call you this. Changing it updates their personas too.
+            </span>
+          </span>
+          <TextField id="owner-name" aria-describedby="owner-name-about" {...name} />
+          {rename.error && (
+            <p role="alert" className="text-xs text-del">
+              {rename.error.message}
+            </p>
+          )}
+        </div>
+        <div className={row}>
+          <RowText title="Data folder" detail={<span className="font-mono">{home?.path}</span>} />
+          <button
+            type="button"
+            className={outlineButton}
+            disabled={show.isPending}
+            onClick={() => show.mutate()}
+          >
+            Show in Finder
+          </button>
+        </div>
+      </div>
+      {show.error && (
+        <p role="alert" className="pl-1 text-xs text-del">
+          {show.error.message}
+        </p>
+      )}
+      <Section label="About">
+        <div className={box}>
+          <div className={row}>
+            <RowText title={`Reef ${__REEF_VERSION__}`} />
+          </div>
+        </div>
+      </Section>
+    </Page>
+  );
+}

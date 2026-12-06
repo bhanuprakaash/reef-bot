@@ -14,9 +14,9 @@ import { CodingCard } from "@/modules/bots/components/coding-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 import { MemoryTab } from "@/modules/bots/components/memory-tab";
 import { WorkTab } from "@/modules/bots/components/work-tab";
-import { useDraft } from "@/modules/bots/hooks/use-draft";
 import { saveDraft } from "@/utils/draft";
 import { saveSeen } from "@/utils/seen";
+import { useDraft } from "@/utils/use-draft";
 
 const tabs = ["Profile", "Work", "Memory"];
 const zones = Intl.supportedValuesOf("timeZone");

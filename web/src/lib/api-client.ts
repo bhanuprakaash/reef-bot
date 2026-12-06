@@ -3,21 +3,25 @@ import type {
   Error as ApiError,
   Bot,
   Card,
+  Claude,
   CodingSettings,
   Connection,
   CreateBot,
+  Home,
   JobDetail,
   MemoryText,
   NewRoutine,
   Owner,
   Repo,
   SendRequest,
+  SharedMemory,
   Skill,
   SkillRequest,
   StopRequest,
   Timer,
   UpdateBot,
   UpdateRoutine,
+  Usage,
 } from "@/api.gen";
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
@@ -35,6 +39,42 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
 
 export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();
+}
+
+export async function setOwner(req: Owner): Promise<void> {
+  await request("PUT", "/api/owner", req);
+}
+
+export async function getHome(): Promise<Home> {
+  return (await request("GET", "/api/home")).json();
+}
+
+export async function showHome(): Promise<void> {
+  await request("POST", "/api/home/show");
+}
+
+export async function getClaude(): Promise<Claude> {
+  return (await request("GET", "/api/claude")).json();
+}
+
+export async function refreshClaude(): Promise<Claude> {
+  return (await request("POST", "/api/claude/refresh")).json();
+}
+
+export async function getSharedMemory(): Promise<SharedMemory> {
+  return (await request("GET", "/api/shared-memory")).json();
+}
+
+export async function getSharedFile(name: string): Promise<MemoryText> {
+  return (await request("GET", `/api/shared-memory/${encodeURIComponent(name)}`)).json();
+}
+
+export async function setSharedFile(req: MemoryText): Promise<void> {
+  await request("PUT", `/api/shared-memory/${encodeURIComponent(req.name)}`, req);
+}
+
+export async function getUsage(): Promise<Usage> {
+  return (await request("GET", "/api/usage")).json();
 }
 
 export async function firstRun(req: Owner): Promise<Bot> {

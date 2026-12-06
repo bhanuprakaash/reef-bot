@@ -1,0 +1,180 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1 and claude.2 have a fake
+// claude that REEF_HOOK?state=… makes too old or working; settings.8 has the fake Slack connected.
+// None calls the model.
+const reefUrl = process.env.REEF_URL ?? "";
+
+async function claudeIs(page: Page, state: string) {
+  const res = await page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
+  expect(res.ok()).toBe(true);
+}
+
+async function settings(page: Page, section?: string): Promise<Locator> {
+  await page.goto(reefUrl);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  if (section) {
+    await dialog
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: section })
+      .click();
+    await expect(dialog.getByRole("heading", { name: section, level: 2 })).toBeVisible();
+  }
+  return dialog;
+}
+
+test("settings.1 the gear opens Settings with its six sections in order, each opening its page", async ({
+  page,
+}) => {
+  const dialog = await settings(page);
+  const nav = dialog.getByRole("navigation", { name: "Settings sections" });
+  const names = ["General", "Claude", "Connections", "Coding agent", "Shared memory", "Usage"];
+  await expect(nav.getByRole("button")).toHaveText(names);
+  await expect(dialog.getByRole("heading", { name: "General", level: 2 })).toBeVisible();
+  for (const name of names) {
+    await nav.getByRole("button", { name }).click();
+    await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
+    await expect(dialog.getByRole("heading", { name, level: 2 })).toBeVisible();
+  }
+});
+
+test("settings.2 General has Your name first, the data folder with Show in Finder, and the version", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "General");
+  await expect(dialog.getByRole("textbox", { name: "Your name" })).toHaveValue("Sam");
+  await expect(dialog.getByText("Data folder")).toBeVisible();
+  await expect(dialog.getByText(/^\/.+|^~\/.+/).first()).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Show in Finder" })).toBeVisible();
+  await expect(dialog.getByText(/^Reef \d+\.\d+\.\d+$/)).toBeVisible();
+  await expect(dialog.getByText(/import/i)).toHaveCount(0);
+  for (const gone of ["Open at login", "Updates", "Check now"]) {
+    await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
+  }
+});
+
+test("settings.3 the name saves after typing stops and on blur, shows in the sidebar and persona, and survives a reload", async ({
+  page,
+}) => {
+  await page.goto(reefUrl);
+  await page.request.patch(new URL("/api/bots/1", reefUrl).href, {
+    data: { persona: "You help Sam plan the week." },
+  });
+  const dialog = await settings(page, "General");
+  const name = dialog.getByRole("textbox", { name: "Your name" });
+  const sidebar = page.getByRole("navigation", { name: "Bots" });
+
+  await name.fill("Alex");
+  await expect(sidebar.getByText("Alex", { exact: true })).toBeVisible();
+
+  await name.fill("Robin");
+  await name.blur();
+  await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Reef" }).click();
+  const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
+  await expect(drawer.getByRole("textbox", { name: "Persona" })).toHaveValue(
+    "You help Robin plan the week.",
+  );
+  await page.reload();
+  await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
+});
+
+test("settings.8 Connections shows Slack as a tile with its state, and Check again in its menu", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Connections");
+  const tile = dialog.getByRole("region", { name: "Slack" });
+  await expect(tile.getByText("Connected")).toBeVisible();
+  await tile.getByRole("button", { name: "More for Slack" }).click();
+  await tile.getByRole("menuitem", { name: "Check again" }).click();
+  await expect(tile.getByRole("menu")).toHaveCount(0);
+  await expect(tile.getByText("Connected")).toBeVisible();
+  for (const gone of ["Manage", "Used by", "Last read"]) {
+    await expect(dialog.getByText(gone)).toHaveCount(0);
+  }
+});
+
+test("settings.9 Shared memory opens me.md in the editor; Save writes it with no card", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Shared memory");
+  await expect(dialog.getByText("people.md")).toBeVisible();
+  await expect(dialog.getByText(/Me: who the owner is .* · 1 line$/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  const editor = page.getByRole("dialog", { name: "me.md" });
+  const text = editor.getByRole("textbox", { name: "me.md" });
+  await expect(text).toHaveValue("# Me: who the owner is and how they like things\n");
+  await text.fill("# Me: who the owner is and how they like things\n- Prefers DMs\n");
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  await expect(dialog.getByText(/Me: who the owner is .* · 2 lines$/)).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  await expect(text).toHaveValue(
+    "# Me: who the owner is and how they like things\n- Prefers DMs\n",
+  );
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Reef wants")).toHaveCount(0);
+});
+
+test("settings.10 the Daily tidy row shows its time and that it hasn't run yet", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Shared memory");
+  await expect(dialog.getByText("Daily tidy")).toBeVisible();
+  await expect(dialog.getByText("03:00 · Not run yet")).toBeVisible();
+});
+
+test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, with no model pickers", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Claude");
+  await expect(dialog.getByText("Claude Code", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Signed in · API key")).toBeVisible();
+  await expect(dialog.getByText("Ready")).toBeVisible();
+  await expect(dialog.getByText("2.1.340")).toBeVisible();
+  await expect(dialog.getByText("Needs 2.1.332 or newer")).toBeVisible();
+  await expect(dialog.getByText(/\/claude$/)).toBeVisible();
+  await expect(dialog.getByRole("radio")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+});
+
+test("claude.2 Check again in the card's menu checks claude again and shows its state, no reload", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Claude");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer.",
+  );
+  await expect(dialog.getByRole("alert").getByText("claude update")).toBeVisible();
+  await claudeIs(page, "working");
+  await dialog.getByRole("button", { name: "More for Claude Code" }).click();
+  await dialog.getByRole("menuitem", { name: "Check again" }).click();
+  await expect(dialog.getByText("Ready")).toBeVisible();
+  await expect(dialog.getByText("2.1.340")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Usage");
+  await expect(
+    dialog.getByText(
+      "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay.",
+    ),
+  ).toBeVisible();
+  for (const tile of ["Today", "Last 7 days", "Coding jobs"]) {
+    await expect(dialog.getByRole("term").filter({ hasText: tile })).toBeVisible();
+  }
+  await expect(
+    dialog.getByRole("list", { name: "Cost per day" }).getByRole("listitem"),
+  ).toHaveCount(7);
+  await expect(dialog.getByRole("list", { name: "Cost per bot" }).getByRole("listitem")).toHaveText(
+    [/^Reef\s*\$0\.42$/],
+  );
+});

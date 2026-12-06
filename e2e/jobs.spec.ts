@@ -68,6 +68,7 @@ const row = (scope: Locator, goal: string) => scope.getByRole("button", { name: 
 async function settings(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Coding agent" }).click();
   await expect(dialog.getByRole("heading", { name: "Coding agent" })).toBeVisible();
   return dialog;
 }

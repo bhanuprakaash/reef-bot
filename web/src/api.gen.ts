@@ -16,7 +16,16 @@ generated from it.
 	                               for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set
-	PUT  /api/owner                Owner -> 204; 400 Error on a blank name
+	PUT  /api/owner                Owner -> 204; renames the owner in every persona too, as a
+	                               whole word, in the same transaction; 400 Error on a blank name
+	GET  /api/home                 Home: the data folder
+	POST /api/home/show            opens the data folder in Finder -> 204
+	GET  /api/claude               Claude, checked on the first call, then as last checked
+	POST /api/claude/refresh       Claude, checked again
+	GET  /api/shared-memory        SharedMemory: me.md, people.md and the nightly tidy
+	GET  /api/shared-memory/{name}  MemoryText of me.md or people.md; 404 for any other name
+	PUT  /api/shared-memory/{name}  MemoryText -> 204: writes the file, with no card; 404 as above
+	GET  /api/usage                Usage: API-equivalent cost of runs and jobs, by day and by bot
 	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 	                               409 Error once the name is set
@@ -674,6 +683,79 @@ export const ConnectionFailed = "failed";
  * Connection statuses.
  */
 export const ConnectionMissing = "missing";
+/**
+ * Home is where Reef keeps its data.
+ */
+export interface Home {
+  path: string; // "~/.reef": under the owner's home, written from "~"
+}
+/**
+ * Claude is the owner's Claude Code as reefd last checked it.
+ */
+export interface Claude {
+  path: string; // "" when there is no `claude` on PATH
+  version: string;
+  minimum: string; // the oldest version Reef runs
+  signedIn: boolean;
+  method: string; // "subscription" or "API key", when signed in
+  /**
+   * Problem is "" when it works, else "missing", "old" or "signed-out". Below the minimum, or
+   * missing, no run starts claude.
+   */
+  problem: string;
+  fix: string; // the command that fixes Problem
+}
+/**
+ * Claude problems.
+ */
+export const ClaudeMissing = "missing";
+/**
+ * Claude problems.
+ */
+export const ClaudeOld = "old";
+/**
+ * Claude problems.
+ */
+export const ClaudeSignedOut = "signed-out";
+/**
+ * SharedMemory is what Settings › Shared memory shows.
+ */
+export interface SharedMemory {
+  files: MemoryFile[]; // me.md, then people.md
+  /**
+   * TidyAt is the nightly tidy's time in each bot's zone ("03:00"); TidyLast is when the latest
+   * one across bots ended, absent before the first.
+   */
+  tidyAt: string;
+  tidyLast?: number /* int64 */; // unix ms, null before the first
+}
+/**
+ * Usage is the API-equivalent cost of runs and jobs, from claude's own numbers, in USD. Days are
+ * this Mac's local days; the last 7 are today and the 6 before it.
+ */
+export interface Usage {
+  today: number /* float64 */;
+  week: number /* float64 */;
+  jobs: number /* float64 */; // the coding jobs' part of Week
+  days: UsageDay[]; // 7, oldest first, today last
+  bots: UsageBot[]; // each bot with a cost in the last 7 days, most first
+}
+/**
+ * UsageDay is one day's cost.
+ */
+export interface UsageDay {
+  date: string; // "2026-12-05"
+  usd: number /* float64 */;
+}
+/**
+ * UsageBot is one bot's cost over the last 7 days, its jobs' included.
+ */
+export interface UsageBot {
+  id: number /* int64 */;
+  name: string;
+  colour: string;
+  usd: number /* float64 */;
+}
 /**
  * Running is the chat run in progress; a timer run is never shown. Its reply shows only once
  * committed, as a Message.

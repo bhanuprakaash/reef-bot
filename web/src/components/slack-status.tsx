@@ -9,11 +9,12 @@ import { getConnections } from "@/lib/api-client";
 
 export const connectionsKey = ["connections"];
 
+// Anything but connected points to Settings › Connections, which says what to do.
 const words: Record<string, string> = {
   [ConnectionConnected]: "Connected",
-  [ConnectionNeedsAuth]: "Sign in again in Claude Code (/mcp)",
-  [ConnectionMissing]: "Not set up: add Slack in Claude Code (/mcp)",
-  [ConnectionFailed]: "Couldn't reach Slack",
+  [ConnectionNeedsAuth]: "Signed out: see Settings › Connections",
+  [ConnectionMissing]: "Not connected: see Settings › Connections",
+  [ConnectionFailed]: "Couldn't reach Slack: see Settings › Connections",
 };
 
 export function SlackStatus({ className }: { className?: string }) {
