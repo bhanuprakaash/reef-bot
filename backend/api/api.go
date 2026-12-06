@@ -446,7 +446,7 @@ type Card struct {
 	State   string `json:"state"`
 	Result  string `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
 	At      int64  `json:"at"`               // unix ms when it was proposed
-	Ended   int64  `json:"ended"`            // unix ms when it left pending; 0 while pending
+	Ended   int64  `json:"ended"`            // unix ms when it last changed state; 0 while pending
 	// Routine is a routine card's change; Text is its instruction, which Edit first edits.
 	Routine *RoutineChange `json:"routine,omitempty"`
 	// Followup is a follow-up card's name and time; Text is its instruction.

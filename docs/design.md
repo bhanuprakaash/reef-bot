@@ -1027,7 +1027,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **The owner sees jobs in the side panel, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
-  when a job is made, started, resumed or stopped, and a job's end already does. The side panel's
+  when a job is made, started, resumed or stopped, and a job's end already does; while a job works
+  each tool call sends one too, so Now's step is live. A job change sends every bot's watchers a
+  snapshot, since the queue is shared and a queued job's place ("N ahead") moves with any bot's
+  jobs. The side panel's
   Now shows the running job (a pulsing dot, its title, its step, Stop) and Up next the queued ones;
   "View all jobs (N)" under Now lists every job. A job opens in the side panel: goal, state, repo and kind, branch, each check and its exit
   code, the verifier's verdict, the pull request link (or the push outcome), cost, and the report;
@@ -1041,7 +1044,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   judged has no verdict or checks, and one not pushed no push outcome: the view leaves those rows
   out. Replaces the job dialog over the drawer's Work tab.
 - **Job states** (the design's "Job states" board): the job open in the side panel shows queued
-  ("Queued · N ahead", from `Job.ahead`: queued jobs of any bot that start before it, since the
+  ("Queued · N ahead", or "Queued · next" when none is ahead, from `Job.ahead`: queued jobs of any bot that start before it, since the
   queue is global), needs your answer (its question), failed (checks and verdict), stuck, stopped,
   or done (checks, verdict, the draft PR link, and Ran: time, cost, runs). The status line uses the
   status colours (running `#4fb3e8`, done `#7ee0a4`, needs you `#f5c76a`, failed `#f19a9d`): they

@@ -205,7 +205,7 @@ func (s *Store) RunJob(ctx context.Context, id string) error {
 func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
 	now := nowMs()
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', error = NULL, ended_at = NULL,
-		last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, id)
+		last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, id)
 	if err != nil {
 		return fmt.Errorf("start job: %w", err)
 	}
