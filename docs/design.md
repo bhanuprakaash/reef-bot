@@ -1498,7 +1498,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   its channel and ts (the p-number, the ts without its dot) match a message a Slack call returned
   (a read, a search hit or a send), or its channel when it has no ts. Why: the connector's reads
   carry a ts, not a link, so the model builds the link itself and its host varies; the check
-  caught that as made-up links. Skills since slice 7: tuning 28-31, held-out
+  caught that as made-up links. Since slice 11 the setup scenarios check that each question after the first answer comes as an `ask` ("setup vague" counts the asked question as a question). Skills since slice 7: tuning 28-31, held-out
   119-121, the tidy held-out set 201-206 and the #46 skill evals. Not ported yet: jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
