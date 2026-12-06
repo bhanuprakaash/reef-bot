@@ -19,8 +19,10 @@
 //	GET  /api/claude               Claude, checked on the first call, then as last checked
 //	POST /api/claude/refresh       Claude, checked again
 //	GET  /api/shared-memory        SharedMemory: me.md, people.md and the nightly tidy
-//	GET  /api/shared-memory/{name}  MemoryText of me.md or people.md; 404 for any other name
-//	PUT  /api/shared-memory/{name}  MemoryText -> 204: writes the file, with no card; 404 as above
+//	GET  /api/shared-memory/{name}  SharedFile of me.md or people.md; 404 for any other name
+//	PUT  /api/shared-memory/{name}  SharedFile -> 204: writes the file, with no card; 404 as above;
+//	                               409 Error, nothing written, when the file isn't the one whose
+//	                               Hash came with the text
 //	GET  /api/usage                Usage: API-equivalent cost of runs and jobs, by day and by bot
 //	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 //	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
@@ -303,6 +305,14 @@ type MemoryFile struct {
 type MemoryText struct {
 	Name string `json:"name"`
 	Text string `json:"text"`
+}
+
+// SharedFile is me.md or people.md for the owner to edit. Hash is the hash of Text as it was read:
+// a PUT carrying it writes only if the file still has that text.
+type SharedFile struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+	Hash string `json:"hash"`
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards

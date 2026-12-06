@@ -183,6 +183,33 @@ test("settings.9 Shared memory opens me.md in the editor; Save writes it with no
   await expect(page.getByText("Reef wants")).toHaveCount(0);
 });
 
+test("settings.13 the editor keeps unsaved text when the file changes; Save says the file changed, and Reload shows its new text", async ({
+  page,
+}) => {
+  const head = "# Me: who the owner is and how they like things\n";
+  const dialog = await settings(page, "Shared memory");
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  const editor = page.getByRole("dialog", { name: "me.md" });
+  const text = editor.getByRole("textbox", { name: "me.md" });
+  await text.fill(`${head}- Mine\n`);
+  await page.request.get(process.env.REEF_HOOK ?? ""); // a bot writes me.md
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor.getByRole("alert")).toHaveText("me.md changed since you opened it");
+  await expect(text).toHaveValue(`${head}- Mine\n`);
+  await editor.getByRole("button", { name: "Reload" }).click();
+  await expect(text).toHaveValue(`${head}- A bot wrote this\n`);
+  await expect(editor.getByRole("alert")).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Reload" })).toHaveCount(0);
+
+  await text.fill(`${head}- A bot wrote this\n- Mine\n`);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  await expect(text).toHaveValue(`${head}- A bot wrote this\n- Mine\n`);
+});
+
 test("settings.10 the Daily tidy row shows its time and that it hasn't run yet", async ({
   page,
 }) => {

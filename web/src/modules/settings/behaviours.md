@@ -15,6 +15,7 @@ lives with the evals, not here.
 - `settings.8` Connections shows Slack as one tile in a grid, with its connected state. Check again in the tile's three-dots menu checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
 - `settings.9` Shared memory lists `me.md` and `people.md`, each with what it holds. Each opens in the Memory tab's file dialog, its text editable. Save writes the file directly, with no card and no notice, and a bot's next run reads the new text.
 - `settings.10` Shared memory's Daily tidy row shows 03:00 and when a tidy last ran (the latest across bots), or "Not run yet" before the first one.
+- `settings.13` An edit of `me.md` or `people.md` is saved against the text it was opened from. When a bot wrote the file since, Save is a 409, writes nothing, and the dialog says the file changed, keeping the owner's text and offering Reload, which shows the file's new text. A refetch while the dialog is open doesn't change the text in the box.
 - `settings.11` A save while typing stores only the name, trimmed, and leaves the personas as they are. Typing "I" and then "Ian" leaves "I mean it" in a persona as it was.
 - `settings.12` Typing "I", a pause, then "an" in the name, and then leaving the field, turns "You help Sam. I mean it." into "You help Ian. I mean it."; closing Settings with the field focused renames the personas too.
 

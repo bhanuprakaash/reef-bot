@@ -193,16 +193,18 @@ func TestSharedMemory(t *testing.T) {
 			t.Errorf("files %+v, want %+v", m.Files, want)
 		}
 		text := _meHead + "- Prefers Slack DMs over email\n"
-		body, _ := json.Marshal(api.MemoryText{Name: "me.md", Text: text})
+		var read api.SharedFile
+		decode(t, r.get(t, "/api/shared-memory/me.md"), &read)
+		body, _ := json.Marshal(api.SharedFile{Name: "me.md", Text: text, Hash: read.Hash})
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/me.md", string(body)); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("save: %d", res.StatusCode)
 		}
 		if got := readFile(t, filepath.Join(home, "memory", "me.md")); got != text {
 			t.Errorf("me.md %q", got)
 		}
-		var f api.MemoryText
+		var f api.SharedFile
 		decode(t, r.get(t, "/api/shared-memory/me.md"), &f)
-		if f.Text != text {
+		if f.Text != text || f.Hash == read.Hash {
 			t.Errorf("read back %q", f.Text)
 		}
 		for _, name := range []string{"loops.md", "..%2Freef.db"} {
@@ -220,6 +222,41 @@ func TestSharedMemory(t *testing.T) {
 		}
 		if !strings.Contains(string(fake.Requests()[0]), "Prefers Slack DMs over email") {
 			t.Error("the next run's request lacks the edit")
+		}
+	})
+
+	t.Run("settings.13 an edit of a file a bot wrote since it was read is a 409 and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		me := filepath.Join(home, "memory", "me.md")
+		var read api.SharedFile
+		decode(t, r.get(t, "/api/shared-memory/me.md"), &read)
+
+		botText := _meHead + "- A bot wrote this while the editor was open\n"
+		writeFile(t, me, botText)
+		mine, _ := json.Marshal(api.SharedFile{Name: "me.md", Text: _meHead + "- Mine\n", Hash: read.Hash})
+		res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/me.md", string(mine))
+		var e api.Error
+		_ = json.NewDecoder(res.Body).Decode(&e)
+		if res.StatusCode != http.StatusConflict || e.Error != "me.md changed since you opened it" {
+			t.Errorf("stale save: %d %q, want 409 and the changed message", res.StatusCode, e.Error)
+		}
+		if got := readFile(t, me); got != botText {
+			t.Errorf("me.md %q, want the bot's text kept", got)
+		}
+
+		var fresh api.SharedFile
+		decode(t, r.get(t, "/api/shared-memory/me.md"), &fresh)
+		if fresh.Text != botText || fresh.Hash == read.Hash {
+			t.Fatalf("read again: %+v", fresh)
+		}
+		mine, _ = json.Marshal(api.SharedFile{Name: "me.md", Text: _meHead + "- Mine\n", Hash: fresh.Hash})
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/me.md", string(mine)); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("save with the new hash: %d", res.StatusCode)
+		}
+		if got := readFile(t, me); got != _meHead+"- Mine\n" {
+			t.Errorf("me.md %q", got)
 		}
 	})
 

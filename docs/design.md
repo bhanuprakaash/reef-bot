@@ -1283,7 +1283,12 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **Shared memory:** `me.md` and `people.md`, each with its first line and line count, and Edit,
     which opens the Memory tab's file dialog with the text editable and Cancel / Save. Save writes
     the file directly (`PUT /api/shared-memory/{name}`), with no card and no notice; a bot's next
-    run sees it as a changed file. Why: the owner decides what is true about them; a card is for
+    run sees it as a changed file. The read (`GET`) carries the text's hash and Save sends it back;
+    when a bot wrote the file in between, the answer is a 409, nothing is written, and the dialog
+    says the file changed, keeps the owner's text and offers Reload (the file's new text in the
+    box). The dialog fetches the file once, so a refetch on focus can't swap the text or the hash
+    under the owner's edit. Replaces a Save that overwrote a bot's write made while the editor was
+    open, and an editor that reset to the file's text on every refetch. Why: the owner decides what is true about them; a card is for
     what a bot wants. A Daily tidy row shows 03:00 and when the latest tidy of any bot ended without
     failing ("Not run yet" before one).
   - **Usage:** "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what

@@ -7,18 +7,21 @@ const textClass =
   "max-h-130 min-h-20 overflow-auto rounded-[14px] border border-composer-line bg-field px-4 py-3.5 font-mono text-[12.5px] leading-[1.7] whitespace-pre-wrap text-ink/85";
 
 // A memory file in a dialog. With onSave it is the owner's to edit: Save writes the text as it is
-// in the box. Without, it is read-only and says who keeps it.
+// in the box. Without, it is read-only and says who keeps it. onReload, set once a save found the
+// file changed, offers to put the file's new text in the box in place of the owner's.
 export function MemoryFileDialog({
   name,
   file,
   error,
   onSave,
+  onReload,
   onClose,
 }: {
   name: string;
   file?: MemoryText;
   error?: Error | null;
   onSave?: (text: string) => Promise<unknown>;
+  onReload?: () => Promise<string | undefined>;
   onClose: () => void;
 }) {
   return (
@@ -33,7 +36,15 @@ export function MemoryFileDialog({
             {error.message}
           </p>
         ) : onSave ? (
-          file && <Editor key={file.text} file={file} onSave={onSave} onClose={onClose} />
+          file && (
+            <Editor
+              key={file.name}
+              file={file}
+              onSave={onSave}
+              onReload={onReload}
+              onClose={onClose}
+            />
+          )
         ) : (
           <>
             <pre className={textClass}>{file?.text}</pre>
@@ -55,10 +66,12 @@ export function MemoryFileDialog({
 function Editor({
   file,
   onSave,
+  onReload,
   onClose,
 }: {
   file: MemoryText;
   onSave: (text: string) => Promise<unknown>;
+  onReload?: () => Promise<string | undefined>;
   onClose: () => void;
 }) {
   const [text, setText] = useState(file.text);
@@ -73,6 +86,12 @@ function Editor({
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
     }
+  }
+  async function reload() {
+    const fresh = await onReload?.();
+    if (fresh === undefined) return;
+    setText(fresh);
+    setError(undefined);
   }
   return (
     <>
@@ -92,6 +111,11 @@ function Editor({
         </p>
       )}
       <div className="flex justify-end gap-2">
+        {onReload && (
+          <button type="button" className={outlineButton} onClick={reload}>
+            Reload
+          </button>
+        )}
         <button type="button" className={outlineButton} onClick={onClose}>
           Cancel
         </button>

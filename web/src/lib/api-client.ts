@@ -15,6 +15,7 @@ import type {
   OwnerEdit,
   Repo,
   SendRequest,
+  SharedFile,
   SharedMemory,
   Skill,
   SkillRequest,
@@ -25,6 +26,14 @@ import type {
   Usage,
 } from "@/api.gen";
 
+export class RequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const res = await fetch(path, {
     method,
@@ -33,7 +42,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   });
   if (!res.ok) {
     const err: ApiError | null = await res.json().catch(() => null);
-    throw new Error(err?.error ?? `${method} ${path}: ${res.status}`);
+    throw new RequestError(err?.error ?? `${method} ${path}: ${res.status}`, res.status);
   }
   return res;
 }
@@ -66,11 +75,11 @@ export async function getSharedMemory(): Promise<SharedMemory> {
   return (await request("GET", "/api/shared-memory")).json();
 }
 
-export async function getSharedFile(name: string): Promise<MemoryText> {
+export async function getSharedFile(name: string): Promise<SharedFile> {
   return (await request("GET", `/api/shared-memory/${encodeURIComponent(name)}`)).json();
 }
 
-export async function setSharedFile(req: MemoryText): Promise<void> {
+export async function setSharedFile(req: SharedFile): Promise<void> {
   await request("PUT", `/api/shared-memory/${encodeURIComponent(req.name)}`, req);
 }
 

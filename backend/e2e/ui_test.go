@@ -165,6 +165,7 @@ func TestUI(t *testing.T) {
 		{"settings.9", nil},
 		{"settings.10", nil},
 		{"settings.12", nil},
+		{"settings.13", nil},
 		{"claude.1", nil},
 		{"claude.2", nil},
 		{"claude.3", nil},
@@ -288,6 +289,9 @@ func TestUI(t *testing.T) {
 				}
 				if f.id == "settings.8" {
 					slack.Stop() // the connector is gone, so Check again finds it down
+				}
+				if f.id == "settings.13" {
+					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
 				}
 			}))
 			t.Cleanup(hook.Close)

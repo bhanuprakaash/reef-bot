@@ -32,24 +32,36 @@ func (m *Memory) Shared() ([]File, error) {
 	return out, nil
 }
 
-// SharedText is the whole text of me.md or people.md; ErrNoFile for any other name.
-func (m *Memory) SharedText(name string) (string, error) {
+// ErrChanged is returned by SetShared for a file that is not the one the edit started from.
+var ErrChanged = errors.New("changed since you opened it")
+
+// SharedText is the whole text of me.md or people.md and its hash; ErrNoFile for any other name.
+func (m *Memory) SharedText(name string) (text, hash string, err error) {
 	if !slices.Contains(_shared, name) {
-		return "", ErrNoFile
+		return "", "", ErrNoFile
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sharedText(name)
+	text, err = m.sharedText(name)
+	return text, digest([]byte(text)), err
 }
 
-// SetShared replaces me.md or people.md with text; ErrNoFile for any other name. A bot's next run
-// names the file as changed, as it does after another bot's write.
-func (m *Memory) SetShared(name, text string) error {
+// SetShared replaces me.md or people.md with text, when the file still has the text whose hash the
+// edit started from; ErrChanged, with nothing written, when a bot wrote it since. ErrNoFile for any
+// other name. A bot's next run names the file as changed, as it does after another bot's write.
+func (m *Memory) SetShared(name, text, hash string) error {
 	if !slices.Contains(_shared, name) {
 		return ErrNoFile
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now, err := m.sharedText(name)
+	if err != nil {
+		return err
+	}
+	if digest([]byte(now)) != hash {
+		return fmt.Errorf("%s %w", name, ErrChanged)
+	}
 	return write(filepath.Join(m.shared(), name), text)
 }
 

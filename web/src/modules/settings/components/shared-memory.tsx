@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { outlineButton } from "@/components/settings-ui";
-import { getSharedFile, getSharedMemory, setSharedFile } from "@/lib/api-client";
+import { getSharedFile, getSharedMemory, RequestError, setSharedFile } from "@/lib/api-client";
 import { box, Page, RowText, row } from "@/modules/settings/components/page";
 import { when } from "@/utils/time";
 
@@ -10,16 +10,36 @@ const sharedKey = ["shared-memory"];
 
 function FileDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const { data, error } = useQuery({
+  const [changed, setChanged] = useState(false);
+  const { data, error, refetch } = useQuery({
     queryKey: [...sharedKey, name],
     queryFn: () => getSharedFile(name),
     gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
   });
   const save = async (text: string) => {
-    await setSharedFile({ name, text });
+    try {
+      await setSharedFile({ name, text, hash: data?.hash ?? "" });
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409) setChanged(true);
+      throw e;
+    }
     await queryClient.invalidateQueries({ queryKey: sharedKey });
   };
-  return <MemoryFileDialog name={name} file={data} error={error} onSave={save} onClose={onClose} />;
+  const reload = async () => {
+    setChanged(false);
+    return (await refetch()).data?.text;
+  };
+  return (
+    <MemoryFileDialog
+      name={name}
+      file={data}
+      error={error}
+      onSave={save}
+      onReload={changed ? reload : undefined}
+      onClose={onClose}
+    />
+  );
 }
 
 // me.md and people.md, which every bot reads, opened in the Memory tab's dialog to edit; and the

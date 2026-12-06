@@ -16,8 +16,12 @@ import (
 	"reefbot/timers"
 )
 
-// ErrNoFile is returned for a shared memory file that is not me.md or people.md.
-var ErrNoFile = memory.ErrNoFile
+// ErrNoFile is returned for a shared memory file that is not me.md or people.md, ErrChanged for an
+// edit of one a bot wrote since it was read.
+var (
+	ErrNoFile  = memory.ErrNoFile
+	ErrChanged = memory.ErrChanged
+)
 
 // _usageDays is how many days Usage shows, today last.
 const _usageDays = 7
@@ -73,16 +77,17 @@ func (wk *Worker) SharedMemory(ctx context.Context) (api.SharedMemory, error) {
 	return out, nil
 }
 
-// SharedFile is the text of me.md or people.md; ErrNoFile for any other name.
-func (wk *Worker) SharedFile(name string) (api.MemoryText, error) {
-	text, err := wk.memory.SharedText(name)
-	return api.MemoryText{Name: name, Text: text}, err
+// SharedFile is the text of me.md or people.md, with its hash; ErrNoFile for any other name.
+func (wk *Worker) SharedFile(name string) (api.SharedFile, error) {
+	text, hash, err := wk.memory.SharedText(name)
+	return api.SharedFile{Name: name, Text: text, Hash: hash}, err
 }
 
-// SetSharedFile writes the owner's edit of me.md or people.md, with no card; ErrNoFile for any
+// SetSharedFile writes the owner's edit of me.md or people.md, with no card, when the file still
+// has the text whose hash the edit started from; ErrChanged when it doesn't, ErrNoFile for any
 // other name.
-func (wk *Worker) SetSharedFile(name, text string) error {
-	return wk.memory.SetShared(name, text)
+func (wk *Worker) SetSharedFile(name, text, hash string) error {
+	return wk.memory.SetShared(name, text, hash)
 }
 
 // Usage is what runs and jobs cost over the last 7 local days, today last.

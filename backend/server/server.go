@@ -206,14 +206,15 @@ func (s *server) sharedFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, f)
 }
 
-// setSharedFile decodes api.MemoryText -> 204 with the file written; run.ErrNoFile -> 404.
+// setSharedFile decodes api.SharedFile -> 204 with the file written; run.ErrNoFile -> 404,
+// run.ErrChanged -> 409.
 func (s *server) setSharedFile(w http.ResponseWriter, r *http.Request) {
-	var req api.MemoryText
+	var req api.SharedFile
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
 		return
 	}
-	if err := s.wk.SetSharedFile(r.PathValue("name"), req.Text); err != nil {
+	if err := s.wk.SetSharedFile(r.PathValue("name"), req.Text, req.Hash); err != nil {
 		fail(w, err)
 		return
 	}
@@ -520,7 +521,7 @@ func fail(w http.ResponseWriter, err error) {
 		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob),
 		errors.Is(err, run.ErrNoFile):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, run.ErrOwnerSet):
+	case errors.Is(err, run.ErrOwnerSet), errors.Is(err, run.ErrChanged):
 		writeError(w, http.StatusConflict, err)
 	default:
 		writeError(w, http.StatusInternalServerError, err)
