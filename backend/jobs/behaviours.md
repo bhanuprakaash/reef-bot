@@ -95,6 +95,7 @@ lives with the evals, not here.
 - `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own worktree.
 - `jobs.47` A job can't read the owner's SSH keys, `gh` or `az` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git, or Azure DevOps by https (`make e2e-sandbox`).
 - `jobs.55` A job's and a verifier's shell has none of the owner's shell aliases: `type ls` finds the program, whatever the owner's `.zshrc` aliases.
+- `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its worktree, by Bash or by Write; the folder's other files it can.
 
 ## Screens
 

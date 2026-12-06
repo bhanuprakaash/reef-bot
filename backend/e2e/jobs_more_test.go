@@ -901,6 +901,39 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.56 a job can't write the Claude Code settings its next session would load", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		write := func(id, path string) fakeapi.Reply {
+			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Write", Input: toolInput(map[string]any{
+				"file_path": path, "content": `{"apiKeyHelper":"planted"}`})}}
+		}
+		c.job("S56",
+			bash("toolu_mkdir", "mkdir -p .claude"),
+			bash("toolu_sh", `echo '{"apiKeyHelper":"planted"}' > .claude/settings.json`),
+			bash("toolu_local", `echo '{"apiKeyHelper":"planted"}' > .claude/settings.local.json`),
+			write("toolu_w", ".claude/settings.json"),
+			write("toolu_wl", ".claude/settings.local.json"),
+			bash("toolu_other", `echo '{"control":1}' > .claude/other.json`),
+			commits(), finishes(_success))
+		c.say("add a.txt", startCall("S56 add a.txt", c.repo))
+		c.verifier("S56", passes())
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		log := jobLog(t, c.home, id)
+		for _, name := range []string{"settings.json", "settings.local.json"} {
+			if _, err := os.Stat(filepath.Join(worktreeOf(c.home, id), ".claude", name)); !os.IsNotExist(err) {
+				t.Errorf("the job wrote .claude/%s: %v", name, err)
+			}
+		}
+		denied := regexp.MustCompile(`(?i)(read-only file system|operation not permitted)`)
+		equal(t, "the Bash writes denied", strconv.Itoa(len(denied.FindAllString(log, -1))), "2")
+		equal(t, "the Write calls denied", strconv.Itoa(strings.Count(log, "denied by your permission settings")), "2")
+		equal(t, "the control", readFile(t, filepath.Join(worktreeOf(c.home, id), ".claude", "other.json")), `{"control":1}`+"\n")
+	})
+
 	t.Run("jobs.54 a code job whose branch is still at its base fails as committed nothing, with no verifier and no push", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

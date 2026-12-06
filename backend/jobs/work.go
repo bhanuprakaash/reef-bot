@@ -118,7 +118,7 @@ func age(d time.Duration) string {
 }
 
 // sandbox is the sandbox every session of a job runs in: claude's own, denying reads of the home,
-// the GitHub and Azure DevOps hosts and credentials, and writes to the folders in denyWrite. It also
+// the GitHub and Azure DevOps hosts and credentials, and writes to the paths in denyWrite. It also
 // denies the folder where claude keeps its snapshot of the owner's shell: a command sources that
 // first, and with it the owner's aliases.
 func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
@@ -174,17 +174,24 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 	if j.Kind == KindExplore {
 		dir, tools, readOnly = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}, []string{j.Repo} // all of "/" breaks claude's own cwd file
 	}
+	// A rule's path is absolute only with a second slash in front.
+	deny := []string{
+		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + gitDir + "/hooks/**)",
+		"Edit(/" + gitDir + "/config)", "Edit(/" + gitDir + "/worktrees/*/commondir)",
+	}
+	if j.Kind == KindCode { // the job's next session loads these, outside its sandbox
+		readOnly = []string{dir + "/.claude/settings.json", dir + "/.claude/settings.local.json"}
+		for _, f := range readOnly {
+			deny = append(deny, "Edit(/"+f+")")
+		}
+	}
 	sandbox, err := r.sandbox(readOnly...)
 	if err != nil {
 		return engine.Spec{}, err
 	}
-	// A rule's path is absolute only with a second slash in front.
 	settings, err := json.Marshal(map[string]any{
 		"disableAllHooks": true, "autoMemoryEnabled": false,
-		"permissions": map[string]any{"deny": []string{
-			"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + gitDir + "/hooks/**)",
-			"Edit(/" + gitDir + "/config)", "Edit(/" + gitDir + "/worktrees/*/commondir)",
-		}},
+		"permissions": map[string]any{"deny": deny},
 	})
 	if err != nil {
 		return engine.Spec{}, fmt.Errorf("encode settings: %w", err)

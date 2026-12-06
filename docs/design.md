@@ -960,6 +960,18 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   line, the `source` inside it, so the aliases are defined within the prefix; `ZDOTDIR` is not read
   for the snapshot (both read in claude 2.1.336's code, not run), and a `HOME` of its own breaks git's identity, caches and the login. Replaces
   jobs inheriting the owner's shell.
+- **A job can't write the settings its next session loads.** A follow-up or a restart resumes the job
+  with `settingSources` `user`, `project` and `local`, and the project's are the worktree's
+  `.claude/settings.json` and `.claude/settings.local.json`: one the job wrote, with an
+  `apiKeyHelper` or an `env.ANTHROPIC_BASE_URL`, would run outside the sandbox, in claude's own
+  process (the verifier never loads them, above). Both paths are in `filesystem.denyWrite` and
+  `permissions.deny` (`Edit(…)`, which covers Write too), as the hooks and config are. Measured on the
+  Mac with `.claude` made by the job: a Bash write to either gives `operation not permitted`, the Write
+  tool `denied by your permission settings`, and a file beside them (`.claude/other.json`) writes
+  (jobs.56). claude's sandbox already denied the Bash write without our entry; the Write tool, without
+  our rule, went to auto mode's classifier, which the real model's run would ask. A repo that commits
+  its own `.claude/settings.json` can't have a job edit it. Not run on Linux. Replaces trusting the
+  worktree's settings.
 - **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
