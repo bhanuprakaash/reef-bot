@@ -13,9 +13,7 @@ import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
-// The chat counts as at the bottom within this many pixels of it.
 const nearBottom = 80;
-// Older messages load within this many pixels of the top.
 const nearTop = 80;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";

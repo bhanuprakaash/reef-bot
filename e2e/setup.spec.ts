@@ -48,7 +48,6 @@ test("setup.16 the greeting's chips show until the bot asks a setup question or 
   await page.reload();
   for (const name of chips) await expect(chip(page, name)).toBeVisible();
 
-  // The bot's first question arrives with the owner having sent nothing.
   await fetch(`${process.env.REEF_HOOK}?state=ask`);
   await page.reload();
   await expect(card(page, 1)).toBeVisible();
@@ -67,7 +66,6 @@ test("setup.16 the greeting's chips show until the bot asks a setup question or 
   await expect(answered(page)).toHaveCount(1);
   for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
 
-  // Another new bot: the chips go when the owner sends, with no question yet.
   await openNewBot(page, "Ada");
   await chip(page, "Writing").click();
   await expect(log(page)).toContainText("Got it.");

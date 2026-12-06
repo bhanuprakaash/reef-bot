@@ -179,7 +179,6 @@ test("cards.21 pending me.md cards after one message show as one card that steps
   await expect(stack(page)).toContainText("Reviews PRs at 10");
   await expect(stack(page)).toContainText("Replaces: Reviews PRs at 9");
 
-  // Edit acts on the change on screen.
   await stack(page).getByRole("button", { name: "Edit", exact: true }).click();
   await expect(stack(page).getByRole("textbox", { name: "Card text" })).toHaveValue(
     "Reviews PRs at 10",
@@ -216,7 +215,6 @@ test("cards.22 answering the change on screen ends that card alone and the stack
   await stack(page).getByRole("button", { name: "Discard", exact: true }).click();
   await expect(card(page).nth(2)).toHaveText("Discarded"); // after the change still stacked
 
-  // The last change looks as a single me.md card does.
   await expect(stack(page)).toContainText("Reviews PRs at 10");
   await expect(stack(page)).not.toContainText(" of ");
   await expect(stack(page).getByRole("button", { name: /Back|Next|all/ })).toHaveCount(0);
