@@ -31,10 +31,12 @@ lives with the evals, not here.
 - `skills.18` The routine card and the routine dialog's picker show a routine's skills; Set it and Save write them.
 - `skills.19` Renaming a skill updates the routines and follow-ups naming it; deleting it removes it from them.
 - `skills.25` A timer run that names skills is told, on its own line after the skill blocks, that what a skill calls its reply goes to `notify_owner`; a timer run without skills has no such line.
+- `skills.26` The skill dialog is 1040×760 in a 1440×900 window: the skill's name in mono, "<bot>'s skill" and a chip per routine that uses it; Name and When to use it side by side; How to do it below, with its count "n / 8,000".
+- `skills.27` A routine chip in the skill dialog opens that routine's dialog.
 
 ## Memory tab
 
-- `skills.20` The Memory tab lists the bot's skills with their descriptions; + New skill opens an empty dialog that writes nothing until Create.
+- `skills.20` ~~The Memory tab lists the bot's skills with their descriptions; + New skill opens an empty dialog that writes nothing until Create.~~ Retired: skills are a tab of the profile page; replaced by `profile.6`.
 - `skills.21` In the skill dialog Save writes at once; Cancel or Escape writes nothing; a refused save shows the rule in place.
 - `skills.22` Delete, after asking in place and naming the routines that use the skill, removes its folder.
 - `skills.23` An owner edit to a skill with a pending card makes the card stale.

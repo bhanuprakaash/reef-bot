@@ -20,3 +20,4 @@ lives with the evals, not here.
 - `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
 - `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.
 - `cards.17` A send without `to` is refused and makes no card.
+- `cards.18` An ended card shows one outcome line in place of its buttons: "Sent to <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set: <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>", "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack" or "Not done — <why>".

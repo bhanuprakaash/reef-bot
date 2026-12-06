@@ -48,10 +48,12 @@ lives with the evals, not here.
 
 ## Work tab
 
-- `timers.25` Work › Routines lists each routine with its schedule, next run and a pause switch.
+- `timers.25` ~~Work › Routines lists each routine with its schedule, next run and a pause switch.~~ Retired: routines are rows in the side panel, paused in the routine dialog; replaced by `panel.4` and `timers.39`.
 - `timers.26` + New routine opens the routine dialog empty (Weekdays 9:00, the bot's time zone) and writes nothing until Create.
 - `timers.27` A routine edits in a dialog over the routine list, its time picked, not typed: Save writes the edits at once; Cancel or Escape writes nothing; a refused save (a blank name, an invalid schedule) is shown and saves nothing.
 - `timers.28` Run now starts one run of the routine at once and leaves its next slot unchanged.
 - `timers.29` Delete, after asking in place, removes the routine; it never fires again.
-- `timers.30` Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.
+- `timers.30` ~~Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.~~ Retired: follow-ups are in the side panel's Up next; replaced by `panel.5`.
 - `timers.31` A routine changed anywhere (card, Work, another tab) shows the change in every open tab.
+- `timers.39` The routine dialog's Active switch is the routine's pause: off and Save pauses it (its side panel row says "Paused"), on and Save resumes it.
+- `timers.40` The routine dialog picks When as an hour with ‹ › and :00, :15, :30 or :45, and Repeat as Daily, Weekdays, Weekly (with its day) or Every (15m, 30m, 1h, 2h, 4h); a "Runs … · next …" line says what Save will set.
