@@ -224,3 +224,94 @@ test("chat.34 a brief's status lines sit above its text with an icon each", asyn
   const failed = page.getByText(/^Couldn't read Slack this time/);
   await expect(failed.locator("svg path")).toHaveAttribute("d", /^M9\.5 4L7\.5 20/);
 });
+
+// backend/e2e/ui_test.go gives chat.35 to chat.37 a chat of 60 messages, taller than the screen.
+const log = (page: Page) => page.getByRole("log", { name: "Messages" });
+const fromBottom = (page: Page) =>
+  log(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+const atBottom = (page: Page) => expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(1);
+const scrollTop = (page: Page) => log(page).evaluate((el) => el.scrollTop);
+
+// scrollUp moves the log to the top and waits for the scroll event the chat reads.
+const scrollUp = (page: Page) =>
+  log(page).evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        el.addEventListener("scroll", () => done(), { once: true });
+        el.scrollTop = 0;
+      }),
+  );
+
+test("chat.35 a chat opens at its latest message, from the sidebar, the profile's Back or Escape, and on reload", async ({
+  page,
+}) => {
+  await open(page);
+  const last = bot(page, "Answer 030");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await log(page).evaluate((el) => el.scrollHeight > el.clientHeight * 2)).toBe(true);
+  await atBottom(page);
+
+  await page.reload();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  const res = await page.request.post(new URL("/api/bots", reefUrl).href, {
+    data: { name: "Tide", look: "octopus", colour: "sky" },
+  });
+  expect(res.status()).toBe(201);
+  const names = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
+  await scrollUp(page);
+  await names.filter({ hasText: /^Tide/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Tide" })).toBeVisible();
+  await names.filter({ hasText: /^Reef/ }).click();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await scrollUp(page);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await scrollUp(page);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("heading", { name: "Reef", level: 1 })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+});
+
+test("chat.36 sending scrolls to the owner's new message, also when scrolled up", async ({
+  page,
+}) => {
+  await open(page);
+  await atBottom(page);
+  await scrollUp(page);
+  expect(await fromBottom(page)).toBeGreaterThan(500);
+
+  await send(page, "hello");
+  await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+  await release();
+  await expect(bot(page, "Got it.")).toBeVisible();
+});
+
+test("chat.37 a reply near the bottom scrolls into view; scrolled up the chat stays put", async ({
+  page,
+}) => {
+  await open(page);
+  await send(page, "first");
+  const first = bot(page, "First reply");
+  await expect(first).toBeVisible();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await send(page, "second");
+  await answering(2);
+  await scrollUp(page);
+  await release();
+  const second = bot(page, "Second reply");
+  await expect(second).toBeVisible();
+  await expect(second).not.toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+});

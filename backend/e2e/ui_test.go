@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -262,6 +264,16 @@ func TestUI(t *testing.T) {
 				Input: `{"text":"Two PRs wait.","items":[]}`}
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
 		}},
+		{"chat.35", nil},
+		{"chat.36", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
+		}},
+		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Text: strings.TrimSpace(strings.Repeat("First reply, long enough to run past the screen. ", 40))},
+				{Text: "Second reply, held until the owner has scrolled up.", Pause: release},
+			}
+		}},
 		{"panel.1", held},
 		{"panel.2", nil},
 		{"panel.3", nil},
@@ -371,6 +383,9 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
 	}
+	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
+	// a chat taller than the screen.
+	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -414,6 +429,9 @@ func TestUI(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+			}
+			if pairs, ok := chatPairs[f.id]; ok {
+				seedChat(t, openDB(t, home), r.bot, pairs)
 			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
@@ -510,6 +528,37 @@ func TestUI(t *testing.T) {
 				jf.after(t, r, fake)
 			}
 		})
+	}
+}
+
+// seedChat gives a bot pairs of finished chat runs straight in the database: each an owner message
+// "Question 001" and the reply "Answer 001", spread over the last hours, oldest first. Seeding
+// through model runs would be too slow for a chat taller than the screen.
+func seedChat(t *testing.T, db *sql.DB, bot int64, pairs int) {
+	t.Helper()
+	start := time.Now().Add(-time.Duration(pairs) * time.Minute).UnixMilli()
+	for i := 1; i <= pairs; i++ {
+		at := start + int64(i)*time.Minute.Milliseconds()
+		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, bot, at, at+1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, fmt.Sprintf("seed-%03d", i),
+			fmt.Sprintf(`{"text":"Question %03d"}`, i), run, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, fmt.Sprintf("Question %03d", i),
+			fmt.Sprintf("Answer %03d", i), at+1000)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
