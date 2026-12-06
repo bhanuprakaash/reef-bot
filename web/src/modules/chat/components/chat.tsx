@@ -11,7 +11,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
-import { Card } from "@/modules/chat/components/card";
+import { Cards } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
@@ -135,13 +135,13 @@ export function Chat({
             </Live>
           );
         })}
-      {cards
-        .filter((c) => match(c.after))
-        .map((c) => (
-          <Live key={c.id} on={live(c.id)}>
-            <Card botId={botId} botName={botName} zone={zone} card={c} />
-          </Live>
-        ))}
+      <Cards
+        botId={botId}
+        botName={botName}
+        zone={zone}
+        cards={cards.filter((c) => match(c.after))}
+        live={live}
+      />
     </>
   );
   const log = useRef<HTMLDivElement>(null);

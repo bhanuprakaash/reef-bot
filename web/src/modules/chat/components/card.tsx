@@ -16,7 +16,7 @@ import {
   CardStale,
   CardUnsure,
 } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { ghostButton, primaryButton, secondaryButton } from "@/components/button";
 import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
@@ -247,16 +247,28 @@ function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand
   );
 }
 
-export function Card({
+// Stack is what a card on screen knows of the pending me.md changes stacked with it: which one it
+// is, and how to step to another or answer them all.
+type Stack = {
+  at: number;
+  of: number;
+  step: (by: number) => void;
+  all: (accept: boolean) => void;
+  busy: boolean;
+};
+
+function Card({
   botId,
   botName,
   zone,
   card,
+  stack,
 }: {
   botId: number;
   botName: string;
   zone: string;
   card: CardData;
+  stack?: Stack;
 }) {
   // The owner's edit, while the text is open for editing.
   const [edit, setEdit] = useState<string>();
@@ -416,6 +428,48 @@ export function Card({
           Couldn't {card.kind === CardSend ? "send" : "do that"}: {answer.error.message}
         </small>
       )}
+      {stack && (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className={ghostButton}
+            disabled={busy || stack.busy || editing || stack.at === 0}
+            onClick={() => stack.step(-1)}
+          >
+            <Icon name="chevronLeft" size={15} />
+            Back
+          </button>
+          <span className="text-[13px] text-muted">
+            {stack.at + 1} of {stack.of}
+          </span>
+          <button
+            type="button"
+            className={ghostButton}
+            disabled={busy || stack.busy || editing || stack.at === stack.of - 1}
+            onClick={() => stack.step(1)}
+          >
+            Next
+            <Icon name="chevronRight" size={14} />
+          </button>
+          <span className="flex-1" />
+          <button
+            type="button"
+            className={ghostButton}
+            disabled={busy || stack.busy || editing}
+            onClick={() => stack.all(true)}
+          >
+            Approve all
+          </button>
+          <button
+            type="button"
+            className={ghostButton}
+            disabled={busy || stack.busy || editing}
+            onClick={() => stack.all(false)}
+          >
+            Discard all
+          </button>
+        </div>
+      )}
       {pending || asked ? (
         <div className="flex items-center gap-1.5">
           <button
@@ -461,5 +515,94 @@ export function Card({
         </div>
       ) : null}
     </article>
+  );
+}
+
+// Fade is an item that arrived after the chat loaded: it fades in with a rise.
+function Fade({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div className="motion-enter flex flex-col">{children}</div> : children;
+}
+
+// The me.md changes still waiting for the owner's answer stack as one card.
+const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPending;
+
+// Stacked shows one of the pending me.md changes and steps through the rest. Approve all and
+// Discard all answer them one after another, in order, each waiting for the one before.
+function Stacked({
+  botId,
+  botName,
+  zone,
+  pending,
+}: {
+  botId: number;
+  botName: string;
+  zone: string;
+  pending: CardData[];
+}) {
+  const [at, setAt] = useState(0);
+  const all = useMutation({
+    mutationFn: async (accept: boolean) => {
+      for (const c of pending) await answerCard(botId, c.id, { accept });
+    },
+  });
+  const now = Math.min(at, pending.length - 1);
+  return (
+    <>
+      <Card
+        key={pending[now].id}
+        botId={botId}
+        botName={botName}
+        zone={zone}
+        card={pending[now]}
+        stack={
+          pending.length > 1
+            ? {
+                at: now,
+                of: pending.length,
+                step: (by) => setAt(now + by),
+                all: all.mutate,
+                busy: all.isPending,
+              }
+            : undefined
+        }
+      />
+      {all.isError && (
+        <small role="alert" className="text-[12.5px] text-del">
+          Couldn't do that: {all.error.message}
+        </small>
+      )}
+    </>
+  );
+}
+
+// Cards are the cards after one message, in order: each its own card or outcome line, except the
+// pending me.md changes, which stack as one where the first of them is. live says a card arrived
+// after the chat loaded.
+export function Cards({
+  botId,
+  botName,
+  zone,
+  cards,
+  live,
+}: {
+  botId: number;
+  botName: string;
+  zone: string;
+  cards: CardData[];
+  live: (id: number) => boolean;
+}) {
+  const pending = cards.filter(stacked);
+  return cards.map((c) =>
+    stacked(c) ? (
+      c === pending[0] && (
+        <Fade key="stack" on={pending.some((p) => live(p.id))}>
+          <Stacked botId={botId} botName={botName} zone={zone} pending={pending} />
+        </Fade>
+      )
+    ) : (
+      <Fade key={c.id} on={live(c.id)}>
+        <Card botId={botId} botName={botName} zone={zone} card={c} />
+      </Fade>
+    ),
   );
 }
