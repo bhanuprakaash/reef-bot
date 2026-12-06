@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   CardAnswered,
   type Card as CardData,
@@ -17,14 +17,16 @@ import {
   CardUnsure,
 } from "@/api.gen";
 import { primaryButton, secondaryButton } from "@/components/button";
+import { Icon, type IconName } from "@/components/icons";
+import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard } from "@/lib/api-client";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
-import { when } from "@/utils/time";
+import { clock, when } from "@/utils/time";
 
-// What each kind's primary pill says, and how its card ends when it is done.
+// What each kind's primary button says.
 const accept = {
   send: "Send",
   memory: "Approve",
@@ -33,68 +35,68 @@ const accept = {
   followup: "Set",
   skill: "Save it",
 };
-const done = { send: "sent", memory: "saved", persona: "saved", skill: "saved" };
+type Tone = "ok" | "closed" | "look" | "bad";
+const tones: Record<Tone, { icon: IconName; text: string }> = {
+  ok: { icon: "check", text: "text-ok" },
+  closed: { icon: "x", text: "text-muted" },
+  look: { icon: "clock", text: "text-warn" },
+  bad: { icon: "x", text: "text-del" },
+};
 
-function outcome(card: CardData, zone: string): string {
+// How an ended card ends: one line of words and the tone it is drawn in.
+function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
+  const at = card.ended ? clock(card.ended, zone) : "";
   switch (card.state) {
-    case CardAnswered:
-      return card.kind === CardSend ? "Sending…" : "Saving…";
     case CardDone: {
+      const ok = (words: string) => ({ tone: "ok" as const, words });
       if (card.routine) {
         const r = card.routine;
-        return r.remove
-          ? `Routine removed: ${r.name}`
-          : `Routine set: ${r.renameTo ?? r.name}, ${describeSchedule(r.schedule).toLowerCase()}${r.paused ? ", paused" : ""}`;
+        return ok(
+          r.remove
+            ? `Routine removed: ${r.name}`
+            : `Routine set: ${r.renameTo ?? r.name} · ${describeSchedule(r.schedule).toLowerCase()}${r.paused ? " · paused" : ""}`,
+        );
       }
-      if (card.followup) {
-        return `Follow-up set: ${card.followup.name}, ${when(card.followup.at, zone)}`;
+      if (card.followup) return ok(`Follow-up set: ${when(card.followup.at, zone)}`);
+      const lead = edited ? "Edited and " : "";
+      switch (card.kind) {
+        case CardSend:
+          return ok(
+            edited ? `Edited and sent · ${at}` : `Sent to ${card.label || card.channel} · ${at}`,
+          );
+        case CardMemory:
+          return ok(`${lead ? "Edited and saved to" : "Saved to"} ${card.file}`);
+        case CardSkill:
+          return ok(`${lead ? "Edited and saved skill" : "Saved skill"} ${card.skill?.name}`);
+        default:
+          return ok("Job and voice set");
       }
-      const verb = done[card.kind as keyof typeof done];
-      return edited ? `Edited and ${verb}` : verb[0].toUpperCase() + verb.slice(1);
     }
     case CardDiscarded:
-      return "Discarded";
+      return { tone: "closed", words: "Discarded" };
     case CardReplaced:
-      return "Replaced";
+      return { tone: "closed", words: "Replaced by a newer card" };
     case CardStale:
-      return "Stale — redraft?";
+      return { tone: "look", words: "Stale — redraft?" };
     case CardUnsure:
-      return card.kind === CardSend
-        ? "May have been sent — check Slack"
-        : card.kind === CardMemory
-          ? "May have been saved — check me.md"
-          : card.kind === CardPersona
-            ? "May have been set — check the persona"
-            : card.kind === CardSkill
-              ? "May have been saved — check the skill"
-              : "May have been set — check Work";
+      return {
+        tone: "look",
+        words:
+          card.kind === CardSend
+            ? "May have been sent — check Slack"
+            : card.kind === CardMemory
+              ? "May have been saved — check me.md"
+              : card.kind === CardPersona
+                ? "May have been set — check the persona"
+                : card.kind === CardSkill
+                  ? "May have been saved — check the skill"
+                  : "May have been set — check the side panel",
+      };
     case CardFailed:
-      return `Not done — ${card.result}`;
+      return { tone: "bad", words: `Not done — ${card.result}` };
     default:
-      return "";
-  }
-}
-
-function target(card: CardData, botName: string) {
-  switch (card.kind) {
-    case CardSend:
-      return (
-        <>
-          {botName} wants to send a message to {card.label && `${card.label} (`}
-          <code>{card.channel}</code>
-          {card.label && ")"}
-          {card.replyTo && " in a thread"}
-        </>
-      );
-    case CardMemory:
-      return (
-        <>
-          {botName} wants to {card.old ? "change" : "add to"} <code>{card.file}</code>
-        </>
-      );
-    default:
-      return <>{botName} wants to change its persona</>;
+      return undefined;
   }
 }
 
@@ -109,55 +111,72 @@ function oldDescription(file: string): string {
   }
 }
 
-// What a routine or follow-up card sets, under "Needs your OK".
+// A labelled row of a card's field, under a hairline unless it is the first.
+function Line({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
+  return (
+    <div className={`flex gap-2.5 px-3 py-2 ${first ? "" : "border-t border-tile"}`}>
+      <span className="w-16 flex-none text-label">{label}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
+    </div>
+  );
+}
+
+const body = "px-3 py-2.5 leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]";
+
+// What a routine or follow-up card sets.
 function Proposal({ card, zone }: { card: CardData; zone: string }) {
   const r = card.routine;
   const f = card.followup;
-  const title = r
-    ? r.remove
-      ? "Remove routine"
-      : !r.old
-        ? "New routine"
-        : r.paused && !r.old.paused
-          ? "Pause routine"
-          : "Change routine"
-    : "Follow-up";
   const name = r?.renameTo ? (
     <>
-      <s>{r.name}</s> → {r.renameTo}
+      <s className="text-hint">{r.name}</s> → {r.renameTo}
     </>
   ) : (
-    (r?.name ?? f?.name)
+    r?.name
   );
   const schedule = r?.old && r.old.schedule !== r.schedule && (
     <>
-      <s className="text-label">{describeSchedule(r.old.schedule)}</s> →{" "}
+      <s className="text-hint">{describeSchedule(r.old.schedule)}</s> →{" "}
     </>
   );
+  const shown = card.final || card.text;
+  const skills = (!r?.remove && (r?.skills ?? f?.skills)) || [];
+  const removed =
+    r?.old && !r.remove ? (r.old.skills ?? []).filter((n) => !r.skills?.includes(n)) : [];
   return (
-    <div className="flex flex-col gap-0.5">
-      {card.state === CardPending && <span className="text-[13px] text-muted">Needs your OK</span>}
-      <b className="text-base font-medium">
-        {title} · {name}
-      </b>
+    <>
+      {r && (
+        <Line label="Name" first>
+          {name}
+        </Line>
+      )}
       {r && !r.remove && (
-        <span>
+        <Line label="When">
           {schedule}
           {describeSchedule(r.schedule)}
           {r.paused ? " · paused" : !r.old && r.next ? ` · first run ${when(r.next, zone)}` : ""}
-        </span>
+        </Line>
       )}
-      {f && <span>{when(f.at, zone)} · once</span>}
-      <div className="pt-1.5">
-        <SkillChips
-          label="Follows"
-          names={(!r?.remove && (r?.skills ?? f?.skills)) || []}
-          removed={
-            r?.old && !r.remove ? (r.old.skills ?? []).filter((n) => !r.skills?.includes(n)) : []
-          }
-        />
-      </div>
-    </div>
+      {f && (
+        <Line label="When" first>
+          {when(f.at, zone)} · once
+        </Line>
+      )}
+      {!r?.remove && (
+        <Line label="Does">
+          {r?.old?.prompt === shown ? (
+            <span className="text-label">Instruction unchanged.</span>
+          ) : (
+            `“${shown}”`
+          )}
+        </Line>
+      )}
+      {(skills.length > 0 || removed.length > 0) && (
+        <div className="border-t border-tile px-3 py-2">
+          <SkillChips label="Follows" names={skills} removed={removed} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -167,29 +186,43 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
   const lines: DiffLine[] = old
     ? diffLines(old, shown.trim())
     : shown.split("\n").map((text) => ({ text }));
+  const line = "flex gap-2 px-3 py-px font-mono text-[12.5px]";
   return (
-    <div className="flex flex-col font-mono text-[12.5px] leading-[1.65] text-muted">
+    <div className="flex flex-col border-t border-tile py-2">
       {lines.map(({ text, mark }, i) =>
         mark === "del" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
-          <del key={i} className="whitespace-pre-wrap text-label">
-            {text}
-          </del>
+          <div key={i} className={`${line} bg-del/7 text-del`}>
+            <span aria-hidden="true">−</span>
+            <del className="whitespace-pre-wrap">{text}</del>
+          </div>
         ) : mark === "add" ? (
-          <ins
-            // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
-            key={i}
-            className="-mx-1 whitespace-pre-wrap rounded-sm bg-ok-bg px-1 text-ok no-underline"
-          >
-            {text}
-          </ins>
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
+          <div key={i} className={`${line} bg-ok/7 text-ok`}>
+            <span aria-hidden="true">+</span>
+            <ins className="whitespace-pre-wrap no-underline">{text}</ins>
+          </div>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
-          <span key={i} className="whitespace-pre-wrap">
-            {text || " "}
-          </span>
+          <div key={i} className={`${line} text-muted`}>
+            <span aria-hidden="true"> </span>
+            <span className="whitespace-pre-wrap">{text || " "}</span>
+          </div>
         ),
       )}
+    </div>
+  );
+}
+
+// The head of a card: what it is, and where it stands.
+function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand: string }) {
+  return (
+    <div className="flex items-center gap-2 px-0.5">
+      <span className="flex flex-none">{icon}</span>
+      <span className="min-w-0 flex-1 text-sm">{title}</span>
+      <span className="flex h-5.5 flex-none items-center rounded-full border border-segment px-2.25 text-xs text-muted">
+        {stand}
+      </span>
     </div>
   );
 }
@@ -211,99 +244,173 @@ export function Card({
     mutationFn: (req: { accept: boolean; text?: string }) => answerCard(botId, card.id, req),
   });
   const pending = card.state === CardPending;
+  const asked = card.state === CardAnswered;
   const timer = card.routine || card.followup;
   const shown = card.final || card.text;
   const busy = answer.isPending || answer.isSuccess;
+  const editing = pending && edit !== undefined;
+  const ended = !pending && !asked ? outcome(card, zone) : undefined;
+  const r = card.routine;
+  const sk = card.skill;
+  const wait = asked ? (card.kind === CardSend ? "Sending…" : "Saving…") : "";
+  const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "Done");
+
+  const icon = timer ? (
+    <Icon name={card.followup ? "timer" : "clock"} className="text-(--bot)" />
+  ) : sk ? (
+    <Icon name="book" className="text-muted" />
+  ) : card.kind === CardSend ? (
+    <SlackLogo size={16} />
+  ) : card.kind === CardMemory ? (
+    <Icon name="file" className="text-muted" />
+  ) : (
+    <Icon name="user" className="text-muted" />
+  );
+  const title = r ? (
+    r.remove ? (
+      "Remove routine"
+    ) : !r.old ? (
+      "New routine"
+    ) : r.paused && !r.old.paused ? (
+      "Pause routine"
+    ) : (
+      "Change routine"
+    )
+  ) : card.followup ? (
+    "Follow-up"
+  ) : sk ? (
+    <>
+      {sk.old ? "Change skill" : "New skill"} · <span className="font-mono">{sk.name}</span>
+    </>
+  ) : card.kind === CardSend ? (
+    "Slack message"
+  ) : card.kind === CardMemory ? (
+    <>
+      {botName} wants to {card.old ? "change" : "add to"}{" "}
+      <span className="font-mono">{card.file}</span>
+    </>
+  ) : (
+    "Job and voice"
+  );
+
+  const editor = (
+    <div className="border-t border-tile p-2">
+      <TextArea
+        aria-label="Card text"
+        rows={4}
+        className="rounded-lg border border-segment bg-field px-2.5 py-2 font-mono text-[12.5px] leading-5"
+        value={edit}
+        onChange={(e) => setEdit(e.target.value)}
+      />
+    </div>
+  );
+
   return (
-    <div
+    <article
       data-card
       data-state={card.state}
-      className="flex max-w-155 flex-col gap-2.5 self-start rounded-2xl border border-composer-line bg-card p-4 text-sm"
+      className="flex w-110 max-w-full flex-col gap-2.5 self-start rounded-2xl border border-composer-line bg-card p-3 text-sm"
     >
-      {timer ? (
-        <Proposal card={card} zone={zone} />
-      ) : card.skill ? (
-        <div className="flex flex-col gap-0.5">
-          {pending && <span className="text-[13px] text-muted">Needs your OK</span>}
-          <b className="text-base font-medium">
-            {card.skill.old ? "Change skill" : "New skill"} · {card.skill.name}
-          </b>
-          {oldDescription(card.skill.old) &&
-            oldDescription(card.skill.old) !== card.skill.description && (
-              <s className="text-label">{oldDescription(card.skill.old)}</s>
-            )}
-          <span className="text-muted">{card.skill.description}</span>
-        </div>
-      ) : (
-        <p className="text-muted [&_code]:rounded-md [&_code]:bg-box [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:text-ink">
-          {target(card, botName)}
-        </p>
-      )}
-      {card.kind === CardMemory && card.old && (
-        <p className="text-xs text-muted">Replaces: {card.old}</p>
-      )}
-      {card.routine?.remove ? null : edit === undefined || !pending ? (
-        card.skill ? (
-          <SkillText card={card} shown={shown} />
+      <Head icon={icon} title={title} stand={stand} />
+      <div className="rounded-lg bg-selected text-[13.5px]">
+        {timer ? (
+          <>
+            <Proposal card={card} zone={zone} />
+            {editing && editor}
+          </>
+        ) : sk ? (
+          <>
+            <Line label="When" first>
+              {oldDescription(sk.old) && oldDescription(sk.old) !== sk.description && (
+                <>
+                  <s className="text-hint">{oldDescription(sk.old)}</s>{" "}
+                </>
+              )}
+              {sk.description}
+            </Line>
+            {editing ? editor : <SkillText card={card} shown={shown} />}
+          </>
+        ) : card.kind === CardSend ? (
+          <>
+            <Line label="To" first>
+              {card.label ? (
+                <>
+                  {card.label} · <span className="font-mono">{card.channel}</span>
+                </>
+              ) : (
+                <span className="font-mono">{card.channel}</span>
+              )}
+              {card.replyTo && " in a thread"}
+            </Line>
+            {editing ? editor : <p className={`${body} border-t border-tile`}>{shown}</p>}
+          </>
         ) : (
-          <p
-            className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${timer ? "text-muted" : "font-mono text-[12.5px] leading-5"}`}
-          >
-            {card.routine?.old?.prompt === shown
-              ? "Instruction unchanged."
-              : timer
-                ? `“${shown}”`
-                : shown}
-          </p>
-        )
-      ) : (
-        <TextArea
-          aria-label="Card text"
-          rows={4}
-          className="font-mono text-[12.5px] leading-5"
-          value={edit}
-          onChange={(e) => setEdit(e.target.value)}
-        />
+          <>
+            {editing ? editor : <p className={body}>{shown}</p>}
+            {card.kind === CardMemory && card.old && (
+              <p className="border-t border-tile px-3 py-2 text-[12.5px] text-label">
+                Replaces: <s className="text-hint">{card.old}</s>
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {answer.isError && (
+        <small role="alert" className="text-[12.5px] text-del">
+          Couldn't {card.kind === CardSend ? "send" : "do that"}: {answer.error.message}
+        </small>
       )}
-      {pending ? (
-        <div className="flex items-center gap-2">
+      {pending || asked ? (
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             className={primaryButton}
-            disabled={busy || edit?.trim() === ""}
+            disabled={busy || asked || edit?.trim() === ""}
             onClick={() => answer.mutate({ accept: true, text: edit })}
           >
-            {accept[card.kind as keyof typeof accept]}
+            {wait || accept[card.kind as keyof typeof accept]}
           </button>
-          {edit === undefined && card.kind !== CardFollowup && !card.routine?.remove && (
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={busy}
-              onClick={() => setEdit(card.text)}
-            >
-              {card.routine || card.skill ? "Edit first" : "Edit"}
-            </button>
-          )}
-          <button
-            type="button"
-            className={secondaryButton}
-            disabled={busy}
-            onClick={() => answer.mutate({ accept: false })}
-          >
-            Discard
-          </button>
+          {!asked &&
+            (editing ? (
+              <button
+                type="button"
+                className={secondaryButton}
+                disabled={busy}
+                onClick={() => setEdit(undefined)}
+              >
+                Cancel
+              </button>
+            ) : (
+              <>
+                {card.kind !== CardFollowup && !r?.remove && (
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={busy}
+                    onClick={() => setEdit(card.text)}
+                  >
+                    {r || sk ? "Edit first" : "Edit"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  disabled={busy}
+                  onClick={() => answer.mutate({ accept: false })}
+                >
+                  Discard
+                </button>
+              </>
+            ))}
         </div>
       ) : (
-        <small className={`text-xs ${card.state === CardFailed ? "text-danger" : "text-muted"}`}>
-          {outcome(card, zone)}
-        </small>
+        ended && (
+          <p className={`flex items-center gap-2 px-0.5 text-[13px] ${tones[ended.tone].text}`}>
+            <Icon name={tones[ended.tone].icon} size={14} />
+            {ended.words}
+          </p>
+        )
       )}
-      {answer.isError && (
-        <small role="alert" className="text-xs text-danger">
-          {answer.error.message}
-        </small>
-      )}
-    </div>
+    </article>
   );
 }

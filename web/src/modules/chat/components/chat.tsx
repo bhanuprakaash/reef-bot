@@ -1,16 +1,30 @@
-import { Fragment } from "react";
-import { FromOwner, type Snapshot, StatusFailed } from "@/api.gen";
+import { type CSSProperties, Fragment } from "react";
+import { FromOwner, type Message, type Snapshot, StatusFailed } from "@/api.gen";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
-import { botBubble, bubble } from "@/modules/chat/components/bubble";
+import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
 import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const column = "mx-auto w-full max-w-230 px-10";
+const column = "mx-auto w-full max-w-190 px-7";
+const notice = "motion-state flex h-6 items-center self-center rounded-lg px-2 text-xs text-label";
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
+
+// What an owner's message that did not go says under its bubble: why, and when it is tried again.
+function Unsent({ m }: { m: Message }) {
+  const failed = m.status === StatusFailed ? m.error : m.retryAt && m.error;
+  const wait = m.retryAt && `waiting to try again at ${time.format(m.retryAt)}`;
+  const line = [failed && `Not sent: ${failed}`, wait].filter(Boolean).join(" · ");
+  if (!line) return null;
+  return (
+    <small className={`px-0.5 text-xs ${failed ? "text-del" : "text-label"}`}>
+      {line[0].toUpperCase() + line.slice(1)}
+    </small>
+  );
+}
 
 export function Chat({
   chat: { messages, notices, cards, running },
@@ -19,6 +33,7 @@ export function Chat({
   zone,
   colour,
   setup,
+  paused,
   onBrief,
   onJob,
   onSkill,
@@ -29,6 +44,7 @@ export function Chat({
   zone: string;
   colour: string;
   setup: boolean;
+  paused: boolean;
   onBrief: (timer: number) => void;
   onJob: (job: string) => void;
   onSkill: (name: string) => void;
@@ -45,13 +61,13 @@ export function Chat({
               key={n.id}
               type="button"
               data-notice
-              className="self-start px-2.5 text-xs text-muted hover:text-ink"
+              className={`${notice} hover:bg-tilebg hover:text-ink`}
               onClick={() => onSkill(n.file.slice("skill ".length))}
             >
               ✎ {n.file}
             </button>
           ) : (
-            <small key={n.id} data-notice className="px-2.5 text-xs text-muted">
+            <small key={n.id} data-notice className={notice}>
               ✎ {n.file}
             </small>
           ),
@@ -72,23 +88,19 @@ export function Chat({
         aria-label="Messages"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        <div className={`${column} mt-auto flex flex-col gap-3 pt-2 pb-4`}>
+        <div
+          style={{ "--bot": colour } as CSSProperties}
+          className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
+        >
           {messages.map((m) => (
             <Fragment key={m.id}>
               {m.from === FromOwner ? (
                 <div
                   data-from={m.from}
-                  className="flex max-w-130 flex-col items-end gap-1 self-end"
+                  className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
                 >
-                  <p className={`${bubble} bg-accent text-accent-ink`}>{m.text}</p>
-                  {m.status === StatusFailed && (
-                    <small className="px-2 text-xs text-danger">{m.error}</small>
-                  )}
-                  {m.retryAt && (
-                    <small className="px-2 text-xs text-muted">
-                      Waiting to try again at {time.format(m.retryAt)}.
-                    </small>
-                  )}
+                  <p className={ownerBubble}>{m.text}</p>
+                  <Unsent m={m} />
                 </div>
               ) : m.brief ? (
                 <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
@@ -104,17 +116,23 @@ export function Chat({
           ))}
           {following((id) => !messages.some((m) => m.id === id))}
           {running && (
-            <div data-from="bot" className="flex flex-col gap-3">
-              <p className="flex items-center gap-3 pt-1.5 pl-2.5 text-[15px]">
+            <div data-from="bot" className="self-start pt-2 pl-0.5">
+              <div role="status" className="flex items-center gap-2.25 text-[13.5px]">
                 <Wave colour={colour} />
                 <span className="tide">{running.status}</span>
-              </p>
+              </div>
             </div>
           )}
         </div>
       </div>
       <div className={`${column} flex-none pb-5`}>
-        <Composer botId={botId} botName={botName} runId={running?.runId} chips={chips} />
+        <Composer
+          botId={botId}
+          botName={botName}
+          runId={running?.runId}
+          chips={chips}
+          paused={paused}
+        />
       </div>
     </>
   );

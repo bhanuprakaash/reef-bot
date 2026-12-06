@@ -26,6 +26,16 @@ export function when(ms: number, zone: string) {
   return `${date(p) === date(parts(Date.now(), zone)) ? "today" : p.weekday} ${hhmm(p)}`;
 }
 
+const hourMinute = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+// stamp is a past moment as a sidebar row says it: "8:42" today, "Mon" within the week, else "Nov 3".
+export function stamp(ms: number) {
+  if (new Date(ms).toDateString() === new Date().toDateString()) return hourMinute.format(ms);
+  return Date.now() - ms < 7 * 864e5 ? weekday.format(ms) : monthDay.format(ms);
+}
+
 // nextSlot is the first time after now that the zone's clock reads hour:minute, on the given days
 // (0 is Sunday) when asked.
 export function nextSlot(hour: number, minute: number, days: number[] | undefined, zone: string) {

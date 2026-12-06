@@ -1,93 +1,108 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
+import { Icon } from "@/components/icons";
+import { PopupMenu } from "@/components/popup-menu";
 import { Wave } from "@/components/wave";
-import { BotCreature } from "@/modules/bots/components/bot-creature";
+import { updateBot } from "@/lib/api-client";
+import { BotCreature, botColour, botVars } from "@/modules/bots/components/bot-creature";
 import { readSeen } from "@/utils/seen";
+import { stamp } from "@/utils/time";
 
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join("");
-
-const link = ({ isActive }: { isActive: boolean }) =>
-  `outline-none ${isActive ? "bg-selected" : "hover:bg-field"}`;
-
-const roundButton =
-  "flex size-9 flex-none items-center justify-center rounded-full border border-line bg-composer text-ink";
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-    >
-      <path d={d} />
-    </svg>
-  );
-}
-
-// A brief or a failed routine run landed since the owner last had the bot's chat open.
-function Unread({ bot, className }: { bot: Bot; className: string }) {
-  return (
-    bot.lastBrief > readSeen(bot.id) && (
-      <span
-        role="img"
-        aria-label="Unread"
-        className={`size-2 flex-none rounded-full bg-accent ${className}`}
-      />
-    )
-  );
-}
-
-function Tile({ bot }: { bot: Bot }) {
-  return (
-    <NavLink
-      to={`/bots/${bot.id}`}
-      className={(state) =>
-        `relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 pt-2.5 pb-2 ${link(state)}`
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <BotCreature bot={bot} size={64} still />
-          <span className="w-full truncate text-center text-[13px]">{bot.name}</span>
-          {!isActive && <Unread bot={bot} className="absolute top-2 right-2" />}
-        </>
-      )}
-    </NavLink>
-  );
-}
+const focus =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
+const iconButton =
+  "motion-state flex flex-none items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink";
 
 function Row({ bot }: { bot: Bot }) {
+  const [menu, setMenu] = useState(false);
+  const navigate = useNavigate();
+  const pinned = bot.pinnedAt != null;
+  const pin = useMutation({ mutationFn: () => updateBot(bot.id, { pinned: !pinned }) });
+  const profile = () => navigate(`/bots/${bot.id}/profile`);
+  // A brief or a failed routine run landed since the owner last had the bot's chat open.
+  const unread = bot.lastBrief > readSeen(bot.id);
   return (
-    <NavLink
-      to={`/bots/${bot.id}`}
-      className={(state) => `flex items-center gap-3 rounded-xl p-2 ${link(state)}`}
+    // biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu is the mouse's way to the ⋯ button, which the keyboard has
+    <div
+      className="group relative"
+      style={botVars(bot)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu(true);
+      }}
     >
-      {({ isActive }) => (
-        <>
-          <BotCreature bot={bot} size={40} still />
-          <span className="min-w-0 flex-1 leading-[1.35]">
-            <span className="block truncate text-sm">{bot.name}</span>
-            <span className="flex items-center gap-1.5 text-[13px] text-muted">
-              <span className="min-w-0 truncate">{bot.preview || "No messages yet"}</span>
-              {bot.running && <Wave />}
-            </span>
-          </span>
-          {!isActive && <Unread bot={bot} className="mr-1" />}
-        </>
+      <NavLink
+        to={`/bots/${bot.id}`}
+        className={({ isActive }) =>
+          `motion-state flex items-center gap-2.5 rounded-lg p-2 ${focus} ${isActive ? "bg-selected" : "hover:bg-field"}`
+        }
+      >
+        {({ isActive }) => {
+          const fresh = unread && !isActive;
+          return (
+            <>
+              <BotCreature bot={bot} size={36} still />
+              <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
+                <span className="flex items-center gap-2">
+                  <span className={`min-w-0 flex-1 truncate ${fresh ? "font-medium" : ""}`}>
+                    {bot.name}
+                  </span>
+                  <span className="flex flex-none items-center text-xs tabular-nums text-hint group-focus-within:invisible group-hover:invisible">
+                    {fresh ? (
+                      <span
+                        role="img"
+                        aria-label="Unread"
+                        className="size-2 rounded-full bg-(--bot)"
+                      />
+                    ) : (
+                      stamp(bot.lastActivity)
+                    )}
+                  </span>
+                </span>
+                {bot.running ? (
+                  <span className="flex items-center gap-1.5 text-[13px] text-label">
+                    <Wave colour={botColour(bot)} small />
+                    Working
+                  </span>
+                ) : (
+                  <span className={`truncate text-[13px] ${fresh ? "text-ink" : "text-label"}`}>
+                    {bot.preview || "No messages yet"}
+                  </span>
+                )}
+              </span>
+            </>
+          );
+        }}
+      </NavLink>
+      <button
+        type="button"
+        aria-label={`More for ${bot.name}`}
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        onClick={() => setMenu(!menu)}
+        className={`${iconButton} absolute top-2 right-2 size-5.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
+      >
+        <Icon name="more" />
+      </button>
+      {menu && (
+        <PopupMenu
+          label={`${bot.name} menu`}
+          onClose={() => setMenu(false)}
+          className="top-11 right-1.5 w-45"
+          items={[
+            {
+              label: pinned ? "Unpin" : "Pin to the top",
+              icon: "pin",
+              onSelect: () => pin.mutate(),
+            },
+            { label: "Open profile", icon: "user", onSelect: profile },
+            { label: "Change look", icon: "pencil", onSelect: profile },
+          ]}
+        />
       )}
-    </NavLink>
+    </div>
   );
 }
 
@@ -103,76 +118,58 @@ export function Sidebar({
   onSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const shown = bots.filter((b) => b.name.toLowerCase().includes(query.toLowerCase()));
-  const pinned = shown.filter((b) => b.pinnedAt != null);
-  const rest = shown.filter((b) => b.pinnedAt == null);
+  const shown = bots.filter((b) => b.name.toLowerCase().includes(query.trim().toLowerCase()));
+  // Pinned bots go above the rest, in the order they were pinned.
+  const rows = [
+    ...shown
+      .filter((b) => b.pinnedAt != null)
+      .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0)),
+    ...shown.filter((b) => b.pinnedAt == null),
+  ];
   return (
     <nav
       aria-label="Bots"
-      className="flex w-75 flex-none flex-col border-r border-line bg-card px-3 pt-3.5 pb-3"
+      className="flex w-68 flex-none flex-col border-r border-line bg-bg px-2.5 pt-3 pb-3"
     >
-      {/* The window's traffic lights sit in this row, over the space before the buttons. */}
-      <div data-tauri-drag-region className="flex h-11 flex-none items-center gap-2 px-1">
+      {/* The window's traffic lights sit in this row, over the space before the button. */}
+      <div data-tauri-drag-region className="flex h-8 flex-none items-center px-1.5">
         <div data-tauri-drag-region className="w-16 flex-none self-stretch" />
-        {/* Search is a round button until it has focus or text, then it widens into the field. */}
-        <div className="relative ml-auto w-9 flex-none focus-within:flex-1 has-[input:not(:placeholder-shown)]:flex-1">
-          <input
-            aria-label="Search bots"
-            placeholder="Search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className={`${roundButton} w-full px-0 text-sm focus:pr-3 focus:pl-8.5 not-placeholder-shown:pr-3 not-placeholder-shown:pl-8.5 outline-none placeholder:text-transparent focus:placeholder:text-muted`}
-          />
-          <span className="pointer-events-none absolute top-0 left-0 flex size-9 items-center justify-center">
-            <Icon d="M10.5 17.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4.5-4.5" />
-          </span>
-        </div>
-        <button type="button" aria-label="New bot" onClick={onNew} className={roundButton}>
-          <Icon d="M12 5v14M5 12h14" />
+        <button
+          type="button"
+          aria-label="New bot"
+          onClick={onNew}
+          className={`${iconButton} ml-auto size-7 ${focus}`}
+        >
+          <Icon name="plus" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pt-3.5 pb-2 [scrollbar-width:thin]">
-        {pinned.length > 0 && (
-          <section aria-label="Pinned" className="mb-3 grid grid-cols-3 gap-1.5">
-            {pinned.map((bot) => (
-              <Tile key={bot.id} bot={bot} />
-            ))}
-          </section>
+      <label className="motion-state mx-0.5 mt-2.5 mb-2 flex h-8.5 flex-none items-center gap-2 rounded-lg bg-field px-2.5 text-[13.5px] text-label focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-bot-sky">
+        <Icon name="search" size={14} />
+        <input
+          aria-label="Search bots"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-label"
+        />
+      </label>
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+        {rows.map((bot) => (
+          <Row key={bot.id} bot={bot} />
+        ))}
+        {rows.length === 0 && (
+          <p className="px-2.5 py-1 text-[13px] text-label">No bot called "{query.trim()}".</p>
         )}
-        <div className="flex flex-col gap-0.5">
-          {rest.map((bot) => (
-            <Row key={bot.id} bot={bot} />
-          ))}
-        </div>
       </div>
-      <div className="flex flex-none items-center gap-2.5 border-t border-line px-1.5 py-2">
-        <span
-          aria-hidden="true"
-          className="flex size-8 flex-none items-center justify-center rounded-full bg-selected text-xs text-muted"
-        >
-          {initials(ownerName)}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm">{ownerName}</span>
+      <div className="flex h-10 flex-none items-center gap-2.5 px-2">
+        <span className="min-w-0 flex-1 truncate">{ownerName}</span>
         <button
           type="button"
           aria-label="Settings"
           onClick={onSettings}
-          className="flex size-8 flex-none items-center justify-center rounded-full text-muted hover:bg-field hover:text-ink"
+          className={`${iconButton} size-7 ${focus}`}
         >
-          <svg
-            aria-hidden="true"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-          </svg>
+          <Icon name="gear" />
         </button>
       </div>
     </nav>
