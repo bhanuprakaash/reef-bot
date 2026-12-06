@@ -290,6 +290,17 @@ type Notice struct {
 	At    int64  `json:"at"`    // unix ms
 }
 
+// Question is a setup question the bot asked with its ask tool: shown after the bot message that
+// asked, with its options. The owner's answer goes back as an ordinary message.
+type Question struct {
+	ID       int64    `json:"id"`
+	After    string   `json:"after"` // the ID of the bot message that asked
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+	N        int      `json:"n"`  // which question this is
+	Of       int      `json:"of"` // how many the bot plans
+}
+
 // Skill is one of the bot's skills: the owner's own way of doing a task, which the bot reads before
 // doing it. Text is what follows SKILL.md's frontmatter; UsedBy are the names of the routines and
 // follow-ups that name it.
@@ -335,8 +346,10 @@ type SharedFile struct {
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
-	Cards    []Card    `json:"cards"`
-	Running  *Running  `json:"running"`
+	// Questions are the setup questions the bot asked with its ask tool, each after its reply.
+	Questions []Question `json:"questions"`
+	Cards     []Card     `json:"cards"`
+	Running   *Running   `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer `json:"timers"`
 	// Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job

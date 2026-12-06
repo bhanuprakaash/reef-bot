@@ -6,6 +6,7 @@ export function useChat(botId: number): Snapshot {
   const [chat, setChat] = useState<Snapshot>({
     messages: [],
     notices: [],
+    questions: [],
     cards: [],
     timers: [],
     jobs: [],

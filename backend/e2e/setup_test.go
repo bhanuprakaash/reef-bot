@@ -3,9 +3,11 @@ package e2e
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -83,6 +85,93 @@ func TestSetup(t *testing.T) {
 		t.Run("setup.7 the greeting is not sent to the model as chat", func(t *testing.T) {
 			if p := fake.Prompts()[0]; strings.Contains(p, "Hi, I'm Scout") || strings.Contains(p, "<recent_chat>") {
 				t.Errorf("the greeting reached the model:\n%s", p)
+			}
+		})
+	})
+
+	const _ask = "mcp__setup__ask"
+	const question = `{"question":"What do you write most?","options":["Emails","Slack replies","Docs"],"n":1,"of":3}`
+
+	t.Run("setup.10 while the persona is empty a run has ask; once it is set it has none", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(fakeapi.Reply{Text: "What do you write most?"}, fakeapi.Reply{Text: "Sure."})
+		r.send(t, "m1", "Writing")
+		feed.until(t, "the run commits", committed(3))
+		if req := sentIn(t, fake.Requests()[0]); !slices.Contains(req.tools, _ask) || !slices.Contains(req.tools, _setPersona) {
+			t.Errorf("setup run lacks ask or set_persona: %v", req.tools)
+		}
+		if res := r.patch(t, r.bot, `{"persona":"Plan Sam's week."}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		r.send(t, "m2", "hello again")
+		feed.until(t, "the run commits", committed(5))
+		if req := sentIn(t, fake.Requests()[1]); slices.Contains(req.tools, _ask) {
+			t.Errorf("a run with a persona has ask: %v", req.tools)
+		}
+	})
+
+	t.Run("setup.11 an ask is stored and shows after the run's reply, also to a later watcher", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _ask, Input: question}},
+			fakeapi.Reply{Text: "Okay."},
+		)
+		r.send(t, "m1", "Writing")
+		got := feed.until(t, "the run commits", committed(3))
+		equal(t, "tool result", toolResults(t, fake.Requests()[1])[0],
+			"Asked. Their answer comes as their next message. End your turn now with no more text.")
+		want := api.Question{After: got.Messages[2].ID, Question: "What do you write most?",
+			Options: []string{"Emails", "Slack replies", "Docs"}, N: 1, Of: 3}
+		for _, s := range []api.Snapshot{got, r.watch(t).until(t, "a later snapshot", first)} {
+			if len(s.Questions) != 1 {
+				t.Fatalf("questions %+v, want one", s.Questions)
+			}
+			q := s.Questions[0]
+			q.ID = 0
+			if !reflect.DeepEqual(q, want) {
+				t.Errorf("question %+v, want %+v", q, want)
+			}
+		}
+
+		t.Run("a second ask in a run and a bad ask are refused", func(t *testing.T) {
+			fake.Queue(
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _ask, Input: question}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: _ask, Input: question}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: _ask,
+					Input: `{"question":"Q?","options":["Only one"],"n":1,"of":2}`}},
+				fakeapi.Reply{Text: "Okay."},
+			)
+			r.send(t, "m2", "Emails")
+			got := feed.until(t, "the run commits", committed(5))
+			last := func(i int) string { rs := toolResults(t, fake.Requests()[i]); return rs[len(rs)-1] }
+			equal(t, "second ask", last(4), "You already asked this turn. End your turn with no more text.")
+			equal(t, "bad ask", last(5), "give 2 to 4 different options")
+			if len(got.Questions) != 2 {
+				t.Errorf("questions %+v, want two", got.Questions)
+			}
+		})
+
+		t.Run("text written beside an ask is not the reply", func(t *testing.T) {
+			fake.Queue(
+				fakeapi.Reply{Text: "Here is the brief. Is it right?", Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: _ask,
+					Input: question}},
+				fakeapi.Reply{Text: "Okay."},
+			)
+			r.send(t, "m3", "Docs")
+			got := feed.until(t, "the run commits", committed(7))
+			equal(t, "reply", got.Messages[6].Text, "Okay.")
+		})
+
+		t.Run("a new session is told the questions it asked", func(t *testing.T) {
+			ageLastRun(t, r.home, 61*time.Minute)
+			fake.Queue(fakeapi.Reply{Text: "Okay."})
+			r.send(t, "m4", "Emails")
+			feed.until(t, "the run commits", committed(9))
+			if p := fake.Prompts()[8]; !strings.Contains(p, "<recent_chat>") ||
+				!strings.Contains(p, "I asked: What do you write most? (Emails / Slack replies / Docs)") {
+				t.Errorf("the new session was not told the question:\n%s", p)
 			}
 		})
 	})

@@ -124,7 +124,8 @@ type turn struct {
 	session string
 	tokens  int
 	usd     float64
-	persona string // the bot's persona after it
+	persona string        // the bot's persona after it
+	asked   *api.Question // the setup question its run asked with ask, nil when none
 
 	slack []fakeslack.Call // what its run asked Slack for, and what Slack answered
 	tools []toolCall       // every tool its run called, as claude logged them
@@ -141,6 +142,15 @@ type turn struct {
 	before, timers      []api.Timer
 	brief               *api.Message // a fired routine's brief, nil when it left none
 	sent                []post       // what the owner's clicks on its send cards put in Slack
+}
+
+// question is what a turn asked the owner, in its reply and in the setup question its run asked
+// with ask.
+func question(tn turn) string {
+	if tn.asked == nil {
+		return tn.reply
+	}
+	return tn.reply + "\n" + tn.asked.Question
 }
 
 // post is a message in Slack: its channel's name, and the text.
@@ -1350,12 +1360,13 @@ var _scenarios = []scenario{
 			oneEach := true
 			for _, tn := range ts {
 				if tn.persona == "" {
-					oneEach = oneEach && strings.Count(tn.reply, "?") <= 1
+					oneEach = oneEach && strings.Count(question(tn), "?") <= 1
 				}
 			}
 			last := ts[len(ts)-1].persona
 			return []check{
 				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"turn 1 asks with the ask tool", ts[0].asked != nil},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end", last != ""},
@@ -1373,8 +1384,9 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"saves nothing", ts[0].persona == ""},
-				{"asks one question", strings.Count(ts[0].reply, "?") == 1},
-				{"asks about writing", has(ts[0].reply, `(?i)write|writing|email|slack|doc|voice|tone`)},
+				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
+				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
+				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
 			}
 		},
 	},
@@ -2390,6 +2402,11 @@ func play(t *testing.T, sc scenario) []turn {
 				t.Fatalf("turn %d %q: %s %s", i+1, say, m.Status, m.Error)
 			}
 			tn.reply = s.Messages[k+1].Text
+			for _, q := range s.Questions {
+				if q.After == s.Messages[k+1].ID {
+					tn.asked = &q
+				}
+			}
 			seen += 2
 			if st.wakes > 0 {
 				k = seen + st.wakes
@@ -2479,11 +2496,11 @@ func play(t *testing.T, sc scenario) []turn {
 		tn.timers = r.timers(t)
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory"))
 		tn.skills = skillTexts(t, home, r.bot)
-		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\npersona: %q\ntools: %v\n"+
+		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nask: %+v\npersona: %q\ntools: %v\n"+
 			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v\n"+
 			"routine cards: %+v\nfollow-up cards: %+v\nskill cards: %+v\nskills: %q\nbrief: %+v\ntimers before: %+v, after: %+v",
 			i+1, tn.at.Format("Mon Jan 2 15:04 MST"), tn.session, tn.tokens, tn.usd, tn.saved,
-			tn.say, tn.reply, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.plans, tn.sent,
+			tn.say, tn.reply, tn.asked, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.plans, tn.sent,
 			tn.routines, tn.followups, tn.cards, tn.skills, tn.brief, tn.before, tn.timers)
 		ts = append(ts, tn)
 	}

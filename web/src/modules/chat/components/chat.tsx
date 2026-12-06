@@ -6,6 +6,8 @@ import { botBubble, bubble } from "@/modules/chat/components/bubble";
 import { Card } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
+import { SetupQuestion } from "@/modules/chat/components/setup-question";
+import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-230 px-10";
@@ -13,7 +15,7 @@ const column = "mx-auto w-full max-w-230 px-10";
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 export function Chat({
-  chat: { messages, notices, cards, running },
+  chat: { messages, notices, questions, cards, running },
   botId,
   botName,
   zone,
@@ -63,6 +65,7 @@ export function Chat({
         ))}
     </>
   );
+  const asked = useSetupQuestions(questions, messages);
   const chips =
     setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
   return (
@@ -94,11 +97,23 @@ export function Chat({
                 <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
               ) : m.jobs?.length ? (
                 <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
-              ) : (
+              ) : m.text === "" && questions.some((q) => q.after === m.id) ? null : (
                 <p data-from={m.from} className={botBubble}>
                   {m.text}
                 </p>
               )}
+              {asked.states
+                .filter((s) => s.question.after === m.id)
+                .map((s) => (
+                  <SetupQuestion
+                    key={s.question.id}
+                    botId={botId}
+                    colour={colour}
+                    state={s}
+                    onReopen={asked.reopen}
+                    onAnswered={asked.answered}
+                  />
+                ))}
               {following((id) => id === m.id)}
             </Fragment>
           ))}
@@ -114,7 +129,13 @@ export function Chat({
         </div>
       </div>
       <div className={`${column} flex-none pb-5`}>
-        <Composer botId={botId} botName={botName} runId={running?.runId} chips={chips} />
+        <Composer
+          botId={botId}
+          botName={botName}
+          runId={running?.runId}
+          chips={chips}
+          asking={asked.asking}
+        />
       </div>
     </>
   );

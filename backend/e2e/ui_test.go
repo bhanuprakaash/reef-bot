@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,24 @@ func TestUI(t *testing.T) {
 				`3. One line per item, numbers first, with a link to its PR.\n4. Name who is blocked on whom."}`}
 		return []fakeapi.Reply{{Tool: &read}, {Tool: &set}, {Text: "Card's up."}}
 	}
+	// A setup flow's model script: each question is an ask call and the short reply that ends its turn.
+	asks := func(inputs ...string) func(chan struct{}) []fakeapi.Reply {
+		return func(chan struct{}) []fakeapi.Reply {
+			var out []fakeapi.Reply
+			for i, in := range inputs {
+				ask := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: "mcp__setup__ask", Input: in}
+				out = append(out, fakeapi.Reply{Tool: &ask}, fakeapi.Reply{Text: "Got it."})
+			}
+			return out
+		}
+	}
+	const (
+		write  = `{"question":"What do you write most?","options":["Emails","Slack replies","Docs"],"n":1,"of":3}`
+		voice  = `{"question":"How should you sound?","options":["Short and warm","Formal"],"n":2,"of":3}`
+		remind = `{"question":"How often should I remind you?","options":["Each morning","Morning and evening",` +
+			`"Only when something is due"],"n":3,"of":3}`
+		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
+	)
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -223,6 +242,13 @@ func TestUI(t *testing.T) {
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
+		{"setup.9", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		}},
+		{"setup.11", asks(write)},
+		{"setup.12", asks(write, voice, remind)},
+		{"setup.13", asks(write, voice, remind, more)},
+		{"setup.14", asks(write, voice, remind, more)},
 		{"jobs.22", nil},
 		{"jobs.42", nil},
 		{"jobs.43", nil},

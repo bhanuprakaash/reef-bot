@@ -165,13 +165,14 @@ func APIBot(b store.Bot) api.Bot {
 func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 	files []api.MemoryFile) api.Snapshot {
 	s := api.Snapshot{
-		Messages: make([]api.Message, 0, len(c.Messages)),
-		Notices:  make([]api.Notice, 0, len(c.Notices)),
-		Cards:    make([]api.Card, 0, len(c.Cards)),
-		Timers:   make([]api.Timer, 0, len(c.Timers)),
-		Jobs:     make([]api.Job, 0, len(c.Jobs)),
-		Skills:   skills,
-		Files:    files,
+		Messages:  make([]api.Message, 0, len(c.Messages)),
+		Notices:   make([]api.Notice, 0, len(c.Notices)),
+		Questions: make([]api.Question, 0, len(c.Questions)),
+		Cards:     make([]api.Card, 0, len(c.Cards)),
+		Timers:    make([]api.Timer, 0, len(c.Timers)),
+		Jobs:      make([]api.Job, 0, len(c.Jobs)),
+		Skills:    skills,
+		Files:     files,
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
@@ -198,6 +199,10 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 	for _, n := range c.Notices {
 		s.Notices = append(s.Notices,
 			api.Notice{ID: n.ID, After: n.After, File: n.File, At: n.At.UnixMilli()})
+	}
+	for _, q := range c.Questions {
+		s.Questions = append(s.Questions, api.Question{
+			ID: q.ID, After: q.After, Question: q.Question, Options: q.Options, N: q.N, Of: q.Total})
 	}
 	for _, card := range c.Cards {
 		s.Cards = append(s.Cards, apiCard(card))

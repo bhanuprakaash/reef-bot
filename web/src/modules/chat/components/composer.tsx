@@ -36,11 +36,13 @@ export function Composer({
   botName,
   runId,
   chips,
+  asking,
 }: {
   botId: number;
   botName: string;
   runId?: number;
   chips: string[];
+  asking: boolean;
 }) {
   const [text, setText] = useState(() => readDraft(botId));
   const [sending, setSending] = useState(false);
@@ -118,7 +120,7 @@ export function Composer({
             ref={box}
             variant="bare"
             aria-label={`Message ${botName}${runId ? ", run in progress" : ""}`}
-            placeholder={runId ? "Working…" : `Message ${botName}`}
+            placeholder={runId ? "Working…" : asking ? "Or type your answer" : `Message ${botName}`}
             rows={1}
             value={text}
             onChange={(e) => setText(e.target.value)}

@@ -1,0 +1,244 @@
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { ghostButton, primaryButton } from "@/components/button";
+import { Icon } from "@/components/icons";
+import { sendMessage } from "@/lib/api-client";
+import type { SetupState } from "@/modules/chat/hooks/use-setup-questions";
+
+const skip = "Skip";
+
+// A setup question the bot asked with its ask tool. Open it lists numbered options; once
+// answered it folds into one row with Change. Every accent is the bot's colour (--bot).
+export function SetupQuestion({
+  botId,
+  colour,
+  state: { question, answer, open, previous },
+  onReopen,
+  onAnswered,
+}: {
+  botId: number;
+  colour: string;
+  state: SetupState;
+  onReopen: (id: number) => void;
+  onAnswered: (id: number, message: string, text: string) => void;
+}) {
+  if (!open && answer === undefined) return null;
+  return (
+    <div
+      data-setup-question={open ? "open" : "answered"}
+      style={{ "--bot": colour } as CSSProperties}
+      className="w-115 max-w-full self-start"
+    >
+      {open ? (
+        <Open
+          botId={botId}
+          question={question.question}
+          options={question.options}
+          n={question.n}
+          of={question.of}
+          initial={answer}
+          onSent={(message, text) => onAnswered(question.id, message, text)}
+          onBack={previous && (() => onReopen(previous.id))}
+        />
+      ) : (
+        <div className="flex items-center gap-3 rounded-2xl bg-box px-3.5 py-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-5.5 flex-none items-center justify-center rounded-full bg-(--bot)/14 text-(--bot)"
+          >
+            <Icon name="check" size={13} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col leading-snug">
+            <span className="text-[12.5px] text-label">{question.question}</span>
+            <span className="[overflow-wrap:anywhere]">{answer}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onReopen(question.id)}
+            className="motion-state h-6.5 flex-none rounded-lg px-2 text-[12.5px] text-label hover:bg-button hover:text-ink"
+          >
+            Change
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Open({
+  botId,
+  question,
+  options,
+  n,
+  of,
+  initial,
+  onSent,
+  onBack,
+}: {
+  botId: number;
+  question: string;
+  options: string[];
+  n: number;
+  of: number;
+  initial?: string;
+  onSent: (message: string, text: string) => void;
+  onBack?: () => void;
+}) {
+  const first = initial === undefined ? -1 : options.indexOf(initial);
+  const [picked, setPicked] = useState(first);
+  const [other, setOther] = useState(initial && first < 0 && initial !== skip ? initial : "");
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const typed = useRef<HTMLInputElement>(null);
+  const answer = other.trim() || options[picked] || "";
+
+  async function send(text: string) {
+    setProblem("");
+    setSending(true);
+    try {
+      const id = crypto.randomUUID();
+      await sendMessage(botId, { id, text });
+      onSent(id, text);
+    } catch (err) {
+      setProblem(String(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const next = () => {
+    if (answer && !sending) void send(answer);
+  };
+  const latest = useRef({ next, count: options.length });
+  latest.current = { next, count: options.length };
+
+  useEffect(() => {
+    // Capture phase: Enter must reach Next before the composer's own Enter, which ignores an empty
+    // box.
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || t.closest('[role="dialog"]'))
+        return;
+      const box = t instanceof HTMLTextAreaElement && t.value === "";
+      const free = box || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
+      const digit = Number(e.key);
+      if (digit >= 1 && digit <= latest.current.count && free && !t.closest("button, a")) {
+        e.preventDefault();
+        setPicked(digit - 1);
+        setOther("");
+      } else if (e.key === "Enter" && !e.shiftKey && (free || t === typed.current)) {
+        if (t.closest("button, a")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        latest.current.next();
+      }
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  return (
+    <section
+      aria-label={`Question ${n} of ${of}`}
+      className="flex flex-col gap-3.5 rounded-2xl bg-box p-4"
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="flex-none text-xs text-label tabular-nums">
+          {n} of {of}
+        </span>
+        <div aria-hidden="true" className="flex flex-1 gap-1">
+          {Array.from({ length: of }, (_, i) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: the pips are positions
+              key={i}
+              className={`h-0.75 flex-1 rounded-xs ${i < n ? "bg-(--bot)" : "bg-segment"}`}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-base font-medium">{question}</h3>
+        <span className="text-[13px] text-label">Pick one</span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {options.map((o, i) => (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={i === picked && !other.trim()}
+            onClick={() => {
+              setPicked(i);
+              setOther("");
+            }}
+            className={`motion-state flex min-h-11.5 w-full items-center gap-3 rounded-lg border px-3 text-left text-sm ${
+              i === picked && !other.trim()
+                ? "border-(--bot) bg-(--bot)/10"
+                : "border-tile hover:bg-selected"
+            }`}
+          >
+            <span className="flex size-5.5 flex-none items-center justify-center rounded-md bg-button font-mono text-[11.5px] text-muted">
+              {i + 1}
+            </span>
+            <span className="flex-1 [overflow-wrap:anywhere]">{o}</span>
+            {i === picked && !other.trim() ? (
+              <span className="flex size-4.5 flex-none items-center justify-center rounded-full bg-(--bot) text-accent-ink">
+                <Icon name="check" size={12} />
+              </span>
+            ) : (
+              <span className="size-4.5 flex-none rounded-full border-[1.5px] border-sleep-body" />
+            )}
+          </button>
+        ))}
+        <label className="flex min-h-11.5 items-center gap-3 rounded-lg border border-dashed border-outline px-3 text-sm">
+          <span className="flex size-5.5 flex-none items-center justify-center rounded-md bg-button text-muted">
+            <Icon name="pencil" size={12} />
+          </span>
+          <input
+            ref={typed}
+            aria-label="Something else"
+            placeholder="Something else"
+            value={other}
+            onChange={(e) => {
+              setOther(e.target.value);
+              setPicked(-1);
+            }}
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-label"
+          />
+        </label>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={!onBack || sending}
+          onClick={onBack}
+          className={ghostButton}
+        >
+          <Icon name="chevronLeft" size={15} />
+          Back
+        </button>
+        <span className="flex-1" />
+        <button
+          type="button"
+          disabled={sending}
+          onClick={() => void send(skip)}
+          className={ghostButton}
+        >
+          Skip
+        </button>
+        <button
+          type="button"
+          disabled={!answer || sending}
+          onClick={next}
+          className={primaryButton}
+        >
+          Next
+          <Icon name="chevronRight" size={14} />
+        </button>
+      </div>
+      {problem && (
+        <p role="alert" className="text-sm text-danger">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
