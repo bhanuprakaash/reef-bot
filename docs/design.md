@@ -190,11 +190,12 @@ users other than the owner.
     The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
     owner's own file, and from slice 4 a bot reads Slack. Replaces writing `me.md` like any file
     until cards existed, and the `TestPrompt` gap for the sentence.
-  - **Pending `me.md` cards after one message show as one stacked card** (slice 12): "1 of N",
-    Back and Next, Approve, Edit and Discard for the change on screen, and Approve all and Discard
-    all. Approve all answers them one after another, in order; each change ends on its own, so a
-    stale or failed one shows its own outcome line and the rest "Saved to me.md". The stack holds
-    only the pending ones: an answered change becomes its own outcome line, where it was. Web only:
+  - **Two or more pending `me.md` cards after one message show as one stacked card** (slice 12):
+    "1 of N", Back and Next, Approve, Edit and Discard for the change on screen, and Approve all and
+    Discard all, which lock the card while they work. Approve all answers them one after another, in
+    order; each change ends on its own, so a stale or failed one shows its own outcome line and the
+    rest "Saved to me.md". The stack holds only the pending ones of its message: an answered change
+    becomes its own outcome line, where it was, and a lone one is an ordinary card. Web only:
     each change stays its own card in the backend. Why: a turn that proposed three changes showed
     three tall cards in a row. Replaces one card per change.
   - **A tool that fails tells the model the file's name only** ("could not save people.md"); the
@@ -224,9 +225,12 @@ users other than the owner.
   means nothing is older. One store query serves both, with a cursor on the message order
   (`seq, from_bot, id`). The web keeps every message, notice, question and card it has seen, from
   snapshots and pages, the snapshot's copy winning by id, so the snapshot's sliding window never
-  drops a loaded page or a message that slid out of it. The owner's place holds: the log's growth is
-  added to its scroll, with the browser's own scroll anchoring off. Why: the chat showed only its
-  last 40 messages, with no way back to the rest. Replaces a chat that was only the snapshot's 40.
+  drops a loaded page or a message that slid out of it. The owner's place holds: the first message
+  on screen goes back where it was once the page renders, also when a reply landed meanwhile, with
+  the browser's own scroll anchoring off. A log too short to scroll loads on its own until it fills.
+  A failed load says "Couldn't load older messages: <why>" at the top; the next scroll to the top
+  tries again, nothing retries by itself. Why: the chat showed only its last 40 messages, with no
+  way back to the rest. Replaces a chat that was only the snapshot's 40.
 - **The reply lands whole, once, when its run commits; nothing of it streams.** While a run works
   the chat shows only the status line: three dots and the latest tool call's sentence. The engine
   doesn't ask the SDK for partial messages, so reefd never sees reply text before the result. Why:
@@ -436,9 +440,11 @@ users other than the owner.
     written ("Edited and sent"); a blank edit is a 400.
   - **API:** `POST /api/bots/{bot}/cards/{card}` takes `{accept, text?}` and answers with the card as
     it stands; the chat snapshot carries the cards (always a list), live in every open tab: every
-    pending and answered card of the bot, and the ended ones from the window's messages on. Why: a
-    pending card that scrolled out of the last 40 lines could never be answered, yet `<cards>` and
-    the refusal still counted it. Replaces carrying only cards made since the window's first line.
+    pending and answered card of the bot, and the ended ones made or ended since the window's first
+    message. Why: a pending card that scrolled out of the last 40 lines could never be answered, yet
+    `<cards>` and the refusal still counted it; and one answered after an older page showed it must
+    keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
+    line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
     Slack (from slice 6, email) gets `set_persona` during setup as a card (later also a code
     `start`, never an explore one), `schedule_followup` and `set_skill` as cards; sends, `me.md` and
