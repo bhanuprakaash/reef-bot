@@ -70,7 +70,9 @@ fn main() {
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(700.0, 500.0)
                 .build()?;
-            enable_open_at_login_once(app.handle())?;
+            if let Err(err) = enable_open_at_login_once(app.handle()) {
+                eprintln!("open at login: {err}");
+            }
             let open = MenuItem::with_id(app, "open", "Open Reef", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Reef", true, None::<&str>)?;
             TrayIconBuilder::new()
