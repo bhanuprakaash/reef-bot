@@ -254,6 +254,17 @@ func TestUI(t *testing.T) {
 		{"avatar.2", nil},
 		{"avatar.3", nil},
 		{"usage.6", nil},
+		{"motion.1", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
+		}},
+		{"motion.2", nil},
+		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
+		}},
+		{"motion.4", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Still here.", Pause: release}}
+		}},
+		{"motion.5", proposal()},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -356,6 +367,15 @@ func TestUI(t *testing.T) {
 			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.id == "motion.3" {
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
+					created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore', '{"goal":"How late runs are skipped"}',
+					'/tmp/x', 'running', ?, ?, ?)`, r.bot, now, now, now)
 				if err != nil {
 					t.Fatal(err)
 				}
