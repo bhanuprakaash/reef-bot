@@ -23,7 +23,8 @@ const (
 )
 
 // fakeClaude is a `claude` that says its version and sign-in as its files hold, and hands every
-// other call to the real one. path is a PATH that finds it and not the real one.
+// other call to the real one, noting it in its ran file. path is a PATH that finds it and not the
+// real one.
 type fakeClaude struct {
 	dir  string
 	path string
@@ -31,18 +32,23 @@ type fakeClaude struct {
 
 func newFakeClaude(t *testing.T, version, auth string) *fakeClaude {
 	t.Helper()
+	return newFakeClaudeIn(t, t.TempDir(), version, auth)
+}
+
+func newFakeClaudeIn(t *testing.T, dir, version, auth string) *fakeClaude {
+	t.Helper()
 	claudePath, err := exec.LookPath("claude")
 	if err != nil {
 		t.Fatal("claude is not on PATH")
 	}
-	f := &fakeClaude{dir: t.TempDir()}
+	f := &fakeClaude{dir: dir}
 	f.path = "PATH=" + f.dir + ":/usr/bin:/bin"
 	writeFile(t, filepath.Join(f.dir, "claude"), `#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
 --version) [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
 auth) cat "$here/auth"; grep -q '"loggedIn":true' "$here/auth" ;;
-*) exec `+claudePath+` "$@" ;;
+*) echo ran >> "$here/ran"; exec `+claudePath+` "$@" ;;
 esac
 `)
 	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
@@ -50,6 +56,12 @@ esac
 	}
 	f.set(t, version, auth)
 	return f
+}
+
+// ran is whether an engine started this claude.
+func (f *fakeClaude) ran() bool {
+	_, err := os.Stat(filepath.Join(f.dir, "ran"))
+	return err == nil
 }
 
 // broke makes `claude --version` exit non-zero, until the next set.
@@ -86,24 +98,24 @@ func TestClaude(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
-			env  func(t *testing.T) string
+			env  func(t *testing.T) []string
 			want api.Claude
 		}{
-			{"missing", func(*testing.T) string { return "PATH=/usr/bin:/bin" },
+			{"missing", func(t *testing.T) []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()} },
 				api.Claude{Minimum: claude.Minimum, Problem: api.ClaudeMissing,
 					Fix: "curl -fsSL https://claude.ai/install.sh | bash"}},
-			{"signed out", func(t *testing.T) string { return newFakeClaude(t, claude.Minimum, _signedOut).path },
+			{"signed out", func(t *testing.T) []string { return []string{newFakeClaude(t, claude.Minimum, _signedOut).path} },
 				api.Claude{Version: claude.Minimum, Minimum: claude.Minimum, Problem: api.ClaudeSignedOut,
 					Fix: "claude auth login"}},
-			{"too old", func(t *testing.T) string { return newFakeClaude(t, _tooOld, _signedIn).path },
+			{"too old", func(t *testing.T) []string { return []string{newFakeClaude(t, _tooOld, _signedIn).path} },
 				api.Claude{Version: _tooOld, Minimum: claude.Minimum, Problem: api.ClaudeOld, Fix: "claude update"}},
-			{"working", func(t *testing.T) string { return newFakeClaude(t, "2.1.340", _signedIn).path },
+			{"working", func(t *testing.T) []string { return []string{newFakeClaude(t, "2.1.340", _signedIn).path} },
 				api.Claude{Version: "2.1.340", Minimum: claude.Minimum, SignedIn: true, Method: "API key"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				r := start(t, t.TempDir(), fakeapi.New(t), tt.env(t))
+				r := start(t, t.TempDir(), fakeapi.New(t), tt.env(t)...)
 				got := r.claude(t, http.MethodGet, "/api/claude")
 				if tt.want.Problem != api.ClaudeMissing && !strings.HasSuffix(got.Path, "/claude") {
 					t.Errorf("path %q, want the fake's", got.Path)
@@ -198,6 +210,54 @@ func TestClaude(t *testing.T) {
 				t.Errorf("%d model calls, want 1; chat %+v", n, snap.Messages)
 			}
 		})
+	})
+
+	t.Run("claude.8 a claude outside PATH is found in ~/.local/bin, and a claude that appears later is the one every run starts", func(t *testing.T) {
+		t.Parallel()
+		reply := func(r *reefd, fake *fakeapi.Server, id, text string) {
+			t.Helper()
+			feed := r.watch(t)
+			fake.Queue(fakeapi.Reply{Text: text})
+			r.send(t, id, "Hi")
+			feed.until(t, "the reply lands", func(s api.Snapshot) bool {
+				return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == text
+			})
+		}
+
+		userHome := t.TempDir()
+		installed := newFakeClaudeIn(t, filepath.Join(userHome, ".local", "bin"), "2.1.340", _signedIn)
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake, "PATH=/usr/bin:/bin", "HOME="+userHome)
+		got := r.claude(t, http.MethodGet, "/api/claude")
+		if got.Problem != "" || got.Path != filepath.Join(userHome, ".local", "bin", "claude") {
+			t.Errorf("claude only in ~/.local/bin: %+v", got)
+		}
+		reply(r, fake, "m1", "Through the installer's claude.")
+		if !installed.ran() {
+			t.Error("the run didn't start the claude in ~/.local/bin")
+		}
+
+		first := newFakeClaude(t, "2.1.340", _signedIn)
+		later := newFakeClaude(t, "2.1.340", _signedIn)
+		hidden := filepath.Join(later.dir, "claude.hidden")
+		if err := os.Rename(filepath.Join(later.dir, "claude"), hidden); err != nil {
+			t.Fatal(err)
+		}
+		fake = fakeapi.New(t)
+		r = start(t, t.TempDir(), fake, "PATH="+later.dir+":"+first.dir+":/usr/bin:/bin")
+		if got := r.claude(t, http.MethodGet, "/api/claude"); !strings.HasPrefix(got.Path, first.dir) {
+			t.Fatalf("before the later claude exists: %+v", got)
+		}
+		if err := os.Rename(hidden, filepath.Join(later.dir, "claude")); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.claude(t, http.MethodPost, "/api/claude/refresh"); !strings.HasPrefix(got.Path, later.dir) {
+			t.Fatalf("Check again: %+v, want the later claude", got)
+		}
+		reply(r, fake, "m2", "Through the later claude.")
+		if first.ran() || !later.ran() {
+			t.Errorf("the run started the first claude %v, the later one %v; want the one Check again names", first.ran(), later.ran())
+		}
 	})
 
 	t.Run("claude.4 with no claude a message fails with the install line and calls no model", func(t *testing.T) {

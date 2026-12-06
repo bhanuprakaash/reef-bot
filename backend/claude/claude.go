@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +29,24 @@ const (
 	_timeout = 20 * time.Second
 )
 
+// Find is the `claude` to run, "" when there is none: the one on PATH, else the installer's own
+// ~/.local/bin/claude, which first run may have just made and reefd's PATH doesn't name. The
+// checks and every engine start use it, so they see the same binary.
+func Find() string {
+	if path, err := exec.LookPath("claude"); err == nil {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	path, err := exec.LookPath(filepath.Join(home, ".local", "bin", "claude"))
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
 // Checker keeps the last check, made on the first call and again on Refresh.
 type Checker struct {
 	env []string // what `claude` runs with: the same as the engines'
@@ -35,7 +55,7 @@ type Checker struct {
 	last *api.Claude
 }
 
-// New returns a Checker whose checks run the `claude` on reefd's PATH, with env.
+// New returns a Checker whose checks run the `claude` Find gives, with env.
 func New(env []string) *Checker {
 	return &Checker{env: env}
 }
@@ -92,8 +112,8 @@ func (c *Checker) Blocked(ctx context.Context) string {
 func check(ctx context.Context, env []string) (st api.Claude, ok bool) {
 	ctx = context.WithoutCancel(ctx)
 	st = api.Claude{Minimum: Minimum}
-	path, err := exec.LookPath("claude")
-	if err != nil {
+	path := Find()
+	if path == "" {
 		st.Problem, st.Fix = api.ClaudeMissing, _install
 		return st, true
 	}

@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -219,8 +218,9 @@ func jobStuck() (time.Duration, error) {
 	return stuck, nil
 }
 
-// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it) and claude on PATH. With
-// no claude yet, reefd still starts: first run says how to install it, and runs find it once it is.
+// engineConfig finds the engine next to reefd (REEF_ENGINE overrides it). Each run finds claude
+// itself (claude.Find), so with no claude yet reefd still starts: first run says how to install it,
+// and runs find it once it is.
 func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 	path := os.Getenv("REEF_ENGINE")
 	if path == "" {
@@ -230,7 +230,6 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 		}
 		path = filepath.Join(filepath.Dir(self), "reef-engine")
 	}
-	claude, _ := exec.LookPath("claude")
 	dir := filepath.Join(home, "work")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return engine.Config{}, fmt.Errorf("create work dir: %w", err)
@@ -241,7 +240,7 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 			env = append(env, k+"="+v)
 		}
 	}
-	return engine.Config{Path: path, Claude: claude, Dir: dir, Env: env, Stderr: stderr}, nil
+	return engine.Config{Path: path, Dir: dir, Env: env, Stderr: stderr}, nil
 }
 
 // app serves the built web app: the file at the path, else index.html, so a reload on a route of the

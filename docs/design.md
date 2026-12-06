@@ -1273,7 +1273,7 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **Claude:** one card: the Claude Code mark, its sign-in ("Signed in · subscription" or "· API
     key", from `claude auth status`), Ready or Needs you, and Check again in its three-dots menu;
     then Version (with "Needs 2.1.332 or newer") and Path. A problem shows under it, with its fix.
-    No path override: Reef uses the `claude` on PATH. No "For new bots" model or effort pickers:
+    No path override: Reef uses the `claude` it finds (PATH, then `~/.local/bin`). No "For new bots" model or effort pickers:
     each bot's Profile sets its own, and a new bot starts at the defaults.
   - **Connections:** tiles in a grid, so later connectors (Gmail, slice 6) sit side by side. Slack
     only for now, under "Borrowed from Claude": its connected state (or what to do in Claude Code),
@@ -1464,15 +1464,21 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   - **The minimum is a constant in reefd (`claude.Minimum`), equal to the engine's Agent SDK
     `claudeCodeVersion`** (2.1.332); a test fails when they differ. Why: the SDK speaks to the
     `claude` it was built against; an older one drops options it sends.
-  - **reefd checks `claude` itself** (`backend/claude`): its path on PATH, `claude --version` and
+  - **One lookup finds `claude`** (`claude.Find`): the `claude` on PATH, else `~/.local/bin/claude`,
+    where the installer puts it (a `claude` installed during first run is usually not on reefd's
+    PATH). The checks and every engine start use it, and it runs at each use, not once at start-up.
+    Why: reefd looked once at start-up for the engines and again at each check, so after an
+    install or a PATH change they could start one `claude` and report another. Replaces two
+    lookups.
+  - **reefd checks `claude` itself** (`backend/claude`): its path (above), `claude --version` and
     `claude auth status --json`, on first need and again on Check again (`POST /api/claude/refresh`).
     The problem is one of missing, too old, signed out or unchecked, each with its fix (the install
     script, `claude update`, `claude auth login`, `claude --version`). Unchecked is a `--version`
     that failed or a sign-in status that isn't JSON: it carries the error, shows "Couldn't check"
     instead of Ready, keeps first run's Continue off, is not kept (the next call checks again) and
     blocks no run. Replaces reading a failed `--version` as no problem, which showed Ready and
-    turned Continue on for a `claude` nobody had seen work. reefd starts without `claude`; the engine then looks it
-    up at each run, so one installed during first run is found. Replaces reefd refusing to start
+    turned Continue on for a `claude` nobody had seen work. reefd starts without `claude`; each run looks it up
+    again, so one installed during first run is found. Replaces reefd refusing to start
     without `claude` on PATH.
   - **Below the minimum, or with no `claude`, nothing starts it:** a message fails with "Reef needs
     Claude Code 2.1.332 or newer. This Mac has …: run `claude update`.", a routine or follow-up that

@@ -254,7 +254,7 @@ func TestUI(t *testing.T) {
 			if state, ok := claudeFlows[f.id]; ok {
 				fc = newFakeClaude(t, "2.1.340", _signedIn)
 				fc.to(t, state)
-				env[f.id] = append(env[f.id], fc.path)
+				env[f.id] = append(env[f.id], fc.path, "HOME="+t.TempDir())
 			}
 			home := t.TempDir()
 			r := start(t, home, fake, env[f.id]...)

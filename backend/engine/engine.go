@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"reefbot/claude"
 	"reefbot/protocol"
 )
 
@@ -30,7 +31,7 @@ const (
 // Config says how to start engines. reefd builds it once at start-up.
 type Config struct {
 	Path   string // the reef-engine binary
-	Claude string // the claude binary; "" finds it on PATH at each run
+	Claude string // the claude binary; "" is the one claude.Find finds at each run
 	// Dir is claude's working directory: outside any repo, and the same for every run so a
 	// session can be resumed later.
 	Dir string
@@ -40,14 +41,10 @@ type Config struct {
 	Stderr io.Writer // reefd's log
 }
 
-// claude is the claude binary: Claude, else the one on PATH now, so one installed after reefd
-// started is found. "" when there is none; the SDK then says so.
+// claude is the claude binary: Claude, else the one claude.Find finds now, so one installed after
+// reefd started is found. "" when there is none; the SDK then says so.
 func (c Config) claude() string {
-	if c.Claude != "" {
-		return c.Claude
-	}
-	path, _ := exec.LookPath("claude")
-	return path
+	return cmp.Or(c.Claude, claude.Find())
 }
 
 // Spec is what changes from one run to the next.
