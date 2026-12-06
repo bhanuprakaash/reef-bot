@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 //   call 2: the text "Card's up."
 const reefUrl = process.env.REEF_URL ?? "";
 
-test("timers.19 set_routine makes a routine card, Set it ends it and the routine shows in Work", async ({
+test("timers.19 set_routine makes a routine card, Set it ends it and the routine shows in the side panel", async ({
   page,
 }) => {
   await page.goto(reefUrl);
@@ -16,7 +16,8 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
 
   const card = page.locator("[data-card]");
   await expect(card).toContainText("Needs your OK");
-  await expect(card).toContainText("New routine · Morning brief");
+  await expect(card).toContainText("New routine");
+  await expect(card).toContainText("Morning brief");
   await expect(card).toContainText(
     /Weekdays 8:30 · first run (today|Mon|Tue|Wed|Thu|Fri|Sat|Sun) 8:30/,
   );
@@ -25,13 +26,10 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
 
   await card.getByRole("button", { name: "Set it" }).click();
-  await expect(card).toContainText("Routine set: Morning brief, weekdays 8:30");
+  await expect(card).toContainText("Routine set: Morning brief · weekdays 8:30");
   await expect(card.getByRole("button")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Reef" }).click();
-  const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
-  await drawer.getByRole("tab", { name: "Work" }).click();
-  await expect(drawer.getByRole("button", { name: /Morning brief/ })).toContainText(
-    "Weekdays 8:30",
-  );
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  await expect(panel.getByRole("button", { name: /Morning brief/ })).toContainText("Weekdays 8:30");
 });

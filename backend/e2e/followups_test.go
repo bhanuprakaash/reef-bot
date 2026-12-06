@@ -280,7 +280,7 @@ func TestFollowups(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.30 Work lists each active follow-up with when it fires, and cancelling one makes no card", func(t *testing.T) {
+	t.Run("panel.5 the stream lists each active follow-up with when it fires, and cancelling one makes no card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		routine := d.r.newRoutine(t, api.NewRoutine{

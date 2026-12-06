@@ -90,7 +90,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               onClick={() => stop.mutate(j.id)}
               className={`${ghost} size-7 bg-button text-ink hover:bg-segment ${focus}`}
             >
-              <Icon name="stop" size={16} />
+              <Icon name="stop" size={22} />
             </button>
           </div>
         ))}
@@ -107,7 +107,7 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
       <div className={`${row} cursor-default`}>
         <RowIcon name="timer" className="text-muted" />
         <span className="min-w-0 flex-1 truncate">{timer.name}</span>
-        <span className="flex-none text-xs text-label group-focus-within:invisible group-hover:invisible">
+        <span className="flex-none text-xs text-label group-focus-within:opacity-0 group-hover:opacity-0">
           {timer.next ? when(timer.next, bot.timezone) : ""}
         </span>
       </div>

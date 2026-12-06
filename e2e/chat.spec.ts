@@ -1,7 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
-// lets a held reply go on; REEF_ANSWERING waits until model call n has begun its reply.
+// lets a held reply go on; REEF_ANSWERING waits until model call n has begun its reply;
+// REEF_HOOK?state=… puts the fake claude of claude.9 in a state.
 const reefUrl = process.env.REEF_URL ?? "";
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
 const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
@@ -118,4 +119,55 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page 
   await page.reload();
   await expect(bot(page, "Noted.")).toBeVisible();
   await expect(notice).toHaveCount(1);
+});
+
+test("chat.32 while a chat run works the chat shows three dots in the bot's own colour with the status line", async ({
+  page,
+}) => {
+  await open(page);
+  const res = await page.request.post(new URL("/api/bots", reefUrl).href, {
+    data: { name: "Tide", look: "octopus", colour: "sky" },
+  });
+  expect(res.status()).toBe(201);
+  await page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Tide/ })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Message Tide" })).toBeVisible();
+  await send(page, "anything urgent?");
+
+  const status = page.getByRole("log", { name: "Messages" }).getByRole("status");
+  await expect(status).toContainText("Checking your notes…");
+  const dots = status.locator("i");
+  await expect(dots).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expect(dots.nth(i)).toHaveCSS("background-color", "rgb(79, 179, 232)");
+    await expect(dots.nth(i)).toHaveCSS("width", "7px");
+  }
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(page.getByRole("complementary", { name: "Tide's work" })).not.toContainText(
+    "Checking your notes",
+  );
+  await page.screenshot({ path: "test-results/chat-thinking.png" });
+  await release();
+  await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+test("claude.9 while runs are blocked a thin banner above the chat says why, with Check again, and it goes once claude works", async ({
+  page,
+}) => {
+  await open(page);
+  const banner = page.getByRole("alert").filter({ hasText: "Bots are paused" });
+  const box = page.getByRole("textbox", { name: "Message" });
+  await expect(banner).toContainText("Bots are paused: Claude Code is too old.");
+  expect((await banner.boundingBox())?.height).toBeLessThanOrEqual(44);
+  await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
+  await page.screenshot({ path: "test-results/claude-banner.png" });
+
+  await fetch(`${process.env.REEF_HOOK}?state=working`);
+  await banner.getByRole("button", { name: "Check again" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(box).toHaveAttribute("placeholder", "Message Reef");
 });

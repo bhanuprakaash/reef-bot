@@ -220,9 +220,11 @@ function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand
     <div className="flex items-center gap-2 px-0.5">
       <span className="flex flex-none">{icon}</span>
       <span className="min-w-0 flex-1 text-sm">{title}</span>
-      <span className="flex h-5.5 flex-none items-center rounded-full border border-segment px-2.25 text-xs text-muted">
-        {stand}
-      </span>
+      {stand && (
+        <span className="flex h-5.5 flex-none items-center rounded-full border border-segment px-2.25 text-xs text-muted">
+          {stand}
+        </span>
+      )}
     </div>
   );
 }
@@ -253,7 +255,7 @@ export function Card({
   const r = card.routine;
   const sk = card.skill;
   const wait = asked ? (card.kind === CardSend ? "Sending…" : "Saving…") : "";
-  const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "Done");
+  const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "");
 
   const icon = timer ? (
     <Icon name={card.followup ? "timer" : "clock"} className="text-(--bot)" />

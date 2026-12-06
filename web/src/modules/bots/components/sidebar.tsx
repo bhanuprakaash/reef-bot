@@ -49,7 +49,7 @@ function Row({ bot }: { bot: Bot }) {
                   <span className={`min-w-0 flex-1 truncate ${fresh ? "font-medium" : ""}`}>
                     {bot.name}
                   </span>
-                  <span className="flex flex-none items-center text-xs tabular-nums text-hint group-focus-within:invisible group-hover:invisible">
+                  <span className="flex flex-none items-center text-xs tabular-nums text-hint group-focus-within:opacity-0 group-hover:opacity-0">
                     {fresh ? (
                       <span
                         role="img"

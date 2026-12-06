@@ -150,7 +150,6 @@ test("skills.15 clicking a skill notice opens that skill's dialog", async ({ pag
   await expect(dialog.getByLabel("How to do it")).toHaveValue(
     "Three bullets: Done, Next, Blocked.",
   );
-  await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("skills.18 a routine card shows its skills, Set it keeps them and the dialog's picker saves them", async ({
@@ -163,7 +162,8 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await makeSkill(page, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
 
-  await expect(card).toContainText("New routine · Weekly status");
+  await expect(card).toContainText("New routine");
+  await expect(card).toContainText("Weekly status");
   await expect(card).toContainText("Follows");
   await expect(card.getByText("status-update", { exact: true })).toBeVisible();
   await expect(card.getByText("delegate-code")).toHaveCount(0);
@@ -171,7 +171,8 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(card).toContainText("Routine set: Weekly status");
   await expect(card.getByText("status-update", { exact: true })).toBeVisible();
 
-  const panel = await drawer(page, "Work");
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
   await panel.getByRole("button", { name: /Weekly status/ }).click();
   const dialog = page.getByRole("dialog", { name: "Edit routine" });
   const picked = (name: string, pressed: boolean) =>
@@ -193,7 +194,8 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await ask(page, "Weekly status needs no skills now");
   await expect(cards).toHaveCount(2);
   const drop = cards.last();
-  await expect(drop).toContainText("Change routine · Weekly status");
+  await expect(drop).toContainText("Change routine");
+  await expect(drop).toContainText("Weekly status");
   await expect(drop.locator("s")).toHaveText(["status-update", "delegate-code"]);
   await expect(drop.getByText("weekly-notes")).toHaveCount(0);
 

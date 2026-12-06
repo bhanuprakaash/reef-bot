@@ -5,7 +5,7 @@ import { TextArea } from "@/components/text-field";
 import { sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 
-const send = "motion-state bg-accent text-accent-ink hover:bg-white";
+const accent = "motion-state bg-accent text-accent-ink hover:bg-white";
 
 const listItem = /^(\s*)(?:[-*+]|(\d+)([.)]))( \[[ xX]\])? /;
 
@@ -147,7 +147,7 @@ export function Composer({
             type="button"
             aria-label="Stop"
             onClick={() => stop(runId)}
-            className={`${roundButton} ${send}`}
+            className={`${roundButton} ${accent}`}
           >
             <Icon name="stop" size={24} />
           </button>
@@ -156,7 +156,7 @@ export function Composer({
           type="submit"
           aria-label="Send"
           disabled={!canSend}
-          className={`${roundButton} ${send}`}
+          className={`${roundButton} ${accent}`}
         >
           <Icon name="arrowUp" size={16} />
         </button>
