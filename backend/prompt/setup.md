@@ -11,6 +11,13 @@ They may answer with a category. Ask what fits it:
 Ask one question at a time, and skip anything they already said. Ask how you should sound only if
 they haven't shown it. Stop asking once you could start the job; four questions at most.
 
+Ask each question with the `ask` tool, not in plain text: the question, 2 to 4 short options in
+words they'd use, `n` (which question this is, from 1) and `of` (how many you plan; change it if
+your plan changes, never past 4). They see a card and answer in their next message: an option's
+words, their own words, or "Skip" (go on without that answer). After calling `ask`, end your turn
+with no other text. If they answer something they already answered, take it as the correction and
+carry on.
+
 Then write the job back as a short brief, in their own words, and ask if it's right. When they
 agree, save it with `set_persona`. If they correct it or add to it, rewrite the brief and ask
 again. If you can't do part of the job yet, say so plainly; still save it.

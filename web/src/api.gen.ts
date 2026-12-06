@@ -369,6 +369,18 @@ export interface Notice {
   at: number /* int64 */; // unix ms
 }
 /**
+ * Question is a setup question the bot asked with its ask tool: shown after the bot message that
+ * asked, as a card with its options. The owner's answer goes back as an ordinary message.
+ */
+export interface Question {
+  id: number /* int64 */;
+  after: string; // the ID of the bot message that asked
+  question: string;
+  options: string[];
+  n: number /* int */; // which question this is
+  of: number /* int */; // how many the bot plans
+}
+/**
  * Skill is one of the bot's skills: the owner's own way of doing a task, which the bot reads before
  * doing it. Text is what follows SKILL.md's frontmatter; UsedBy are the names of the routines and
  * follow-ups that name it.
@@ -420,6 +432,10 @@ export interface SharedFile {
 export interface Snapshot {
   messages: Message[];
   notices: Notice[];
+  /**
+   * Questions are the setup questions the bot asked with its ask tool, each after its reply.
+   */
+  questions: Question[];
   cards: Card[];
   running?: Running;
   /**

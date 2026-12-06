@@ -246,12 +246,13 @@ type Notice struct {
 	At    time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, the notices and cards after them, and its open
-// run (0 when none).
+// Chat is a bot's recent messages, oldest first, the notices, setup questions and cards after them,
+// and its open run (0 when none).
 type Chat struct {
-	Messages []Message
-	Notices  []Notice
-	Cards    []Card
+	Messages  []Message
+	Notices   []Notice
+	Questions []Question
+	Cards     []Card
 	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer
 	// Jobs are all of the bot's coding jobs, newest first.
@@ -906,7 +907,10 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 // Exchanges returns the bot's last n exchanges, oldest first: replies to the owner and briefs. The
 // greeting answers no message, so it is none; nor is a timer run that said nothing.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply, label, COALESCE(brief->>'kind', '')
+	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply || COALESCE((SELECT
+			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
+			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
+			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', '')
 		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE reply != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
@@ -1045,6 +1049,9 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		if len(c.Messages) > 0 {
 			since = c.Messages[0].At.UnixMilli()
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
+			if c.Questions, err = questions(ctx, tx, botID, c.Messages[0].At); err != nil {
 				return err
 			}
 		}

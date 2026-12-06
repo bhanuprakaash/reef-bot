@@ -33,3 +33,160 @@ test("setup.2 a chip sends its word as the owner's message", async ({ page }) =>
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
 });
+
+const orange = "rgb(242, 107, 46)";
+const card = (page: Page, n: number, of = 3) =>
+  page.getByRole("region", { name: `Question ${n} of ${of}` });
+const answered = (page: Page) => page.locator('[data-setup-question="answered"]');
+const owner = (page: Page) => log(page).locator('[data-from="owner"]');
+const chip = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("setup.9 the greeting's chips show until the owner sends something, then go, also after a reload", async ({
+  page,
+}) => {
+  await openNewBot(page);
+  await page.reload();
+  await expect(chip(page, "Writing")).toBeVisible();
+  await chip(page, "Writing").click();
+  await expect(log(page)).toContainText("What do you write most?");
+  await expect(chip(page, "Planning")).toHaveCount(0);
+  await page.reload();
+  await expect(log(page)).toContainText("What do you write most?");
+  for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
+});
+
+test("setup.11 an ask shows as a setup question under the bot's message, also after a reload", async ({
+  page,
+}) => {
+  await openNewBot(page);
+  await chip(page, "Writing").click();
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    const q = card(page, 1);
+    await expect(q).toBeVisible();
+    await expect(q.getByRole("heading", { name: "What do you write most?" })).toBeVisible();
+    await expect(q).toContainText("1 of 3");
+    await expect(q).toContainText("Pick one");
+    const pips = q.locator("[aria-hidden='true'] > span");
+    await expect(pips).toHaveCount(3);
+    await expect(pips.nth(0)).toHaveCSS("background-color", orange);
+    await expect(pips.nth(1)).toHaveCSS("background-color", "rgb(51, 51, 51)");
+    await expect(pips.nth(2)).toHaveCSS("background-color", "rgb(51, 51, 51)");
+    const options = q.locator("button[aria-pressed]");
+    await expect(options).toHaveCount(3);
+    for (const [i, name] of ["Emails", "Slack replies", "Docs"].entries()) {
+      await expect(options.nth(i)).toHaveText(`${i + 1}${name}`);
+    }
+    await expect(q.getByRole("textbox", { name: "Something else" })).toBeVisible();
+    await expect(q.getByRole("button", { name: "Back" })).toBeDisabled();
+    await expect(q.getByRole("button", { name: "Skip" })).toBeEnabled();
+    await expect(q.getByRole("button", { name: "Next" })).toBeDisabled();
+    await expect(page.getByPlaceholder("Or type your answer")).toBeVisible();
+  }
+  await page.screenshot({ path: "test-results/setup-question.png" });
+});
+
+test("setup.12 an option and Next send its words and fold the question; number keys and Enter do the same", async ({
+  page,
+}) => {
+  await openNewBot(page);
+  await chip(page, "Writing").click();
+  const q1 = card(page, 1);
+  await q1.getByRole("button", { name: /Slack replies/ }).click();
+  const picked = q1.getByRole("button", { name: /Slack replies/ });
+  await expect(picked).toHaveAttribute("aria-pressed", "true");
+  await expect(picked).toHaveCSS("border-color", orange);
+  await q1.getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Slack replies");
+  await expect(card(page, 1)).toHaveCount(0);
+  await expect(answered(page)).toHaveCount(1);
+  await expect(answered(page)).toContainText("What do you write most?");
+  await expect(answered(page)).toContainText("Slack replies");
+  await expect(answered(page).getByRole("button", { name: "Change" })).toBeVisible();
+
+  const q2 = card(page, 2);
+  await expect(q2).toBeVisible();
+  const composer = page.getByPlaceholder("Or type your answer");
+  await composer.click();
+  await page.keyboard.press("1");
+  await expect(composer).toHaveValue("");
+  await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveCSS(
+    "border-color",
+    orange,
+  );
+  await page.screenshot({ path: "test-results/setup-question-picked.png" });
+  await page.keyboard.press("Enter");
+  await expect(owner(page).last()).toHaveText("Short and warm");
+  await expect(answered(page)).toHaveCount(2);
+
+  const q3 = card(page, 3);
+  await expect(q3).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("3");
+  await expect(q3.getByRole("button", { name: /Only when something is due/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(owner(page)).toHaveCount(3);
+});
+
+test("setup.13 Something else sends the typed words, Skip sends Skip, the composer answers too", async ({
+  page,
+}) => {
+  await openNewBot(page);
+  await chip(page, "Writing").click();
+  await card(page, 1).getByRole("textbox", { name: "Something else" }).fill("Weekly digests");
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Weekly digests");
+  await expect(answered(page).first()).toContainText("Weekly digests");
+
+  await card(page, 2).getByRole("button", { name: "Skip" }).click();
+  await expect(owner(page).last()).toHaveText("Skip");
+  await expect(answered(page)).toHaveCount(2);
+
+  await expect(card(page, 3)).toBeVisible();
+  const composer = page.getByPlaceholder("Or type your answer");
+  await composer.fill("Only on Fridays");
+  await composer.press("Enter");
+  await expect(owner(page).last()).toHaveText("Only on Fridays");
+  await expect(answered(page)).toHaveCount(3);
+  await expect(answered(page).last()).toContainText("Only on Fridays");
+  await expect(page.getByRole("heading", { name: "Anything else?" })).toBeVisible();
+});
+
+test("setup.14 Change and Back reopen a question; Next sends the new answer", async ({ page }) => {
+  await openNewBot(page);
+  await chip(page, "Writing").click();
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(card(page, 2)).toBeVisible();
+
+  await card(page, 2).getByRole("button", { name: "Back" }).click();
+  const q1 = card(page, 1);
+  await expect(q1).toBeVisible();
+  await expect(card(page, 2)).toHaveCount(0);
+  await expect(q1.getByRole("button", { name: /Emails/ })).toHaveAttribute("aria-pressed", "true");
+  await q1.getByRole("button", { name: /Docs/ }).click();
+  await q1.getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Docs");
+  await expect(answered(page).first()).toContainText("Docs");
+  await expect(card(page, 3)).toBeVisible();
+
+  await answered(page).first().getByRole("button", { name: "Change" }).click();
+  await expect(card(page, 1)).toBeVisible();
+  await expect(card(page, 3)).toHaveCount(0);
+  await card(page, 1)
+    .getByRole("button", { name: /Slack replies/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Slack replies");
+  await expect(card(page, 1)).toHaveCount(0);
+  await expect(answered(page).first()).toContainText("Slack replies");
+  await expect(page.getByRole("heading", { name: "Anything else?" })).toBeVisible();
+});

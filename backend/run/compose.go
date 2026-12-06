@@ -364,6 +364,9 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			}
 			return res
 		}
+		if p.Server == "setup" && p.Tool == "ask" {
+			return wk.ask(ctx, b, c.RunID, p.Input)
+		}
 		if p.Server == "setup" && p.Tool == "set_persona" {
 			res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
 			if saved {
@@ -693,9 +696,10 @@ func validConnections(names []string) ([]string, error) {
 	return slices.Compact(slices.Sorted(slices.Values(names))), nil
 }
 
-// memoryServers are the in-process tools: memory and progress, set_persona, and the skills.
+// memoryServers are the in-process tools: memory and progress, set_persona (and ask in setup), and the
+// skills.
 func memoryServers(c store.Claim) []protocol.Server {
-	return append(append(memory.Servers(), setupServer(c.Owner)), skills.Servers(c.Owner)...)
+	return append(append(memory.Servers(), setupServer(c.Owner, strings.TrimSpace(c.Persona) == "")), skills.Servers(c.Owner)...)
 }
 
 // _sentences are the mock-up's status lines, word for word, by tool name without its server.
@@ -707,6 +711,7 @@ var _sentences = map[string]string{
 	"save_progress": "Saving a draft…",
 	"drop_progress": "Removing a draft…",
 	"set_persona":   "Saving your job…",
+	"ask":           "Thinking of a question…",
 	"read_skill":    "Opening one of your skills…",
 	"set_skill":     "Saving a skill…",
 	// The mock-up's, and set_routine's in the voice of send_message's.
