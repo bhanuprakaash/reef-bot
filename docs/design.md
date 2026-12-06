@@ -750,7 +750,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   PR itself, with no card.
 - **Repos are a table the bot fills.** `start` takes `repo` as a saved repo's folder name or the
   full path of a git repo's top folder. A path that code finds is a git repo is saved (name = the
-  folder's name) and the job starts in it; a name finds the saved repo. An unknown name is refused
+  folder's name), in the same transaction that stores the job, and the job starts in it; a name
+  finds the saved repo. An unknown name is refused
   with the known names, so the model asks the owner and never guesses; two saved repos of one name
   are refused and the path asked for; a path that isn't a repo's top folder is refused. The
   `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new

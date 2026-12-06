@@ -67,8 +67,8 @@ type Job struct {
 
 // NewJob is a job a start makes. Key is what a retried run makes again.
 type NewJob struct {
-	ID, Key, Kind, Brief, Repo, Branch, Base, Remote string
-	Bot                                              int64
+	ID, Key, Kind, Brief, Repo, RepoName, Branch, Base, Remote string
+	Bot                                                        int64
 }
 
 // JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
@@ -121,17 +121,25 @@ func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, e
 	return s.jobs(ctx, "WHERE bot_id = ? AND ended_at IS NOT NULL AND ended_at < ?", bot, t.UnixMilli())
 }
 
-// AddJob stores a queued job.
+// AddJob stores a queued job, and saves its repo under RepoName unless it is saved already, in one
+// transaction: a job is never stored without the repo it was made in.
 func (s *Store) AddJob(ctx context.Context, n NewJob) error {
 	now := nowMs()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
-		branch, base, remote, created_at, updated_at, last_event_at)
-		VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
-		n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, n.Remote, now, now, now)
-	if err != nil {
-		return fmt.Errorf("add job: %w", err)
-	}
-	return nil
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)
+			ON CONFLICT (path) DO NOTHING`, n.RepoName, n.Repo, now)
+		if err != nil {
+			return fmt.Errorf("add repo: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
+			branch, base, remote, created_at, updated_at, last_event_at)
+			VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
+			n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, n.Remote, now, now, now)
+		if err != nil {
+			return fmt.Errorf("add job: %w", err)
+		}
+		return nil
+	})
 }
 
 // StartQueued starts the oldest queued jobs while fewer than most jobs run, and returns them.
@@ -344,16 +352,6 @@ func (s *Store) Repos(ctx context.Context) ([]Repo, error) {
 // ReposNamed returns the repos whose folder is called name.
 func (s *Store) ReposNamed(ctx context.Context, name string) ([]Repo, error) {
 	return s.repos(ctx, "WHERE name = ? ORDER BY id", name)
-}
-
-// AddRepo saves the repo at path, named for its folder, unless it is saved already.
-func (s *Store) AddRepo(ctx context.Context, name, path string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)
-		ON CONFLICT (path) DO NOTHING`, name, path, nowMs())
-	if err != nil {
-		return fmt.Errorf("add repo: %w", err)
-	}
-	return nil
 }
 
 // DeleteRepo forgets a repo; its jobs keep their paths. ErrNoRepo when there is none by this id.

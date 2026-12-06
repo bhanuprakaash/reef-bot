@@ -162,10 +162,8 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	gone := r.gone[bot]
 	if err == nil && !gone {
 		err = r.st.AddJob(ctx, store.NewJob{ID: id, Key: key, Bot: bot, Kind: b.Kind, Brief: string(brief),
-			Repo: repo.Path, Branch: branch, Base: strings.TrimSpace(base), Remote: strings.TrimSpace(remote)})
-	}
-	if err == nil && !gone {
-		err = r.st.AddRepo(ctx, repo.Name, repo.Path) // a repo named by its path is saved once a job is made in it
+			Repo: repo.Path, RepoName: repo.Name, Branch: branch, Base: strings.TrimSpace(base),
+			Remote: strings.TrimSpace(remote)})
 	}
 	r.mu.Unlock()
 	if err != nil || gone {
