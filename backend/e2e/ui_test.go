@@ -311,6 +311,12 @@ func TestUI(t *testing.T) {
 				{Text: "Second reply, held until the owner has scrolled up.", Pause: release},
 			}
 		}},
+		{"chat.38", nil},
+		{"chat.39", nil},
+		{"chat.40", nil},
+		{"chat.41", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it."}}
+		}},
 		{"panel.1", held},
 		{"panel.2", nil},
 		{"panel.3", nil},
@@ -425,8 +431,9 @@ func TestUI(t *testing.T) {
 		}},
 	}
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
-	// a chat taller than the screen.
-	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30}
+	// a chat taller than the screen; chat.38 to chat.41 need more than the 40 messages a snapshot holds.
+	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30, "chat.38": 50, "chat.39": 50,
+		"chat.40": 50, "chat.41": 50}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -473,6 +480,26 @@ func TestUI(t *testing.T) {
 			}
 			if pairs, ok := chatPairs[f.id]; ok {
 				seedChat(t, home, r.bot, pairs)
+			}
+			if f.id == "chat.40" {
+				// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a
+				// setup question after the reply to m16, which m17 answers.
+				for _, q := range []string{
+					`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+						SELECT run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'send', 'ended', 'Sam Lee', 'Hi Sam', 'done', created_at + 500, created_at + 600
+						FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
+						FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO questions (run_id, question, options, n, total, created_at)
+						SELECT run_id, 'Which tool?', '["a","b"]', 1, 2, created_at + 500 FROM events WHERE source_id = 'm16'`,
+				} {
+					if _, err := openDB(t, home).Exec(q); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
