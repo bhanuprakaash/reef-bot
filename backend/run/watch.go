@@ -236,6 +236,9 @@ func apiCard(c store.Card) api.Card {
 		ID: c.ID, After: c.After, Kind: c.Kind, Channel: c.Channel, Label: c.Label,
 		ReplyTo: c.ReplyTo, Text: c.Text, Final: c.Final, State: c.State, Result: c.Result, At: c.At.UnixMilli(),
 	}
+	if c.State != api.CardPending {
+		card.Ended = c.Updated.UnixMilli()
+	}
 	switch c.Kind {
 	case api.CardMemory:
 		card.File, card.Old = cards.MemoryFile, cards.MemoryOf(c, "").Old

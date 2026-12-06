@@ -238,7 +238,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		if err := r.st.JobBeat(write, j.ID); err != nil {
 			r.broke(err)
 		}
-		if st := r.read(write, j.ID, raw); st != "" {
+		if st := r.read(write, j.Bot, j.ID, raw); st != "" {
 			subtype = st
 		}
 	}
@@ -385,7 +385,7 @@ func parse(raw json.RawMessage) (m message, blocks []block, ok bool) {
 // read records what an SDK message of the session says: its id, the tool calls and their results in
 // the log, the latest call as the job's last activity, and the cost. It returns the subtype of a
 // result message, "" for any other.
-func (r *Runner) read(ctx context.Context, id string, raw json.RawMessage) (subtype string) {
+func (r *Runner) read(ctx context.Context, bot int64, id string, raw json.RawMessage) (subtype string) {
 	m, blocks, ok := parse(raw)
 	if !ok {
 		return ""
@@ -404,6 +404,7 @@ func (r *Runner) read(ctx context.Context, id string, raw json.RawMessage) (subt
 			if b.Type == "tool_use" {
 				line := b.Name + " " + short(argument(b.Input), 100)
 				stored(r.st.SetJobActivity(ctx, id, line))
+				r.update(bot)
 				r.logLine(id, line)
 			}
 		}
