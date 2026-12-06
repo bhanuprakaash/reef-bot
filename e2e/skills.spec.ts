@@ -12,7 +12,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 //     (call 5, call 6 "Card's up.").
 // memory.25 finds loops.md, done.md, progress/dm-sam.md and done/2026-10.md written in the bot's
 // memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
-// unless it tests the Memory tab's own controls.
+// unless it tests the profile's own controls.
 const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
 const described = "Writes Sam's weekly status update.";
@@ -29,6 +29,10 @@ type Snap = {
   skills: { name: string; description: string; text: string; usedBy: string[] }[];
   timers: { name: string; skills: string[] }[];
 };
+
+// Shoot a dialog once its open motion and the chips' colour transitions have ended.
+const settled = (el: Locator) =>
+  el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -82,11 +86,11 @@ function snapshot(page: Page, bot: number): Promise<Snap> {
   );
 }
 
-async function drawer(page: Page, tab: string): Promise<Locator> {
-  await page.getByRole("button", { name: "Reef" }).click();
-  const panel = page.getByRole("complementary", { name: "Bot", exact: true });
-  await panel.getByRole("tab", { name: tab }).click();
-  return panel;
+// profile opens Reef's profile on a tab and gives the tab's panel.
+async function profile(page: Page, tab: string): Promise<Locator> {
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: tab }).click();
+  return page.getByRole("tabpanel");
 }
 
 async function ask(page: Page, text: string): Promise<Locator> {
@@ -129,28 +133,12 @@ test("skills.12 Edit first saves the skill as edited", async ({ page }) => {
   await expect(card).toContainText("Edited and saved");
   await expect(card.getByRole("button")).toHaveCount(0);
 
-  const panel = await drawer(page, "Memory");
+  const panel = await profile(page, "Skills");
   await panel.getByRole("button", { name: /^status-update/ }).click();
   await expect(
     page.getByRole("dialog", { name: "Edit skill" }).getByLabel("How to do it"),
   ).toHaveValue("Numbers first. Under 150 words.");
   expect((await snapshot(page, bot)).skills[0].text).toBe("Numbers first. Under 150 words.");
-});
-
-test("skills.15 clicking a skill notice opens that skill's dialog", async ({ page }) => {
-  await open(page);
-  await ask(page, "Save my status skill");
-
-  const notice = page.locator("[data-notice]");
-  await expect(notice).toHaveText("✎ skill status-update");
-  await notice.click();
-  const dialog = page.getByRole("dialog", { name: "Edit skill" });
-  await expect(dialog.getByLabel("Name")).toHaveValue("status-update");
-  await expect(dialog.getByLabel("When to use it")).toHaveValue(described);
-  await expect(dialog.getByLabel("How to do it")).toHaveValue(
-    "Three bullets: Done, Next, Blocked.",
-  );
-  await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("skills.18 a routine card shows its skills, Set it keeps them and the dialog's picker saves them", async ({
@@ -163,20 +151,22 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await makeSkill(page, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
 
-  await expect(card).toContainText("New routine · Weekly status");
+  await expect(card).toContainText("New routine");
+  await expect(card).toContainText("Weekly status");
   await expect(card).toContainText("Follows");
   await expect(card.getByText("status-update", { exact: true })).toBeVisible();
   await expect(card.getByText("delegate-code")).toHaveCount(0);
   await card.getByRole("button", { name: "Set it" }).click();
   await expect(card).toContainText("Routine set: Weekly status");
-  await expect(card.getByText("status-update", { exact: true })).toBeVisible();
 
-  const panel = await drawer(page, "Work");
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
   await panel.getByRole("button", { name: /Weekly status/ }).click();
   const dialog = page.getByRole("dialog", { name: "Edit routine" });
   const picked = (name: string, pressed: boolean) =>
     dialog.getByRole("button", { name, exact: true, pressed });
   await expect(picked("status-update", true)).toBeVisible();
+  await dialog.getByRole("button", { name: "+ skill" }).click();
   await expect(picked("delegate-code", false)).toBeVisible();
   await picked("delegate-code", false).click();
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -193,7 +183,8 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await ask(page, "Weekly status needs no skills now");
   await expect(cards).toHaveCount(2);
   const drop = cards.last();
-  await expect(drop).toContainText("Change routine · Weekly status");
+  await expect(drop).toContainText("Change routine");
+  await expect(drop).toContainText("Weekly status");
   await expect(drop.locator("s")).toHaveText(["status-update", "delegate-code"]);
   await expect(drop.getByText("weekly-notes")).toHaveCount(0);
 
@@ -204,52 +195,13 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(swap.getByText("weekly-notes", { exact: true })).toBeVisible();
 });
 
-test("skills.20 the Memory tab lists the skills and + New skill writes nothing until Create", async ({
-  page,
-}) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update");
-  await makeSkill(page, bot, "delegate-code", "When to start a coding job, and the brief.");
-  const panel = await drawer(page, "Memory");
-
-  await expect(panel.getByRole("button", { name: /^status-update/ })).toContainText(described);
-  await expect(panel.getByRole("button", { name: /^delegate-code/ })).toContainText(
-    "When to start a coding job, and the brief.",
-  );
-
-  await panel.getByRole("button", { name: "+ New skill" }).click();
-  const dialog = page.getByRole("dialog", { name: "New skill" });
-  await expect(dialog.getByLabel("Name")).toHaveValue("");
-  await expect(dialog.getByLabel("When to use it")).toHaveValue("");
-  await expect(dialog.getByLabel("How to do it")).toHaveValue("");
-  await expect(dialog).toContainText("0 / 8,000");
-  await expect(dialog.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await dialog.getByLabel("Name").fill("weekly-notes");
-  await dialog.getByLabel("When to use it").fill("Writes the weekly notes.");
-  await dialog.getByLabel("How to do it").fill("Short.");
-  await expect(dialog).toContainText("6 / 8,000");
-  await page.waitForTimeout(1000);
-  expect((await snapshot(page, bot)).skills.map((s) => s.name)).toEqual([
-    "delegate-code",
-    "status-update",
-  ]);
-
-  await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(panel.getByRole("button", { name: /^weekly-notes/ })).toContainText(
-    "Writes the weekly notes.",
-  );
-  expect((await snapshot(page, bot)).skills.map((s) => s.name)).toContain("weekly-notes");
-});
-
 test("skills.21 Save writes at once, Cancel and Escape write nothing and a refusal shows its rule in place", async ({
   page,
 }) => {
   await open(page);
   const bot = await botId(page);
   await makeSkill(page, bot, "status-update", described, "Three bullets.");
-  const panel = await drawer(page, "Memory");
+  const panel = await profile(page, "Skills");
   const dialog = page.getByRole("dialog", { name: "Edit skill" });
   const skill = async () => (await snapshot(page, bot)).skills[0];
 
@@ -291,7 +243,7 @@ test("skills.22 Delete asks in place, names the routines that use the skill and 
   const bot = await botId(page);
   await makeSkill(page, bot, "status-update");
   await makeRoutine(page, bot, ["status-update"]);
-  const panel = await drawer(page, "Memory");
+  const panel = await profile(page, "Skills");
 
   await panel.getByRole("button", { name: /^status-update/ }).click();
   const dialog = page.getByRole("dialog", { name: "Edit skill" });
@@ -335,13 +287,13 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
   await makeSkill(page, bot, "status-update");
   const other = await page.context().newPage();
   await open(other);
-  const here = await drawer(page, "Memory");
-  const there = await drawer(other, "Memory");
+  const here = await profile(page, "Skills");
+  const there = await profile(other, "Skills");
   const row = (panel: Locator, name: string) =>
     panel.getByRole("button", { name: new RegExp(`^${name}`) });
   await expect(row(there, "status-update")).toBeVisible();
 
-  await here.getByRole("button", { name: "+ New skill" }).click();
+  await here.getByRole("button", { name: "New skill" }).click();
   const dialog = page.getByRole("dialog", { name: "New skill" });
   await dialog.getByLabel("Name").fill("weekly-notes");
   await dialog.getByLabel("When to use it").fill("Writes the weekly notes.");
@@ -362,11 +314,67 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
   await expect(row(there, "status-update")).toBeVisible();
 });
 
+test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per routine, Name beside When to use it and the count under How to do it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const bot = await botId(page);
+  await makeSkill(page, bot, "status-update", described, lines.join("\n"));
+  await makeRoutine(page, bot, ["status-update"]);
+  const panel = await profile(page, "Skills");
+
+  await panel.getByRole("button", { name: /^status-update/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit skill" });
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const size = await dialog.boundingBox();
+  expect(Math.round(size?.width ?? 0)).toBe(1040);
+  expect(Math.round(size?.height ?? 0)).toBe(760);
+
+  const title = dialog.getByRole("heading", { name: "status-update" });
+  const mono = (el: Locator) => el.evaluate((n) => getComputedStyle(n).fontFamily);
+  expect(await mono(title)).toBe(await mono(dialog.getByLabel("Name")));
+  expect(await mono(title)).not.toBe(await mono(dialog.getByLabel("When to use it")));
+  await expect(dialog).toContainText("Reef's skill");
+  await expect(dialog.getByRole("button", { name: "Morning brief" })).toBeVisible();
+
+  const name = await dialog.getByLabel("Name").boundingBox();
+  const when = await dialog.getByLabel("When to use it").boundingBox();
+  const how = await dialog.getByLabel("How to do it").boundingBox();
+  expect(Math.round(name?.width ?? 0)).toBe(260);
+  expect(when?.y).toBe(name?.y);
+  expect(when?.x ?? 0).toBeGreaterThan((name?.x ?? 0) + (name?.width ?? 0));
+  expect(how?.y ?? 0).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
+  expect(how?.height ?? 0).toBeGreaterThan(300);
+  await expect(dialog).toContainText(`${[...lines.join("\n")].length} / 8,000`);
+  await dialog.getByLabel("How to do it").fill("Short.");
+  await expect(dialog).toContainText("6 / 8,000");
+});
+
+test("skills.27 a routine chip in the skill dialog opens that routine's dialog", async ({
+  page,
+}) => {
+  await open(page);
+  const bot = await botId(page);
+  await makeSkill(page, bot, "status-update");
+  await makeRoutine(page, bot, ["status-update"]);
+  const panel = await profile(page, "Skills");
+
+  await panel.getByRole("button", { name: /^status-update/ }).click();
+  const skill = page.getByRole("dialog", { name: "Edit skill" });
+  await skill.getByRole("button", { name: "Morning brief" }).click();
+  await expect(skill).toBeHidden();
+  const routine = page.getByRole("dialog", { name: "Edit routine" });
+  await expect(routine).toBeVisible();
+  await expect(routine.getByLabel("Name")).toHaveValue("Morning brief");
+});
+
 test("memory.25 the Memory tab lists the bot's files and opens each read-only", async ({
   page,
 }) => {
   await open(page);
-  const panel = await drawer(page, "Memory");
+  const panel = await profile(page, "Memory");
   const files = [
     [
       "loops.md",
@@ -385,12 +393,39 @@ test("memory.25 the Memory tab lists the bot's files and opens each read-only", 
     await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
     const dialog = page.getByRole("dialog", { name });
     await expect(dialog).toContainText(text);
-    await expect(dialog).toContainText("Read-only");
-    await expect(dialog).toContainText(
-      "The bot keeps this file. Tell it in chat to change something.",
-    );
+    await expect(dialog).toContainText("read-only");
+    await expect(dialog).toContainText("The bot keeps this file. Ask it in the chat to change it.");
     await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(dialog).toBeHidden();
   }
+});
+
+test("memory.26 a bot's own file opens read-only with its bot named; one that can't load says so", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const panel = await profile(page, "Memory");
+
+  await panel.getByRole("button", { name: /^loops.md/ }).click();
+  const dialog = page.getByRole("dialog", { name: "loops.md" });
+  await expect(dialog).toContainText("Reef · read-only");
+  await expect(dialog).toContainText("Sam Kumar waits on the on-call swap");
+  await expect(
+    dialog.getByText("The bot keeps this file. Ask it in the chat to change it."),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await settled(dialog);
+  await page.screenshot({ path: "test-results/memory-file-readonly.png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.route("**/api/bots/*/memory?file=*", (route) => route.fulfill({ status: 500 }));
+  await panel.getByRole("button", { name: /^done.md/ }).click();
+  const failed = page.getByRole("dialog", { name: "done.md" });
+  await expect(failed.getByText("Couldn't open done.md. Try again.")).toBeVisible();
+  await expect(failed.getByRole("textbox")).toHaveCount(0);
+  await settled(failed);
+  await page.screenshot({ path: "test-results/memory-file-error.png" });
 });

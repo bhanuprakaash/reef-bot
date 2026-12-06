@@ -1,5 +1,10 @@
+import { Link } from "react-router";
 import type { Bot } from "@/api.gen";
+import { Icon } from "@/components/icons";
 import { BotCreature } from "@/modules/bots/components/bot-creature";
+
+const focus =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
 
 export function BotHeader({
   bot,
@@ -13,42 +18,32 @@ export function BotHeader({
   return (
     <header
       data-tauri-drag-region
-      className="relative z-10 flex h-16 flex-none items-center justify-center bg-bg"
+      className="relative z-10 flex h-14 flex-none items-center justify-center bg-bg px-3"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex items-center gap-2 rounded-full border border-line bg-card py-1.25 pr-4 pl-2 text-[15px] hover:bg-field"
+      <Link
+        to={`/bots/${bot.id}/profile`}
+        aria-label={`Open ${bot.name}'s profile`}
+        className={`group motion-press flex h-9 items-center gap-2 rounded-full border border-button bg-card pr-3.5 pl-2 hover:bg-selected ${focus}`}
       >
-        <BotCreature bot={bot} size={26} />
-        {bot.name}
-      </button>
-      <button
-        type="button"
-        aria-label="Bot panel"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={`absolute right-5 flex size-9 items-center justify-center rounded-full border border-line text-ink ${open ? "bg-selected" : "bg-card hover:bg-field"}`}
-      >
-        <svg
+        <BotCreature bot={bot} size={22} />
+        <span className="text-[14.5px] font-medium">{bot.name}</span>
+        <span
+          data-arrow
           aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
+          className="motion-arrow -ml-2 flex max-w-0 -translate-x-1 overflow-hidden text-muted opacity-0 group-focus-visible:-ml-0.5 group-focus-visible:max-w-4 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 group-hover:-ml-0.5 group-hover:max-w-4 group-hover:translate-x-0 group-hover:opacity-100"
         >
-          <rect x="3" y="4" width="18" height="16" rx="3" />
-          <path d="M15 4v16" />
-        </svg>
+          <Icon name="arrowRight" size={14} />
+        </span>
+      </Link>
+      <button
+        type="button"
+        aria-label={open ? "Hide side panel" : "Show side panel"}
+        aria-expanded={open}
+        onClick={onToggle}
+        className={`motion-state absolute right-3 flex size-7.5 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink ${open ? "bg-tilebg text-ink" : ""} ${focus}`}
+      >
+        <Icon name="panel" />
       </button>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-full h-6 bg-linear-to-b from-bg to-transparent"
-      />
     </header>
   );
 }

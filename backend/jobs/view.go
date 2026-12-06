@@ -15,10 +15,13 @@ import (
 func Row(j store.Job) api.Job {
 	out := api.Job{
 		ID: j.ID, Goal: goal(j), Kind: j.Kind, Repo: filepath.Base(j.Repo), State: j.State,
-		Created: j.Created.UnixMilli(),
+		Created: j.Created.UnixMilli(), Ahead: j.Ahead,
 	}
 	if !j.Ended.IsZero() {
 		out.Ended = j.Ended.UnixMilli()
+	}
+	if j.State == store.JobRunning {
+		out.Step = j.LastActivity
 	}
 	return out
 }

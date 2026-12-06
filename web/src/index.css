@@ -2,14 +2,26 @@
 @import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 
+/* Motion tokens: state for colours, enter for something arriving, layout for widths and positions. */
+:root {
+  --motion-state: 120ms ease;
+  --motion-enter: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-layout: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-press: 90ms ease;
+}
+
 @theme {
   --color-bg: #131313;
   --color-card: #1a1a1a;
-  --color-composer: #222222;
-  --color-composer-line: #2e2e2e;
+  --color-dialog: #161616;
+  --color-nav: #141414;
+  --color-button: #262626;
+  --color-tilebg: #242424;
+  --color-composer: #1c1c1c;
+  --color-composer-line: #2a2a2a;
   --color-popover: #1c1c1c;
-  --color-line: #262626;
-  --color-selected: #2a2a2a;
+  --color-line: #222222;
+  --color-selected: #222222;
   --color-ink: #ececec;
   --color-muted: #9b9b9b;
   --color-label: #8e8e93;
@@ -32,21 +44,20 @@
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
-  --radius-card: 0.75rem;
-  --radius-control: 0.5rem;
   --font-sans:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
     sans-serif;
   --font-mono: "Geist Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
-  --color-box: #1f1f1f;
+  --color-box: #1a1a1a;
   --color-well: #151515;
-  --color-field: #232323;
+  --color-field: #1c1c1c;
   --color-tile: #2a2a2a;
   --color-outline: #333333;
-  --color-segment: #3a3a3a;
+  --color-segment: #333333;
   --color-chip: #2f2f2f;
   --color-hint: #6e6e73;
   --color-ok: #7ee0a4;
+  --color-ok-soft: #b7efcd;
   --color-ok-bg: #16321f;
   --color-warn: #f5c76a;
   --color-warn-bg: #3a2e12;
@@ -81,16 +92,30 @@
   --animate-rise: rise 0.35s ease-out;
   --animate-fade: fade 0.18s ease-out;
   --animate-wave: wave 1.2s ease-in-out infinite;
+  --animate-ring: ring 1.6s ease-out infinite;
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   @keyframes wave {
     0%,
     60%,
     100% {
-      transform: scale(0.8);
-      opacity: 0.45;
+      transform: translateY(0);
+      opacity: 0.4;
     }
     30% {
-      transform: scale(1.1);
+      transform: translateY(-3px);
       opacity: 1;
+    }
+  }
+  @keyframes ring {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 6px transparent;
     }
   }
   @keyframes drift-a {
@@ -162,8 +187,7 @@ body {
   -webkit-user-select: none;
   user-select: none;
   font-size: 14px;
-  line-height: 1.45;
-  letter-spacing: -0.005em;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -316,5 +340,101 @@ body {
     background-clip: text;
     color: transparent;
     animation: tide 2.6s ease-in-out infinite;
+  }
+}
+
+@utility motion-state {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: ease;
+}
+@utility motion-press {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+    transition-timing-function: ease;
+    &:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+  }
+}
+/* A live arrival (message, card, notice): fades in with a 6px rise. Old items never get it. */
+@utility motion-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+/* The side panel opening: a fade and a 12px slide; it closes at once. */
+@utility motion-slide {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+  }
+}
+/* A cross-fade: the next state fades in where the last one was (a card's outcome, a status line). */
+@utility motion-fade {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.modal[open] {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  dialog.modal[open]::backdrop {
+    transition: opacity 180ms var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+/* Stop appearing in the composer during a run: a fade and a scale from .9. */
+@utility motion-pop {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-enter);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+}
+/* The island's arrow: its width grows over the layout time while it fades and moves in. */
+@utility motion-arrow {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: max-width, margin, opacity, transform;
+    transition-duration: 220ms, 220ms, 180ms, 180ms;
+    transition-timing-function: var(--ease-enter);
+  }
+}
+/* A layout change: a width or position moving over the layout time (the profile's tab underline). */
+@utility motion-layout {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: left, width;
+    transition-duration: 220ms;
+    transition-timing-function: var(--ease-enter);
   }
 }

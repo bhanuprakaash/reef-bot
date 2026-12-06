@@ -209,12 +209,20 @@ func TestBots(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		fake := fakeapi.New(t)
-		fake.Queue(fakeapi.Reply{Text: "Bye."})
+		// The bot is in setup and asks a setup question, so its run has a question row too.
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__setup__ask",
+				Input: `{"question":"What do you write most?","options":["Emails","Docs"],"n":1,"of":2}`}},
+			fakeapi.Reply{Text: "Bye."},
+		)
 		r := start(t, home, fake)
 		gone := r.create(t, "Short-lived")
 		b := r.as(gone)
 		b.send(t, "m1", "hello")
-		b.watch(t).until(t, "the bot answers", committed(3)) // its greeting, the message, the reply
+		// its greeting, the message, the reply
+		if got := b.watch(t).until(t, "the bot answers", committed(3)); len(got.Questions) != 1 {
+			t.Fatalf("questions %+v, want the one it asked", got.Questions)
+		}
 
 		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), ""); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("delete: %d", res.StatusCode)

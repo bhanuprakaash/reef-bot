@@ -1,27 +1,56 @@
 import { type Claude, ClaudeMissing, ClaudeOld, ClaudeSignedOut, ClaudeUnchecked } from "@/api.gen";
+import { ClaudeLogo } from "@/components/logos";
 
 export const claudeKey = ["claude"];
 
-// What is wrong with the owner's Claude Code, in a sentence, and the command that fixes it.
-export function ClaudeProblem({ claude }: { claude: Claude }) {
-  const why = {
+// What is wrong with the owner's Claude Code, in a sentence.
+export function claudeWhy(claude: Claude) {
+  return {
     [ClaudeMissing]: "Claude Code isn't installed on this Mac.",
     [ClaudeSignedOut]: "Claude Code isn't signed in.",
     [ClaudeUnchecked]: `Reef couldn't check Claude Code (${claude.error}).`,
     [ClaudeOld]: `Claude Code ${claude.version || "on this Mac"} is too old: Reef needs ${claude.minimum} or newer. Until then your bots can't run.`,
   }[claude.problem];
-  if (!why) return null;
+}
+
+// Each class is written out in full so the stylesheet keeps it.
+const states: Record<string, { word: string; text: string; dot: string }> = {
+  "": { word: "Ready", text: "text-ok", dot: "bg-ok" },
+  [ClaudeMissing]: { word: "Not installed", text: "text-del", dot: "bg-del" },
+  [ClaudeSignedOut]: { word: "Signed out", text: "text-warn", dot: "bg-warn" },
+  [ClaudeOld]: { word: "Too old", text: "text-warn", dot: "bg-warn" },
+  [ClaudeUnchecked]: { word: "Couldn't check", text: "text-warn", dot: "bg-warn" },
+};
+
+// ClaudeRow is Claude Code's row: its state in words and a pill, and when something is wrong, the
+// command that fixes it.
+export function ClaudeRow({ claude }: { claude: Claude }) {
+  const why = claudeWhy(claude);
+  const look = states[claude.problem];
   return (
-    <div
-      role="alert"
-      className="flex flex-col gap-2 rounded-[14px] bg-warn-bg px-3.5 py-3 text-left"
-    >
-      <p className="text-[13.5px] text-warn">{why}</p>
-      <p className="text-[12.5px] text-muted">
-        In Terminal, run{" "}
-        <code className="rounded-md bg-bg px-1.5 py-0.5 font-mono text-ink">{claude.fix}</code>,
-        then check again.
-      </p>
+    <div role={why ? "alert" : undefined} className="flex flex-col gap-3 text-left">
+      <div className="flex items-center gap-3 rounded-xl bg-card px-3 py-2.5">
+        <ClaudeLogo size={40} />
+        <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
+          <span>Claude Code</span>
+          <span className={`text-[12.5px] ${look.text}`}>
+            {why ??
+              `Claude Code ${claude.version} is ready${claude.method ? ` · ${claude.method}` : ""}.`}
+          </span>
+        </span>
+        <span
+          className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full bg-ink/4 px-2.5 text-[12.5px] ${look.text}`}
+        >
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${look.dot}`} />
+          {look.word}
+        </span>
+      </div>
+      {why && (
+        <p className="text-[12.5px] text-muted">
+          Run <code className="font-mono text-ink">{claude.fix}</code> in Terminal, then Check
+          again.
+        </p>
+      )}
     </div>
   );
 }

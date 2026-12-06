@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -192,9 +193,14 @@ func (wk *Worker) wakeBot(id int64) {
 	}
 }
 
-// jobsChanged tells the bot's watchers that one of its jobs was made, started or stopped.
-func (wk *Worker) jobsChanged(id int64) {
-	if b, err := wk.bot(id); err == nil {
+// jobsChanged tells every bot's watchers that a job was made, started or stopped: the queue is
+// shared, so it moves the place of a queued job of any bot. It takes the job's bot only to fit the
+// runner's update, which names one.
+func (wk *Worker) jobsChanged(int64) {
+	wk.mu.Lock()
+	bots := slices.Collect(maps.Values(wk.bots))
+	wk.mu.Unlock()
+	for _, b := range bots {
 		b.changed()
 	}
 }

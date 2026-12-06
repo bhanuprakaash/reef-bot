@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,50 @@ func TestUI(t *testing.T) {
 				`3. One line per item, numbers first, with a link to its PR.\n4. Name who is blocked on whom."}`}
 		return []fakeapi.Reply{{Tool: &read}, {Tool: &set}, {Text: "Card's up."}}
 	}
+	// A setup flow's model script: each question is an ask call and the short reply that ends its turn.
+	asks := func(inputs ...string) func(chan struct{}) []fakeapi.Reply {
+		return func(chan struct{}) []fakeapi.Reply {
+			var out []fakeapi.Reply
+			for i, in := range inputs {
+				ask := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: "mcp__setup__ask", Input: in}
+				out = append(out, fakeapi.Reply{Tool: &ask}, fakeapi.Reply{Text: "Got it."})
+			}
+			return out
+		}
+	}
+	const (
+		write  = `{"question":"What do you write most?","options":["Emails","Slack replies","Docs"],"n":1,"of":3}`
+		voice  = `{"question":"How should you sound?","options":["Short and warm","Formal"],"n":2,"of":3}`
+		remind = `{"question":"How often should I remind you?","options":["Each morning","Morning and evening",` +
+			`"Only when something is due"],"n":3,"of":3}`
+		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
+		done = `{"question":"Is that all?","options":["Yes","No"],"n":3,"of":3}`
+	)
+	// held is a chat run that reads a note ("Checking your notes…") and holds its reply.
+	held := func(release chan struct{}) []fakeapi.Reply {
+		look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
+		return []fakeapi.Reply{
+			{Text: "Let me look in memory first.", Tool: &look},
+			{Text: "Morning. Nothing urgent today.", Pause: release},
+		}
+	}
+	// personaCall is a set_persona that adds a line to "You keep Sam on top of Slack.", which a
+	// persona card shows with the line highlighted.
+	personaCall := fakeapi.ToolUse{ID: "toolu_9", Name: "mcp__setup__set_persona",
+		Input: `{"text":"You keep Sam on top of Slack. You also track #releases."}`}
+	// twoCards is a card flow's model script: two messages each make a Slack send card, and the
+	// first card's click sends it unedited.
+	twoCards := func(chan struct{}) []fakeapi.Reply {
+		send := func(id string) fakeapi.ToolUse {
+			return fakeapi.ToolUse{ID: id, Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
+		}
+		first, second := send("toolu_1"), send("toolu_3")
+		plain := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
+			Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
+		return []fakeapi.Reply{{Tool: &first}, {Text: "Card's up."}, {Tool: &plain}, {Text: "Sent."},
+			{Tool: &second}, {Text: "Card's up."}}
+	}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -74,6 +119,20 @@ func TestUI(t *testing.T) {
 				t.Errorf("Slack was sent %v, want %s once", sent, want)
 			}
 		},
+		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
+			var sent []string
+			for _, c := range slack.Calls() {
+				if c.Tool == "slack_send_message" {
+					sent = append(sent, string(c.Input))
+				}
+			}
+			if want := `{"channel_id":"eng","message":"Shipping 4.2 today"}`; len(sent) != 1 || sent[0] != want {
+				t.Errorf("Slack was sent %v, want %s once", sent, want)
+			}
+		},
+		"chat.31":  func(*testing.T, *fakeslack.Server) {},
+		"motion.6": func(*testing.T, *fakeslack.Server) {},
+		"chat.34":  func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
 			for _, c := range slack.Calls() {
 				if c.Tool == "slack_send_message" {
@@ -81,17 +140,25 @@ func TestUI(t *testing.T) {
 				}
 			}
 		},
-		"slack.8":    func(*testing.T, *fakeslack.Server) {},
-		"skills.11":  func(*testing.T, *fakeslack.Server) {},
-		"skills.12":  func(*testing.T, *fakeslack.Server) {},
-		"settings.8": func(*testing.T, *fakeslack.Server) {},
+		"slack.8":     func(*testing.T, *fakeslack.Server) {},
+		"skills.11":   func(*testing.T, *fakeslack.Server) {},
+		"skills.12":   func(*testing.T, *fakeslack.Server) {},
+		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
-		"briefs.4":  func(*testing.T, *fakeslack.Server) {},
+		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
 	seeded := map[string]map[string]string{
+		"profile.7": {
+			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
+		},
+		"memory.26": {
+			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
+		},
 		"memory.25": {
 			"loops.md":           "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
 			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
@@ -101,11 +168,13 @@ func TestUI(t *testing.T) {
 	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
-		"firstrun.3": true, "firstrun.4": true}
-	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "claude.1": "working",
-		"claude.2": "old", "claude.3": "missing"}
+		"firstrun.3": true, "firstrun.4": true, "firstrun.5": true}
+	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "firstrun.5": "missing", "claude.1": "working",
+		"claude.2": "old", "claude.3": "missing", "claude.9": "old", "claude.10": "working"}
 	// A flow in costs finds the seeded bot with a run that cost this much today.
-	costs := map[string]float64{"usage.1": 0.42}
+	costs := map[string]float64{"usage.1": 0.42, "usage.6": 0.42}
+	// A flow in jobCosts also finds a job of the seeded bot today: its session cost 2.00, its verifier 0.50.
+	jobCosts := map[string]bool{"usage.6": true}
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -136,9 +205,20 @@ func TestUI(t *testing.T) {
 		}},
 		{"bots.1", nil},
 		{"bots.3", nil},
+		{"bots.29", nil},
+		{"profile.1", nil},
+		{"profile.10", nil},
+		{"profile.11", nil},
+		{"profile.2", nil},
+		{"profile.3", nil},
+		{"profile.4", nil},
+		{"profile.5", nil},
+		{"profile.6", nil},
+		{"profile.7", nil},
+		{"profile.8", nil},
+		{"profile.9", nil},
 		{"bots.4", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Scout here."}} }},
 		{"bots.6", nil},
-		{"bots.8", nil},
 		{"bots.9", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Ada here."}, {Text: "Reef here."}}
 		}},
@@ -147,9 +227,52 @@ func TestUI(t *testing.T) {
 		{"bots.13", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Pong from Quill.", Pause: release}}
 		}},
-		{"bots.15", nil},
-		{"bots.18", nil},
 		{"bots.19", nil},
+		{"bots.23", nil},
+		{"bots.24", nil},
+		{"bots.25", nil},
+		{"bots.26", nil},
+		{"bots.27", nil},
+		{"bots.28", nil},
+		{"bots.30", nil},
+		{"chat.31", proposal()},
+		{"chat.32", held},
+		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
+			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},
+				fakeapi.Reply{Text: "Okay, redrafting."})
+		}},
+		{"cards.20", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Tool: &personaCall}, {Text: "Card's up."}}
+		}},
+		{"chat.33", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+					Input: `{"file":"people.md","line":"Tomas Ruiz leads infra"}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__progress__save_progress",
+					Input: `{"about":"Draft DM to Sam: on-call swap","text":"Happy to swap Thursday."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: "mcp__skills__set_skill",
+					Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
+					Input: `{"text":"You keep Sam on top of Slack."}`}},
+				{Text: "Done."},
+			}
+		}},
+		{"chat.34", func(release chan struct{}) []fakeapi.Reply {
+			notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
+				Input: `{"text":"Two PRs wait.","items":[]}`}
+			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
+		}},
+		{"panel.1", held},
+		{"panel.2", nil},
+		{"panel.3", nil},
+		{"panel.4", nil},
+		{"panel.5", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
+				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
+					`","prompt":"Did Ravi reply?"}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
+		}},
+		{"claude.9", nil},
 		{"bots.20", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
@@ -158,10 +281,12 @@ func TestUI(t *testing.T) {
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
 		{"firstrun.4", nil},
-		{"settings.1", nil},
-		{"settings.2", nil},
+		{"firstrun.5", nil},
+		{"settings.14", nil},
+		{"settings.15", nil},
+		{"settings.16", nil},
 		{"settings.3", nil},
-		{"settings.8", nil},
+		{"settings.17", nil},
 		{"settings.9", nil},
 		{"settings.10", nil},
 		{"settings.12", nil},
@@ -169,33 +294,42 @@ func TestUI(t *testing.T) {
 		{"claude.1", nil},
 		{"claude.2", nil},
 		{"claude.3", nil},
+		{"claude.10", nil},
 		{"usage.1", nil},
+		{"avatar.2", nil},
+		{"avatar.3", nil},
+		{"usage.6", nil},
+		{"motion.1", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
+		}},
+		{"motion.2", nil},
+		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
+		{"look.2", nil},
+		{"look.3", nil},
+		{"dialog.1", nil},
+		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
+		}},
+		{"motion.4", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Still here.", Pause: release}}
+		}},
+		{"motion.6", proposal()},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
 			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
 		}},
-		{"timers.25", nil},
 		{"timers.26", nil},
 		{"timers.27", nil},
 		{"timers.28", brief},
 		{"timers.29", nil},
 		{"timers.38", nil},
-		{"timers.30", func(chan struct{}) []fakeapi.Reply {
-			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
-				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
-					`","prompt":"Did Ravi reply?"}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
-		}},
-		{"briefs.4", brief},
+		{"timers.39", nil},
+		{"timers.40", nil},
+		{"briefs.26", brief},
 		{"briefs.6", brief},
 		{"skills.11", skillCard},
 		{"skills.12", skillCard},
-		{"skills.15", func(chan struct{}) []fakeapi.Reply {
-			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__skills__set_skill",
-				Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets: Done, Next, Blocked."}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Saved it."}}
-		}},
 		{"skills.18", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["status-update"]}`}
@@ -205,23 +339,30 @@ func TestUI(t *testing.T) {
 				Input: `{"name":"Weekly status","schedule":"weekdays 16:00","prompt":"Write my weekly status update.","skills":["weekly-notes"]}`}
 			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}, {Tool: &drop}, {Text: "Card's up."}, {Tool: &swap}, {Text: "Card's up."}}
 		}},
-		{"skills.20", nil},
 		{"skills.21", nil},
 		{"skills.22", nil},
 		{"skills.24", nil},
+		{"skills.26", nil},
+		{"skills.27", nil},
 		{"memory.25", nil},
+		{"memory.26", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
-		{"jobs.22", nil},
-		{"jobs.42", nil},
-		{"jobs.43", nil},
-		{"jobs.44", nil},
+		{"setup.9", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		}},
+		{"setup.11", asks(write)},
+		{"setup.12", asks(write, voice, remind)},
+		{"setup.13", asks(write, voice, remind, more)},
+		{"setup.14", asks(write, voice, remind, more, done)},
+		{"jobs.57", nil},
+		{"jobs.58", nil},
+		{"settings.18", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
-		{"jobs.46", nil},
 	}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
@@ -235,7 +376,7 @@ func TestUI(t *testing.T) {
 			check, slackOn := withSlack[f.id]
 			var slack *fakeslack.Server
 			if slackOn {
-				slack = fakeslack.New(t, fake, fakeslack.Config{})
+				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
 			}
 			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				n, err := strconv.Atoi(req.URL.Query().Get("call"))
@@ -267,6 +408,41 @@ func TestUI(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if f.id == "avatar.3" {
+				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.id == "chat.34" {
+				// A routine 10 minutes past its slot, a third of its interval: it fires at once, late.
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, schedule, next_run_at,
+					created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
+					r.bot, now-10*60*1000, now, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.id == "motion.3" {
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+					base, created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore',
+					'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if jobCosts[f.id] {
+				now := time.Now().UnixMilli()
+				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+					base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
+					VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
+					r.bot, now, now, now, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			for name, body := range seeded[f.id] {
 				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
 			}
@@ -282,13 +458,19 @@ func TestUI(t *testing.T) {
 			}
 			hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 				if jf.hook != nil {
-					jf.hook(t, r)
+					jf.hook(t, r, req.URL.Query().Get("state"))
 				}
 				if fc != nil {
 					fc.to(t, req.URL.Query().Get("state"))
 				}
-				if f.id == "settings.8" {
-					slack.Stop() // the connector is gone, so Check again finds it down
+				if f.id == "settings.17" {
+					// The connector starts signed out; state=signed-in signs it in again, and any other
+					// fetch takes it down, so Check again finds it gone.
+					if req.URL.Query().Get("state") == "signed-in" {
+						slack.SignIn(t)
+					} else {
+						slack.Stop()
+					}
 				}
 				if f.id == "settings.13" {
 					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")

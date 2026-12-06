@@ -17,6 +17,9 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   message its run answered. Stored, so a reload keeps it.
 - **Setup:** a bot's chat while its persona is empty: it asks what its job is and saves the owner's
   words as its persona.
+- **Setup question:** one question a bot in setup asks with `ask`, shown in the chat with numbered
+  options, Something else, Back, Skip and Next; the answer goes back as the owner's message. Not a
+  card: nothing waits on a click to act.
 - **Greeting:** a new bot's first message, fixed text from Reef with no model call.
 - **Skill:** the owner's own way of doing a task, which a bot reads before doing it: a folder of
   the bot's own with its `SKILL.md`.
@@ -34,24 +37,26 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading Slack (later email): after it, actions the bot could take
   alone wait for a card.
-- **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in Work or by a routine card.
+- **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in the side panel or by a
+  routine card. Its Active switch is its pause.
 - **Follow-up:** a one-off run a bot set for itself.
 - **Timer:** a routine or a follow-up; when one comes due it is a timer event.
 - **Routine card:** a routine the bot proposed with `set_routine`, new or changed, waiting for the
   owner's Set it.
 - **Brief:** what a routine run tells the owner, through `notify_owner`, in the bot's chat.
 - **Brief badge:** the chip over a brief in the chat, in the bot's colour, with the routine's name
-  and the time it ran; it opens the routine in Work.
+  and the time it ran; it opens the routine's dialog.
 - **Status line (of a brief):** a quiet line Reef adds at the top of a brief: late, a failed read or
   a half read.
 - **Bookmark:** where a routine last read a source up to.
 - **Ledger:** what a bot's briefs reported, and what is still open.
-- **Connection:** a source a bot can read, turned on per bot in Profile. **Borrowed** from Claude
+- **Connection:** a source a bot can read, turned on per bot in its profile. **Borrowed** from Claude
   (Slack: Claude's own connector), or **provided** by Reef.
 - **Job:** a coding task a bot hands off with `start`; Claude Code works on it in a sandbox, in a
   worktree of its own on `reef/<id>` (a code job), and Reef pushes it once the verifier passes it.
 - **Crab:** the coding agent's mark, in clay; it stands for the job and its work in the web.
-- **Job badge:** the chip over a job-end reply, "Job N · state", with the crab; it opens the job.
+- **Job badge:** the chip over a job-end reply, "Job N · state", with the crab; it opens the job in
+  the side panel.
 - **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
   folder.
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
@@ -70,3 +75,17 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Below it no run starts `claude`.
 - **API-equivalent cost:** what a run or job would cost on the API, from claude's own numbers; what
   Usage shows. On a subscription it isn't what the owner pays.
+- **Side panel:** the open bot's panel at the chat's right: its creature, name, Profile and Routine,
+  then Now, Routines and Up next. Replaces the drawer.
+- **Now:** the side panel's running job: a pulsing dot in the bot's colour, its title, its step,
+  Stop.
+- **Up next:** the side panel's queued jobs and follow-ups.
+- **Profile:** a bot's page beside the sidebar (`/bots/:id/profile`): cover, creature, name, and the
+  tabs General, Connections, Memory and Skills.
+- **Cover:** the band at the top of a profile, computed from the bot's colour; nothing stored.
+- **Avatar:** the owner's picture, one of 12 Reef objects, picked at random at first start and
+  changed in Settings › General. Never an animal, so the owner never looks like a bot.
+- **Reef coding agent:** what Settings calls the coding agent: Claude Code run by Reef in its
+  sandbox for jobs, with its models and repos.
+- **Island:** the pill centred in the header with the open bot's creature and name; it opens the
+  profile.

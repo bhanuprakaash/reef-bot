@@ -75,7 +75,7 @@ func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration,
 // Run resumes the jobs a reefd that stopped left running, then starts queued jobs as slots free,
 // until ctx is done; it then waits for every job's engine to be gone. Jobs it cut off this way stay
 // running in the store, so the next start resumes them. wake tells a bot an event is waiting, and
-// update that one of its jobs was made, started or stopped. A store write that fails ends Run with
+// update that one of its jobs was made, started or stopped, or made a tool call (the live step). A store write that fails ends Run with
 // that error, so reefd exits and the next start recovers.
 func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	ctx, abort := context.WithCancelCause(ctx)

@@ -11,3 +11,5 @@ lives with the evals, not here.
 - `claude.6` reefd's minimum version equals the engine's Agent SDK `claudeCodeVersion`. A test fails when they differ.
 - `claude.7` A `claude` whose `--version` fails, or whose sign-in status isn't JSON, is "unchecked" with the error and `claude --version` as its fix, not "Ready" and not "signed out". The state is not kept (the next call checks again) and blocks no run.
 - `claude.8` Reef finds `claude` on PATH, else at `~/.local/bin/claude`, where the installer puts it. The check and every run start the same binary, the one found now: a `claude` that appears earlier on PATH after reefd started is the one Check again names and the next run starts.
+- `claude.9` While runs are blocked (no `claude`, or one below the minimum) a thin banner above the chat says why, with Check again, and the composer says "Bots are paused until Claude Code works"; once `claude` works the banner goes with no reload.
+- `claude.10` Settings › Claude shows Ready or Needs you beside its title, Check again in the header's menu, and the rows Sign-in, Version (with "Needs 2.1.332 or newer") and Path; a problem shows its fix command.

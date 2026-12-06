@@ -10,7 +10,10 @@
 //	                               can't load or a coding choice that is not one of the three; 404
 //	                               for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
-//	GET  /api/owner                Owner, with an empty name until it is set
+//	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
+//	                               at random when reefd starts with none, and served as stored
+//	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
+//	                               which changes nothing
 //	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 //	                               renames From to it in every persona, as a whole word, in the
 //	                               same transaction; 400 Error on a blank name
@@ -159,10 +162,21 @@ const (
 	CodingCode    = "code"    // may start code and explore jobs
 )
 
-// Owner is the owner's name.
+// Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
+// stored; a request that carries an Owner leaves it empty.
 type Owner struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar"`
 }
+
+// OwnerAvatar is the owner's new avatar, one of Avatars.
+type OwnerAvatar struct {
+	Avatar string `json:"avatar"`
+}
+
+// Avatars are the owner's 12 avatars, in the order Settings shows them.
+var Avatars = []string{"shell", "drop", "anchor", "lighthouse", "sailboat", "waves", "sun", "moon",
+	"buoy", "compass", "gem", "island"}
 
 // OwnerEdit is the owner's new name. From is the name the personas hold: set when a rename ends,
 // it becomes Name in every persona; empty saves only the name.
@@ -222,7 +236,7 @@ type Brief struct {
 	Kind  string `json:"kind"`  // TimerRoutine or TimerFollowup
 	Name  string `json:"name"`
 	Ran   int64  `json:"ran"` // unix ms when it fired, which the badge shows
-	// Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+	// Lines are "Late: ran at 9:02, the Mac was asleep at 8:30" and the failed and half-read lines.
 	Lines []string `json:"lines"`
 	Error string   `json:"error,omitempty"` // "Couldn't run: …", the whole text of the error box
 }
@@ -273,7 +287,19 @@ type Notice struct {
 	ID    int64  `json:"id"`
 	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md"
+	Tool  string `json:"tool"`  // the tool that saved it: "remember", "save_progress", "set_skill", …
 	At    int64  `json:"at"`    // unix ms
+}
+
+// Question is a setup question the bot asked with its ask tool: shown after the bot message that
+// asked, with its options. The owner's answer goes back as an ordinary message.
+type Question struct {
+	ID       int64    `json:"id"`
+	After    string   `json:"after"` // the ID of the bot message that asked
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+	N        int      `json:"n"`  // which question this is
+	Of       int      `json:"of"` // how many the bot plans
 }
 
 // Skill is one of the bot's skills: the owner's own way of doing a task, which the bot reads before
@@ -321,8 +347,10 @@ type SharedFile struct {
 type Snapshot struct {
 	Messages []Message `json:"messages"`
 	Notices  []Notice  `json:"notices"`
-	Cards    []Card    `json:"cards"`
-	Running  *Running  `json:"running"`
+	// Questions are the setup questions the bot asked with its ask tool, each after its reply.
+	Questions []Question `json:"questions"`
+	Cards     []Card     `json:"cards"`
+	Running   *Running   `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer `json:"timers"`
 	// Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
@@ -342,6 +370,10 @@ type Job struct {
 	Created int64  `json:"created"` // unix ms
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
+	// Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+	Step string `json:"step"`
+	// Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+	Ahead int `json:"ahead"`
 }
 
 // JobDetail is one job as its dialog shows it.
@@ -409,12 +441,13 @@ type Card struct {
 	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md"
-	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces; "" adds a line
+	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
 	Text    string `json:"text"`              // as the bot proposed it
 	Final   string `json:"final,omitempty"`   // what was sent or applied, when the owner edited it
 	State   string `json:"state"`
 	Result  string `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
 	At      int64  `json:"at"`               // unix ms when it was proposed
+	Ended   int64  `json:"ended"`            // unix ms when it last changed state; 0 while pending
 	// Routine is a routine card's change; Text is its instruction, which Edit first edits.
 	Routine *RoutineChange `json:"routine,omitempty"`
 	// Followup is a follow-up card's name and time; Text is its instruction.
@@ -563,8 +596,10 @@ type UsageDay struct {
 type UsageBot struct {
 	ID     int64   `json:"id"`
 	Name   string  `json:"name"`
+	Look   string  `json:"look"`
 	Colour string  `json:"colour"`
 	USD    float64 `json:"usd"`
+	Jobs   float64 `json:"jobs"` // the coding jobs' part of USD
 }
 
 // Running is the chat run in progress; a timer run is never shown. Its reply shows only once

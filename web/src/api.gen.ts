@@ -15,7 +15,10 @@ generated from it.
 	                               can't load or a coding choice that is not one of the three; 404
 	                               for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
-	GET  /api/owner                Owner, with an empty name until it is set
+	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
+	                               at random when reefd starts with none, and served as stored
+	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
+	                               which changes nothing
 	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 	                               renames From to it in every persona, as a whole word, in the
 	                               same transaction; 400 Error on a blank name
@@ -226,10 +229,18 @@ export const CodingExplore = "explore"; // may start explore jobs only
  */
 export const CodingCode = "code"; // may start code and explore jobs
 /**
- * Owner is the owner's name.
+ * Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
+ * stored; a request that carries an Owner leaves it empty.
  */
 export interface Owner {
   name: string;
+  avatar: string;
+}
+/**
+ * OwnerAvatar is the owner's new avatar, one of Avatars.
+ */
+export interface OwnerAvatar {
+  avatar: string;
 }
 /**
  * OwnerEdit is the owner's new name. From is the name the personas hold: set when a rename ends,
@@ -304,7 +315,7 @@ export interface Brief {
   name: string;
   ran: number /* int64 */; // unix ms when it fired, which the badge shows
   /**
-   * Lines are "Late: due 8:30, your Mac was asleep." and the failed and half-read lines.
+   * Lines are "Late: ran at 9:02, the Mac was asleep at 8:30" and the failed and half-read lines.
    */
   lines: string[];
   error?: string; // "Couldn't run: …", the whole text of the error box
@@ -366,7 +377,20 @@ export interface Notice {
   id: number /* int64 */;
   after: string; // the ID of that message; "" or an id of no message shows at the end
   file: string; // the file saved: "people.md", "progress/p1.md"
+  tool: string; // the tool that saved it: "remember", "save_progress", "set_skill", …
   at: number /* int64 */; // unix ms
+}
+/**
+ * Question is a setup question the bot asked with its ask tool: shown after the bot message that
+ * asked, with its options. The owner's answer goes back as an ordinary message.
+ */
+export interface Question {
+  id: number /* int64 */;
+  after: string; // the ID of the bot message that asked
+  question: string;
+  options: string[];
+  n: number /* int */; // which question this is
+  of: number /* int */; // how many the bot plans
 }
 /**
  * Skill is one of the bot's skills: the owner's own way of doing a task, which the bot reads before
@@ -420,6 +444,10 @@ export interface SharedFile {
 export interface Snapshot {
   messages: Message[];
   notices: Notice[];
+  /**
+   * Questions are the setup questions the bot asked with its ask tool, each after its reply.
+   */
+  questions: Question[];
   cards: Card[];
   running?: Running;
   /**
@@ -448,6 +476,14 @@ export interface Job {
    * Ended is unix ms when the job last stopped working; 0 while it works or waits.
    */
   ended: number /* int64 */;
+  /**
+   * Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+   */
+  step: string;
+  /**
+   * Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+   */
+  ahead: number /* int */;
 }
 /**
  * JobDetail is one job as its dialog shows it.
@@ -580,12 +616,13 @@ export interface Card {
   label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"
   replyTo?: string; // send: the thread's ts, when a reply
   file?: string; // memory: "me.md"
-  old?: string; // memory: the text an edit replaces; "" adds a line
+  old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   text: string; // as the bot proposed it
   final?: string; // what was sent or applied, when the owner edited it
   state: string;
   result?: string; // why it failed or went stale, or what Slack answered
   at: number /* int64 */; // unix ms when it was proposed
+  ended: number /* int64 */; // unix ms when it last changed state; 0 while pending
   /**
    * Routine is a routine card's change; Text is its instruction, which Edit first edits.
    */
@@ -779,8 +816,10 @@ export interface UsageDay {
 export interface UsageBot {
   id: number /* int64 */;
   name: string;
+  look: string;
   colour: string;
   usd: number /* float64 */;
+  jobs: number /* float64 */; // the coding jobs' part of USD
 }
 /**
  * Running is the chat run in progress; a timer run is never shown. Its reply shows only once

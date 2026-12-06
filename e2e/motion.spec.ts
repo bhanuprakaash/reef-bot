@@ -1,0 +1,295 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
+// lets a held reply go on.
+const reefUrl = process.env.REEF_URL ?? "";
+const release = () => fetch(process.env.REEF_RELEASE ?? "");
+const api = (path: string) => new URL(path, reefUrl).href;
+
+type Seen = { property: string; duration: number; pseudo: string; text: string; tag: string };
+declare global {
+  interface Window {
+    seen: Seen[];
+  }
+}
+
+// watch records, from now on, every transition or animation that starts on an element as it is
+// added or opened (a dialog), with the element's text. Reading the animations in the observer
+// flushes styles, so a transition from @starting-style is there to read.
+async function watch(page: Page) {
+  await page.evaluate(() => {
+    window.seen = [];
+    const note = (el: Element) => {
+      for (const a of el.getAnimations({ subtree: true })) {
+        const effect = a.effect as KeyframeEffect;
+        window.seen.push({
+          property: (a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName,
+          duration: Number(effect.getTiming().duration),
+          pseudo: effect.pseudoElement ?? "",
+          text: el.textContent ?? "",
+          tag: el.tagName,
+        });
+      }
+    };
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === "attributes" && r.target instanceof Element) note(r.target);
+        for (const n of r.addedNodes) if (n instanceof Element) note(n);
+      }
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+  });
+}
+
+const seen = (page: Page) => page.evaluate(() => window.seen);
+const moves = (s: Seen[]) => s.filter((x) => x.property === "transform");
+
+async function open(page: Page) {
+  await page.goto(reefUrl);
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+}
+
+async function send(page: Page, text: string) {
+  await page.getByRole("textbox", { name: "Message" }).fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+const log = (page: Page) => page.getByRole("log", { name: "Messages" });
+const bot = (page: Page, text: string) =>
+  page.locator('[data-from="bot"]').filter({ hasText: text });
+const running = (el: Element) => el.getAnimations({ subtree: true }).length;
+
+test("motion.1 a live message fades in with a 6px rise; old messages and the composer don't animate", async ({
+  page,
+}) => {
+  await open(page);
+  await send(page, "first one");
+  await expect(bot(page, "First reply.")).toBeVisible();
+
+  // On reload, and on switching bots and back, nothing in the chat moves.
+  await page.reload();
+  await expect(bot(page, "First reply.")).toBeVisible();
+  expect(await log(page).evaluate(running)).toBe(0);
+  await expect(log(page).locator(".motion-enter")).toHaveCount(0);
+  const made = await page.request.post(api("/api/bots"), {
+    data: {
+      name: "Quill",
+      persona: "",
+      model: "sonnet",
+      effort: "medium",
+      look: "crab",
+      colour: "sky",
+    },
+  });
+  expect(made.status()).toBe(201);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await nav.getByRole("link").filter({ hasText: "Quill" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
+    "placeholder",
+    "Message Quill",
+  );
+  await nav.getByRole("link").filter({ hasText: "Reef" }).click();
+  await expect(bot(page, "First reply.")).toBeVisible();
+  expect(await log(page).evaluate(running)).toBe(0);
+
+  // A message sent now, and the reply that arrives, each fade in and rise over 180 ms.
+  await watch(page);
+  await send(page, "second one");
+  await expect(bot(page, "Second reply.")).toBeVisible();
+  const arrived = await seen(page);
+  for (const text of ["second one", "Second reply."]) {
+    const own = arrived.filter((s) => s.text.includes(text));
+    expect(own.map((s) => [s.property, s.duration])).toEqual(
+      expect.arrayContaining([
+        ["opacity", 180],
+        ["transform", 180],
+      ]),
+    );
+  }
+  expect(arrived.filter((s) => s.text.includes("First reply."))).toEqual([]);
+
+  // The composer grows as lines are typed, with no transition on its height.
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill("one\ntwo\nthree\nfour");
+  expect(
+    await box.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.transitionProperty, s.transitionDuration];
+    }),
+  ).not.toEqual(expect.arrayContaining([expect.stringMatching(/height/)]));
+  expect(await box.evaluate((el) => getComputedStyle(el).transitionDuration)).toMatch(
+    /^0s(, 0s)*$/,
+  );
+  expect(await box.evaluate(running)).toBe(0);
+});
+
+test("motion.2 dialogs open from the shared modal with a fade and a scale from .98; the side panel slides in and closes at once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await watch(page);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  const opened = (await seen(page)).filter((s) => s.tag === "DIALOG");
+  expect(opened.map((s) => [s.property, s.duration, s.pseudo])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180, ""],
+      ["transform", 180, ""],
+      ["opacity", 180, "::backdrop"],
+    ]),
+  );
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+
+  for (const [button, name] of [
+    ["New bot", "New bot"],
+    ["+ New routine", "New routine"],
+  ]) {
+    if (button === "+ New routine")
+      await page.getByRole("button", { name: "Show side panel" }).click();
+    await page.evaluate(() => {
+      window.seen = [];
+    });
+    await page.getByRole("button", { name: button, exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveClass(/\bmodal\b/);
+    const scaled = (await seen(page)).filter(
+      (s) => s.tag === "DIALOG" && s.property === "transform",
+    );
+    expect(scaled.map((s) => s.duration)).toContain(180);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
+
+  // The panel is open from the loop above: close it, then open it again and watch it slide in.
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  await page.getByRole("button", { name: "Hide side panel" }).click();
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(panel).toBeVisible();
+  const slid = (await seen(page)).filter((s) => s.tag === "ASIDE");
+  expect(slid.map((s) => [s.property, s.duration])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180],
+      ["transform", 180],
+    ]),
+  );
+  await page.getByRole("button", { name: "Hide side panel" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const pulse = page
+    .getByRole("complementary", { name: "Reef's work" })
+    .locator("[data-pulse]")
+    .first();
+  await expect(pulse).toBeVisible();
+  expect(
+    await pulse.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.animationName, s.animationDuration, s.animationIterationCount];
+    }),
+  ).toEqual(["ring", "1.6s", "infinite"]);
+
+  await send(page, "anything new?");
+  const dots = page.getByRole("status").locator("i");
+  await expect(dots).toHaveCount(3);
+  expect(
+    await dots.evaluateAll((els) =>
+      els.map((el) => {
+        const s = getComputedStyle(el);
+        return [s.animationName, s.animationDelay];
+      }),
+    ),
+  ).toEqual([
+    ["wave", "0s"],
+    ["wave", "0.15s"],
+    ["wave", "0.3s"],
+  ]);
+  // The bounce moves the dot up 3px; it never scales.
+  const frames = await dots
+    .first()
+    .evaluate((el) =>
+      el.getAnimations().flatMap((a) => (a.effect as KeyframeEffect).getKeyframes()),
+    );
+  expect(frames.map((f) => f.transform)).toContain("translateY(-3px)");
+  expect(frames.some((f) => String(f.transform).includes("scale"))).toBe(false);
+
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const still = await nav
+    .locator("svg")
+    .evaluateAll((els) => els.map((el) => el.getAnimations({ subtree: true }).length));
+  expect(still.length).toBeGreaterThan(0);
+  expect(still.every((n) => n === 0)).toBe(true);
+  await release();
+  await expect(bot(page, "Nothing new.")).toBeVisible();
+});
+
+test("motion.4 with reduced motion nothing moves, and everything still works", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await watch(page);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(page.getByRole("complementary", { name: "Reef's work" })).toBeVisible();
+  await page
+    .getByRole("link", { name: /profile/ })
+    .first()
+    .hover();
+  const arrow = page.locator("[data-arrow]");
+  await expect(arrow).toHaveCSS("opacity", "1");
+  expect(await arrow.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+
+  await send(page, "still there?");
+  await expect(page.getByRole("status").locator("i")).toHaveCount(3);
+  expect(
+    await page
+      .getByRole("status")
+      .locator("i")
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName)),
+  ).toEqual(["none", "none", "none"]);
+  await release();
+  await expect(bot(page, "Still here.")).toBeVisible();
+
+  expect(moves(await seen(page))).toEqual([]);
+  expect(await page.locator("body").evaluate(running)).toBe(0);
+});
+
+test("motion.6 a card that ends live fades into its outcome line, with no movement", async ({
+  page,
+}) => {
+  await open(page);
+  await send(page, "tell eng we ship today");
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
+  await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
+
+  await watch(page);
+  await card.first().getByRole("button", { name: "Discard" }).click();
+  const line = page.locator("[data-card]").filter({ hasText: "Discarded" });
+  await expect(line).toBeVisible();
+  const seenLine = (await seen(page)).filter((s) => s.text.includes("Discarded"));
+  expect(seenLine.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
+
+  // After a reload the line is there at once, with nothing fading.
+  await page.reload();
+  await expect(line).toBeVisible();
+  expect(await line.evaluate(running)).toBe(0);
+});

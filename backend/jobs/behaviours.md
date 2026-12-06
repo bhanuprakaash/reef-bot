@@ -99,9 +99,11 @@ lives with the evals, not here.
 
 ## Screens
 
-- `jobs.22` A job-end run's reply carries a badge "Job N · <state>" for each job it took; the badge opens that job's dialog and shows the crab.
-- `jobs.42` Work › Jobs lists running and queued jobs, then the last 3 that ended, live; View all lists every job, newest first; a row opens the job dialog: goal, kind, repo, state, report, verdict, checks, PR link.
-- `jobs.43` Stop in the job dialog stops a running job.
-- `jobs.44` Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove.
+- `jobs.22` ~~A job-end run's reply carries a badge "Job N · <state>" for each job it took; the badge opens that job's dialog and shows the crab.~~ Retired: the badge opens the job in the side panel; replaced by `jobs.57`.
+- `jobs.42` ~~Work › Jobs lists running and queued jobs, then the last 3 that ended, live; View all lists every job, newest first; a row opens the job dialog: goal, kind, repo, state, report, verdict, checks, PR link.~~ Retired: jobs are in the side panel's Now and Up next, with View all jobs; replaced by `panel.3`, `panel.5` and `jobs.58`.
+- `jobs.43` ~~Stop in the job dialog stops a running job.~~ Retired: a job opens in the side panel; replaced by `jobs.58`.
+- `jobs.44` ~~Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove.~~ Retired: the page is Reef coding agent, repos are one-line rows; replaced by `settings.18`.
 - `jobs.45` Profile's Coding choice saves and changes the bot's tools from its next run.
-- `jobs.46` The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.
+- `jobs.46` ~~The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.~~ Retired: the job dialog is gone; replaced by `jobs.58` and `settings.18`.
+- `jobs.57` A job-end run's reply carries a badge "Job N · <state>" with the crab for each job it took; the badge opens that job in the side panel.
+- `jobs.58` A job open in the side panel shows its state: queued (how many ahead), needs your answer (its question), failed (checks and verdict), stuck, stopped, or done (checks, verdict, the draft PR link, and Ran: time, cost, runs); Stop stops a queued or running job. There is no push card anywhere, and the crab never moves.

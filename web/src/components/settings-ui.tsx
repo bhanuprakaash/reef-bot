@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 import { Creature } from "@/components/creature";
 
-export const outlineButton =
-  "h-8 flex-none rounded-full border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
-export const solidButton =
-  "h-8 flex-none rounded-full bg-accent px-3.5 text-[13px] text-accent-ink disabled:opacity-50";
-
 export function SectionHead({
   title,
   lead,
@@ -18,8 +13,8 @@ export function SectionHead({
   return (
     <div className="flex items-end gap-3">
       <div className="flex-1">
-        <h2 className="text-[22px] font-normal tracking-tight">{title}</h2>
-        <p className="mt-1 text-[13.5px] text-muted">{lead}</p>
+        <h2 className="text-xl font-medium">{title}</h2>
+        <p className="mt-1 text-[13px] text-label">{lead}</p>
       </div>
       {children}
     </div>
@@ -27,11 +22,7 @@ export function SectionHead({
 }
 
 export function Box({ children }: { children: ReactNode }) {
-  return (
-    <div className="divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-box">
-      {children}
-    </div>
-  );
+  return <div className="divide-y divide-line overflow-hidden rounded-xl bg-box">{children}</div>;
 }
 
 export function Tile({
@@ -44,7 +35,7 @@ export function Tile({
   return (
     <span
       aria-hidden="true"
-      className={`flex size-9 flex-none items-center justify-center rounded-[10px] ${className}`}
+      className={`flex size-9 flex-none items-center justify-center rounded-lg ${className}`}
     >
       {children}
     </span>
@@ -66,7 +57,7 @@ export function RowText({
 }) {
   return (
     <span className="min-w-0 flex-1">
-      <b className={`block text-[14.5px] font-normal ${monoTitle ? "font-mono text-[13px]" : ""}`}>
+      <b className={`block text-[14px] font-normal ${monoTitle ? "font-mono text-[13px]" : ""}`}>
         {title}
       </b>
       {detail !== undefined && detail !== "" && (
@@ -94,7 +85,7 @@ export function Tag({
     ok: "bg-ok-bg text-ok",
     warn: "bg-warn-bg text-warn",
     bad: "bg-del-bg text-del",
-    plain: "bg-tile text-muted",
+    plain: "bg-button text-muted",
   };
   return (
     <span className={`flex-none rounded-full px-[9px] py-0.5 text-xs ${colours[tone]}`}>

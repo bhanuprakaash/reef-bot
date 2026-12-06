@@ -28,6 +28,10 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.14` ~~A failed or stopped run's half-streamed text is gone after a reconnect.~~ Retired: no reply text streams any more; replaced by `chat.29`.
 - `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
+- `chat.31` A Slack send card shows the Slack logo before "Slack message".
+- `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
+- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
+- `chat.34` A brief's status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 
 ## Stop
 
@@ -75,29 +79,44 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.5` A model or effort not in the list is a 400 and changes nothing.
 - `bots.6` A Profile change saves with no Save button and survives a reload and a restart.
 - `bots.7` The next run uses the bot's current persona, model and effort.
-- `bots.8` Pin moves a bot to the tiles, in pin order; unpin moves it back to the rows.
+- `bots.8` ~~Pin moves a bot to the tiles, in pin order; unpin moves it back to the rows.~~ Retired: the sidebar has no pinned tiles (slice 11); replaced by `bots.23`.
 - `bots.9` Rows are ordered newest activity first.
 - `bots.10` Search filters the sidebar by bot name.
 - `bots.11` Delete asks to confirm; after it, the bot and its messages are gone, also after a restart.
 - `bots.12` Deleting a bot with a working run, chat or timer, stops its runs first; no engine or `claude` from it is left.
 - `bots.13` A reply to a bot that is not open updates its sidebar line and running state with no reload.
 - `bots.14` Two bots can run at the same time.
-- `bots.15` Clicking the header island opens and closes the drawer.
+- `bots.15` ~~Clicking the header island opens and closes the drawer.~~ Retired: the island opens the profile page and the panel button the side panel; replaced by `bots.24`.
 - `bots.16` ~~The drawer's Memory tab, and the Coding jobs section of its Work tab, show "Coming soon".~~ Retired: the Memory tab lists files and skills; replaced by `bots.22` and `memory.25`.
 - `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
-- `bots.18` The drawer's Close button closes it.
+- `bots.18` ~~The drawer's Close button closes it.~~ Retired: the drawer is gone; replaced by `panel.1`.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.
 - `bots.22` ~~The Coding jobs section of the drawer's Work tab shows "Coming soon".~~ Retired: it lists the bot's jobs; replaced by `jobs.42`.
+- `bots.23` The sidebar has no pinned tiles. A row's menu (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
+- `bots.24` The header shows the island (the open bot's creature and name, nothing else) and the panel button. Clicking the island opens the bot's profile page; the panel button opens and closes the side panel.
+- `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
+- `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
+- `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px.
+- `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
+- `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 
 ## Setup
 
 - `setup.1` A new bot's chat opens with the greeting and category chips, with no model call.
 - `setup.2` A chip sends its word as the owner's message.
 - `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
-- `setup.4` `set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.
+- `setup.4` ~~`set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.~~ Retired: the notice reads as the design's; replaced by `setup.15`.
 - `setup.5` ~~Once the persona is set, the next run uses the normal prompt and has no `set_persona`.~~ Retired: replaced by `setup.8` and `cards.15`.
 - `setup.6` A persona typed in Profile ends setup too.
 - `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.
 - `setup.8` Once the persona is set, the next run uses the normal prompt; `set_persona` stays, as a card.
+- `setup.9` The greeting's chips show until the owner sends something, then go, also after a reload.
+- `setup.10` While the persona is empty a run has an `ask` tool (a question, 2 to 4 options, which question this is and how many it plans); once the persona is set it has none.
+- `setup.11` An `ask` shows as a setup question under the bot's message: "n of m" with pips, the question, numbered options, Something else, and Back, Skip and Next; the composer says "Or type your answer". It is stored, so a reload shows it.
+- `setup.12` Picking an option (a click or its number key) and Next (or Enter) sends the option's words as the owner's message; the question folds into one line with the answer and Change.
+- `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
+- `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
+- `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.

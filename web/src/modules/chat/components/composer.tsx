@@ -1,11 +1,11 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { outlineButton } from "@/components/settings-ui";
+import { roundButton } from "@/components/button";
+import { Icon } from "@/components/icons";
 import { TextArea } from "@/components/text-field";
 import { sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 
-const roundButton =
-  "flex size-10 flex-none items-center justify-center rounded-full bg-accent text-accent-ink disabled:bg-segment disabled:text-muted";
+const accent = "motion-state bg-accent text-accent-ink hover:bg-white";
 
 const listItem = /^(\s*)(?:[-*+]|(\d+)([.)]))( \[[ xX]\])? /;
 
@@ -36,11 +36,15 @@ export function Composer({
   botName,
   runId,
   chips,
+  asking,
+  paused,
 }: {
   botId: number;
   botName: string;
   runId?: number;
   chips: string[];
+  asking: boolean;
+  paused: boolean;
 }) {
   const [text, setText] = useState(() => readDraft(botId));
   const [sending, setSending] = useState(false);
@@ -49,7 +53,7 @@ export function Composer({
   const canSend = !sending && text.trim() !== "";
 
   useEffect(() => {
-    const held = document.activeElement?.closest('input, textarea, [role="dialog"]');
+    const held = document.activeElement?.closest('input, textarea, dialog, [role="dialog"]');
     if (!held) box.current?.focus();
   }, []);
 
@@ -102,7 +106,7 @@ export function Composer({
               type="button"
               disabled={sending}
               onClick={() => send(c)}
-              className={outlineButton}
+              className="motion-state h-7 flex-none rounded-full bg-selected px-2.75 text-[12.5px] text-muted hover:text-ink disabled:opacity-50"
             >
               {c}
             </button>
@@ -111,14 +115,22 @@ export function Composer({
       )}
       <form
         onSubmit={submit}
-        className="flex min-h-14 items-end gap-2.5 rounded-[28px] border border-composer-line bg-composer py-2 pr-2 pl-4.5"
+        className="flex min-h-11.5 items-end gap-2 rounded-2xl border border-composer-line bg-composer py-1.75 pr-1.75 pl-4"
       >
         <div className="min-w-0 flex-1 self-center">
           <TextArea
             ref={box}
             variant="bare"
             aria-label={`Message ${botName}${runId ? ", run in progress" : ""}`}
-            placeholder={runId ? "Working…" : `Message ${botName}`}
+            placeholder={
+              paused
+                ? "Bots are paused until Claude Code works"
+                : runId
+                  ? "Working…"
+                  : asking
+                    ? "Or type your answer"
+                    : `Message ${botName}`
+            }
             rows={1}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -131,7 +143,7 @@ export function Composer({
                 void submit();
               } else if (continueList(el)) e.preventDefault();
             }}
-            className="block max-h-[194px] overflow-y-auto py-2.25 text-[15px] leading-[22px]"
+            className="block max-h-[194px] overflow-y-auto py-1 text-[14.5px] leading-[22px] placeholder:text-hint"
           />
         </div>
         {runId !== undefined && (
@@ -139,27 +151,18 @@ export function Composer({
             type="button"
             aria-label="Stop"
             onClick={() => stop(runId)}
-            className={roundButton}
+            className={`${roundButton} ${accent} motion-pop`}
           >
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
-              <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
-            </svg>
+            <Icon name="stop" size={24} />
           </button>
         )}
-        <button type="submit" aria-label="Send" disabled={!canSend} className={roundButton}>
-          <svg
-            aria-hidden="true"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 19V5M5 12l7-7 7 7" />
-          </svg>
+        <button
+          type="submit"
+          aria-label="Send"
+          disabled={!canSend}
+          className={`${roundButton} ${accent}`}
+        >
+          <Icon name="arrowUp" size={16} />
         </button>
       </form>
       {problem && (

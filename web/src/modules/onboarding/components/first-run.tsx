@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
-import { ClaudeProblem, claudeKey } from "@/components/claude-state";
+import { primaryButton, secondaryButton } from "@/components/button";
+import { ClaudeRow, claudeKey } from "@/components/claude-state";
 import { Creature, type CreatureLook } from "@/components/creature";
-import { ClaudeLogo } from "@/components/logos";
-import { outlineButton, solidButton } from "@/components/settings-ui";
+import { Icon } from "@/components/icons";
 import { TextField } from "@/components/text-field";
 import { firstRun, getClaude, refreshClaude } from "@/lib/api-client";
 
@@ -48,8 +48,11 @@ const floaters: { look: CreatureLook; size: number; place: string; drift: string
   },
 ];
 
-const stepClass = "flex flex-col items-center gap-5.5 text-center motion-safe:animate-rise";
-const continueClass = `${solidButton} h-11 px-7 text-[14.5px]`;
+const friends: CreatureLook[] = ["jellyfish", "whale", "starfish", "clam", "seal"];
+const stepClass =
+  "flex w-full flex-1 flex-col items-center gap-3.5 text-center motion-safe:animate-rise";
+const middle = "flex w-full flex-1 flex-col justify-center gap-3";
+const action = "h-8.5! px-3.5! font-medium";
 
 // bots is the list stream: the first bot opens once it has the new one, sooner the layout would
 // take it for a bot that doesn't exist.
@@ -77,13 +80,13 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
           </span>
         ))}
       </div>
-      <div className="relative flex w-full max-w-135 flex-col gap-7">
-        <ol aria-label="Steps" className="flex justify-center gap-2">
+      <div className="relative flex min-h-130 w-full max-w-96 flex-col items-center gap-3.5 rounded-2xl border border-line bg-bg px-7 py-8">
+        <ol aria-label="Steps" className="flex justify-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <li
               key={i}
               aria-label={i === step ? `Step ${i + 1}, current` : `Step ${i + 1}`}
-              className={`h-1.5 rounded-full ${i === step ? "w-7 bg-accent" : "w-1.5 bg-segment"}`}
+              className={`h-1.5 rounded-full ${i === step ? "w-4.5 bg-accent" : "w-1.5 bg-segment"}`}
             />
           ))}
         </ol>
@@ -98,6 +101,15 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+function StepHead({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <h1 className="mt-4.5 text-xl font-medium">{title}</h1>
+      <p className="text-[13.5px] text-label">{children}</p>
+    </>
   );
 }
 
@@ -116,36 +128,31 @@ function NameStep({
   }
   return (
     <form onSubmit={submit} className={stepClass}>
-      <Creature size={84} />
-      <div>
-        <h1 className="text-[40px] font-normal tracking-tighter">Welcome to Reef Bot</h1>
-        <p className="mt-2.5 text-base text-muted">Your own team of bots on your Mac.</p>
+      <StepHead title="Welcome to Reef Bot">
+        Bots that work for you on this Mac. First, what should they call you?
+      </StepHead>
+      <div className={middle}>
+        <div aria-hidden="true" className="flex justify-center gap-2.5 opacity-90">
+          {friends.map((look) => (
+            <Creature key={look} look={look} size={40} />
+          ))}
+        </div>
+        <div className="flex flex-col gap-1.5 text-left">
+          <label htmlFor="owner-name" className="text-[12.5px] text-muted">
+            Your name
+          </label>
+          <TextField
+            id="owner-name"
+            placeholder="Your name"
+            value={name}
+            onChange={(e) => onName(e.target.value)}
+          />
+        </div>
       </div>
-      <div className="flex w-full max-w-100 flex-col gap-2 text-left">
-        <label htmlFor="owner-name" className="text-[13px] text-muted">
-          What should your bots call you?
-        </label>
-        <TextField
-          id="owner-name"
-          size="lg"
-          placeholder="Your name"
-          value={name}
-          onChange={(e) => onName(e.target.value)}
-        />
-      </div>
-      <button type="submit" disabled={!name.trim()} className={continueClass}>
+      <button type="submit" disabled={!name.trim()} className={`${primaryButton} ${action}`}>
         Continue
       </button>
     </form>
-  );
-}
-
-function StepHead({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <h1 className="text-[32px] font-normal tracking-tighter">{title}</h1>
-      <p className="mt-2.5 text-base text-muted">{children}</p>
-    </div>
   );
 }
 
@@ -160,18 +167,10 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
   });
   return (
     <div className={stepClass}>
-      <ClaudeLogo size={56} />
-      <StepHead title="Claude Code">
-        Your bots think with Claude Code, signed in as you. Reef checks it is on this Mac.
+      <StepHead title="Connect Claude">
+        Your bots think with Claude Code, signed in as you.
       </StepHead>
-      {claude &&
-        (claude.problem ? (
-          <ClaudeProblem claude={claude} />
-        ) : (
-          <p className="text-[15px]">
-            Claude Code {claude.version} is ready{claude.method ? ` · ${claude.method}` : ""}.
-          </p>
-        ))}
+      <div className={middle}>{claude && <ClaudeRow claude={claude} />}</div>
       {check.error && (
         <p role="alert" className="text-sm text-danger">
           {check.error.message}
@@ -180,21 +179,25 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
       <div className="flex gap-2">
         <button
           type="button"
-          className={`${outlineButton} h-11 px-7 text-[14.5px]`}
+          className={`${secondaryButton} ${action}`}
           disabled={check.isPending}
           onClick={() => check.mutate()}
         >
+          <Icon name="refresh" size={14} />
           Check again
         </button>
         <button
           type="button"
-          className={continueClass}
+          className={`${primaryButton} ${action}`}
           disabled={claude?.problem !== ""}
           onClick={onNext}
         >
           Continue
         </button>
       </div>
+      <span className={`text-xs text-hint ${claude?.problem ? "" : "invisible"}`}>
+        Continue turns on when Claude Code works.
+      </span>
     </div>
   );
 }
@@ -211,16 +214,24 @@ function BotStep({
   return (
     <div className={stepClass}>
       <StepHead title="Your first bot">
-        Reef makes a catch-up bot for Slack: what you missed, who is waiting on you. It replaces the
-        starter bot. Slack connects in Claude Code; Settings › Connections shows how it is doing.
+        Catch-up reads Slack and tells you what you missed. You can change everything later.
       </StepHead>
+      <div className={`${middle} items-center`}>
+        <Creature size={72} />
+        <span className="text-[15px] font-medium">Catch-up</span>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <button type="button" className={continueClass} disabled={creating} onClick={onCreate}>
-        Create
+      <button
+        type="button"
+        className={`${primaryButton} ${action}`}
+        disabled={creating}
+        onClick={onCreate}
+      >
+        Create Catch-up
       </button>
     </div>
   );

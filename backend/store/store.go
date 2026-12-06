@@ -243,15 +243,17 @@ type Notice struct {
 	ID    int64
 	After string // the ID of that message
 	File  string // as the chat names it: "people.md", "progress/p1.md"
+	Tool  string // the tool that saved it: "remember", "save_progress", "set_skill", …
 	At    time.Time
 }
 
-// Chat is a bot's recent messages, oldest first, the notices and cards after them, and its open
-// run (0 when none).
+// Chat is a bot's recent messages, oldest first, the notices, setup questions and cards after them,
+// and its open run (0 when none).
 type Chat struct {
-	Messages []Message
-	Notices  []Notice
-	Cards    []Card
+	Messages  []Message
+	Notices   []Notice
+	Questions []Question
+	Cards     []Card
 	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer
 	// Jobs are all of the bot's coding jobs, newest first.
@@ -302,6 +304,9 @@ func Open(ctx context.Context, home string) (*Store, error) {
 	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
 	if err == nil {
 		err = backfillZones(ctx, s.db, s.zone)
+	}
+	if err == nil {
+		err = seedAvatar(ctx, s.db)
 	}
 	if err == nil {
 		err = recoverRuns(ctx, s.db)
@@ -601,17 +606,19 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 	return b, err
 }
 
-// DeleteBot removes the bot with its timers, cards, outbox, events, notices and runs. ErrNoBot when there
-// is none.
+// DeleteBot removes the bot with its timers, cards, outbox, events, notices, setup questions, runs and
+// jobs. ErrNoBot when there is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
 }
 
 func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx,
-		"DELETE FROM notices WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's notices: %w", err)
+	for _, table := range []string{"notices", "questions"} {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM "+table+" WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's %s: %w", table, err)
+		}
 	}
 	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
@@ -636,6 +643,26 @@ func (s *Store) OwnerName(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("read owner name: %w", err)
 	}
 	return name, nil
+}
+
+// OwnerAvatar returns the owner's avatar as stored, "" if none.
+func (s *Store) OwnerAvatar(ctx context.Context) (string, error) {
+	var avatar string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'owner_avatar'").Scan(&avatar)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read owner avatar: %w", err)
+	}
+	return avatar, nil
+}
+
+// SetOwnerAvatar stores the owner's avatar; the caller has checked it.
+func (s *Store) SetOwnerAvatar(ctx context.Context, avatar string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_avatar', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, avatar)
+	if err != nil {
+		return fmt.Errorf("set owner avatar: %w", err)
+	}
+	return nil
 }
 
 // SlackHost returns the link base of the owner's Slack workspace ("https://acme.slack.com"), ""
@@ -906,7 +933,10 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 // Exchanges returns the bot's last n exchanges, oldest first: replies to the owner and briefs. The
 // greeting answers no message, so it is none; nor is a timer run that said nothing.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply, label, COALESCE(brief->>'kind', '')
+	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply || COALESCE((SELECT
+			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
+			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
+			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', '')
 		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE reply != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
@@ -1047,6 +1077,9 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
 				return err
 			}
+			if c.Questions, err = questions(ctx, tx, botID, c.Messages[0].At); err != nil {
+				return err
+			}
 		}
 		c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ?
 			AND (c.state IN ('pending', 'answered') OR c.created_at >= ?)`, botID, since)
@@ -1077,7 +1110,7 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 // which the notice stored when it was made: a run put back to wait or cut off no longer holds its
 // events.
 func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Notice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.created_at
+	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.tool, n.created_at
 		FROM notices n JOIN runs r ON r.id = n.run_id JOIN events e ON e.id = n.after_event
 		WHERE r.bot_id = ? AND n.created_at >= ? ORDER BY n.id`, botID, since.UnixMilli())
 	if err != nil {
@@ -1088,7 +1121,7 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]N
 	for rows.Next() {
 		var n Notice
 		var at int64
-		if err := rows.Scan(&n.ID, &n.After, &n.File, &at); err != nil {
+		if err := rows.Scan(&n.ID, &n.After, &n.File, &n.Tool, &at); err != nil {
 			return nil, fmt.Errorf("scan notice: %w", err)
 		}
 		n.At = time.UnixMilli(at)

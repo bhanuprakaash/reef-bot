@@ -2,8 +2,18 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
-// settings.8 has the fake Slack connected, and REEF_HOOK takes it down. None calls the model.
+// settings.17 has the fake Slack signed out; REEF_HOOK?state=signed-in signs it in, and any other
+// REEF_HOOK takes it down. None calls the model.
+// usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
+test.use({ viewport: { width: 1440, height: 900 } });
+
 const reefUrl = process.env.REEF_URL ?? "";
+const shot = (page: Page, name: string) =>
+  page.screenshot({ path: `test-results/settings-${name}.png` });
+
+// Shoot a dialog once its open motion and the chips' colour transitions have ended.
+const settled = (el: Locator) =>
+  el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
 async function claudeIs(page: Page, state: string) {
   const res = await page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
@@ -24,26 +34,39 @@ async function settings(page: Page, section?: string): Promise<Locator> {
   return dialog;
 }
 
-test("settings.1 the gear opens Settings with its six sections in order, each opening its page", async ({
+test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef coding agent, Shared memory, Usage", async ({
   page,
 }) => {
   const dialog = await settings(page);
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const box = await dialog.boundingBox();
+  expect(box?.width).toBe(1040);
+  expect(box?.height).toBe(760);
   const nav = dialog.getByRole("navigation", { name: "Settings sections" });
-  const names = ["General", "Claude", "Connections", "Coding agent", "Shared memory", "Usage"];
+  expect((await nav.boundingBox())?.width).toBe(232);
+  const names = ["General", "Claude", "Connections", "Reef coding agent", "Shared memory", "Usage"];
   await expect(nav.getByRole("button")).toHaveText(names);
+  await expect(nav.getByRole("button").locator("svg")).toHaveCount(names.length);
   await expect(dialog.getByRole("heading", { name: "General", level: 2 })).toBeVisible();
   for (const name of names) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
     await expect(dialog.getByRole("heading", { name, level: 2 })).toBeVisible();
+    await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
   }
+  await dialog.getByRole("button", { name: "Close settings" }).click();
+  await expect(dialog).toBeHidden();
 });
 
-test("settings.2 General has Your name first, the data folder with Show in Finder, and the version", async ({
+test("settings.15 General has Your name as text beside the avatar slot with Edit, then the data folder with Show in Finder, then the version", async ({
   page,
 }) => {
   const dialog = await settings(page, "General");
-  await expect(dialog.getByRole("textbox", { name: "Your name" })).toHaveValue("Sam");
+  await expect(dialog.getByText("Your name", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Sam", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(dialog.getByText("Data folder")).toBeVisible();
   await expect(dialog.getByText(/^\/.+|^~\/.+/).first()).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Show in Finder" })).toBeVisible();
@@ -52,6 +75,32 @@ test("settings.2 General has Your name first, the data folder with Show in Finde
   for (const gone of ["Open at login", "Updates", "Check now"]) {
     await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
   }
+  await shot(page, "general");
+});
+
+test("settings.16 Edit turns the name into a focused field, saving as they type; Enter or leaving the field shows text again", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "General");
+  const owner = async () =>
+    (await (await page.request.get(new URL("/api/owner", reefUrl).href)).json()).name;
+  const name = dialog.getByRole("textbox", { name: "Your name" });
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  await expect(name).toBeFocused();
+  await shot(page, "general-editing");
+  await name.fill("Alex");
+  await expect.poll(owner).toBe("Alex");
+  await name.press("Enter");
+  await expect(name).toHaveCount(0);
+  await expect(dialog.getByText("Alex", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Edit" })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  await name.fill("Robin");
+  await dialog.getByRole("heading", { name: "General", level: 2 }).click();
+  await expect(name).toHaveCount(0);
+  await expect(dialog.getByText("Robin", { exact: true })).toBeVisible();
+  await expect.poll(owner).toBe("Robin");
 });
 
 test("settings.3 the name saves 500 ms after typing stops and on blur, shows in the sidebar and persona, and survives a reload", async ({
@@ -68,7 +117,7 @@ test("settings.3 the name saves 500 ms after typing stops and on blur, shows in 
     data: { persona: "You help Sam plan the week." },
   });
   const dialog = await settings(page, "General");
-  const name = dialog.getByRole("textbox", { name: "Your name" });
+  const name = await editName(dialog);
   const sidebar = page.getByRole("navigation", { name: "Bots" });
 
   await name.selectText();
@@ -91,14 +140,16 @@ test("settings.3 the name saves 500 ms after typing stops and on blur, shows in 
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Reef" }).click();
-  const drawer = page.getByRole("complementary", { name: "Bot", exact: true });
-  await expect(drawer.getByRole("textbox", { name: "Persona" })).toHaveValue(
-    "You help Robin plan the week.",
-  );
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("tabpanel").getByText("You help Robin plan the week.")).toBeVisible();
   await page.reload();
   await expect(sidebar.getByText("Robin", { exact: true })).toBeVisible();
 });
+
+async function editName(dialog: Locator): Promise<Locator> {
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  return dialog.getByRole("textbox", { name: "Your name" });
+}
 
 async function persona(page: Page): Promise<string> {
   const res = await page.request.get(new URL("/api/bots", reefUrl).href);
@@ -118,7 +169,7 @@ test("settings.12 a half-typed name leaves the personas alone: typing I, a pause
 }) => {
   await nameAndPersona(page, "You help Sam. I mean it.");
   const dialog = await settings(page, "General");
-  const name = dialog.getByRole("textbox", { name: "Your name" });
+  const name = await editName(dialog);
   const owner = async () =>
     (await (await page.request.get(new URL("/api/owner", reefUrl).href)).json()).name;
 
@@ -138,25 +189,65 @@ test("settings.12 closing Settings with the name field focused renames the perso
 }) => {
   await nameAndPersona(page, "You help Sam. Sam's week first.");
   const dialog = await settings(page, "General");
-  await dialog.getByRole("textbox", { name: "Your name" }).fill("Alex");
+  await (await editName(dialog)).fill("Alex");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect.poll(() => persona(page)).toBe("You help Alex. Alex's week first.");
 });
 
-test("settings.8 Connections shows Slack as a tile with its state, and Check again in its menu shows the new one", async ({
+test("settings.17 Connections shows Slack as a card with its logo, what it reads and its state; Check again shows the new state", async ({
   page,
 }) => {
   const dialog = await settings(page, "Connections");
-  const tile = dialog.getByRole("region", { name: "Slack" });
-  await expect(tile.getByText("Connected")).toBeVisible();
-  await page.request.get(process.env.REEF_HOOK ?? ""); // the connector goes down
-  await tile.getByRole("button", { name: "More for Slack" }).click();
-  await tile.getByRole("menuitem", { name: "Check again" }).click();
-  await expect(tile.getByRole("menu")).toHaveCount(0);
-  await expect(tile.getByText("Couldn't reach Slack")).toBeVisible();
-  for (const gone of ["Manage", "Used by", "Last read"]) {
-    await expect(dialog.getByText(gone)).toHaveCount(0);
+  const card = dialog.getByRole("region", { name: "Slack" });
+  await expect(card.locator("svg").first()).toBeVisible();
+  await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
+  await expect(card.getByText("Borrowed from Claude")).toBeVisible();
+  await expect(dialog.getByRole("region")).toHaveCount(1);
+  const check = card.getByRole("button", { name: "Check Slack again" });
+  const hook = (state = "") => page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
+
+  await check.click();
+  await expect(card.getByText("Sign in again in Claude Code (/mcp)")).toBeVisible();
+  await shot(page, "connections-signed-out");
+
+  // Checking… lasts as long as the page's request is held.
+  let open: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  await hook("signed-in");
+  await page.route("**/api/connections/refresh", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await check.click();
+  await expect(card.getByText("Checking…")).toBeVisible();
+  await expect(check).toHaveCount(0);
+  await shot(page, "connections-checking");
+  open();
+  await expect(card.getByText("Connected", { exact: true })).toBeVisible();
+  await shot(page, "connections");
+  await page.unroute("**/api/connections/refresh");
+
+  await hook(); // the connector goes down
+  await check.click();
+  await expect(card.getByText("Couldn't reach Slack")).toBeVisible();
+  await shot(page, "connections-unreachable");
+
+  // Claude Code can't lose the connector mid-flow, so this state is the page's own request,
+  // answered here.
+  await page.route("**/api/connections/refresh", (route) =>
+    route.fulfill({ json: [{ name: "slack", status: "missing" }] }),
+  );
+  await check.click();
+  await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
+  await shot(page, "connections-not-set-up");
+
+  await dialog.getByRole("textbox", { name: "Search connections" }).fill("gmail");
+  await expect(card).toHaveCount(0);
+  for (const gone of ["Manage", "Used by", "Last read", "Gmail"]) {
+    await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
   }
 });
 
@@ -182,6 +273,23 @@ test("settings.9 Shared memory opens me.md in the editor; Save writes it with no
   await editor.getByRole("button", { name: "Cancel" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByText("Reef wants")).toHaveCount(0);
+});
+
+test("memory.26 me.md opens to edit, saying who shares it and that Save leaves no card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dialog = await settings(page, "Shared memory");
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  const editor = page.getByRole("dialog", { name: "me.md" });
+  await expect(editor.getByText("Shared by every bot")).toBeVisible();
+  await expect(editor.getByText("Saved as it is, with no card.")).toBeVisible();
+  await expect(editor.getByText("read-only")).toHaveCount(0);
+  await expect(editor.getByRole("textbox", { name: "me.md" })).toBeEditable();
+  await expect(editor.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Save" })).toBeVisible();
+  await settled(editor);
+  await page.screenshot({ path: "test-results/memory-file-editable.png" });
 });
 
 test("settings.13 the editor keeps unsaved text when the file changes; Save says the file changed, and Reload shows its new text", async ({
@@ -216,7 +324,8 @@ test("settings.10 the Daily tidy row shows its time and that it hasn't run yet",
 }) => {
   const dialog = await settings(page, "Shared memory");
   await expect(dialog.getByText("Daily tidy")).toBeVisible();
-  await expect(dialog.getByText("03:00 · Not run yet")).toBeVisible();
+  await expect(dialog.getByText("Every night at 03:00 · Not run yet")).toBeVisible();
+  await shot(page, "memory");
 });
 
 test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, with no model pickers", async ({
@@ -284,6 +393,46 @@ test("claude.3 Settings › Claude says when claude is missing, signed out, too 
   await expect(problem.getByText("claude --version", { exact: true })).toBeVisible();
 });
 
+test("claude.10 Settings › Claude has Ready or Needs you beside its title, Check again in the header's menu, the rows Sign-in, Version and Path, and the fix for a problem", async ({
+  page,
+}) => {
+  const dialog = await settings(page, "Claude");
+  const title = dialog.getByRole("heading", { name: "Claude", level: 2 });
+  const ready = dialog.getByText("Ready", { exact: true });
+  const menu = dialog.getByRole("button", { name: "More for Claude Code" });
+  const [t, r, m] = [
+    await title.boundingBox(),
+    await ready.boundingBox(),
+    await menu.boundingBox(),
+  ];
+  expect(r && t && r.x > t.x + t.width - 1 && Math.abs(r.y - t.y) < 12).toBe(true);
+  expect(m && r && m.x > r.x + r.width).toBe(true);
+  for (const label of ["Sign-in", "Version", "Path"]) {
+    await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+  }
+  await expect(dialog.getByText("Signed in · API key")).toBeVisible();
+  await expect(dialog.getByText("Needs 2.1.332 or newer")).toBeVisible();
+  await expect(dialog.getByText("2.1.340")).not.toHaveCSS("color", "rgb(245, 199, 106)");
+  await expect(dialog.getByText(/\/claude$/)).toHaveCSS("font-family", /Mono/);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await shot(page, "claude");
+
+  await claudeIs(page, "old");
+  await menu.click();
+  await shot(page, "claude-menu");
+  await dialog.getByRole("menuitem", { name: "Check again" }).click();
+  await expect(dialog.getByText("Needs you", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Ready", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("2.1.300", { exact: true })).toHaveCSS(
+    "color",
+    "rgb(245, 199, 106)",
+  );
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Run claude update in Terminal, then Check again.",
+  );
+  await shot(page, "claude-problem");
+});
+
 test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({
   page,
 }) => {
@@ -302,4 +451,14 @@ test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and
   await expect(dialog.getByRole("list", { name: "Cost per bot" }).getByRole("listitem")).toHaveText(
     [/^Reef\s*\$0\.42$/],
   );
+  await shot(page, "usage-plain");
+});
+
+test("usage.6 a bot's row shows its coding jobs' cost under its name", async ({ page }) => {
+  const dialog = await settings(page, "Usage");
+  const row = dialog.getByRole("list", { name: "Cost per bot" }).getByRole("listitem");
+  await expect(row).toHaveText([/^Reef\s*Coding jobs \$2\.50\s*\$2\.92$/]);
+  await expect(dialog.getByRole("term").filter({ hasText: "Coding jobs" })).toBeVisible();
+  await expect(dialog.getByText("$2.50", { exact: true }).first()).toBeVisible();
+  await shot(page, "usage");
 });

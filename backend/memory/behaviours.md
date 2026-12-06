@@ -34,3 +34,4 @@ lives with the evals, not here.
 ## Memory tab
 
 - `memory.25` The Memory tab lists the bot's `loops.md`, `done.md`, `progress/` items and `done/` archives, each with what it holds, and opens each in a read-only dialog.
+- `memory.26` A bot's own file opens read-only, saying "The bot keeps this file. Ask it in the chat to change it."; one that can't load says "Couldn't open <name>. Try again."; `me.md` and `people.md` open to edit, saying "Saved as it is, with no card."

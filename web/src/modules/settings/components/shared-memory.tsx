@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ghostButton } from "@/components/button";
+import { Icon } from "@/components/icons";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
-import { outlineButton } from "@/components/settings-ui";
 import { getSharedFile, getSharedMemory, RequestError, setSharedFile } from "@/lib/api-client";
-import { box, Page, RowText, row } from "@/modules/settings/components/page";
+import { Page, rows, Section, sub } from "@/modules/settings/components/page";
 import { when } from "@/utils/time";
 
 const sharedKey = ["shared-memory"];
+const item = "flex min-h-14 items-center gap-3 py-1.5";
 
-function FileDialog({ name, onClose }: { name: string; onClose: () => void }) {
+// SharedFileDialog opens me.md or people.md to edit, as Settings › Shared memory does.
+export function SharedFileDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [changed, setChanged] = useState(false);
   const { data, error, refetch } = useQuery({
@@ -52,37 +55,47 @@ export function SharedMemory() {
     <Page title="Shared memory" lead="What every bot knows about you and the people around you.">
       {data && (
         <>
-          <div className={box}>
-            {data.files.map((f) => (
-              <div key={f.name} className={row}>
-                <RowText
-                  title={<span className="font-mono text-[13px]">{f.name}</span>}
-                  detail={[f.about, `${f.lines} ${f.lines === 1 ? "line" : "lines"}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-                <button
-                  type="button"
-                  aria-label={`Edit ${f.name}`}
-                  className={outlineButton}
-                  onClick={() => setOpen(f.name)}
-                >
-                  Edit
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className={box}>
-            <div className={row}>
-              <RowText
-                title="Daily tidy"
-                detail={`${data.tidyAt} · ${data.tidyLast ? `last ran ${when(data.tidyLast, zone)}` : "Not run yet"}`}
-              />
+          <Section label="Files">
+            <div className={rows}>
+              {data.files.map((f) => (
+                <div key={f.name} className={item}>
+                  <Icon name="file" size={17} className="mx-0.5 text-muted" />
+                  <span className="flex min-w-0 flex-1 flex-col leading-snug">
+                    <span className="font-mono text-[13.5px]">{f.name}</span>
+                    <span className={`truncate ${sub}`}>
+                      {[f.about, `${f.lines} ${f.lines === 1 ? "line" : "lines"}`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${f.name}`}
+                    className={ghostButton}
+                    onClick={() => setOpen(f.name)}
+                  >
+                    <Icon name="pencil" size={14} />
+                    Edit
+                  </button>
+                </div>
+              ))}
             </div>
-          </div>
+          </Section>
+          <Section label="Upkeep">
+            <div className={item}>
+              <Icon name="clock" size={17} className="mx-0.5 text-muted" />
+              <span className="flex min-w-0 flex-1 flex-col leading-snug">
+                <span>Daily tidy</span>
+                <span className={sub}>
+                  Every night at {data.tidyAt} ·{" "}
+                  {data.tidyLast ? `last ran ${when(data.tidyLast, zone)}` : "Not run yet"}
+                </span>
+              </span>
+            </div>
+          </Section>
         </>
       )}
-      {open && <FileDialog name={open} onClose={() => setOpen(undefined)} />}
+      {open && <SharedFileDialog name={open} onClose={() => setOpen(undefined)} />}
     </Page>
   );
 }
