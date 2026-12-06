@@ -89,6 +89,11 @@ func TestUI(t *testing.T) {
 			{Text: "Morning. Nothing urgent today.", Pause: release},
 		}
 	}
+	// remember is a reply that saves one line to a memory file; ids must differ within a run.
+	remember := func(id int, file, line string) fakeapi.Reply {
+		return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", id), Name: "mcp__memory__remember",
+			Input: `{"file":"` + file + `","line":"` + line + `"}`}}
+	}
 	// personaCall is a set_persona that adds a line to "You keep Sam on top of Slack.", which a
 	// persona card shows with the line highlighted.
 	personaCall := fakeapi.ToolUse{ID: "toolu_9", Name: "mcp__setup__set_persona",
@@ -267,6 +272,28 @@ func TestUI(t *testing.T) {
 				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
 					Input: `{"text":"You keep Sam on top of Slack."}`}},
 				{Text: "Done."},
+			}
+		}},
+		{"chat.43", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				remember(1, "loops.md", "Sam waits on the on-call swap"),
+				remember(2, "loops.md", "Priya waits on the Q4 numbers"),
+				remember(3, "loops.md", "Dana waits on the offsite list"),
+				{Text: "Three saved."},
+				remember(4, "loops.md", "Ravi waits on the contract"),
+				remember(5, "done.md", "Sent Priya the Q4 numbers"),
+				remember(6, "loops.md", "Mei waits on the budget"),
+				{Text: "Split."},
+				remember(7, "loops.md", "Omar waits on the audit"),
+				{Text: "One saved."},
+			}
+		}},
+		{"chat.44", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				remember(1, "loops.md", "Sam waits on the on-call swap"),
+				remember(2, "loops.md", "Priya waits on the Q4 numbers"),
+				remember(3, "loops.md", "Dana waits on the offsite list"),
+				{Text: "Three saved."},
 			}
 		}},
 		{"chat.34", func(release chan struct{}) []fakeapi.Reply {

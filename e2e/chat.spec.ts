@@ -315,3 +315,48 @@ test("chat.37 a reply near the bottom scrolls into view; scrolled up the chat st
   await expect(second).not.toBeInViewport();
   expect(await scrollTop(page)).toBe(0);
 });
+
+test("chat.43 notices with the same words in a row show as one line with a count", async ({
+  page,
+}) => {
+  await open(page);
+  const notices = page.locator("[data-notice]");
+  await send(page, "Sam, Priya and Dana wait on me");
+  await expect(bot(page, "Three saved.")).toBeVisible();
+  await expect(notices).toHaveText(["Updated loops.md ×3"]);
+
+  await send(page, "Ravi, Priya's numbers and Mei");
+  await expect(bot(page, "Split.")).toBeVisible();
+  await send(page, "Omar");
+  await expect(bot(page, "One saved.")).toBeVisible();
+
+  const lines = [
+    "Updated loops.md ×3",
+    "Updated loops.md",
+    "Updated done.md",
+    "Updated loops.md",
+    "Updated loops.md",
+  ];
+  await expect(notices).toHaveText(lines);
+  await page.reload();
+  await expect(notices).toHaveText(lines);
+});
+
+test("chat.44 a grouped notice opens its file, and a reload groups the same", async ({ page }) => {
+  await open(page);
+  await send(page, "Sam, Priya and Dana wait on me");
+  await expect(bot(page, "Three saved.")).toBeVisible();
+  const grouped = page.locator("[data-notice]");
+  await expect(grouped).toHaveText(["Updated loops.md ×3"]);
+
+  await grouped.click();
+  const file = page.getByRole("dialog", { name: "loops.md" });
+  await expect(file).toContainText("Dana waits on the offsite list");
+  await page.keyboard.press("Escape");
+  await expect(file).toHaveCount(0);
+
+  await page.reload();
+  await expect(grouped).toHaveText(["Updated loops.md ×3"]);
+  await grouped.click();
+  await expect(page.getByRole("dialog", { name: "loops.md" })).toBeVisible();
+});

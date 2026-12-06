@@ -44,6 +44,19 @@ function noticeOf(
   }
   return { words: `Updated ${n.file}`, icon: "file", open: "file" };
 }
+
+// Notices of one message that say the same, with nothing between them, are one line with a count.
+function grouped(list: Notice[], bot: string, files: MemoryFile[]) {
+  const groups: { n: Notice; said: ReturnType<typeof noticeOf>; count: number }[] = [];
+  for (const n of list) {
+    const said = noticeOf(n, bot, files);
+    const last = groups.at(-1);
+    if (last && last.n.after === n.after && last.said.words === said.words) last.count++;
+    else groups.push({ n, said, count: 1 });
+  }
+  return groups;
+}
+
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
@@ -104,37 +117,39 @@ export function Chat({
   // longer in the window go at the end.
   const following = (match: (id: string) => boolean) => (
     <>
-      {notices
-        .filter((n) => match(n.after))
-        .map((n) => {
-          const said = noticeOf(n, botName, files);
-          return (
-            <Live key={n.id} on={live(n.id)}>
-              {said.open ? (
-                <button
-                  type="button"
-                  data-notice
-                  className={`${notice} hover:bg-tilebg hover:text-ink`}
-                  onClick={() =>
-                    said.open === "skill"
-                      ? onSkill(n.file.slice("skill ".length))
-                      : said.open === "persona"
-                        ? onPersona()
-                        : onFile(n.file)
-                  }
-                >
-                  <Icon name={said.icon} size={13} />
-                  {said.words}
-                </button>
-              ) : (
-                <small data-notice className={notice}>
-                  <Icon name={said.icon} size={13} />
-                  {said.words}
-                </small>
-              )}
-            </Live>
-          );
-        })}
+      {grouped(
+        notices.filter((n) => match(n.after)),
+        botName,
+        files,
+      ).map(({ n, said, count }) => {
+        const words = count > 1 ? `${said.words} ×${count}` : said.words;
+        return (
+          <Live key={n.id} on={live(n.id)}>
+            {said.open ? (
+              <button
+                type="button"
+                data-notice
+                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                onClick={() =>
+                  said.open === "skill"
+                    ? onSkill(n.file.slice("skill ".length))
+                    : said.open === "persona"
+                      ? onPersona()
+                      : onFile(n.file)
+                }
+              >
+                <Icon name={said.icon} size={13} />
+                {words}
+              </button>
+            ) : (
+              <small data-notice className={notice}>
+                <Icon name={said.icon} size={13} />
+                {words}
+              </small>
+            )}
+          </Live>
+        );
+      })}
       <Cards
         botId={botId}
         botName={botName}
