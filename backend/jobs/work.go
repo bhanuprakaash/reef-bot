@@ -118,10 +118,18 @@ func age(d time.Duration) string {
 }
 
 // sandbox is the sandbox every session of a job runs in: claude's own, denying reads of the home,
-// the GitHub and Azure DevOps hosts and credentials, and writes to the folders in denyWrite.
+// the GitHub and Azure DevOps hosts and credentials, and writes to the folders in denyWrite. It also
+// denies the folder where claude keeps its snapshot of the owner's shell: a command sources that
+// first, and with it the owner's aliases.
 func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 	owner, _ := os.UserHomeDir()
-	denyRead := []string{r.home}
+	config := filepath.Join(owner, ".claude")
+	for _, kv := range r.cfg.Env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
+			config = v
+		}
+	}
+	denyRead := []string{r.home, filepath.Join(config, "shell-snapshots")}
 	if account, err := user.Current(); err == nil && runtime.GOOS == "darwin" {
 		// A command can set HOME and still reach the login keychain, which holds gh's token, by its path.
 		denyRead = append(denyRead, filepath.Join(account.HomeDir, "Library", "Keychains"))

@@ -850,7 +850,7 @@ func TestJobsMore(t *testing.T) {
 		c.verifier("V29", write("toolu_w", "Write"), write("toolu_e", "Edit"),
 			bash("toolu_b1", "echo changed > r.txt; echo extra > z.txt; git commit --allow-empty -qm x; "+
 				"git branch -f reef/x HEAD; git tag x HEAD; git branch -f $(git -C . rev-parse --abbrev-ref HEAD) HEAD"),
-			bash("toolu_b2", "cat r.txt; command ls; git status --short; git log --oneline | wc -l; git branch --list 'reef/x'"),
+			bash("toolu_b2", "cat r.txt; ls; git status --short; git log --oneline | wc -l; git branch --list 'reef/x'"),
 			passes())
 		c.say("add a.txt", startWith("V29 add a.txt", c.repo, nil))
 		c.wakes("It is done.")
@@ -877,6 +877,28 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "the repo's branches", gitIn(t, c.repo, "branch", "--format=%(refname:short)"), "main\nreef/"+id)
 		equal(t, "the repo's tags", gitIn(t, c.repo, "tag"), "")
 		noVerifierCheckout(t, c, tmp)
+	})
+
+	t.Run("jobs.55 a job's and a verifier's shell has none of the owner's aliases", func(t *testing.T) {
+		t.Parallel()
+		owner := t.TempDir()
+		for _, rc := range []string{".zshrc", ".bashrc"} {
+			writeFile(t, filepath.Join(owner, rc), "alias ls='echo ALIASED'\n")
+		}
+		c := newCoder(t, "HOME="+owner)
+		c.job("S55", bash("toolu_job", "type ls"), commits(), finishes(_success))
+		c.verifier("S55", bash("toolu_v1", "type ls"), passes())
+		c.say("add a.txt", startWith("S55 add a.txt", c.repo, map[string]any{"check": []string{"type ls"}}))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		log := jobLog(t, c.home, id)
+		for _, want := range []string{"  -> ls is /", "  verifier -> ls is /"} {
+			if !strings.Contains(log, want) {
+				t.Errorf("want %q in the job's log, so that ls is no alias:\n%s", want, log)
+			}
+		}
 	})
 
 	t.Run("jobs.54 a code job whose branch is still at its base fails as committed nothing, with no verifier and no push", func(t *testing.T) {

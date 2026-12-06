@@ -944,6 +944,22 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   `filesystem.denyRead` too: without it a job read gh's token from the login keychain
   (`security find-generic-password -s gh:github.com -w`), even under a `HOME` of its own choosing,
   measured on the Mac by `make e2e-sandbox`. The path comes from the account, not from `HOME`.
+- **A job's shell has none of the owner's aliases: the sandbox denies reading claude's shell
+  snapshot.** claude snapshots the owner's shell when it starts (`~/.zshrc` for zsh, found through
+  `HOME`, aliases and functions included) into `<config dir>/shell-snapshots`, and every Bash call
+  of the job and its verifier, and so every `check`, begins by sourcing that file. The owner's
+  `ls=eza` and `cat=bat` therefore reached the jobs: `eza` prints nothing when its stdin isn't a
+  terminal, so a verifier's `ls` came back empty (found when jobs.29 failed on the Mac). The sandbox's
+  `filesystem.denyRead` has the folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`, plus
+  `shell-snapshots`); the `source` is written to ignore a failure, so the command runs with no
+  aliases (jobs.55: `type ls` in a job and in a verifier's check finds `/bin/ls`, with a `.zshrc` that
+  aliases `ls`, which the test failed on first). The cost: the job has reefd's `PATH`, which the app takes from the login
+  shell (`zsh -l -c`, so `.zprofile` and `.zshenv` count), not what `.zshrc` adds (nvm, say), and none
+  of the owner's shell functions. Tried and dropped: `CLAUDE_CODE_SHELL` only picks bash or zsh, and
+  so which of `~/.bashrc` and `~/.zshrc` is read; `CLAUDE_CODE_SHELL_PREFIX` wraps the whole command
+  line, the `source` inside it, so the aliases are defined within the prefix; `ZDOTDIR` is not read
+  for the snapshot (both read in claude 2.1.336's code, not run), and a `HOME` of its own breaks git's identity, caches and the login. Replaces
+  jobs inheriting the owner's shell.
 - **The owner sees jobs in Work, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot
