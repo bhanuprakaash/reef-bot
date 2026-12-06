@@ -322,9 +322,23 @@ users other than the owner.
     message, so `<recent_chat>` skips it, and it leaves no session to resume. Bots with an empty
     persona from before get no greeting; their next message starts setup.
   - **Under the greeting, category chips** (Writing, Engineering, Catch-up, Planning, Something
-    else), shown while the persona is empty and the owner has sent nothing. A tap sends the word as
-    the owner's message. The categories' questions live in `setup.md`, not code. No ready-made
-    personas per category: those are templates, later.
+    else), shown while the persona is empty and the owner has sent nothing (so a reload after the
+    first answer shows none). A tap sends the word as the owner's message. The categories' questions
+    live in `setup.md`, not code. No ready-made personas per category: those are templates, later.
+  - **After the first answer, setup asks with `ask`, one setup question at a time** (slice 11,
+    #116): the question, 2 to 4 options, and `n` of `of` (at most four). One `ask` a run; a second,
+    bad options or `n`/`of` out of order are tool errors. It is stored (table `questions`, migration
+    021, one per run) and shows once its run commits, after the bot's message (`Snapshot.questions`,
+    `after` the run's reply): "n of m" with pips in the bot's colour, the question, numbered
+    options (a number key picks, Enter is Next), Something else, Back, Skip and Next; the composer
+    says "Or type your answer". The answer goes back as the owner's ordinary message (the option's
+    words, the typed words, or "Skip"); the question folds into one line with Change. A later
+    session sees it in `<recent_chat>`, where the reply carries "I asked: <question> (a / b / c)".
+    The brief written back and its confirmation stay plain text. `ask` exists only while the persona
+    is empty, beside `set_persona`. Why: the owner answers with a click, and options keep the
+    questions short. Replaces questions asked as plain chat text. Open: a reload after Back or
+    Change shows the answers by order, not by question, since an answer doesn't carry its question.
+    Not a card: nothing waits on a click to act.
   - **While the persona is empty, a run gets `setup.md` in the persona's place and the `setup`
     server's `set_persona`.** `setup.md` (no mock-up source; the owner's words): at most four
     questions, one at a time, skipping what the owner said; then a brief in their words, saved only
@@ -592,8 +606,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   name; Name; What to do; When; Repeat (Daily, Weekdays, Weekly with its day, or Every); the skills
   it follows; Active, in Edit only, which is the routine's pause (off pauses it; nothing runs until
   it is on again). The time is picked, not typed: a big HH:MM with ‹ › stepping the hour and minute
-  chips :00 :15 :30 :45; Every picks 15 m, 30 m, 1 h, 2 h or 4 h. Replaces the pause switch on the
-  routine's row and a separate Paused field: the panel only shows that a routine is paused. A
+  chips :00 :15 :30 :45; Weekly picks its one day (a weekly schedule is one day a week; the design
+  draws several, which waits for a schedule that holds them); Every picks 15 m, 30 m, 1 h, 2 h or
+  4 h. Replaces the pause switch on the routine's row, a separate Paused field and the quick times
+  (7:00, 8:30, 9:00, 18:00): the panel only shows that a routine is paused. A
   line under it says when it runs, with the next run worked out in the browser from what is picked (and none while Paused): the mock-up always shows one, even for New and Every ("next in 1 h"). New has
   Cancel and Create and starts as Weekdays 9:00; Edit has Delete (asking in place), Run now, Cancel
   and Save. Nothing is written until Create or Save, at once, with no card: it is the owner's own
@@ -1025,8 +1041,13 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   judged has no verdict or checks, and one not pushed no push outcome: the view leaves those rows
   out. Replaces the job dialog over the drawer's Work tab.
 - **Job states** (the design's "Job states" board): the job open in the side panel shows queued
-  (how many ahead), needs your answer (its question), failed (checks and verdict), stuck, stopped,
-  or done (checks, verdict, the draft PR link, and Ran: time, cost, runs). The crab never moves;
+  ("Queued · N ahead", from `Job.ahead`: queued jobs of any bot that start before it, since the
+  queue is global), needs your answer (its question), failed (checks and verdict), stuck, stopped,
+  or done (checks, verdict, the draft PR link, and Ran: time, cost, runs). The status line uses the
+  status colours (running `#4fb3e8`, done `#7ee0a4`, needs you `#f5c76a`, failed `#f19a9d`): they
+  say a job's state, not which bot it is. Now shows each running job's latest tool call
+  (`Job.step`, in mono). The design's Steps timeline, model name and elapsed time wait for data
+  the API doesn't keep. The crab never moves;
   the status line carries the colour. There is no push card: Reef pushes a verified job itself, so
   the design's old Push / See diff card is gone.
 - **A job's badge in the chat reads "Job N · state"** (N is the job's id) and looks like the brief
@@ -1039,9 +1060,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   drawing serves every size and colour.
 - **Settings › Reef coding agent** sets the job model and the verifier model (a segmented control each,
   saved at once; the server refuses the same model for both and the control stays at what is
-  saved, with the server's words under it) and lists the repos, each with Remove. A repo's row
-  starts with a branch icon in one of the nine creature colours, picked from a hash of its name, so
-  it is the same on every load and nothing is stored.
+  saved, with the server's words under it) and lists the repos, one line each with a plain folder
+  icon, the name and the path, Remove in its menu. Replaces a branch icon in a colour from a hash
+  of the repo's name: colour on a bot's screens belongs to bots.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
   the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
   holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
@@ -1280,7 +1301,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set:
   <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>",
   "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack",
-  "Not done — …". An unsure memory or persona card says what to check ("May have been saved —
+  "Not done — …" (the time is `Card.ended`). An unsure memory or persona card says what to check ("May have been saved —
   check me.md"). Only a click ends a card (#43); replying in chat doesn't. Replaces the mock-up's
   bare "Sent", "Saved" and "Replaced". Why: the line is all that's left of the card, so it says
   what happened and to whom.
@@ -1316,7 +1337,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
   - **Saving:** each change is one `PATCH`, with no Save button. Choices and switches save at
-    once; the persona saves 500 ms after typing stops and on blur. A text field shows what was typed
+    once; the persona saves 500 ms after typing stops and on blur (Edit opens it, Done or Escape
+    shows it as text again). Model is a menu button, Effort a segmented control, Time zone a
+    select drawn as the same button. A text field shows what was typed
     until the list stream catches up to it, so an update of the list never overwrites typing.
     Choices and switches follow the stream, not the click, so they lag by a round trip. A text
     field sends one save at a time, each after the last settles: a blur right after the timer
@@ -1346,8 +1369,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     import is dropped (below).
   - **Avatar:** the owner is one of 12 Reef objects (shell, drop, anchor, lighthouse, sailboat,
     waves, sun, moon, buoy, compass, gem, island), each a line icon on a circle of its colour mixed
-    22% over the ground. reefd picks one at random for a home that has none, at start, and keeps it;
-    the picker changes it at once. An unknown value shows as the shell, and saving one is a 400.
+    22% over the ground. reefd picks one at random for a home that has none when it opens the store
+    (setting `owner_avatar`, no migration) and keeps it; the picker changes it at once (`PUT
+    /api/owner/avatar`, served in `GET /api/owner`). An unknown value shows as the shell, and saving one is a 400.
     Why: objects, never animals, so the owner never looks like a bot. Replaces initials.
   - **Claude:** the Claude mark in a 52 px tile, Ready or Needs you beside the title, and Check
     again in the header's three-dots menu; then rows Sign-in ("Signed in · subscription" or "·
