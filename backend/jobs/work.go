@@ -118,7 +118,7 @@ func age(d time.Duration) string {
 }
 
 // sandbox is the sandbox every session of a job runs in: claude's own, denying reads of the home,
-// the GitHub hosts and credentials, and writes to the folders in denyWrite.
+// the GitHub and Azure DevOps hosts and credentials, and writes to the folders in denyWrite.
 func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 	owner, _ := os.UserHomeDir()
 	denyRead := []string{r.home}
@@ -134,13 +134,15 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
 		"autoAllowBashIfSandboxed": true,
 		"network": map[string]any{"deniedDomains": []string{
-			"github.com", "*.github.com", "api.github.com", "*.githubusercontent.com", "ghcr.io"}},
+			"github.com", "*.github.com", "api.github.com", "*.githubusercontent.com", "ghcr.io",
+			"dev.azure.com", "*.dev.azure.com", "ssh.dev.azure.com", "*.visualstudio.com"}},
 		"filesystem": files,
 		"credentials": map[string]any{
 			"files": []map[string]string{
 				{"path": owner + "/.ssh", "mode": "deny"},
 				{"path": owner + "/.config/gh", "mode": "deny"},
 				{"path": owner + "/.git-credentials", "mode": "deny"},
+				{"path": owner + "/.azure", "mode": "deny"},
 			},
 			"envVars": []map[string]string{
 				{"name": "GH_TOKEN", "mode": "deny"}, {"name": "GITHUB_TOKEN", "mode": "deny"},

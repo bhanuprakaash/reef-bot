@@ -93,7 +93,7 @@ lives with the evals, not here.
 ## Sandbox
 
 - `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own worktree.
-- `jobs.47` A job can't read the owner's SSH keys, `gh` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git (`make e2e-sandbox`).
+- `jobs.47` A job can't read the owner's SSH keys, `gh` or `az` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git, or Azure DevOps by https (`make e2e-sandbox`).
 
 ## Screens
 

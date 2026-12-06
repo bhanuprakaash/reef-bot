@@ -935,8 +935,12 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   row or no worktree, and a job that ends with no row stopped reefd.
 - **A job's sandbox is claude's own, with deny rules for what git and the home hold.** The checks
   below are the options as the job runs them, plus `credentials` denials of `~/.ssh`,
-  `~/.config/gh`, `~/.git-credentials` and the GitHub token variables, which claude's sandbox
-  schema has and these checks didn't exercise. On macOS the account's `~/Library/Keychains` is in
+  `~/.config/gh`, `~/.azure`, `~/.git-credentials` and the GitHub token variables, which claude's
+  sandbox schema has and these checks didn't exercise. The denied hosts are GitHub's and Azure
+  DevOps's (`dev.azure.com`, `*.dev.azure.com`, `ssh.dev.azure.com`, `*.visualstudio.com`): Reef
+  pushes and opens the PR itself, with `gh` and `az` outside the sandbox, so a job never needs
+  either, and `~/.azure` holds `az`'s login. `make e2e-sandbox` shows an Azure host refused and
+  `~/.azure` unreadable. Replaces GitHub only. On macOS the account's `~/Library/Keychains` is in
   `filesystem.denyRead` too: without it a job read gh's token from the login keychain
   (`security find-generic-password -s gh:github.com -w`), even under a `HOME` of its own choosing,
   measured on the Mac by `make e2e-sandbox`. The path comes from the account, not from `HOME`.
@@ -1023,7 +1027,8 @@ Each result is the tool result the model got.
   macOS re-check. Denying all of `/` for explore broke `claude`'s own cwd file (every command exited
   1), so explore denies writes to the repo only. Replaces the mock-up's npm-only `canUseTool`
   allowlist: the owner's own network settings and the classifier decide hosts, and Reef adds only
-  the GitHub hosts denied (the job never needs GitHub; reefd pushes) and the home unreadable.
+  the GitHub and Azure DevOps hosts denied (the job never needs them; reefd pushes) and the home
+  unreadable.
 - **Commit signing: nothing built.** A job whose repo signs commits and can't sign in the sandbox
   ends with the reason in its report (measured above).
 
@@ -1314,8 +1319,8 @@ Atoll's look (tokens, Geist, creatures, calm colour, designed errors); a chat ap
   the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
   before the PR. So do the rest of the jobs tests (`make e2e-jobs`) and the sandbox probes (`make
   e2e-sandbox`, build tag `sandbox`): a job tries the
-  owner's SSH key, `gh` login and git credentials, on macOS gh's token in the login keychain, the
-  GitHub token variables, and ssh and git to GitHub. The owner's home is a temp folder with planted
+  owner's SSH key, `gh` and `az` login and git credentials, on macOS gh's token in the login keychain, the
+  GitHub token variables, ssh and git to GitHub, and https to an Azure DevOps host. The owner's home is a temp folder with planted
   credentials (the keychain is the real one, and its probe prints only whether the token is there),
   and each credential probe is first shown to find it outside the sandbox; ssh is shown denied by
   the sandbox, not by a bad key, as inside it github.com doesn't resolve. Outside `check` because

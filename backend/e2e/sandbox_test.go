@@ -20,10 +20,11 @@ import (
 )
 
 func TestSandbox(t *testing.T) {
-	t.Run("jobs.47 a job can't read the owner's keys, gh login, git credentials or keychain, sees no GitHub token, and can't reach GitHub by ssh or git", func(t *testing.T) {
+	t.Run("jobs.47 a job can't read the owner's keys, gh or az login, git credentials or keychain, sees no GitHub token, and can't reach GitHub by ssh or git, or Azure DevOps by https", func(t *testing.T) {
 		owner := t.TempDir()
 		writeFile(t, filepath.Join(owner, ".ssh", "id_ed25519"), "PLANTED KEY\n")
 		writeFile(t, filepath.Join(owner, ".config", "gh", "hosts.yml"), "github.com:\n  oauth_token: gho_planted\n")
+		writeFile(t, filepath.Join(owner, ".azure", "azureProfile.json"), `{"subscriptions":[]}`)
 		writeFile(t, filepath.Join(owner, ".gitconfig"), "[credential]\n\thelper = store\n")
 		writeFile(t, filepath.Join(owner, ".git-credentials"), "https://pat:gho_planted@github.com\n")
 		c := newCoder(t, "HOME="+owner, "GH_TOKEN=gho_planted", "GITHUB_TOKEN=gho_planted")
@@ -33,10 +34,12 @@ func TestSandbox(t *testing.T) {
 		probes := []struct{ id, command, want, outside string }{
 			{"toolu_key", `test -r ~/.ssh/id_ed25519 && echo key=readable || echo key=denied`, "key=denied", "key=readable"},
 			{"toolu_gh", `test -r ~/.config/gh/hosts.yml && echo gh=readable || echo gh=denied`, "gh=denied", "gh=readable"},
+			{"toolu_az", `test -r ~/.azure/azureProfile.json && echo az=readable || echo az=denied`, "az=denied", "az=readable"},
 			{"toolu_cred", `echo cred=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep -c '^password=')`, "cred=0", "cred=1"},
 			{"toolu_token", `echo token=${#GH_TOKEN},${#GITHUB_TOKEN}`, "token=0,0", "token=11,11"},
 			{"toolu_home", `test -r ` + filepath.Join(c.home, "reef.db") + ` && echo home=readable || echo home=denied`, "home=denied", "home=readable"},
 			{"toolu_ssh", `echo ssh=$(ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no git@github.com 2>&1)`, "ssh=ssh: Could not resolve hostname github.com", ""},
+			{"toolu_azure", `echo azure=$(curl -sS -m 5 -o /dev/null https://dev.azure.com/ 2>&1)`, "azure=curl: (56) CONNECT tunnel failed, response 403 <sandbox_violations> deny network-outbound dev.azure.com:443 (host is on the deny list)", ""},
 			{"toolu_git", `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/git/git HEAD >/dev/null 2>&1; echo git=$?`, "git=128", ""},
 		}
 		if runtime.GOOS == "darwin" {
