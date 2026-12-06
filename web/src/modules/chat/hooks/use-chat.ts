@@ -50,6 +50,8 @@ export function useChat(botId: number): ChatState {
         ...snap,
         running: snap.running, // omitted when none, which `...c` would keep
         loaded: true,
+        // A first snapshot short of a page holds the whole chat.
+        more: c.loaded ? c.more : snap.messages.length >= page,
         messages: merge(c.messages, snap.messages),
         notices: merge(c.notices, snap.notices),
         questions: merge(c.questions, snap.questions),
@@ -63,7 +65,7 @@ export function useChat(botId: number): ChatState {
     return () => events.close();
   }, [botId]);
 
-  // load asks for the page before the oldest message held, one at a time; beforeApply runs just
+  // older asks for the page before the oldest message held, one at a time; beforeApply runs just
   // before the page joins the chat, while the log still shows what it did.
   const older = useMutation({
     mutationFn: (req: { before: string; beforeApply: () => void }) => getHistory(botId, req.before),
