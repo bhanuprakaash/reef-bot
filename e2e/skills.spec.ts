@@ -362,6 +362,60 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
   await expect(row(there, "status-update")).toBeVisible();
 });
 
+test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per routine, Name beside When to use it and the count under How to do it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const bot = await botId(page);
+  await makeSkill(page, bot, "status-update", described, lines.join("\n"));
+  await makeRoutine(page, bot, ["status-update"]);
+  const panel = await drawer(page, "Memory");
+
+  await panel.getByRole("button", { name: /^status-update/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit skill" });
+  const size = await dialog.boundingBox();
+  expect(Math.round(size?.width ?? 0)).toBe(1040);
+  expect(Math.round(size?.height ?? 0)).toBe(760);
+
+  const title = dialog.getByRole("heading", { name: "status-update" });
+  const mono = (el: Locator) => el.evaluate((n) => getComputedStyle(n).fontFamily);
+  expect(await mono(title)).toBe(await mono(dialog.getByLabel("Name")));
+  expect(await mono(title)).not.toBe(await mono(dialog.getByLabel("When to use it")));
+  await expect(dialog).toContainText("Reef's skill");
+  await expect(dialog.getByRole("button", { name: "Morning brief" })).toBeVisible();
+
+  const name = await dialog.getByLabel("Name").boundingBox();
+  const when = await dialog.getByLabel("When to use it").boundingBox();
+  const how = await dialog.getByLabel("How to do it").boundingBox();
+  expect(Math.round(name?.width ?? 0)).toBe(260);
+  expect(when?.y).toBe(name?.y);
+  expect(when?.x ?? 0).toBeGreaterThan((name?.x ?? 0) + (name?.width ?? 0));
+  expect(how?.y ?? 0).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
+  expect(how?.height ?? 0).toBeGreaterThan(300);
+  await expect(dialog).toContainText(`${[...lines.join("\n")].length} / 8,000`);
+  await dialog.getByLabel("How to do it").fill("Short.");
+  await expect(dialog).toContainText("6 / 8,000");
+});
+
+test("skills.27 a routine chip in the skill dialog opens that routine's dialog", async ({
+  page,
+}) => {
+  await open(page);
+  const bot = await botId(page);
+  await makeSkill(page, bot, "status-update");
+  await makeRoutine(page, bot, ["status-update"]);
+  const panel = await drawer(page, "Memory");
+
+  await panel.getByRole("button", { name: /^status-update/ }).click();
+  const skill = page.getByRole("dialog", { name: "Edit skill" });
+  await skill.getByRole("button", { name: "Morning brief" }).click();
+  await expect(skill).toBeHidden();
+  const routine = page.getByRole("dialog", { name: "Edit routine" });
+  await expect(routine).toBeVisible();
+  await expect(routine.getByLabel("Name")).toHaveValue("Morning brief");
+});
+
 test("memory.25 the Memory tab lists the bot's files and opens each read-only", async ({
   page,
 }) => {

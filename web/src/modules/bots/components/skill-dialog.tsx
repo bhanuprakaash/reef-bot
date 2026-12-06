@@ -1,25 +1,54 @@
 import { useMutation } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
-import type { Bot, Skill } from "@/api.gen";
-import { Field } from "@/components/field";
+import { type CSSProperties, type FormEvent, type ReactNode, useId, useState } from "react";
+import type { Bot, Skill, Timer } from "@/api.gen";
+import { Button } from "@/components/button";
+import { colourOf, colourVars } from "@/components/creature";
+import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
-import { SkillChips } from "@/components/skill-chips";
 import { TextArea, TextField } from "@/components/text-field";
 import { createSkill, deleteSkill, updateSkill } from "@/lib/api-client";
 
-const button =
-  "h-9 flex-none rounded-lg border border-outline px-3.5 text-[13px] text-ink disabled:opacity-50";
 const limit = 8000;
 
+function Labelled({
+  label,
+  hint,
+  className = "",
+  children,
+}: {
+  label: string;
+  hint: ReactNode;
+  className?: string;
+  children: (id: string) => ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className={className}>
+      <div className="mb-1.5 flex items-baseline">
+        <label htmlFor={id} className="flex-1 text-[12.5px] text-muted">
+          {label}
+        </label>
+        <span className="text-xs text-hint">{hint}</span>
+      </div>
+      {children(id)}
+    </div>
+  );
+}
+
 // SkillDialog makes a skill, or edits one (skill): nothing is written until Create or Save. A
-// refusal is the server's rule, shown here with the dialog still open.
+// refusal is the server's rule, shown here with the dialog still open. A chip for each of the
+// timers that use the skill opens that routine through onOpenRoutine.
 export function SkillDialog({
   bot,
   skill,
+  timers,
+  onOpenRoutine,
   onClose,
 }: {
   bot: Bot;
   skill?: Skill;
+  timers: Timer[];
+  onOpenRoutine: (timer: Timer) => void;
   onClose: () => void;
 }) {
   const [base] = useState(skill);
@@ -41,6 +70,7 @@ export function SkillDialog({
   });
   const error = save.error ?? remove.error;
   const title = base ? "Edit skill" : "New skill";
+  const using = base ? timers.filter((t) => t.skills.includes(base.name)) : [];
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -49,15 +79,55 @@ export function SkillDialog({
   }
 
   return (
-    <Modal label={title} onClose={onClose} className="max-w-140">
-      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4.5">
-        <div className="flex min-h-0 flex-col gap-4.5 overflow-y-auto">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-base">{title}</h2>
-            <span className="truncate text-xs text-label">{bot.name}</span>
+    <Modal label={title} onClose={onClose} className="h-190 max-w-260 p-0!">
+      <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3.5 border-b border-line pt-5.5 pr-16 pb-4.5 pl-7">
+          <span
+            aria-hidden="true"
+            className="flex size-11 flex-none items-center justify-center rounded-xl bg-line text-ink"
+          >
+            <Icon name="book" size={20} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h1 className={`truncate text-lg font-medium ${base ? "font-mono" : ""}`}>
+              {base ? base.name : "New skill"}
+            </h1>
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-label">
+              {bot.name}'s skill
+              {using.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="sr-only">Used by</span>
+                  {using.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      style={
+                        { "--bot": colourVars[colourOf(bot.look, bot.colour)] } as CSSProperties
+                      }
+                      className="motion-state inline-flex h-5.5 items-center gap-1.25 rounded-full bg-(--bot)/12 px-2 text-xs text-(--bot) hover:bg-(--bot)/20"
+                      onClick={() => onOpenRoutine(t)}
+                    >
+                      <Icon name="clock" size={12} />
+                      {t.name}
+                    </button>
+                  ))}
+                </>
+              )}
+            </span>
           </div>
-          <div className="flex flex-col gap-2">
-            <Field label="Name">
+        </div>
+        <button
+          type="button"
+          aria-label="Close"
+          className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
+          onClick={onClose}
+        >
+          <Icon name="x" size={16} />
+        </button>
+        <div className="flex min-h-0 flex-1 flex-col gap-4.5 px-7 py-5.5">
+          <div className="grid grid-cols-[260px_minmax(0,1fr)] gap-4">
+            <Labelled label="Name" hint="Lowercase and dashes">
               {(id) => (
                 <TextField
                   id={id}
@@ -67,108 +137,93 @@ export function SkillDialog({
                   onChange={(e) => setName(e.target.value)}
                 />
               )}
-            </Field>
-            <span className="pl-1 text-xs text-hint">
-              Up to 64 lowercase letters, digits and hyphens. No hyphen at the start or end, or two
-              in a row.
-            </span>
-          </div>
-          <Field label="When to use it">
-            {(id) => (
-              <TextField
-                id={id}
-                placeholder="What it does, and when the bot should read it"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            )}
-          </Field>
-          <div className="flex flex-col gap-2">
-            <Field label="How to do it">
+            </Labelled>
+            <Labelled label="When to use it" hint="The bot reads this to decide">
               {(id) => (
-                <TextArea
+                <TextField
                   id={id}
-                  rows={11}
-                  placeholder="Steps, the format you want, an example"
-                  className="resize-none font-mono text-[13px] leading-[1.6]"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  placeholder="What it does, and when the bot should read it"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
               )}
-            </Field>
-            <span
-              className={`pr-1 text-right text-xs tabular-nums ${count > limit ? "text-danger" : "text-hint"}`}
-            >
-              {count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
-            </span>
+            </Labelled>
           </div>
-          {base && <SkillChips label="Used by" names={base.usedBy} />}
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error.message}
-          </p>
-        )}
-        {base && confirming ? (
-          <div className="flex flex-col gap-2.5 rounded-xl bg-del-bg p-3.5">
-            <span className="text-sm">
-              {confirming === "rename"
-                ? `Rename ${base.name} to ${name}? ${base.usedBy.join(", ")} will follow the new name.`
-                : `Delete ${base.name}?${
-                    base.usedBy.length > 0
-                      ? ` ${base.usedBy.join(", ")} ${base.usedBy.length > 1 ? "use it; they" : "uses it; it"} will run without it.`
-                      : ""
-                  }`}
-            </span>
-            <div className="flex justify-end gap-2">
-              <button type="button" className={button} onClick={() => setConfirming(undefined)}>
-                Keep it
-              </button>
-              {confirming === "rename" ? (
-                <button
-                  type="button"
-                  className="h-9 rounded-lg bg-accent px-3.5 text-[13px] font-medium text-accent-ink disabled:opacity-50"
-                  disabled={save.isPending}
-                  onClick={() => save.mutate()}
-                >
-                  Rename
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="h-9 rounded-lg bg-danger px-3.5 text-[13px] font-medium text-ink disabled:opacity-50"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(base.name)}
-                >
-                  Delete
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {base && (
-              <button
-                type="button"
-                className="h-9 px-1.5 text-sm text-danger"
-                onClick={() => setConfirming("delete")}
-              >
-                Delete
-              </button>
+          <Labelled
+            label="How to do it"
+            hint={
+              <span className={`tabular-nums ${count > limit ? "text-danger" : ""}`}>
+                {count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
+              </span>
+            }
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            {(id) => (
+              <TextArea
+                id={id}
+                variant="code"
+                placeholder="Steps, the format you want, an example"
+                className="min-h-0! resize-none! px-4 py-3.5"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
             )}
-            <span className="flex-1" />
-            <button type="button" className={button} onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="h-9 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-ink disabled:opacity-50"
-              disabled={save.isPending}
-            >
-              {base ? "Save" : "Create"}
-            </button>
-          </div>
-        )}
+          </Labelled>
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error.message}
+            </p>
+          )}
+        </div>
+        <div className="border-t border-line px-7 py-3.5">
+          {base && confirming ? (
+            <div className="flex flex-col gap-2.5 rounded-xl bg-del-bg p-3.5">
+              <span className="text-sm">
+                {confirming === "rename"
+                  ? `Rename ${base.name} to ${name}? ${base.usedBy.join(", ")} will follow the new name.`
+                  : `Delete ${base.name}?${
+                      base.usedBy.length > 0
+                        ? ` ${base.usedBy.join(", ")} ${base.usedBy.length > 1 ? "use it; they" : "uses it; it"} will run without it.`
+                        : ""
+                    }`}
+              </span>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setConfirming(undefined)}>
+                  Keep it
+                </Button>
+                {confirming === "rename" ? (
+                  <Button disabled={save.isPending} onClick={() => save.mutate()}>
+                    Rename
+                  </Button>
+                ) : (
+                  <Button
+                    variant="danger"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(base.name)}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              {base && (
+                <Button variant="danger" className="-ml-2" onClick={() => setConfirming("delete")}>
+                  <Icon name="trash" size={14} />
+                  Delete
+                </Button>
+              )}
+              <span className="flex-1" />
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={save.isPending}>
+                {base ? "Save" : "Create"}
+              </Button>
+            </div>
+          )}
+        </div>
       </form>
     </Modal>
   );

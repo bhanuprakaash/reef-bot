@@ -252,7 +252,19 @@ export function BotDrawer({
             onJob={onJob}
           />
         ) : (
-          <MemoryTab bot={bot} files={files} skills={skills} skill={skill} onSkill={onSkill} />
+          <MemoryTab
+            bot={bot}
+            files={files}
+            skills={skills}
+            timers={timers}
+            skill={skill}
+            onSkill={onSkill}
+            onOpenRoutine={(t) => {
+              onSkill();
+              onTab("Work");
+              onRoutine(t.id);
+            }}
+          />
         )}
       </div>
     </aside>

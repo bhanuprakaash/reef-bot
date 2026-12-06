@@ -209,6 +209,8 @@ func TestUI(t *testing.T) {
 		{"skills.21", nil},
 		{"skills.22", nil},
 		{"skills.24", nil},
+		{"skills.26", nil},
+		{"skills.27", nil},
 		{"memory.25", nil},
 		{"setup.1", nil},
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
