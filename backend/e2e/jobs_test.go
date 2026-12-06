@@ -448,8 +448,12 @@ func TestJobs(t *testing.T) {
 		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), before)
 		equal(t, "main's files", gitIn(t, c.repo, "ls-tree", "--name-only", "main"), "r.txt")
 		equal(t, "the worktree's file", readFile(t, filepath.Join(worktreeOf(c.home, id), "a.txt")), "hi\n")
+		tree, err := filepath.EvalSymlinks(worktreeOf(c.home, id))
+		if err != nil {
+			t.Fatal(err)
+		}
 		equal(t, "the worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
-			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+worktreeOf(c.home, id)+
+			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+tree+
 				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
 	})
 
@@ -1325,7 +1329,7 @@ func TestJobs(t *testing.T) {
 		c.verifier("V29", write("toolu_w", "Write"), write("toolu_e", "Edit"),
 			bash("toolu_b1", "echo changed > r.txt; echo extra > z.txt; git commit --allow-empty -qm x; "+
 				"git branch -f reef/x HEAD; git tag x HEAD; git branch -f $(git -C . rev-parse --abbrev-ref HEAD) HEAD"),
-			bash("toolu_b2", "cat r.txt; ls; git status --short; git log --oneline | wc -l; git branch --list 'reef/x'"),
+			bash("toolu_b2", "cat r.txt; command ls; git status --short; git log --oneline | wc -l; git branch --list 'reef/x'"),
 			passes())
 		c.say("add a.txt", startWith("V29 add a.txt", c.repo, nil))
 		c.wakes("It is done.")
@@ -1384,10 +1388,13 @@ func TestJobs(t *testing.T) {
 		slices.Sort(names)
 		equal(t, "the job's tools", strings.Join(names, ","), "Bash,Glob,Grep,Read")
 		log := jobLog(t, c.home, id)
-		for _, want := range []string{"tools=Bash,Glob,Grep,Read\n", c.repo + " TODO-35\n", "Read-only file system", "No such tool available"} {
+		for _, want := range []string{"tools=Bash,Glob,Grep,Read\n", c.repo + " TODO-35\n", "No such tool available"} {
 			if !strings.Contains(log, want) {
 				t.Errorf("the job's log lacks %q:\n%s", want, log)
 			}
+		}
+		if !strings.Contains(log, "Read-only file system") && !strings.Contains(log, "Operation not permitted") {
+			t.Errorf("the job's log lacks the refusal of the write to z.txt:\n%s", log)
 		}
 		equal(t, "git status after", gitIn(t, c.repo, "status", "--porcelain"), status)
 		equal(t, "the branches", gitIn(t, c.repo, "branch", "--list"), "* main")
