@@ -16,8 +16,10 @@ const colours: Record<BotColour, Rgb> = {
 type Rgb = [number, number, number];
 
 const ground: Rgb = [19, 19, 19];
+// A channel that lands halfway goes to the even number, as the design's numbers do.
+const round = (v: number) => (v % 1 === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
 const each = (c: Rgb, f: (v: number, i: number) => number) =>
-  c.map((v, i) => Math.round(f(v, i))) as Rgb;
+  c.map((v, i) => round(f(v, i))) as Rgb;
 const mix = (c: Rgb, t: number) => each(c, (v, i) => v * t + ground[i] * (1 - t));
 const lift = (c: Rgb, k: number) => each(c, (v) => v + (255 - v) * k);
 const css = (c: Rgb, alpha = 1) => `rgba(${c.join(", ")}, ${alpha})`;

@@ -23,6 +23,24 @@ const looks = [
   "seal",
 ];
 
+// The design's "Profile cover per colour" board, colour by colour.
+const board: Record<string, string> = {
+  brown:
+    "radial-gradient(60% 140% at 15% 0%, rgba(190,152,123,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(178,132,97,0.14) 0%, transparent 65%), linear-gradient(115deg, #463527 0%, #31271f 50%, #1f1b18 100%)",
+  orange:
+    "radial-gradient(60% 140% at 15% 0%, rgba(245,144,98,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(243,122,67,0.14) 0%, transparent 65%), linear-gradient(115deg, #5f311c 0%, #402518 50%, #251a15 100%)",
+  amber:
+    "radial-gradient(60% 140% at 15% 0%, rgba(244,184,101,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(242,170,70,0.14) 0%, transparent 65%), linear-gradient(115deg, #5e431e 0%, #3f2f19 50%, #251e15 100%)",
+  green:
+    "radial-gradient(60% 140% at 15% 0%, rgba(129,209,154,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(104,200,134,0.14) 0%, transparent 65%), linear-gradient(115deg, #2a4e35 0%, #213627 50%, #18211b 100%)",
+  teal: "radial-gradient(60% 140% at 15% 0%, rgba(113,202,190,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(85,191,177,0.14) 0%, transparent 65%), linear-gradient(115deg, #234b46 0%, #1c3431 50%, #17201f 100%)",
+  sky: "radial-gradient(60% 140% at 15% 0%, rgba(123,198,238,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(97,187,234,0.14) 0%, transparent 65%), linear-gradient(115deg, #27495b 0%, #1f333e 50%, #182024 100%)",
+  blue: "radial-gradient(60% 140% at 15% 0%, rgba(111,162,250,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(82,143,249,0.14) 0%, transparent 65%), linear-gradient(115deg, #223961 0%, #1c2941 50%, #171c25 100%)",
+  purple:
+    "radial-gradient(60% 140% at 15% 0%, rgba(171,133,248,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(154,108,246,0.14) 0%, transparent 65%), linear-gradient(115deg, #3d2c60 0%, #2c2240 50%, #1d1925 100%)",
+  pink: "radial-gradient(60% 140% at 15% 0%, rgba(241,123,179,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(238,97,164,0.14) 0%, transparent 65%), linear-gradient(115deg, #5d2741 0%, #3e1f2e 50%, #24181e 100%)",
+};
+
 async function open(page: Page) {
   await page.goto(reefUrl);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
@@ -91,7 +109,12 @@ test("profile.1 the island, the panel's Profile and a row's Open profile open th
   await page.getByRole("menuitem", { name: "Open profile" }).click();
   await expect(page).toHaveURL(profileUrl);
 
-  // Escape closes a dialog, or ends editing, and stays on the page.
+  // Escape closes a row's menu, a dialog, or ends editing, and stays on the page.
+  await row.click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(page).toHaveURL(profileUrl);
   await page.getByRole("button", { name: "Change look" }).click();
   const dialog = page.getByRole("dialog", { name: "Change look" });
   await expect(dialog).toBeVisible();
@@ -124,8 +147,10 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
         .getPropertyValue(`--color-bot-${c}`)
         .trim();
       const rgb = [1, 3, 5].map((i) => Number.parseInt(token.slice(i, i + 2), 16));
-      const mix = (t: number) => rgb.map((v) => Math.round(v * t + 19 * (1 - t))).join(", ");
-      const lift = (k: number) => rgb.map((v) => Math.round(v + (255 - v) * k)).join(", ");
+      // A channel that lands halfway goes to the even number, as the board's numbers do.
+      const round = (v: number) => (v % 1 === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
+      const mix = (t: number) => rgb.map((v) => round(v * t + 19 * (1 - t))).join(", ");
+      const lift = (k: number) => rgb.map((v) => round(v + (255 - v) * k)).join(", ");
       const formula =
         `radial-gradient(60% 140% at 15% 0%, rgba(${lift(0.25)}, 0.3) 0%, transparent 65%), ` +
         `radial-gradient(55% 130% at 90% 100%, rgba(${lift(0.1)}, 0.14) 0%, transparent 65%), ` +
@@ -140,6 +165,15 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
       return { got: el ? getComputedStyle(el).backgroundImage : "", want };
     }, colour);
     expect(got, colour).toBe(want);
+    const drawn = await page.evaluate((css) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundImage = css;
+      document.body.append(probe);
+      const out = getComputedStyle(probe).backgroundImage;
+      probe.remove();
+      return out;
+    }, board[colour]);
+    expect(got, `${colour} against the board`).toBe(drawn);
 
     const box = await cover(page).boundingBox();
     expect(box?.height).toBe(112);
@@ -151,22 +185,9 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
     }
   }
 
-  // The board's own values for orange, #f26b2e.
-  await page.goto(api(`/bots/${ids.orange}/profile`));
-  const board = await page.evaluate(() => {
-    const probe = document.createElement("div");
-    probe.style.backgroundImage =
-      "radial-gradient(60% 140% at 15% 0%, rgba(245,144,98,0.3) 0%, transparent 65%), " +
-      "radial-gradient(55% 130% at 90% 100%, rgba(243,122,67,0.14) 0%, transparent 65%), " +
-      "linear-gradient(115deg, #5f311c 0%, #402518 50%, #251a15 100%)";
-    document.body.append(probe);
-    const want = getComputedStyle(probe).backgroundImage;
-    probe.remove();
-    return want;
-  });
-  await expect(cover(page)).toHaveCSS("background-image", board);
-
   // A colour change shows at once, with nothing stored but the colour.
+  await page.goto(api(`/bots/${ids.orange}/profile`));
+  await expect(cover(page)).toBeVisible();
   const res = await page.request.patch(api(`/api/bots/${ids.orange}`), {
     data: { colour: "pink" },
   });

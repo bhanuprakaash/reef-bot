@@ -27,7 +27,11 @@ export function PopupMenu({
     const away = (e: MouseEvent) => {
       if (!menu.current?.parentElement?.contains(e.target as Node)) onClose();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+    };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", onKey);
     return () => {
