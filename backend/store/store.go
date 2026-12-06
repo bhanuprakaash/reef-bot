@@ -1013,71 +1013,18 @@ func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) e
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		// Messages sort by event id. A reply takes the id of the last event of its run, so it sorts
-		// right after what it answered and before any message sent while the run worked. A brief
-		// sorts where it was written, just after the newest event then.
-		rows, err := tx.QueryContext(ctx, `SELECT source_id, from_bot, text, status, error, at, retry_at,
-			label, brief, jobs FROM (
-			SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
-			       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
-			            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
-			       r.error AS error, e.created_at AS at,
-			       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
-			       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id
-			FROM events e LEFT JOIN runs r ON r.id = e.run_id
-			WHERE e.bot_id = ? AND e.source = 'chat'
-			UNION ALL
-			SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
-			       COALESCE(o.seq, (SELECT max(id) FROM events
-			                        WHERE run_id = o.run_id AND source IN ('chat', 'timer', 'job')), 0), o.id
-			FROM outbox o WHERE o.bot_id = ?
-			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
-		) ORDER BY seq, from_bot, id`, nowMs(), botID, botID, limit)
-		if err != nil {
-			return fmt.Errorf("list messages: %w", err)
+		var err error
+		if c.Messages, err = messages(ctx, tx, botID, _newest, limit); err != nil {
+			return err
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var m Message
-			var runErr sql.NullString
-			var at int64
-			var retryAt sql.NullInt64
-			var brief, badges sql.NullString
-			err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt, &m.Label,
-				&brief, &badges)
-			if err != nil {
-				return fmt.Errorf("scan message: %w", err)
-			}
-			if badges.Valid {
-				if err := json.Unmarshal([]byte(badges.String), &m.Jobs); err != nil {
-					return fmt.Errorf("decode jobs: %w", err)
-				}
-			}
-			if brief.Valid {
-				m.Brief = new(Brief)
-				if err := json.Unmarshal([]byte(brief.String), m.Brief); err != nil {
-					return fmt.Errorf("decode brief: %w", err)
-				}
-			}
-			m.Error = runErr.String
-			m.At = time.UnixMilli(at)
-			if retryAt.Valid {
-				m.RetryAt = time.UnixMilli(retryAt.Int64)
-			}
-			c.Messages = append(c.Messages, m)
-		}
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("list messages: %w", err)
-		}
-		_ = rows.Close()
 		// With no message only the cards still waiting show: a tidy's me.md card can be a bot's first.
 		since := int64(math.MaxInt64)
 		if len(c.Messages) > 0 {
 			since = c.Messages[0].At.UnixMilli()
-			if c.Notices, err = notices(ctx, tx, botID, c.Messages[0].At); err != nil {
+			if c.Notices, err = notices(ctx, tx, botID, since, _newest.at); err != nil {
 				return err
 			}
-			if c.Questions, err = questions(ctx, tx, botID, c.Messages[0].At); err != nil {
+			if c.Questions, err = questions(ctx, tx, botID, since, _newest.at); err != nil {
 				return err
 			}
 		}
@@ -1097,22 +1044,151 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		if c.Jobs, err = jobs(ctx, tx, "WHERE bot_id = ? ORDER BY created_at DESC, rowid DESC", botID); err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&c.Timezone)
-		if err != nil {
-			return fmt.Errorf("read time zone: %w", err)
-		}
-		return nil
+		c.Timezone, err = timezone(ctx, tx, botID)
+		return err
 	})
 	return c, err
 }
 
-// notices reads the bot's notices made since since, each after the owner message its run answered,
-// which the notice stored when it was made: a run put back to wait or cut off no longer holds its
-// events.
-func notices(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Notice, error) {
+// Before returns up to limit of the bot's messages before the one with this id, oldest first, with
+// the notices, setup questions and ended cards from their time up to that message's: pending and
+// answered cards are in Chat already. Nothing, with no error, when no message of the bot has the id
+// or it is the first.
+func (s *Store) Before(ctx context.Context, botID int64, id string, limit int) (Chat, error) {
+	var c Chat
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		cur, err := find(ctx, tx, botID, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if c.Messages, err = messages(ctx, tx, botID, cur, limit); err != nil || len(c.Messages) == 0 {
+			return err
+		}
+		since := c.Messages[0].At.UnixMilli()
+		if c.Notices, err = notices(ctx, tx, botID, since, cur.at); err != nil {
+			return err
+		}
+		if c.Questions, err = questions(ctx, tx, botID, since, cur.at); err != nil {
+			return err
+		}
+		c.Cards, err = cards(ctx, tx, `WHERE c.bot_id = ? AND c.state NOT IN ('pending', 'answered')
+			AND c.created_at >= ? AND c.created_at < ?`, botID, since, cur.at)
+		if err != nil {
+			return err
+		}
+		c.Timezone, err = timezone(ctx, tx, botID)
+		return err
+	})
+	return c, err
+}
+
+// cursor is where a message sorts in the chat, and when it was made (unix ms).
+type cursor struct {
+	seq         float64 // a brief's can be fractional
+	fromBot, id int64
+	at          int64
+}
+
+// _newest sorts after every message.
+var _newest = cursor{seq: math.MaxFloat64, fromBot: 2, id: math.MaxInt64, at: math.MaxInt64}
+
+// _lines are the chat's messages. They sort by event id. A reply takes the id of the last event of
+// its run, so it sorts right after what it answered and before any message sent while the run
+// worked. A brief sorts where it was written, just after the newest event then. Its ? are the
+// time now and the bot's id twice.
+const _lines = `SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
+		       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
+		            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
+		       r.error AS error, e.created_at AS at,
+		       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
+		       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id
+		FROM events e LEFT JOIN runs r ON r.id = e.run_id
+		WHERE e.bot_id = ? AND e.source = 'chat'
+		UNION ALL
+		SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
+		       COALESCE(o.seq, (SELECT max(id) FROM events
+		                        WHERE run_id = o.run_id AND source IN ('chat', 'timer', 'job')), 0), o.id
+		FROM outbox o WHERE o.bot_id = ?`
+
+// find returns where the bot's message with this id sorts. sql.ErrNoRows when it has none.
+func find(ctx context.Context, tx *sql.Tx, botID int64, id string) (cursor, error) {
+	var cur cursor
+	err := tx.QueryRowContext(ctx, `WITH lines AS (`+_lines+`)
+		SELECT seq, from_bot, id, at FROM lines WHERE source_id = ?`, nowMs(), botID, botID, id).
+		Scan(&cur.seq, &cur.fromBot, &cur.id, &cur.at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return cur, fmt.Errorf("find message: %w", err)
+	}
+	return cur, err
+}
+
+// messages reads the last limit of the bot's messages that sort before before, oldest first.
+func messages(ctx context.Context, tx *sql.Tx, botID int64, before cursor, limit int) ([]Message, error) {
+	rows, err := tx.QueryContext(ctx, `WITH lines AS (`+_lines+`)
+		SELECT source_id, from_bot, text, status, error, at, retry_at, label, brief, jobs FROM (
+			SELECT * FROM lines WHERE (seq, from_bot, id) < (?, ?, ?)
+			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
+		) ORDER BY seq, from_bot, id`,
+		nowMs(), botID, botID, before.seq, before.fromBot, before.id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Message
+	for rows.Next() {
+		var m Message
+		var runErr sql.NullString
+		var at int64
+		var retryAt sql.NullInt64
+		var brief, badges sql.NullString
+		err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt, &m.Label,
+			&brief, &badges)
+		if err != nil {
+			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		if badges.Valid {
+			if err := json.Unmarshal([]byte(badges.String), &m.Jobs); err != nil {
+				return nil, fmt.Errorf("decode jobs: %w", err)
+			}
+		}
+		if brief.Valid {
+			m.Brief = new(Brief)
+			if err := json.Unmarshal([]byte(brief.String), m.Brief); err != nil {
+				return nil, fmt.Errorf("decode brief: %w", err)
+			}
+		}
+		m.Error = runErr.String
+		m.At = time.UnixMilli(at)
+		if retryAt.Valid {
+			m.RetryAt = time.UnixMilli(retryAt.Int64)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	return out, nil
+}
+
+func timezone(ctx context.Context, tx *sql.Tx, botID int64) (string, error) {
+	var zone string
+	err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&zone)
+	if err != nil {
+		return "", fmt.Errorf("read time zone: %w", err)
+	}
+	return zone, nil
+}
+
+// notices reads the bot's notices made from since up to until (unix ms), each after the owner
+// message its run answered, which the notice stored when it was made: a run put back to wait or cut
+// off no longer holds its events.
+func notices(ctx context.Context, tx *sql.Tx, botID, since, until int64) ([]Notice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.tool, n.created_at
 		FROM notices n JOIN runs r ON r.id = n.run_id JOIN events e ON e.id = n.after_event
-		WHERE r.bot_id = ? AND n.created_at >= ? ORDER BY n.id`, botID, since.UnixMilli())
+		WHERE r.bot_id = ? AND n.created_at >= ? AND n.created_at < ? ORDER BY n.id`, botID, since, until)
 	if err != nil {
 		return nil, fmt.Errorf("list notices: %w", err)
 	}

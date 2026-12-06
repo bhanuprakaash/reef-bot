@@ -41,11 +41,11 @@ func (s *Store) AddQuestion(ctx context.Context, runID int64, q Question) error 
 	return nil
 }
 
-// questions reads the bot's questions whose run left a reply made since since.
-func questions(ctx context.Context, tx *sql.Tx, botID int64, since time.Time) ([]Question, error) {
+// questions reads the bot's questions whose run left a reply made from since up to until (unix ms).
+func questions(ctx context.Context, tx *sql.Tx, botID, since, until int64) ([]Question, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT q.id, 'r' || q.run_id, q.question, q.options, q.n, q.total,
 		q.created_at FROM questions q JOIN outbox o ON o.run_id = q.run_id
-		WHERE o.bot_id = ? AND o.created_at >= ? ORDER BY q.id`, botID, since.UnixMilli())
+		WHERE o.bot_id = ? AND o.created_at >= ? AND o.created_at < ? ORDER BY q.id`, botID, since, until)
 	if err != nil {
 		return nil, fmt.Errorf("list questions: %w", err)
 	}
