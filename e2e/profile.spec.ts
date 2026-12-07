@@ -394,9 +394,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     await expect(label(name)).toHaveCSS("font-size", "13.5px");
     await expect(label(name)).toHaveCSS("color", "rgb(155, 155, 155)");
   }
-  await expect(
-    panel.getByText("Models and repos are in Settings › Reef agent."),
-  ).toBeVisible();
+  await expect(panel.getByText("Models and repos are in Settings › Reef agent.")).toBeVisible();
 
   // Delete: below a hairline, in the delete red.
   const del = panel.getByRole("button", { name: "Delete Reef" });

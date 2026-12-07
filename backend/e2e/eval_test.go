@@ -2826,11 +2826,11 @@ func play(t *testing.T, sc scenario) []turn {
 		tn.timers = r.timers(t)
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory"))
 		tn.skills = skillTexts(t, home, r.bot)
-		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nask: %+v\npersona: %q\ntools: %v\n"+
+		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nwoke: %s\nask: %+v\npersona: %q\ntools: %v\n"+
 			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v\n"+
 			"routine cards: %+v\nfollow-up cards: %+v\nskill cards: %+v\nskills: %q\nbrief: %+v\ntimers before: %+v, after: %+v",
 			i+1, tn.at.Format("Mon Jan 2 15:04 MST"), tn.session, tn.tokens, tn.usd, tn.saved,
-			tn.say, tn.reply, tn.asked, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.plans, tn.sent,
+			tn.say, tn.reply, tn.woke, tn.asked, tn.persona, toolLabels(tn.tools), slackCalls(tn.slack), tn.sends, tn.memos, tn.plans, tn.sent,
 			tn.routines, tn.followups, tn.cards, tn.skills, tn.brief, tn.before, tn.timers)
 		ts = append(ts, tn)
 	}

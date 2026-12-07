@@ -88,9 +88,7 @@ export function Usage() {
                     <Creature look={b.look} colour={b.colour} size={28} still />
                     <span className="flex w-32.5 flex-none flex-col leading-snug">
                       <span className="truncate">{b.name}</span>
-                      {b.jobs > 0 && (
-                        <span className="text-xs text-label">Jobs {usd(b.jobs)}</span>
-                      )}
+                      {b.jobs > 0 && <span className="text-xs text-label">Jobs {usd(b.jobs)}</span>}
                     </span>
                     <span
                       aria-hidden="true"

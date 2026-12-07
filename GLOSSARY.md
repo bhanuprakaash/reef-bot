@@ -55,15 +55,16 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Connection:** a source a bot can read, turned on per bot in its profile. **Borrowed** from Claude
   (Slack: Claude's own connector), or **provided** by Reef (GitHub; Gmail next): Reef signs the owner
   in, keeps the token and gives a run the provider's own MCP server with a short list of read tools.
-- **Web:** the per-bot switch that gives a bot's chat, routine and follow-up runs `WebSearch`; what it
-  finds is an outside read.
+- **Web switch:** the per-bot switch that gives a bot's chat, routine and follow-up runs `WebSearch`,
+  and lets it start research jobs; what it finds is an outside read.
 - **Group:** some of a connection's tools, turned on per bot: for GitHub, Code, Pull requests, Issues
   and CI.
-- **Job:** a coding task a bot hands off with `start`; Claude Code works on it in a sandbox, in a
-  worktree of its own on `reef/<id>` (a code job), and Reef pushes it once the verifier passes it.
-- **Crab:** the coding agent's mark, in clay; it stands for the job and its work in the web.
-- **Job badge:** the chip over a job-end reply, "Job N · state", with the crab; it opens the job in
-  the side panel.
+- **Job:** work a bot hands off with `start`, of one kind: code, explore or research. Claude Code does
+  it in its own session; a code job works in a sandbox, in a worktree of its own on `reef/<id>`,
+  and Reef pushes it once the verifier passes it.
+- **Crab:** the agent's mark, in clay; it stands for a job and its work in the web.
+- **Job badge:** the chip over a job-end reply, "<Kind> N · state" (Code, Explore or Research), with
+  the crab; it opens the job in the side panel.
 - **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
   folder.
 - **Verifier:** a fresh model session that checks a job's work before it can be pushed.
@@ -75,6 +76,9 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   the verifier has passed it, on GitHub (`gh`) or Azure DevOps (`az`).
 - **Explore job:** a read-only job that answers a question about a repo, reading its folder as it is:
   no worktree, verifier or push. A bot whose Coding is Explore only may start these alone.
+- **Research job:** a job that answers a question from the web with `WebSearch` and `WebFetch` and
+  no repo, in an empty folder removed when it ends. A bot with Web on may start one; its report is
+  an outside read.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
   (`~/.reef`; a temp folder in tests). Settings calls it the data folder.
@@ -92,7 +96,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Cover:** the band at the top of a profile, computed from the bot's colour; nothing stored.
 - **Avatar:** the owner's picture, one of 12 Reef objects, picked at random at first start and
   changed in Settings › General. Never an animal, so the owner never looks like a bot.
-- **Reef coding agent:** what Settings calls the coding agent: Claude Code run by Reef in its
-  sandbox for jobs, with its models and repos.
+- **Reef agent:** what Settings calls the agent that does jobs: Claude Code run by Reef, with its
+  models and repos. Replaces "Reef coding agent".
 - **Island:** the pill centred in the header with the open bot's creature and name; it opens the
   profile.

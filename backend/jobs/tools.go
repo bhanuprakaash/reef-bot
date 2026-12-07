@@ -185,10 +185,10 @@ func Servers(mode string, web bool) []protocol.Server {
 		if tool.Name != "start" {
 			continue
 		}
-		switch {
-		case mode == api.CodingExplore:
+		switch mode {
+		case api.CodingExplore:
 			tool = exploreStartTool()
-		case mode == api.CodingOff:
+		case api.CodingOff:
 			tool = _researchStart
 		}
 		if web && mode != api.CodingOff {
