@@ -350,7 +350,7 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
   }
 });
 
-test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone and Coding in one label column, then Delete; each saves", async ({
+test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone, Coding and Web in one label column, then Delete; each saves", async ({
   page,
 }) => {
   await open(page);
@@ -367,7 +367,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(text).toHaveCSS("font-size", "15px");
   await expect(text).toHaveCSS("line-height", "24.75px");
 
-  // One label column: labels 120 px wide, controls and Coding's line all start after it.
+  // One label column: labels 120 px wide, controls and Coding's and Web's lines all start after it.
   const label = (name: string) => panel.getByText(name, { exact: true });
   const controls = [
     panel.getByRole("button", { name: /^Model: / }),
@@ -375,17 +375,22 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     panel.getByRole("combobox", { name: "Time zone" }),
     panel.getByRole("radiogroup", { name: "Coding" }),
     panel.getByText("This bot can't start jobs. It has no job tools."),
+    panel.getByRole("switch", { name: "Web" }),
+    panel.getByText("Search the web in its runs. Results count as outside reads."),
   ];
   const lefts = await Promise.all(
-    [...controls, ...["Model", "Effort", "Time zone", "Coding"].map(label)].map(async (l) => {
-      const box = await l.boundingBox();
-      return box?.x ?? Number.NaN;
-    }),
+    [...controls, ...["Model", "Effort", "Time zone", "Coding", "Web"].map(label)].map(
+      async (l) => {
+        const box = await l.boundingBox();
+        return box?.x ?? Number.NaN;
+      },
+    ),
   );
-  const [model, effort, zone, choice, line, ...labels] = lefts;
+  const [model, effort, zone, choice, line, web, webLine, ...labels] = lefts;
   expect(new Set(labels.map(Math.round)).size).toBe(1);
-  for (const x of [model, effort, zone, choice, line]) expect(x - labels[0]).toBeCloseTo(120, 0);
-  for (const name of ["Model", "Effort", "Time zone", "Coding"]) {
+  for (const x of [model, effort, zone, choice, line, web, webLine])
+    expect(x - labels[0]).toBeCloseTo(120, 0);
+  for (const name of ["Model", "Effort", "Time zone", "Coding", "Web"]) {
     await expect(label(name)).toHaveCSS("font-size", "13.5px");
     await expect(label(name)).toHaveCSS("color", "rgb(155, 155, 155)");
   }
@@ -447,6 +452,10 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(
     panel.getByText("It can ask questions about a repo. It changes nothing."),
   ).toBeVisible();
+  const webSwitch = panel.getByRole("switch", { name: "Web" });
+  await expect(webSwitch).toHaveAttribute("aria-checked", "false");
+  await webSwitch.click();
+  await expect(webSwitch).toHaveAttribute("aria-checked", "true");
   await expect
     .poll(async () => {
       const b = await bot(page, id);
@@ -454,12 +463,14 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     })
     .toEqual(["Keeps the tides and the moon.", "opus", "high", "Pacific/Auckland", "explore"]);
   await page.reload();
+  expect((await bot(page, id)).web).toBe(true);
   const after = page.getByRole("tabpanel");
   await expect(after.getByText("Keeps the tides and the moon.")).toBeVisible();
   await expect(after.getByRole("button", { name: "Model: Opus" })).toBeVisible();
   await expect(after.getByRole("radio", { name: "High" })).toBeChecked();
   await expect(after.getByRole("combobox", { name: "Time zone" })).toHaveValue("Pacific/Auckland");
   await expect(after.getByRole("radio", { name: "Explore only" })).toBeChecked();
+  await expect(after.getByRole("switch", { name: "Web" })).toHaveAttribute("aria-checked", "true");
 });
 
 test("profile.6 Skills lists the skills with the routines that use each; + New skill opens an empty dialog that writes nothing until Create; with none it says No skills yet", async ({

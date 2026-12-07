@@ -745,7 +745,7 @@ users other than the owner.
 
 - **A per-bot Web switch gives a run `WebSearch`, in chat, routine and follow-up runs.** `bots.web`
   (migration 023, off by default; `api.Bot.web`, `PATCH` takes `web`), a switch in Profile's General
-  tab under Coding with one line: "Search the web in chat. Results count as outside reads." A run of
+  tab under Coding with one line: "Search the web in its runs. Results count as outside reads." A run of
   a bot with Web on gets claude's built-in tool `WebSearch` (`Spec.Tools`) and the gate allows it;
   the other built-in tools stay off. A Send run and the tidy never get it. Turning Web on or off
   starts a new session, as turning a connection on does: the tool list is in the session hash. Why a

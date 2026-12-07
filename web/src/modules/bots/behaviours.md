@@ -17,7 +17,7 @@ lives with the evals, not here.
 - `profile.2` The cover is drawn from the bot's colour by the cover formula (`docs/design.md`), for each of the nine colours; nothing about it is stored.
 - `profile.3` The tabs are General, Connections, Memory and Skills; there is no Lately, thinking status or Open chat.
 - `profile.4` The creature, the name, the first tab and each section start at the same left edge.
-- `profile.5` General shows Job and voice with Edit, then Model, Effort, Time zone and Coding (with its line under it) in one label column, then Delete; each saves as before (`bots.6`, `bots.20`, `jobs.45`, `setup.6`).
+- `profile.5` General shows Job and voice with Edit, then Model, Effort, Time zone, Coding (with its line under it) and Web in one label column, then Delete; each saves as before (`bots.6`, `bots.20`, `jobs.45`, `setup.6`).
 - `profile.6` Skills lists the bot's skills with the routines that use each; + New skill opens an empty dialog that writes nothing until Create. With none it says "No skills yet".
 - `profile.7` Memory with no files says "No memory files yet. <bot> writes them as it learns."
 - `profile.8` Connections shows the Settings card for each connection with this bot's switch (`slack.8`); a connection that isn't connected shows its state, and its switch is disabled.
