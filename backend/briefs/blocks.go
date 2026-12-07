@@ -18,9 +18,9 @@ var (
 )
 
 // Bookmarks is the <bookmarks> block of a routine run's first message, with its leading newline:
-// each source's time to read from, in the bot's zone as well as UTC. A source with no bookmark reads
-// from FirstWindow before the run's start. Slack's and Gmail's lines say how to search from their time. "" when it
-// has no sources.
+// each source's time to read from, in the bot's zone as well as UTC. A source with no bookmark
+// reads from FirstWindow before the run's start. Slack's and Gmail's lines say how to search from
+// their time. "" when it has no sources.
 func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, zone string) string {
 	if len(sources) == 0 {
 		return ""
