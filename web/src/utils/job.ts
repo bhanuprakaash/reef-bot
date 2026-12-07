@@ -1,7 +1,11 @@
 // stateLabel is a job's state in words: "needs input".
 export const stateLabel = (state: string) => state.replace("_", " ");
 
-const kindLabels: Record<string, string> = { code: "Code", explore: "Explore", research: "Research" };
+const kindLabels: Record<string, string> = {
+  code: "Code",
+  explore: "Explore",
+  research: "Research",
+};
 
 // kindLabel is a job's kind as the badge names it: "Research". A reply stored before jobs had a kind
 // has none: "Job".

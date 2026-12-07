@@ -289,7 +289,9 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();
   await expect(
-    dialog.getByText("Codes in a sandbox, explores repos and researches the web; another model checks the work."),
+    dialog.getByText(
+      "Codes in a sandbox, explores repos and researches the web; another model checks the work.",
+    ),
   ).toBeVisible();
   const job = dialog.getByRole("radiogroup", { name: "Job model" });
   const verifier = dialog.getByRole("radiogroup", { name: "Verifier model" });
