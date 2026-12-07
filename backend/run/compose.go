@@ -438,10 +438,12 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
 	}
-	// A connector that is on but missing never reaches the init message, so the run counts it down.
+	// A source that is on but missing never reaches the init message, so the run counts it down.
 	down := res.Down
-	if _, ok := t.mcp[connections.Slack]; !ok && slices.Contains(c.Connections, connections.Slack) {
-		down = append(down, connections.Slack)
+	for _, s := range briefs.Sources(c.Connections) {
+		if _, ok := t.mcp[s]; !ok {
+			down = append(down, s)
+		}
 	}
 	failed, half, read := t.reads.Outcome(down)
 	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}

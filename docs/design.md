@@ -691,7 +691,7 @@ users other than the owner.
   so it says "CI is off for me; turn it on in my Profile" and does not guess. Code adds the line;
   `core.md` is unchanged. The card that turns a group on is later work.
 - **Chat, routine and follow-up runs of a bot with GitHub on get it.** A Send run never does. GitHub
-  is not a brief source: no bookmark and no failed-read line.
+  is not a brief source: no bookmark and no failed-read line. Gmail is one (Routines and briefs).
 - **A GitHub read is an outside read:** it sets the session's outside-read flag, as a Slack read does
   (Backend and UI, cards). Reads of any connection are outside reads, not only Slack's.
 - **GitHub is read-only,** as Slack is: anything that reaches other people still goes through a card.
@@ -885,12 +885,11 @@ Brief correctness, changed where Reef keeps every bot in one database.
   the run's own init message is the truth. Replaces "a routine that can't start doesn't call the
   model", which ended it with a red box from the cached status.
 - **A routine run uses its bot's connections** (Profile), like any run. A routine has none of its
-  own. Its sources (its `<bookmarks>` lines, its bookmarks and its read outcome) are the sources Reef
-  reads that its bot has on, not every source Reef reads; GitHub is not one (Connections). A source the bot turns on later has no
+  own. Its sources (its `<bookmarks>` lines, its bookmarks and its read outcome) are Slack and Gmail,
+  those its bot has on; GitHub is not one (Connections). A source the bot turns on later has no
   bookmark, so its first window starts 24 hours before that run; a bookmark left from before it was
   turned off stays. Why: a Slack-off bot got a Slack bookmark and a Slack line it couldn't read, and
-  with Gmail every routine would get Gmail ones. Replaces every routine reading every source.
-  Revisit with Gmail (slice 6).
+  a bot without Gmail would get Gmail ones. Replaces every routine reading every source.
 - **The sidebar marks a bot unread** when a brief lands, or a routine fails, while its chat isn't
   open. Opening the chat clears it. The bot list carries `lastBrief`; the browser keeps when it last
   opened each chat in local storage, as it keeps drafts. Why: briefs arrive while the owner is
@@ -980,7 +979,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   source's time to read from: that routine's bookmark, or 24 hours before the run's start when it has
   none. Slack's line then says how to search from it: `slack_search_public`'s `after` with that Unix
   time, or `after:` the day before in the query; a Unix time in the query finds nothing, and search
-  takes keywords, with no OR. Why: on the owner's Slack the model wrote `after:<Unix time>` in the
+  takes keywords, with no OR. Gmail's line gives `search_threads` the query `after:<Unix time>`:
+  Gmail's search syntax takes a Unix time there, so it needs no day. Why: on the owner's Slack the
+  model wrote `after:<Unix time>` in the
   query and used OR, and found nothing. Replaces the mock-up's line, which had no search hint;
   `TestPrompt` runs a chat, so this prompt diff is not listed there. Fake Slack answers an
   `after:<Unix time>` query with no results, as real Slack does. A source read with no failed call moves that routine's bookmark to the run's start, in the
@@ -992,27 +993,33 @@ Brief correctness, changed where Reef keeps every bot in one database.
   routine there; in Reef's one database, a shared bookmark lets one routine's clean read (an hourly
   watch of #releases) move past messages another routine never read (the morning brief's #eng).
   Replaces "per source" (2026-12-04).
-- **Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`.**
-  `slack_search_channels` alone reads no messages. A run's reads are decided from what the engine
-  reports: the connector's `PostToolUse` and `PostToolUseFailure` hooks (a result, a failure with its
-  error text) and the init message's server statuses. A known answer is a read, not a failure. Why
-  hooks: reefd has no Slack token, and a tool result passes through the engine anyway.
+- **Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`, and Gmail's
+  `search_threads`, `get_thread` and `get_message`.** `slack_search_channels` alone reads no
+  messages, and `list_labels` and `list_drafts` read no email. A run's reads are decided from what the
+  engine reports: the connector's `PostToolUse` and `PostToolUseFailure` hooks (a result, a failure
+  with its error text) and the init message's server statuses. A known answer is a read, not a
+  failure. Why hooks: reefd has no Slack token, and a tool result passes through the engine anyway.
+  Replaces Slack's three tools as the only reads.
 - **A failed read keeps the bookmark and says so.** A source is failed when its server didn't
   connect, or any of its tools errored with something other than a known answer, matched at the
   start, `execution_failed: ` allowed (`channel_not_found`, `not_in_channel`, `thread_not_found`).
-  One failed call keeps the bookmark even if a retry worked: the retry may have read less. The brief
+  A source that is on but missing from the run (its connector isn't set up, or Gmail is signed out)
+  counts as down, since the init message never lists it. One failed call keeps the
+  bookmark even if a retry worked: the retry may have read less. The brief
   starts with "Couldn't read Slack this time, so this doesn't cover it; the next brief will.", or
-  the line goes alone. The fire is done, not retried. Why: a wrong freeze reads again; a wrong move
-  loses messages.
-- **A half read keeps the bookmark and says so.** A read whose result offers a next-page cursor in
-  `pagination_info` that the run never follows is half read. The brief starts with "Slack had more
+  the line goes alone; for Gmail it says Gmail. The fire is done, not retried. A signed-out Gmail's
+  sign-in line goes into chat replies only. Why: a wrong freeze reads again; a wrong move loses
+  messages. Replaces a line that named Slack alone.
+- **A half read keeps the bookmark and says so.** A read whose result offers a next page that the
+  run never follows is half read: Slack's `pagination_info` names a cursor, Gmail's result has a
+  `nextPageToken`, which `pageToken` follows. The brief starts with "Slack had more
   than I read this time; the next brief picks up the rest."; a run that tells nothing leaves no brief
   for it. Paging to the end moves the bookmark
   and adds no line. A source both failed and half read gets only the failed line. The real
   connector pages by count with a cursor sentence, not `has_more` (#51).
 - **A follow-up that tells something starts with the failed and half-read lines too, worded for a
   one-off.** "Couldn't read Slack this time, so this doesn't cover it." and "Slack had more than I read,
-  so this may not cover everything." A follow-up has no next brief and keeps no bookmark, so neither
+  so this may not cover everything." (Gmail's say Gmail.) A follow-up has no next brief and keeps no bookmark, so neither
   line promises one; it has no late line, and one that tells nothing leaves no message. Why: a
   one-off check told the owner "nothing needs you" over a half read, which was false comfort.
   Replaces "a follow-up gets neither".
@@ -1025,7 +1032,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   Message TS (seconds, then micros) or an ISO time like the tool's example (`2026-11-25T11:05`, UTC);
   `resolve_item` is on the `owner` server beside `notify_owner`, and refuses an id that wasn't open when
   the run started. Item ids are
-  `slack:<channel id>:<Message TS>`: the real connector gives every message its ts (#51). Why per
+  `slack:<channel id>:<Message TS>`: the real connector gives every message its ts (#51). An
+  email's are `gmail:<thread id>`, with no ts, so its asked date is the first-reported date. Why per
   bot: one bot's open items must never reach another bot's runs, and a bot's routines share what it
   already reported. Replaces the mock-up's ledger in one bot's `bot.db`.
 

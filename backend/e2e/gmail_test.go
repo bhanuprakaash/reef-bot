@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -369,6 +370,116 @@ func TestGmail(t *testing.T) {
 			})
 			close(release)
 			feed.until(t, "the run commits", committed(talk.base+2*talk.n))
+		}
+	})
+}
+
+const _gmailFailedLine = "Couldn't read Gmail this time, so this doesn't cover it; the next brief will."
+
+// gmailLine is the line <bookmarks> gives for a Gmail bookmark at ms, in Tokyo.
+func gmailLine(ms int64) string {
+	at := time.UnixMilli(ms)
+	return "- gmail: since " + at.UTC().Format("2006-01-02T15:04") + "Z (" +
+		at.In(tokyo()).Format("Mon, Jan 2, 2006, 15:04") + " GMT+9 (Asia/Tokyo)). " +
+		"To search it from then, give search_threads the query after:" + strconv.FormatInt(at.Unix(), 10) +
+		"; Gmail's search takes a Unix time there."
+}
+
+// gmail is a model call of a Gmail tool.
+func (d *diary) gmail(tool, input string) fakeapi.ToolUse {
+	d.calls++
+	return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_g%d", d.calls), Name: "mcp__gmail__" + tool, Input: input}
+}
+
+// newGmailDiary is a diary of a bot with only Gmail on, signed in to a fake Google.
+func newGmailDiary(t *testing.T, cfg fakegoogle.Config) *diary {
+	t.Helper()
+	_, env := startGoogle(t, cfg)
+	d := &diary{shelf: newShelfOn(t, fakeapi.New(t), env...)}
+	d.r.signInGmail(t)
+	d.r.connect(t, `["gmail"]`)
+	return d
+}
+
+func TestGmailBriefs(t *testing.T) {
+	t.Parallel()
+	mail := api.NewRoutine{Name: "Mail", Schedule: "weekdays 09:00", Prompt: "Look at my email."}
+
+	t.Run("gmail.9 a routine of a bot with Gmail on has a Gmail line in <bookmarks>, and a clean Gmail read moves its bookmark", func(t *testing.T) {
+		t.Parallel()
+		d := newGmailDiary(t, fakegoogle.Config{})
+		routine := d.r.newRoutine(t, mail)
+
+		d.script(d.gmail("search_threads", `{"query":"in:inbox"}`))
+		first := d.run(t, routine.ID)
+		moved := lastStart(t, d.home)
+		wantMarks(t, first, gmailLine(moved-_day.Milliseconds()))
+		if got := markOf(t, d.home, routine.ID); got != moved {
+			t.Errorf("bookmark %d after reading, want the run's start %d", got, moved)
+		}
+
+		d.script(d.gmail("list_labels", `{}`))
+		wantMarks(t, d.run(t, routine.ID), gmailLine(moved))
+		if got := markOf(t, d.home, routine.ID); got != moved {
+			t.Errorf("bookmark %d after a run that read no email, want it kept at %d", got, moved)
+		}
+	})
+
+	t.Run("gmail.10 a Gmail read that failed keeps the bookmark and the brief gets the failed-read line for Gmail", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("a failed call", func(t *testing.T) {
+			t.Parallel()
+			d := newGmailDiary(t, fakegoogle.Config{FailCalls: true})
+			routine := d.r.newRoutine(t, mail)
+			setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+			d.script(d.gmail("search_threads", `{"query":"in:inbox"}`), d.owner("Two PRs wait.", `[]`))
+			d.run(t, routine.ID)
+			wantLines(t, d.brief(t), "Two PRs wait.", _gmailFailedLine)
+			if got := markOf(t, d.home, routine.ID); got != _mark.UnixMilli() {
+				t.Errorf("bookmark %d, want it kept at %d", got, _mark.UnixMilli())
+			}
+		})
+
+		t.Run("signed out", func(t *testing.T) {
+			t.Parallel()
+			d := newGmailDiary(t, fakegoogle.Config{})
+			routine := d.r.newRoutine(t, mail)
+			setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+			if res := request(t, d.r.client, http.MethodDelete, d.r.url+"/api/connections/gmail", ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("DELETE: %d", res.StatusCode)
+			}
+			d.quiet()
+			d.run(t, routine.ID)
+			wantLines(t, d.brief(t), "", _gmailFailedLine)
+			if got := markOf(t, d.home, routine.ID); got != _mark.UnixMilli() {
+				t.Errorf("bookmark %d, want it kept at %d", got, _mark.UnixMilli())
+			}
+		})
+	})
+
+	t.Run("gmail.11 a brief's item from an email is kept in the ledger with a gmail: id and listed in the next run's <ledger>", func(t *testing.T) {
+		t.Parallel()
+		d := newGmailDiary(t, fakegoogle.Config{})
+		routine := d.r.newRoutine(t, mail)
+		const id, summary = "gmail:18f3a1", "Maya at Orbit asks for a call on Thursday"
+
+		d.script(d.gmail("search_threads", `{"query":"orbit"}`),
+			d.owner("Maya at Orbit wrote.", `[{"id":"`+id+`","summary":"`+summary+`","status":"open"}]`))
+		d.run(t, routine.ID)
+		if got, want := column(t, d.home, "SELECT id || '|' || summary || '|' || status FROM ledger"),
+			[]string{id + "|" + summary + "|open"}; !slices.Equal(got, want) {
+			t.Fatalf("ledger %q, want %q", got, want)
+		}
+
+		d.quiet()
+		text := d.run(t, routine.ID)
+		date := time.UnixMilli(number(t, d.home, "SELECT first_reported FROM ledger WHERE id = ?", id)).
+			In(tokyo()).Format(time.DateOnly)
+		want := "\n<ledger>\nOpen items earlier runs reported:\n- " + id + ": first reported " + date +
+			", last reported " + date + ": " + summary + "\n</ledger>"
+		if !strings.Contains(text, want) {
+			t.Errorf("the next run's first message %q lacks %q", text, want)
 		}
 	})
 }

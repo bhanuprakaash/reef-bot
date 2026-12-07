@@ -18,7 +18,8 @@
 //
 // The MCP server is /mcp/v1, as Google's is at gmailmcp.googleapis.com. It lists the five tools Reef
 // allows, send_message, a write Reef hides, and list_filters, a read it doesn't allow, with the input
-// fields of the real server's, and answers each with a fixed short text. A request whose bearer token
+// fields of the real server's, and answers each with a fixed short text, or an error with
+// Config.FailCalls. A request whose bearer token
 // the fake didn't issue gets 401.
 package fakegoogle
 
@@ -47,6 +48,8 @@ type Config struct {
 	// ShortLived makes the token the sign-in issues expire in a minute, so the next run refreshes
 	// it. A refreshed token lasts the usual hour.
 	ShortLived bool
+	// FailCalls makes every tool call answer an error result.
+	FailCalls bool
 }
 
 // Request is one request the fake received.
@@ -219,9 +222,13 @@ func (s *Server) call(name string) map[string]any {
 	s.calls = append(s.calls, name)
 	s.mu.Unlock()
 	i := slices.IndexFunc(_tools, func(t tool) bool { return t.Name == name })
-	if i < 0 {
+	switch {
+	case i < 0:
 		return map[string]any{"isError": true,
 			"content": []map[string]string{{"type": "text", "text": "unknown tool " + name}}}
+	case s.cfg.FailCalls:
+		return map[string]any{"isError": true,
+			"content": []map[string]string{{"type": "text", "text": "Internal error encountered."}}}
 	}
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": _tools[i].reply}}}
 }

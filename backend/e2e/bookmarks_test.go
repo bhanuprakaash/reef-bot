@@ -125,8 +125,13 @@ func number(t *testing.T, home, query string, args ...any) int64 {
 
 func setMark(t *testing.T, home string, timer int64, at time.Time) {
 	t.Helper()
+	setSourceMark(t, home, timer, "slack", at)
+}
+
+func setSourceMark(t *testing.T, home string, timer int64, source string, at time.Time) {
+	t.Helper()
 	_, err := openDB(t, home).Exec(`INSERT OR REPLACE INTO bookmarks (timer_id, source, since, updated_at)
-		VALUES (?, 'slack', ?, ?)`, timer, at.UnixMilli(), at.UnixMilli())
+		VALUES (?, ?, ?, ?)`, timer, source, at.UnixMilli(), at.UnixMilli())
 	if err != nil {
 		t.Fatal(err)
 	}

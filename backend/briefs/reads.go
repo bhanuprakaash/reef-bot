@@ -13,7 +13,7 @@ import (
 // has on.
 func Sources(connections []string) []string {
 	var on []string
-	for _, s := range []string{"slack"} {
+	for _, s := range []string{"slack", "gmail"} {
 		if slices.Contains(connections, s) {
 			on = append(on, s)
 		}
@@ -25,8 +25,9 @@ var (
 	// _answer is a tool error that is an answer, not a failure: the thing asked for isn't there.
 	// It is matched at the start, so a channel named timeout-alerts can't pass for one.
 	_answer = regexp.MustCompile(`^(execution_failed: )?(channel_not_found|not_in_channel|thread_not_found)`)
-	// _reading are the tools that read messages; slack_search_channels reads none.
-	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public)$`)
+	// _reading are the tools that read messages; slack_search_channels, list_labels and list_drafts
+	// read none.
+	_reading = regexp.MustCompile(`^(slack_(read_channel|read_thread|search_public)|search_threads|get_thread|get_message)$`)
 )
 
 // Reads is what one timer run did with its sources, from its tool calls: which it read, which
@@ -78,6 +79,7 @@ func (r *Reads) Hook(p protocol.HookParams) {
 		r.read[source] = true
 	}
 	delete(in.Input, "cursor")
+	delete(in.Input, "pageToken")
 	key, _ := json.Marshal(in.Input)
 	r.more[in.Tool+" "+string(key)] = moreOf{source, offersNextPage(in.Response)}
 }
@@ -109,13 +111,15 @@ func (r *Reads) halfRead(source string) bool {
 	return false
 }
 
-// offersNextPage is whether a connector result says there is a next page: its pagination_info
-// names a cursor.
+// offersNextPage is whether a connector result says there is a next page: Slack's pagination_info
+// names a cursor, Gmail's result has a nextPageToken.
 func offersNextPage(response json.RawMessage) bool {
 	var out struct {
 		Info string `json:"pagination_info"`
+		Next string `json:"nextPageToken"`
 	}
-	return json.Unmarshal([]byte(resultText(response)), &out) == nil && strings.Contains(out.Info, "cursor")
+	return json.Unmarshal([]byte(resultText(response)), &out) == nil &&
+		(strings.Contains(out.Info, "cursor") || out.Next != "")
 }
 
 // resultText is the text of a tool result: the SDK gives it as a string, or as content blocks.
