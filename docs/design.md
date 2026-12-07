@@ -624,9 +624,9 @@ users other than the owner.
   Check again (`POST /api/connections/refresh`); a probe that fails fails the run that needed it and
   isn't cached. Why: Go holds no Slack token; the sign-in stays Claude Code's.
   `GET /api/connections` doesn't fail with the probe: when `claude` is blocked or the probe fails it
-  answers 200 with Slack `failed` and the reason in its `error`, and GitHub as it stands (Settings
-  shows the reason under the cards). Why: GitHub doesn't depend on Claude Code, so the owner can
-  still sign in to it. Replaces a 500 that listed nothing.
+  answers 200 with Slack `failed` and the reason in its `error`, and GitHub and Gmail as they stand
+  (Settings shows the reason under the cards). Why: neither depends on Claude Code, so the owner can
+  still sign in to them. Replaces a 500 that listed nothing.
 - **`bots.connections` lists what each bot may use** (migration 008, sorted, each once; `slack`,
   `gmail`, `github` and GitHub's groups `github:code`, `github:pulls`, `github:issues` and `github:ci`,
   anything else is a 400). A new bot has none; the owner turns a connection on in Profile, and first
@@ -685,7 +685,7 @@ users other than the owner.
   starts a new session, as turning a connection on does. A bot with GitHub on and every group off
   gets no server: without `X-MCP-Tools` GitHub's server lists every read tool. Turning GitHub or a
   group off is always possible, also when GitHub isn't connected; only turning on needs it
-  connected. Why: a bot must not be stuck with a connection it can't use. GitHub only for now;
+  connected. Gmail's switch works the same way. Why: a bot must not be stuck with a connection it can't use. GitHub only for now;
   Gmail gets groups if it needs them, Slack later.
 - **A bot knows what is off.** `<known>` says which groups of a connection the bot has on are off,
   so it says "CI is off for me; turn it on in my Profile" and does not guess. Code adds the line;
@@ -749,8 +749,8 @@ users other than the owner.
   and the cookie is SameSite=Strict; the sign-in's `state` is its check. It exchanges the code with
   the verifier, reads the email from the `id_token`'s payload, keeps the tokens and says "Gmail is
   connected. You can close this tab." A sign-in not finished in 10 minutes is dropped. Why: the
-  redirect is the only way back to this Mac. `REEF_GOOGLE_URL` replaces both of Google's hosts, so
-  one fake serves both.
+  redirect is the only way back to this Mac. `REEF_GOOGLE_URL` replaces all of Google's hosts (sign-in,
+  token and userinfo), so one fake serves them.
 - **Reef's Google client is two constants in `backend/connections/gmail.go`, empty until the owner
   makes the app.** `REEF_GOOGLE_CLIENT_ID` and `REEF_GOOGLE_CLIENT_SECRET` win over them, for tests.
   With no client id Gmail's status is `unavailable`, Settings says "Gmail isn't set up in this
@@ -761,12 +761,18 @@ users other than the owner.
   the status needs-auth, as for GitHub; so does a sign-in whose refresh token has expired (7 days in
   test mode, `refresh_token_expires_in`). A run with Gmail on and no usable token runs without it,
   and a chat reply gets "Gmail's sign-in expired: sign in again in Settings › Connections."; a token
-  Google rejects at the server is `failed` in the init message and gets the same line, as GitHub's.
+  Google rejects at the server is `failed` in the init message, as GitHub's. A Gmail server that
+  isn't connected is not proof the sign-in expired, so after the run reefd calls Google's
+  `GET /v1/userinfo` once with the token the run used: 401 drops the tokens, keeps the email (status
+  needs-auth) and adds the line; any other answer adds none and changes nothing. A run whose server
+  connected makes no call. Either way the session's hash changes. Why: the same as GitHub's: an
+  outage told the owner to sign in again. Replaces the line on any unconnected Gmail server.
 - **Gmail's card** reads "Email: search and read", "Provided by Reef". No Google client: no Connect button.
   Missing: Connect Gmail. Signing in: "Finish signing in in your browser…" with the link again.
   Signed in: "Signed in as <email>", "Sign-in expires <date>", Sign in again, Sign out. Expired: Sign
-  in again. `api.Connection` reuses `login` for the email and gains `expires`, RFC 3339, when Google
-  said. Profile's card is a switch and the same expiry line; it is off unless Gmail is connected.
+  in again and Sign out. `api.Connection` reuses `login` for the email and gains `expires`, RFC 3339,
+  when Google said. Profile's card is a switch and the same expiry line; turning it on needs Gmail
+  connected, turning it off is always possible.
 - **Profile's line is "Anything that reaches people still waits for your OK."** Replaces "Slack
   sends still wait for your OK."
 

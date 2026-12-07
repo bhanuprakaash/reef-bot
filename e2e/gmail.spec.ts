@@ -79,7 +79,15 @@ test("gmail.12 Profile's Gmail card turns Gmail on and off for a bot and says wh
   };
   await expect.poll(connectionsOf).toEqual(["gmail"]);
 
+  // Signed out, a bot that has Gmail on can still turn it off.
+  await page.request.delete(api("/api/connections/gmail"));
+  await page.goto(reefUrl);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Connections" }).click();
+  await expect(gmail).toBeEnabled();
+
   await gmail.click();
   await expect(gmail).not.toBeChecked();
+  await expect(gmail).toBeDisabled();
   await expect.poll(connectionsOf).toEqual([]);
 });

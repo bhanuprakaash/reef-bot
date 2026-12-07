@@ -187,9 +187,9 @@ func TestClaude(t *testing.T) {
 				t.Errorf("%d model calls, want none", len(reqs))
 			}
 			want := []api.Connection{{Name: "slack", Status: api.ConnectionFailed, Error: line},
-				{Name: "github", Status: api.ConnectionMissing}}
+				{Name: "github", Status: api.ConnectionMissing}, {Name: "gmail", Status: api.ConnectionUnavailable}}
 			if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
-				t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
+				t.Errorf("connections %+v, want Slack failed with the line, GitHub and Gmail listed: %+v", got, want)
 			}
 		})
 

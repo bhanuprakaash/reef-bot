@@ -30,6 +30,7 @@ const (
 	_googleScope = "https://www.googleapis.com/auth/gmail.readonly openid email"
 	_googleAuth  = "https://accounts.google.com"
 	_googleToken = "https://oauth2.googleapis.com"
+	_googleInfo  = "https://openidconnect.googleapis.com"
 	_gmailMCP    = "https://gmailmcp.googleapis.com/mcp/v1"
 	_gmailPrefix = "mcp__" + Gmail + "__"
 
@@ -40,9 +41,9 @@ const (
 	_googleSignInWindow = 10 * time.Minute
 )
 
-// ErrGmailNoToken is GmailToken finding no token a run may use: signed out, or the sign-in was lost
+// errNoGmailToken is gmailToken finding no token a run may use: signed out, or the sign-in was lost
 // because Google rejected the refresh.
-var ErrGmailNoToken = errors.New("no usable Gmail token")
+var errNoGmailToken = errors.New("no usable Gmail token")
 
 var (
 	errInvalidGrant = errors.New("invalid_grant")
@@ -120,8 +121,9 @@ func googleClient() (id, secret string) {
 	return id, secret
 }
 
-// googleSite is where sign-in pages and tokens come from: REEF_GOOGLE_URL replaces both of
-// Google's hosts, else accounts.google.com and oauth2.googleapis.com.
+// googleSite is where sign-in pages, tokens and the userinfo check come from: REEF_GOOGLE_URL
+// replaces all of Google's hosts, else accounts.google.com, oauth2.googleapis.com and
+// openidconnect.googleapis.com.
 func googleSite(host string) string {
 	if u := os.Getenv("REEF_GOOGLE_URL"); u != "" {
 		return strings.TrimRight(u, "/")
@@ -129,8 +131,8 @@ func googleSite(host string) string {
 	return host
 }
 
-// GmailMCPURL is Google's Gmail MCP server: REEF_GMAIL_MCP_URL, else the hosted one.
-func GmailMCPURL() string {
+// gmailMCPURL is Google's Gmail MCP server: REEF_GMAIL_MCP_URL, else the hosted one.
+func gmailMCPURL() string {
 	if u := os.Getenv("REEF_GMAIL_MCP_URL"); u != "" {
 		return u
 	}
@@ -141,8 +143,8 @@ func GmailMCPURL() string {
 // none and reports Gmail signed out; with a token that couldn't be read or refreshed it has none
 // either, and the error is logged.
 func (c *Connections) addGmail(ctx context.Context, run *Run) {
-	token, err := c.GmailToken(ctx)
-	if errors.Is(err, ErrGmailNoToken) {
+	token, err := c.gmailToken(ctx)
+	if errors.Is(err, errNoGmailToken) {
 		run.SignedOut = append(run.SignedOut, Gmail)
 		return
 	}
@@ -151,13 +153,14 @@ func (c *Connections) addGmail(ctx context.Context, run *Run) {
 		return
 	}
 	config, _ := json.Marshal(map[string]any{
-		"type": "http", "url": GmailMCPURL(), "alwaysLoad": true,
+		"type": "http", "url": gmailMCPURL(), "alwaysLoad": true,
 		"headers": map[string]string{"Authorization": "Bearer " + token},
 	})
 	if run.MCPServers == nil {
 		run.MCPServers = map[string]json.RawMessage{}
 	}
 	run.MCPServers[Gmail] = config
+	run.GmailToken = token
 	run.Disallowed = append(run.Disallowed, _gmailWrites...)
 }
 
@@ -254,11 +257,11 @@ func (c *Connections) SignOutGmail() error {
 	return DeleteGoogle(c.home)
 }
 
-// GmailToken returns the token a run gives Google's server. A token with under five minutes left is
-// refreshed first, one refresh at a time. ErrGmailNoToken when there is none to use; Google
+// gmailToken returns the token a run gives Google's server. A token with under five minutes left is
+// refreshed first, one refresh at a time. errNoGmailToken when there is none to use; Google
 // rejecting the refresh token drops the tokens, keeps the email and makes the connection
 // needs-auth. A refresh that gets no answer is an error and changes nothing.
-func (c *Connections) GmailToken(ctx context.Context) (string, error) {
+func (c *Connections) gmailToken(ctx context.Context) (string, error) {
 	c.gmMu.Lock()
 	defer c.gmMu.Unlock()
 	rec, err := ReadGoogle(c.home)
@@ -266,7 +269,7 @@ func (c *Connections) GmailToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if rec.AccessToken == "" {
-		return "", ErrGmailNoToken
+		return "", errNoGmailToken
 	}
 	if time.Until(rec.ExpiresAt) > _googleRefreshBefore {
 		return rec.AccessToken, nil
@@ -278,7 +281,7 @@ func (c *Connections) GmailToken(ctx context.Context) (string, error) {
 		if err := writeGoogle(c.home, GoogleRecord{Email: rec.Email}); err != nil {
 			return "", err
 		}
-		return "", ErrGmailNoToken
+		return "", errNoGmailToken
 	}
 	if err != nil {
 		return "", err
@@ -294,6 +297,35 @@ func (c *Connections) GmailToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return next.AccessToken, nil
+}
+
+// GmailRejected asks Google whether it rejects token, the one a run gave its server, and when it
+// does, drops the stored tokens as a rejected refresh does: the email stays and the connection is
+// needs-auth. Any other answer, or none, is false and changes nothing.
+func (c *Connections) GmailRejected(ctx context.Context, token string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, googleSite(_googleInfo)+"/v1/userinfo", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		return false
+	}
+	c.gmMu.Lock()
+	defer c.gmMu.Unlock()
+	rec, err := ReadGoogle(c.home)
+	if err == nil && rec.AccessToken == token {
+		err = writeGoogle(c.home, GoogleRecord{Email: rec.Email})
+	}
+	if err != nil {
+		c.log.Warn("Gmail's rejected token not dropped", "err", err)
+	}
+	return true
 }
 
 // gmail is the connection as the owner sees it; gmMu is held.

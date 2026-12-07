@@ -204,6 +204,11 @@ function GmailCard({ gmail }: { gmail: Connection }) {
       {label}
     </Button>
   );
+  const signOutButton = (
+    <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+      Sign out
+    </Button>
+  );
   return (
     <ConnectionCard
       name="Gmail"
@@ -235,15 +240,14 @@ function GmailCard({ gmail }: { gmail: Connection }) {
               <span className="whitespace-nowrap text-label">{expiry(gmail.expires)}</span>
             )}
             {connect("Sign in again")}
-            <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-              Sign out
-            </Button>
+            {signOutButton}
           </>
         )}
         {gmail.status === ConnectionNeedsAuth && (
           <>
             <span className="text-warn">The sign-in expired</span>
             {connect("Sign in again")}
+            {signOutButton}
           </>
         )}
         {(gmail.status === ConnectionMissing || gmail.status === ConnectionFailed) &&

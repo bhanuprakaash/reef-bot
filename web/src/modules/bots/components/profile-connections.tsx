@@ -211,7 +211,7 @@ export function ProfileConnections({
             <Switch
               aria-label="Gmail"
               checked={bot.connections.includes("gmail")}
-              disabled={gmail.status !== ConnectionConnected}
+              disabled={gmail.status !== ConnectionConnected && !bot.connections.includes("gmail")}
               onChange={(next) => toggle("gmail", next)}
             />
           </ConnectionCard>

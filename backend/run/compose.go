@@ -37,6 +37,7 @@ type toolset struct {
 	github      []string                   // the GitHub tools the model may use
 	signedOut   []string                   // connections that are on but have no usable sign-in
 	githubToken string                     // the token the run's GitHub server got
+	gmailToken  string                     // the token the run's Gmail server got
 	staged      *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads       *briefs.Reads              // what the run read of its sources; nil in a chat run
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
@@ -73,6 +74,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
 	t.github, t.signedOut, t.githubToken = conn.GitHub, conn.SignedOut, conn.GitHubToken
+	t.gmailToken = conn.GmailToken
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -432,6 +434,9 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
 		if slices.Contains(res.Down, connections.GitHub) && wk.conn.GitHubRejected(ctx, t.githubToken) {
 			signIn = append(signIn, connections.GitHub)
+		}
+		if slices.Contains(res.Down, connections.Gmail) && wk.conn.GmailRejected(ctx, t.gmailToken) {
+			signIn = append(signIn, connections.Gmail)
 		}
 		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,

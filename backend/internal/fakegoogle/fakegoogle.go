@@ -16,6 +16,10 @@
 // or invalid_grant with Config.BadRefresh. Access tokens are ya29.1, ya29.2, … and the refresh
 // token is 1//refresh.
 //
+// GET /v1/userinfo, which reefd asks whether a token is still good, answers 200 with the email for a
+// token the fake issued and 401 for any other. Revoke makes every token issued so far one Google no
+// longer accepts, here and at the MCP server.
+//
 // The MCP server is /mcp/v1, as Google's is at gmailmcp.googleapis.com. It lists the five tools Reef
 // allows, send_message, a write Reef hides, and list_filters, a read it doesn't allow, with the input
 // fields of the real server's, and answers each with a fixed short text, or an error with
@@ -69,6 +73,7 @@ type Server struct {
 	mu         sync.Mutex
 	challenges map[string]string // each code the sign-in page issued, with its code challenge
 	issued     int               // access tokens issued so far
+	revoked    int               // the tokens up to this number are no longer accepted
 	requests   []Request
 	calls      []string
 }
@@ -80,6 +85,7 @@ func New(t testing.TB, cfg Config) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /o/oauth2/v2/auth", s.auth)
 	mux.HandleFunc("POST /token", s.token)
+	mux.HandleFunc("GET /v1/userinfo", s.userinfo)
 	mux.HandleFunc("/mcp/v1", s.mcp)
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -98,6 +104,13 @@ func (s *Server) URL() string { return s.srv.URL }
 
 // MCPURL is Gmail's MCP server, for REEF_GMAIL_MCP_URL.
 func (s *Server) MCPURL() string { return s.srv.URL + "/mcp/v1" }
+
+// Revoke makes Google stop accepting every token issued so far.
+func (s *Server) Revoke() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revoked = s.issued
+}
 
 // Calls returns the name of every tool called, in order.
 func (s *Server) Calls() []string {
@@ -160,7 +173,15 @@ func (s *Server) accepts(r *http.Request) bool {
 	n, err := strconv.Atoi(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return ok && err == nil && n >= 1 && n <= s.issued
+	return ok && err == nil && n > s.revoked && n <= s.issued
+}
+
+func (s *Server) userinfo(w http.ResponseWriter, r *http.Request) {
+	if !s.accepts(r) {
+		http.Error(w, "Invalid Credentials", http.StatusUnauthorized)
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"sub": "1", "email": Email})
 }
 
 type rpc struct {

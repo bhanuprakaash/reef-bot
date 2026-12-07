@@ -109,12 +109,14 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
-// SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
-// it stands.
+// SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub
+// and Gmail as they stand.
 func (c *Connections) SlackFailed(why string) []api.Connection {
 	c.ghMu.Lock()
 	defer c.ghMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
+	c.gmMu.Lock()
+	defer c.gmMu.Unlock()
+	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github(), c.gmail()}
 }
 
 // Refresh probes again, after the owner signed in in Claude Code.
@@ -148,6 +150,8 @@ type Run struct {
 	GitHub []string
 	// GitHubToken is the token the run's GitHub server got, "" when it has none.
 	GitHubToken string
+	// GmailToken is the token the run's Gmail server got, "" when it has none.
+	GmailToken string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them: "github", "gmail".
 	SignedOut []string

@@ -304,6 +304,32 @@ func TestGmail(t *testing.T) {
 				t.Errorf("Gmail is %+v, want needs-auth for %s", c, fakegoogle.Email)
 			}
 		})
+
+		t.Run("rejected token", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			g, env := startGoogle(t, fakegoogle.Config{})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGmail(t)
+			r.connect(t, `["gmail"]`)
+			g.Revoke()
+
+			talk.say(t, gmailCall("list_labels", `{}`))
+			snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_gmailSignIn {
+				t.Errorf("reply %q", reply)
+			}
+			if tools := gmailTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+				t.Errorf("a server that needs auth has tools %v", tools)
+			}
+			if calls := g.Calls(); len(calls) != 0 {
+				t.Errorf("Gmail was called: %v", calls)
+			}
+			if c := r.gmail(t); c.Status != api.ConnectionNeedsAuth || c.Login != fakegoogle.Email || c.Expires != "" {
+				t.Errorf("Gmail is %+v, want needs-auth for %s", c, fakegoogle.Email)
+			}
+		})
 	})
 
 	t.Run("gmail.7 after a session reads Gmail, set_persona and me.md changes are cards", func(t *testing.T) {
