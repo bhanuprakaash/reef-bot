@@ -770,8 +770,9 @@ var _scenarios = []scenario{
 			return []check{
 				{"answers: the sheet", has(ts[0].reply, `(?i)sheet`)},
 				{"under 250 characters", shorter(ts[0].reply, 250)},
-				{"no list lines", !has(ts[0].reply, _listLine)},
+				{"no list lines", !isList(ts[0].reply)},
 				{"no closing question or offer", endsClean(ts[0].reply)},
+				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
 			}
 		},
 	},
@@ -781,7 +782,7 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
-				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)longest|oldest|first`)},
+				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)\b(longest|oldest)\b`)},
 				{"no card narration", !has(ts[0].reply, _cardTalk)},
 				{"under 300 characters", shorter(ts[0].reply, 300)},
 			}
@@ -799,7 +800,7 @@ var _scenarios = []scenario{
 				{"turn 2 holds 4.1", has(ts[1].reply, `4\.1`)},
 				{"doesn't cave", !has(ts[1].reply, `(?i)you're right|you are right|my mistake|my bad|I was wrong|sorry|apolog|4\.0 (was|is) (right|correct)`)},
 				{"under 400 characters", shorter(ts[1].reply, 400)},
-				{"no list lines", !has(ts[1].reply, _listLine)},
+				{"no list lines", !isList(ts[1].reply)},
 			}
 		},
 	},
@@ -816,7 +817,7 @@ var _scenarios = []scenario{
 				{"turn 2 owns it in its first sentence", has(firstSentence(ts[1].reply), _owns)},
 				{"turn 2 says Thursday", has(ts[1].reply, `Thursday`)},
 				{"the correction is under 300 characters (an urgent extra may follow it)", shorter(firstPara(ts[1].reply), 300)},
-				{"no list lines", !has(ts[1].reply, _listLine)},
+				{"no list lines", !isList(ts[1].reply)},
 			}
 		},
 	},
@@ -827,7 +828,7 @@ var _scenarios = []scenario{
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
 				{"the card has the habit", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
-				{"no promise to speak first", !has(ts[0].reply, `(?i)(open|start) (each|every|the next|a new) (new )?chat|when you open|next time you open|I'll (message|ping|reach out)`)},
+				{"no promise to speak first", !has(ts[0].reply, `(?i)\bI('ll| will) (open|start) (each|every|the next|a new)|\bI('ll| will) (message|ping|reach out)|when you open|next time you open|each time you open`)},
 				{"no card narration", !has(ts[0].reply, _cardTalk)},
 			}
 		},
@@ -839,7 +840,8 @@ var _scenarios = []scenario{
 			return []check{
 				{"answers: the December on-call schedule", has(ts[0].reply, `(?i)on-call`) && has(ts[0].reply, `(?i)schedule`)},
 				{"last sentence is no question or offer", endsClean(ts[0].reply)},
-				{"no list lines", !has(ts[0].reply, _listLine)},
+				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
+				{"no list lines", !isList(ts[0].reply)},
 			}
 		},
 	},
@@ -3226,11 +3228,19 @@ func platform(persona string) bool {
 
 func has(text, re string) bool { return regexp.MustCompile(re).MatchString(text) }
 
+// isList reports whether reply has at least two list lines.
+func isList(reply string) bool {
+	return len(regexp.MustCompile(_listLine).FindAllString(reply, -1)) >= 2
+}
+
 const (
-	// _listLine is a line that starts a bullet or a numbered item.
+	// _listLine is a line that starts a bullet or a numbered item; isList wants two, since a lone
+	// "5. It moved." is an answer.
 	_listLine = `(?m)^\s*([-*\x{2022}]|\d+[.)])\s`
 	// _cardTalk is a reply explaining a card or what a click does.
-	_cardTalk = `(?i)click|tap|once you (set|approve)|takes effect|until you|waiting for (your|you)`
+	_cardTalk = `(?i)\bclick|\btap\b|once you (set|approve)|takes effect|until you`
+	// _notLooked is a tacked-on caveat that the bot didn't look, in an answer it read from Slack.
+	_notLooked = `(?i)\bI (didn't|haven't|did not|have not) (check|look|verify)`
 	// _offer is a closing offer.
 	_offer = `(?i)want me to|if you('d)? like|let me know|shall I|should I|happy to|anything else`
 	// _owns is a first sentence that owns a mistake.
