@@ -17,7 +17,7 @@ import (
 
 // _unseen ends the result of every remember and edit_memory.
 const _unseen = " The owner hasn't seen anything from this turn yet: the answer to what they asked still " +
-	"goes in your final message."
+	"goes in your final message, whole: a save is not the answer."
 
 type call struct{ name, input string }
 

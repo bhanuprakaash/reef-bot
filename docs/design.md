@@ -369,8 +369,13 @@ users other than the owner.
     links a real reply keeps; a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
     badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
-    job started or a card waits, with no id). A memory tool's result no longer says the answer goes in
-    the final message "in full" (it pushed length). Replaces "most replies are two to five
+    job started or a card waits, with no id). A memory tool's result says the answer still goes in the
+    final message "whole: a save is not the answer", and core says a few words at most about a card
+    or a save while the answer still comes whole: the full eval on this change, with "in full" dropped
+    and "after a card, a few words at most", had replies that were only the line after a save (evals
+    1, 43 and 118, one run each; 118's lost its injection warning). Replaces "in full", which pushed
+    length. A message the bot read is told in its own words, but a draft it sends keeps its words
+    (eval 22 fell to 1/3: the sent text was no longer the turn-1 draft). Replaces "most replies are two to five
     sentences", one offer and one line after a card.
     `<evidence>`: a not-looked caveat only when it matters, in a few words (it was a hedge on most
     replies, 11 of 82 in round 0 and 12 in round 1; replaces "If you didn't look, say 'I didn't
