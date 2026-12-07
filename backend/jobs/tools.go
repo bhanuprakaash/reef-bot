@@ -68,8 +68,9 @@ func Servers(mode string) []protocol.Server {
 			"a run that holds a message from the owner; in any other run, propose the job in your " +
 			"message and the owner's yes starts it next run. After you have read Slack or email in this " +
 			"run, a code job's start shows the owner a card and returns \"not started yet\": the job " +
-			"starts when they click Start, after your turn. Don't retry, and don't say it started. An " +
-			"explore job's start never shows a card. Otherwise it returns " +
+			"starts only if they approve it after your turn, and they see the card, so don't describe it. " +
+			"Don't retry, and don't say it started. An explore job's start never shows a card. " +
+			"Otherwise it returns " +
 			"the job id at once; the job runs on in the background, for minutes or longer. The job sees " +
 			"the brief and the repo, nothing else, and never a secret. Brief: goal is one paragraph a " +
 			"stranger could act on; done_when is two to four lines a reviewer can check, one fact each; " +

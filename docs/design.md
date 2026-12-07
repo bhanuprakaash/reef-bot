@@ -473,9 +473,8 @@ users other than the owner.
   - **The bot's call never runs:** the gate denies it, stores the card and returns a short text
     ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't describe
     the card."). The model goes on and replies in the same run; the chat is not blocked. Every held
-    card's result but a job start's is this shape, with its own verb (sent, set, saved, written,
-    removed; the job card still says "click Start", changed with the jobs text); where the
-    run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
+    card's result is this shape, with its own verb (sent, set, saved, written, removed, started);
+    where the run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
     say the same in a sentence. Why: the old results named the button and the waiting state ("a card
     is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
     them: "I've sent a card… it only applies once you click Set" on most card replies, which read
