@@ -28,7 +28,7 @@ func setupServer(owner string, setup bool) protocol.Server {
 		Description: "Save your job and voice as your persona, replacing the whole text. In setup, only after " +
 			owner + " agreed to the brief, and text is that brief copied from your reply exactly: add, drop " +
 			"and reword nothing. After setup, this proposes the new whole " +
-			"persona as a card for them to set. When " + owner + " gives you a standing duty (something " +
+			"persona as a card they see, so don't describe it. When " + owner + " gives you a standing duty (something " +
 			"to watch or do from now on), call this with your whole persona with it merged in; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},` +

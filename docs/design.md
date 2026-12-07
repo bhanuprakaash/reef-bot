@@ -188,7 +188,7 @@ users other than the owner.
     Why: the tool asks for "a dated line", so the model writes one, and every line read
     `- 2026-12-06: 2026-12-06: …`. Replaces adding the date to whatever the model wrote.
   - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
-    with the mock-up's "Proposed, not written yet…" text, and Approve writes it under the mutex. An
+    with "Not written yet: {owner} sees a card for this change to me.md…", and Approve writes it under the mutex. An
     edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal
     change (spaces aside) already pending, or already discarded, is refused with the mock-up's text.
     The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
@@ -456,16 +456,25 @@ users other than the owner.
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
     stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. `TestPrompt`
     lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
-    mock-up source; they follow the mock-up's held-action and memory-card texts.
+    mock-up source; they follow the held-card texts below.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
   first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
-  - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
-    ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
-    model goes on and replies in the same run; the chat is not blocked.
+  - **The bot's call never runs:** the gate denies it, stores the card and returns a short text
+    ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't describe
+    the card."). The model goes on and replies in the same run; the chat is not blocked. Every held
+    card's result is this shape, with its own verb (sent, set, saved, written, removed); where the
+    run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
+    say the same in a sentence. Why: the old results named the button and the waiting state ("a card
+    is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
+    them: "I've sent a card… it only applies once you click Set" on most card replies, which read
+    like an agent narrating. Only the facts that prevent a false claim stay: not done yet, don't
+    retry, don't say it is done; and the owner sees the card, so the reply needn't describe it.
+    Replaces the mock-up's text, which named the button. The "already waiting", "already declined"
+    and "could not be made" results are unchanged.
   - **States:** pending → answered → done, failed or stale; pending → discarded or replaced. A click
     is `UPDATE … SET state='answered' WHERE state='pending'`, committed before the action, so a
     second click does nothing. At start-up an `answered` card becomes `unsure` ("May have been

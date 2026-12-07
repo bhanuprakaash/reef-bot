@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	_meHeld = "Proposed, not written yet: me.md is Sam's own, so a change to it is a card they approve, " +
-		"and it's applied when they do. Don't retry."
+	_meHeld = "Not written yet: Sam sees a card for this change to me.md. Don't retry, don't say it " +
+		"is saved, and don't describe the card."
 	_meStarter   = "# Me: who the owner is and how they like things\n"
-	_personaHeld = "Not set yet. A card with this persona is waiting for Sam's answer, and it is set " +
-		"when they click Set. Don't retry, and don't say it is set."
+	_personaHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
+		"describe the card."
 )
 
 func quote(s string) string {

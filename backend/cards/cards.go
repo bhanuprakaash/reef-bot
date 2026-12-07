@@ -36,8 +36,9 @@ func Servers() []protocol.Server {
 	return []protocol.Server{{Name: SendServer, Tools: []protocol.Tool{{
 		Name: "send_message",
 		Description: `Post a message as the owner, when they ask you to send it. It shows them an ` +
-			`approval card and returns "not sent yet": the message goes out when they click Send, ` +
-			`after your turn. Don't retry, and don't say it was sent.`,
+			`approval card and returns "not sent yet": the message goes out only if they approve it, ` +
+			`after your turn. They see the card, so don't describe it. Don't retry, and don't say ` +
+			`it was sent.`,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +
 			`"description":"a channel id, or a user id to DM them, as a read result shows it"},` +
 			`"to":{"type":"string","description":"who or where it goes, as a person would say it, ` +
@@ -103,8 +104,8 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 		return deny("This message was already proposed: " + described(owner, c) +
 			". Don't propose it again."), nil
 	}
-	return deny("Not sent yet. A card with this message is waiting for " + owner +
-		"'s answer, and it goes out when they click Send. Don't retry."), nil
+	return deny("Not sent yet: " + owner + " sees a card for it. Don't retry, don't say it was sent, " +
+		"and don't describe the card."), nil
 }
 
 // Block is the `<cards>` block of a session's first message, with its leading newline: the pending

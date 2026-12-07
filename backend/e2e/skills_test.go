@@ -24,9 +24,8 @@ const (
 	_statusDesc = "Writes Sam's weekly status update. Use when asked for a status or weekly update."
 	_statusText = "Three bullets: Done, Next, Blocked.\n\nExample:\n- Done: reviewed the retention change."
 	_standupSay = "Writes Sam's standup note. Use when asked for a standup."
-	_skillHeld  = "Not saved yet. This session has read Slack or email, so a card with this skill is " +
-		"waiting for Sam's answer, and it is saved when they click Save it. Don't retry, and don't " +
-		"say it is saved."
+	_skillHeld  = "Not saved yet: this session has read Slack or email, so Sam sees a card for it. " +
+		"Don't retry, don't say it is saved, and don't describe the card."
 
 	_readSkillWords = "Read one of the owner's skills listed in <skills>: its SKILL.md, or with `file` " +
 		"another file in the skill's folder. Read it before doing the task it covers."
@@ -42,8 +41,9 @@ const (
 		"after they agree. Give the whole skill each call; an existing name (<skills> lists them) " +
 		"changes that skill. Write the text as short steps for yourself, with an example. After you " +
 		"have read Slack or email in this session, it shows Sam a card and returns \"not saved yet\": " +
-		"the skill is saved when they click Save it. Don't retry, and don't say it is saved. Otherwise " +
-		"it returns \"Saved.\": the skill is saved and there is no card, so say it is saved."
+		"the skill is saved only if they approve it, after your turn. They see the card, so don't " +
+		"describe it. Don't retry, and don't say it is saved. Otherwise it returns \"Saved.\": the " +
+		"skill is saved and there is no card, so say it is saved."
 	_setSkillSchema = `{"type":"object","properties":{"name":{"type":"string","description":"1-64 ` +
 		`lowercase letters, digits and hyphens, no hyphen at either end or two in a row, e.g. ` +
 		`writing-status-updates; an existing name changes that skill"},"description":{"type":"string",` +

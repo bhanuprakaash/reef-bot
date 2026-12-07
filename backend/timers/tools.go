@@ -44,8 +44,9 @@ func Servers() []protocol.Server {
 		Description: "Come back to something later on your own, e.g. check tomorrow morning whether " +
 			"Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> " +
 			"first so you don't set the same one twice. After you have read Slack or email in this " +
-			`run, it shows the owner a card and returns "not set yet": the follow-up is set when ` +
-			"they click Set, after your turn. Don't retry, and don't say it is set.",
+			`run, it shows the owner a card and returns "not set yet": the follow-up is set only if ` +
+			"they approve it, after your turn. They see the card, so don't describe it. Don't " +
+			"retry, and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"short label, e.g. check-ravi-reply"},"at":{"type":"string","description":` +
 			`"when: owner's local time as YYYY-MM-DD HH:MM, or ISO with a zone"},"prompt":` +
@@ -75,8 +76,8 @@ func Servers() []protocol.Server {
 			"it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep " +
 			"it without running it, `remove` to delete it, or `rename_to` to rename it. Name the " +
 			"skills from <skills> the routine's task uses. It shows the owner a card and " +
-			`returns "not set yet": the routine changes when they click Set it, after your turn. ` +
-			"Don't retry, and don't say it is set.",
+			`returns "not set yet": the routine changes only if they approve it, after your turn. ` +
+			"They see the card, so don't describe it. Don't retry, and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
 			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\", ` +

@@ -238,8 +238,8 @@ func TestSetup(t *testing.T) {
 			if p := fake.Prompts()[2]; !strings.Contains(p, "<recent_chat>") {
 				t.Errorf("next run resumed:\n%s", p)
 			}
-			if want := "Not set yet. A card with this persona is waiting for Sam's answer, and it is set " +
-				"when they click Set. Don't retry, and don't say it is set."; toolResults(t, fake.Requests()[3])[0] != want {
+			if want := "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
+				"describe the card."; toolResults(t, fake.Requests()[3])[0] != want {
 				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[3])[0], want)
 			}
 			if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||
