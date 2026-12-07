@@ -506,9 +506,9 @@ func TestUI(t *testing.T) {
 			checkGitHub, githubOn := withGitHub[f.id]
 			var gh *fakegithub.Server
 			if githubOn {
-				var ghEnv string
-				gh, ghEnv = startGitHub(t, home)
-				env[f.id] = append(env[f.id], ghEnv)
+				var ghEnv []string
+				gh, ghEnv = startGitHub(t, home, fakegithub.Config{})
+				env[f.id] = append(env[f.id], ghEnv...)
 			}
 			r := start(t, home, fake, env[f.id]...)
 			if usd, ok := costs[f.id]; ok {
