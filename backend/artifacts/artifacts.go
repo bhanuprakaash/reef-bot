@@ -1,0 +1,397 @@
+// Package artifacts is what a bot makes for the owner: a flat folder of files under the bot's
+// folder in the home, kept in a git repo of its own, one commit per change, never pushed. A file's
+// name is its file name. The bot changes them with Claude Code's Read, Edit, Write and Glob, which
+// the gate allows only inside the folder (gate.go); a job adds new ones.
+package artifacts
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"reefbot/api"
+)
+
+// ErrNoArtifact is returned for a name that is not one of the bot's artifacts, or a version that is
+// not one of its changes.
+var ErrNoArtifact = errors.New("no such artifact")
+
+// _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
+var _job = regexp.MustCompile(`^job (\S+): `)
+
+// Artifacts is the artifacts under one home. One mutex covers every change of a folder; reefd is
+// the only writer.
+type Artifacts struct {
+	home string
+	mu   sync.Mutex
+}
+
+// New returns the artifacts under home.
+func New(home string) *Artifacts {
+	return &Artifacts{home: home}
+}
+
+// Change is one commit of the bot's: Added when the file was new, else updated. Name is "" when the
+// file was already as committed.
+type Change struct {
+	Name  string
+	Added bool
+}
+
+// Dir is the bot's artifacts folder.
+func (a *Artifacts) Dir(botID int64) string {
+	return filepath.Join(a.home, "bots", strconv.FormatInt(botID, 10), "artifacts")
+}
+
+// Ensure makes the bot's folder and its git repo when it has none.
+func (a *Artifacts) Ensure(botID int64) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ensure(a.Dir(botID))
+}
+
+// List is the bot's artifacts, the one changed last first.
+func (a *Artifacts) List(botID int64) ([]api.Artifact, error) {
+	dir := a.Dir(botID)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []api.Artifact{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list artifacts: %w", err)
+	}
+	files := map[string]fs.FileInfo{}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && !hidden(e.Name()) {
+			files[e.Name()] = info
+		}
+	}
+	commits, err := a.history(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Artifact, 0, len(files))
+	at := map[string]int{}
+	for _, c := range commits { // newest first, so a file's first sight is its last change
+		for _, name := range c.files {
+			info, ok := files[name]
+			if !ok {
+				continue
+			}
+			i, seen := at[name]
+			if !seen {
+				i = len(out)
+				at[name] = i
+				out = append(out, api.Artifact{Name: name, Kind: Kind(name), Size: info.Size(), Updated: c.at})
+			}
+			out[i].Created, out[i].Job = c.at, jobOf(c.subject) // the last sight is the first commit
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) { // not committed yet: by the file's own time
+		if _, ok := at[name]; !ok {
+			ms := files[name].ModTime().UnixMilli()
+			out = append(out, api.Artifact{
+				Name: name, Kind: Kind(name), Size: files[name].Size(), Created: ms, Updated: ms})
+		}
+	}
+	slices.SortStableFunc(out, func(x, y api.Artifact) int { return cmp.Compare(y.Updated, x.Updated) })
+	return out, nil
+}
+
+// Detail is one artifact with its path and its changes, newest first. ErrNoArtifact for no such
+// file.
+func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error) {
+	dir := a.Dir(botID)
+	info, err := a.file(dir, name)
+	if err != nil {
+		return api.ArtifactDetail{}, err
+	}
+	commits, err := a.history(dir, name)
+	if err != nil {
+		return api.ArtifactDetail{}, err
+	}
+	d := api.ArtifactDetail{
+		Name: name, Kind: Kind(name), Size: info.Size(), Path: filepath.Join(dir, name),
+		History: make([]api.ArtifactVersion, 0, len(commits)),
+	}
+	for _, c := range commits {
+		d.History = append(d.History, api.ArtifactVersion{
+			Version: c.sha, At: c.at, Change: strings.TrimPrefix(_job.ReplaceAllString(c.subject, ""), "bot: ")})
+	}
+	if n := len(d.History); n > 0 {
+		d.Updated, d.Created = d.History[0].At, d.History[n-1].At
+		d.Job = jobOf(commits[n-1].subject)
+	} else {
+		d.Created, d.Updated = info.ModTime().UnixMilli(), info.ModTime().UnixMilli()
+	}
+	return d, nil
+}
+
+// Content is the artifact's bytes as they are now, or as the change version made them. ErrNoArtifact
+// for no such file, or a version that is not one of its changes.
+func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
+	dir := a.Dir(botID)
+	if _, err := a.file(dir, name); err != nil {
+		return nil, err
+	}
+	if version == "" {
+		body, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, fmt.Errorf("read artifact: %w", err)
+		}
+		return body, nil
+	}
+	commits, err := a.history(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(commits, func(c commit) bool { return c.sha == version }) {
+		return nil, ErrNoArtifact
+	}
+	return a.git(dir, "show", version+":"+name)
+}
+
+// Commit commits the file at path, which the gate allowed a Write or Edit of, with the message
+// "bot: Added <name>" or "bot: Updated <name>".
+func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	name, ok := a.target(botID, path)
+	if !ok || name == "" {
+		return Change{}, ErrNoArtifact
+	}
+	dir := a.Dir(botID)
+	if err := a.ensure(dir); err != nil {
+		return Change{}, err
+	}
+	verb := "Updated"
+	if _, err := a.git(dir, "ls-files", "--error-unmatch", "--", name); err != nil {
+		if !exited(err) {
+			return Change{}, err
+		}
+		verb = "Added"
+	}
+	if _, err := a.git(dir, "add", "--", name); err != nil {
+		return Change{}, err
+	}
+	if _, err := a.git(dir, "diff", "--cached", "--quiet", "--", name); err == nil {
+		return Change{}, nil
+	} else if !exited(err) {
+		return Change{}, err
+	}
+	if _, err := a.git(dir, "commit", "-q", "-m", "bot: "+verb+" "+name, "--", name); err != nil {
+		return Change{}, err
+	}
+	return Change{Name: name, Added: verb == "Added"}, nil
+}
+
+// MadeByJob is whether the artifact's first commit was a job's.
+func (a *Artifacts) MadeByJob(botID int64, name string) bool {
+	d, err := a.Detail(botID, name)
+	return err == nil && d.Job != ""
+}
+
+// Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a
+// number after it when that name is taken, so a bot that reuses the id starts with none. It does
+// nothing when the bot has no folder.
+func (a *Artifacts) Retire(botID int64, at time.Time) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	src := a.Dir(botID)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("find bot artifacts: %w", err)
+	}
+	name := fmt.Sprintf("%d-%s-artifacts", botID, at.UTC().Format("20060102T150405Z"))
+	dst := filepath.Join(a.home, "deleted", name)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return fmt.Errorf("create deleted folder: %w", err)
+	}
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(dst); errors.Is(err, fs.ErrNotExist) {
+			break
+		} else if err != nil {
+			return fmt.Errorf("find deleted folder: %w", err)
+		}
+		dst = filepath.Join(a.home, "deleted", name+"-"+strconv.Itoa(n))
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("move bot artifacts: %w", err)
+	}
+	_ = os.Remove(filepath.Dir(src))
+	return nil
+}
+
+// Block is the `<artifacts>` block of a run's first message, with its leading newline: the folder,
+// the newest names, and what to do with a big or visual one. jobs is whether the bot can start a job.
+func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) {
+	if err := a.Ensure(botID); err != nil {
+		return "", err
+	}
+	all, err := a.List(botID)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, art := range all[:min(len(all), _listed)] {
+		names = append(names, art.Name)
+	}
+	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
+	if jobs {
+		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start); " +
+			"edit small text artifacts yourself."
+	}
+	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ": Read, Edit, Write " +
+		"and Glob work there and nowhere else, up to 8 KB a Write or Edit. " + rule + "\nNewest first: " +
+		strings.Join(names, ", ") + "\n</artifacts>", nil
+}
+
+// _listed is how many artifact names <artifacts> lists.
+const _listed = 20
+
+// Kind is what the file's extension says it is.
+func Kind(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".md", ".markdown":
+		return "markdown"
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return "image"
+	case ".svg":
+		return "svg"
+	case ".csv":
+		return "csv"
+	case ".pdf":
+		return "pdf"
+	case ".html", ".htm":
+		return "html"
+	}
+	return "file"
+}
+
+// ContentType is the Content-Type an artifact of this kind is served with, by its extension for an
+// image.
+func ContentType(name string) string {
+	switch ext := strings.ToLower(filepath.Ext(name)); Kind(name) {
+	case "markdown":
+		return "text/markdown; charset=utf-8"
+	case "image":
+		return map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+			".gif": "image/gif", ".webp": "image/webp"}[ext]
+	case "svg":
+		return "image/svg+xml"
+	case "csv":
+		return "text/csv; charset=utf-8"
+	case "pdf":
+		return "application/pdf"
+	case "html":
+		return "text/html; charset=utf-8"
+	}
+	return "application/octet-stream"
+}
+
+// commit is one commit of the folder, with the files it changed.
+type commit struct {
+	sha     string
+	at      int64 // unix ms
+	subject string
+	files   []string
+}
+
+// history is the folder's commits, newest first, limited to the files named.
+func (a *Artifacts) history(dir string, files ...string) ([]commit, error) {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return nil, nil // never written to: no repo yet, and nothing committed
+	}
+	args := append([]string{"log", "-z", "--format=%x01%H%x00%ct%x00%s", "--name-only"}, "--")
+	out, err := a.git(dir, append(args, files...)...)
+	if err != nil {
+		return nil, err
+	}
+	var commits []commit
+	for rec := range strings.SplitSeq(string(out), "\x01") {
+		fields := strings.Split(rec, "\x00")
+		if len(fields) < 3 {
+			continue
+		}
+		secs, _ := strconv.ParseInt(fields[1], 10, 64)
+		c := commit{sha: fields[0], at: secs * 1000, subject: fields[2]}
+		for _, f := range fields[3:] {
+			if f = strings.TrimPrefix(f, "\n"); f != "" {
+				c.files = append(c.files, f)
+			}
+		}
+		commits = append(commits, c)
+	}
+	return commits, nil
+}
+
+// file is the info of the artifact name, ErrNoArtifact when the folder has no such regular file.
+func (a *Artifacts) file(dir, name string) (fs.FileInfo, error) {
+	if name == "" || name != filepath.Base(name) || hidden(name) {
+		return nil, ErrNoArtifact
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrNoArtifact
+	}
+	return info, nil
+}
+
+// ensure makes the folder and its repo; mu is held.
+func (a *Artifacts) ensure(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create artifacts folder: %w", err)
+	}
+	_, err := a.git(dir, "init", "-q")
+	return err
+}
+
+// git runs git in dir as Reef, with no hooks, no signing and none of the owner's git settings, and
+// returns its output.
+func (a *Artifacts) git(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Reef",
+		"-c", "user.email=reef@localhost", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+		"-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return out, nil
+}
+
+// exited is whether err is git ending with a status, not failing to run.
+func exited(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee)
+}
+
+// hidden is a name git or the owner keeps to themselves: a dotfile.
+func hidden(name string) bool { return strings.HasPrefix(name, ".") }
+
+// jobOf is the id of the job a commit subject says made the file, "" for the bot's.
+func jobOf(subject string) string {
+	if m := _job.FindStringSubmatch(subject); m != nil {
+		return m[1]
+	}
+	return ""
+}

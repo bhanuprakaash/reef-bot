@@ -67,6 +67,14 @@
 //	                               skill and the timers naming it; 400 as above; 404
 //	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
 //	                               404
+//	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
+//	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
+//	                               changes, newest first; 404
+//	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
+//	                               Content-Type of its kind, nosniff, and for html and svg a sealing
+//	                               Content-Security-Policy; an older version is one of its changes by
+//	                               sha, else 404
+//	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 //	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 //	GET  /api/bots/{bot}/messages?before=<id>  History: up to 40 messages before that one; empty
 //	                               when it is the first or no message of the bot has the id; 400
@@ -377,6 +385,37 @@ type Snapshot struct {
 	Jobs   []Job        `json:"jobs"`
 	Skills []Skill      `json:"skills"`
 	Files  []MemoryFile `json:"files"`
+	// Artifacts are the bot's artifacts, newest change first.
+	Artifacts []Artifact `json:"artifacts"`
+}
+
+// Artifact is one file a bot made for the owner.
+type Artifact struct {
+	Name    string `json:"name"`    // the file name, the artifact's id in URLs
+	Kind    string `json:"kind"`    // "markdown", "image", "svg", "csv", "pdf", "html" or "file"
+	Size    int64  `json:"size"`    // bytes
+	Created int64  `json:"created"` // unix ms of its first change
+	Updated int64  `json:"updated"` // unix ms of its last change
+	Job     string `json:"job"`     // the id of the job that made it, "" when the bot did
+}
+
+// ArtifactVersion is one change of an artifact.
+type ArtifactVersion struct {
+	Version string `json:"version"` // the change's id
+	At      int64  `json:"at"`      // unix ms
+	Change  string `json:"change"`  // "Updated job-hunt.md", "Added job-hunt.md"
+}
+
+// ArtifactDetail is an Artifact's fields, with where the file is and how it changed.
+type ArtifactDetail struct {
+	Name    string            `json:"name"`
+	Kind    string            `json:"kind"`
+	Size    int64             `json:"size"`
+	Created int64             `json:"created"`
+	Updated int64             `json:"updated"`
+	Job     string            `json:"job"`
+	Path    string            `json:"path"`    // the file's full path on disk
+	History []ArtifactVersion `json:"history"` // newest first
 }
 
 // History is a page of older chat: up to 40 messages before the one asked for, oldest first, with

@@ -36,6 +36,7 @@ export function useChat(botId: number): ChatState {
     jobs: [],
     skills: [],
     files: [],
+    artifacts: [],
     loaded: false,
     more: true,
     old: new Set(),

@@ -1165,6 +1165,32 @@ func (wk *Worker) MemoryFile(botID int64, name string) (api.MemoryText, error) {
 	return api.MemoryText{Name: name, Text: text}, err
 }
 
+// Artifacts are the bot's artifacts, the one changed last first. ErrNoBot for no such bot.
+func (wk *Worker) Artifacts(botID int64) ([]api.Artifact, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return nil, err
+	}
+	return wk.art.List(botID)
+}
+
+// Artifact is one of the bot's artifacts with its path and changes. ErrNoBot or ErrNoArtifact for no
+// such bot or artifact.
+func (wk *Worker) Artifact(botID int64, name string) (api.ArtifactDetail, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return api.ArtifactDetail{}, err
+	}
+	return wk.art.Detail(botID, name)
+}
+
+// ArtifactContent is the artifact's bytes as they are, or as the change version made them. ErrNoBot
+// or ErrNoArtifact as for Artifact, also for a version that is not one of its changes.
+func (wk *Worker) ArtifactContent(botID int64, name, version string) ([]byte, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return nil, err
+	}
+	return wk.art.Content(botID, name, version)
+}
+
 // skill is the bot's skill as the web app sees it.
 func (wk *Worker) skill(ctx context.Context, botID int64, name string) (api.Skill, error) {
 	sk, err := wk.skills.Get(botID, name)

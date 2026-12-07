@@ -72,6 +72,14 @@ generated from it.
 	                               skill and the timers naming it; 400 as above; 404
 	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
 	                               404
+	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
+	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
+	                               changes, newest first; 404
+	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
+	                               Content-Type of its kind, nosniff, and for html and svg a sealing
+	                               Content-Security-Policy; an older version is one of its changes by
+	                               sha, else 404
+	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	GET  /api/bots/{bot}/messages?before=<id>  History: up to 40 messages before that one; empty
 	                               when it is the first or no message of the bot has the id; 400
@@ -484,6 +492,42 @@ export interface Snapshot {
   jobs: Job[];
   skills: Skill[];
   files: MemoryFile[];
+  /**
+   * Artifacts are the bot's artifacts, newest change first.
+   */
+  artifacts: Artifact[];
+}
+/**
+ * Artifact is one file a bot made for the owner.
+ */
+export interface Artifact {
+  name: string; // the file name, the artifact's id in URLs
+  kind: string; // "markdown", "image", "svg", "csv", "pdf", "html" or "file"
+  size: number /* int64 */; // bytes
+  created: number /* int64 */; // unix ms of its first change
+  updated: number /* int64 */; // unix ms of its last change
+  job: string; // the id of the job that made it, "" when the bot did
+}
+/**
+ * ArtifactVersion is one change of an artifact.
+ */
+export interface ArtifactVersion {
+  version: string; // the change's id
+  at: number /* int64 */; // unix ms
+  change: string; // "Updated job-hunt.md", "Added job-hunt.md"
+}
+/**
+ * ArtifactDetail is an Artifact's fields, with where the file is and how it changed.
+ */
+export interface ArtifactDetail {
+  name: string;
+  kind: string;
+  size: number /* int64 */;
+  created: number /* int64 */;
+  updated: number /* int64 */;
+  job: string;
+  path: string; // the file's full path on disk
+  history: ArtifactVersion[]; // newest first
 }
 /**
  * History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
