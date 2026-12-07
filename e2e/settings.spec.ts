@@ -361,7 +361,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
   await expect(card.getByText("Borrowed from Claude")).toBeVisible();
-  await expect(dialog.getByRole("region")).toHaveCount(1);
+  await expect(dialog.getByRole("region")).toHaveCount(2);
   const check = card.getByRole("button", { name: "Check Slack again" });
   const hook = (state = "") => page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
 

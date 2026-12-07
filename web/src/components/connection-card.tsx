@@ -2,19 +2,21 @@ import type { ReactNode } from "react";
 
 // A connection as a card: its logo, name and what it reads; then who provides it on the left and
 // whatever the page needs on the right (its state and Check again in Settings, a switch on a
-// bot's profile).
+// bot's profile). more adds rows under them, for a connection with parts to turn on.
 export function ConnectionCard({
   name,
   logo,
   reads,
   from,
   children,
+  more,
 }: {
   name: string;
   logo: ReactNode;
   reads: string;
   from: string;
   children?: ReactNode;
+  more?: ReactNode;
 }) {
   return (
     <section aria-label={name} className="flex flex-col gap-3.5 rounded-xl bg-card p-4">
@@ -36,6 +38,7 @@ export function ConnectionCard({
           {children}
         </span>
       </div>
+      {more}
     </section>
   );
 }
