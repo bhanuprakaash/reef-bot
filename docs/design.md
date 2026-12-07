@@ -194,6 +194,14 @@ users other than the owner.
     The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
     owner's own file, and from slice 4 a bot reads Slack. Replaces writing `me.md` like any file
     until cards existed, and the `TestPrompt` gap for the sentence.
+  - **Two or more pending `me.md` cards after one message show as one stacked card** (slice 12):
+    "1 of N", Back and Next, Approve, Edit and Discard for the change on screen, and Approve all and
+    Discard all, which lock the card while they work. Approve all answers them one after another, in
+    order; each change ends on its own, so a stale or failed one shows its own outcome line and the
+    rest "Saved to me.md". The stack holds only the pending ones of its message: an answered change
+    becomes its own outcome line, where it was, and a lone one is an ordinary card. Web only:
+    each change stays its own card in the backend. Why: a turn that proposed three changes showed
+    three tall cards in a row. Replaces one card per change.
   - **A tool that fails tells the model the file's name only** ("could not save people.md"); the
     full error, with its path, goes to reefd's log. Why: the error text holds a path under `~/.reef`,
     and nothing from there goes to the model but the memory itself. A file name's suffix is `.md`
@@ -207,11 +215,26 @@ users other than the owner.
     SSE) → `web/src/api.gen.ts`. Nobody edits a `.gen` file.
   - tygo is a `go.mod` tool; `check` generates into a temp dir and fails when a `.gen.ts` differs.
 - **The chat's live feed is one SSE event, `snapshot`, pulled from state.** A snapshot is the whole
-  chat (the last 40 messages, their notices and the run in progress with its status sentence), sent
-  first and after every change. A watcher re-reads the state when woken, so a slow client gets
-  fewer, larger frames, nothing queues, and the client replaces its state on each snapshot with no
-  reducer. Replaces the mock-up's pushed `run_start`, `text`, `commit`, `failed` and `run_end` events,
-  which needed a slow-client policy and a client state machine that matched the server's.
+  chat (the last 40 messages, their notices and the run in progress with its status sentence; older
+  pages load on scroll, below), sent first and after every change. A watcher re-reads the state when
+  woken, so a slow client gets fewer, larger frames, nothing queues, and the client takes each
+  snapshot's items over its own by id, with no reducer. Replaces the mock-up's pushed `run_start`,
+  `text`, `commit`, `failed` and `run_end` events, which needed a slow-client policy and a client
+  state machine that matched the server's.
+- **Older history loads in pages of 40 when the chat is scrolled to the top** (slice 12).
+  `GET /api/bots/{bot}/messages?before=<id>` answers `History`: the 40 messages before that one,
+  oldest first, with the notices and setup questions from the page's first message's time up to that
+  message's, and the ended cards made then (pending and answered ones are always in the snapshot). An
+  unknown id, another bot's or the first one answers four empty lists, and a page of fewer than 40
+  means nothing is older. One store query serves both, with a cursor on the message order
+  (`seq, from_bot, id`). The web keeps every message, notice, question and card it has seen, from
+  snapshots and pages, the snapshot's copy winning by id, so the snapshot's sliding window never
+  drops a loaded page or a message that slid out of it. The owner's place holds: the first message
+  on screen goes back where it was once the page renders, also when a reply landed meanwhile, with
+  the browser's own scroll anchoring off. A log too short to scroll loads on its own until it fills.
+  A failed load says "Couldn't load older messages: <why>" at the top; the next scroll to the top
+  tries again, nothing retries by itself. Why: the chat showed only its last 40 messages, with no
+  way back to the rest. Replaces a chat that was only the snapshot's 40.
 - **The reply lands whole, once, when its run commits; nothing of it streams.** While a run works
   the chat shows only the status line: three dots and the latest tool call's sentence. The engine
   doesn't ask the SDK for partial messages, so reefd never sees reply text before the result. Why:
@@ -348,9 +371,12 @@ users other than the owner.
     message, so `<recent_chat>` skips it, and it leaves no session to resume. Bots with an empty
     persona from before get no greeting; their next message starts setup.
   - **Under the greeting, category chips** (Writing, Engineering, Catch-up, Planning, Something
-    else), shown while the persona is empty and the owner has sent nothing (so a reload after the
-    first answer shows none). A tap sends the word as the owner's message. The categories' questions
-    live in `setup.md`, not code. No ready-made personas per category: those are templates, later.
+    else), shown while the persona is empty, no setup question exists and the owner has sent
+    nothing (so a reload after the first answer shows none). A tap sends the word as the owner's
+    message. The categories' questions live in `setup.md`, not code. No ready-made personas per
+    category: those are templates, later. Why no chips once a question exists (slice 12): they
+    showed beside an open setup question, two ways to answer one thing. Replaces chips that showed
+    until the owner sent.
   - **After the first answer, setup asks with `ask`, one setup question at a time** (slice 11,
     #116): the question, 2 to 4 options, and `n` of `of` (at most four). One `ask` a run; a second,
     bad options or `n`/`of` out of order are tool errors. It is stored (table `questions`, migration
@@ -466,9 +492,11 @@ users other than the owner.
     written ("Edited and sent"); a blank edit is a 400.
   - **API:** `POST /api/bots/{bot}/cards/{card}` takes `{accept, text?}` and answers with the card as
     it stands; the chat snapshot carries the cards (always a list), live in every open tab: every
-    pending and answered card of the bot, and the ended ones from the window's messages on. Why: a
-    pending card that scrolled out of the last 40 lines could never be answered, yet `<cards>` and
-    the refusal still counted it. Replaces carrying only cards made since the window's first line.
+    pending and answered card of the bot, and the ended ones made or ended since the window's first
+    message. Why: a pending card that scrolled out of the last 40 lines could never be answered, yet
+    `<cards>` and the refusal still counted it; and one answered after an older page showed it must
+    keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
+    line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
     Slack (from slice 6, email) gets `set_persona` during setup as a card (later also a code
     `start`, never an explore one), `schedule_followup` and `set_skill` as cards; sends, `me.md` and
@@ -492,8 +520,12 @@ users other than the owner.
   follow it. A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own
   read-only), a skill's opens its dialog, the persona's the profile; a progress item opens nothing.
   Replaces a `✎ <file>` line that only a skill's opened. The row has the file, not the saved text.
-  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the mock-up's notices, which were live only (a reload dropped them) and showed
-  `✎ <file>: <text>`.
+  Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the
+  mock-up's notices, which were live only (a reload dropped them) and showed `✎ <file>: <text>`.
+  - **Repeated notices show as one line with a count** (slice 12): notices of one message with the
+    same words in a row, nothing between them, are one line, "Updated loops.md ×3", which clicks
+    like one notice. Web only: each save keeps its row. Why: a run that saved one file three times
+    filled the chat with three equal lines. Replaces one line per save.
 
 ## Connections
 
@@ -1366,6 +1398,11 @@ where the code and the design differ, the code changes (slice 11, #107).
   (radius 16, 14px, 6 px apart) on both sides; a brief under its badge (Routines and briefs);
   outcomes of cards as quiet lines; the status line after three dots in the bot's colour. Replaces
   the 920 px column with 40 px sides, which ran lines too long beside the side panel.
+  - **The chat opens at its latest message and follows new ones** (slice 12): on opening (the
+    sidebar, the profile's Back or Escape, a reload) and when the owner sends, it scrolls to the
+    bottom. A bot reply, card or notice scrolls into view only when the chat was within 80 px of the
+    bottom; scrolled up to read, it stays put. Why: the chat opened at its top and never moved, so
+    the owner scrolled for every reply. Replaces a chat that never scrolled itself.
   - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
     italics, inline code, links, bullet and numbered lists, code fences and quotes. Headings,
     tables, rules and raw HTML are never parsed, so they show as typed; the prompt keeps them out.

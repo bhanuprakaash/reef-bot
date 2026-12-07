@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"reefbot/api"
@@ -160,19 +161,59 @@ func APIBot(b store.Bot) api.Bot {
 	return out
 }
 
+// History reads up to _history messages before the bot's message with this id, as the chat shows
+// them. ErrInvalid when id is empty, ErrNoBot when there is no such bot.
+func (wk *Worker) History(ctx context.Context, botID int64, id string) (api.History, error) {
+	if id == "" {
+		return api.History{}, fmt.Errorf("%w: before is required", ErrInvalid)
+	}
+	if _, err := wk.bot(botID); err != nil {
+		return api.History{}, err
+	}
+	c, err := wk.store.Before(ctx, botID, id, _history)
+	if err != nil {
+		return api.History{}, err
+	}
+	return history(c), nil
+}
+
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
 // added only when it belongs to that run.
 func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 	files []api.MemoryFile) api.Snapshot {
+	h := history(c)
 	s := api.Snapshot{
-		Messages:  make([]api.Message, 0, len(c.Messages)),
-		Notices:   make([]api.Notice, 0, len(c.Notices)),
-		Questions: make([]api.Question, 0, len(c.Questions)),
-		Cards:     make([]api.Card, 0, len(c.Cards)),
+		Messages:  h.Messages,
+		Notices:   h.Notices,
+		Questions: h.Questions,
+		Cards:     h.Cards,
 		Timers:    make([]api.Timer, 0, len(c.Timers)),
 		Jobs:      make([]api.Job, 0, len(c.Jobs)),
 		Skills:    skills,
 		Files:     files,
+	}
+	for _, t := range c.Timers {
+		s.Timers = append(s.Timers, APITimer(t))
+	}
+	for _, j := range c.Jobs {
+		s.Jobs = append(s.Jobs, jobs.Row(j))
+	}
+	if c.OpenRun != 0 {
+		s.Running = &api.Running{RunID: c.OpenRun}
+		if runID == c.OpenRun {
+			s.Running.Status = status
+		}
+	}
+	return s
+}
+
+// history is the chat's messages, notices, setup questions and cards as the web app sees them.
+func history(c store.Chat) api.History {
+	h := api.History{
+		Messages:  make([]api.Message, 0, len(c.Messages)),
+		Notices:   make([]api.Notice, 0, len(c.Notices)),
+		Questions: make([]api.Question, 0, len(c.Questions)),
+		Cards:     make([]api.Card, 0, len(c.Cards)),
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner
@@ -194,32 +235,20 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
 				Lines: briefs.Lines(*m.Brief, c.Timezone), Error: m.Brief.Error,
 			}
 		}
-		s.Messages = append(s.Messages, msg)
+		h.Messages = append(h.Messages, msg)
 	}
 	for _, n := range c.Notices {
-		s.Notices = append(s.Notices,
+		h.Notices = append(h.Notices,
 			api.Notice{ID: n.ID, After: n.After, File: n.File, Tool: n.Tool, At: n.At.UnixMilli()})
 	}
 	for _, q := range c.Questions {
-		s.Questions = append(s.Questions, api.Question{
+		h.Questions = append(h.Questions, api.Question{
 			ID: q.ID, After: q.After, Question: q.Question, Options: q.Options, N: q.N, Of: q.Total})
 	}
 	for _, card := range c.Cards {
-		s.Cards = append(s.Cards, apiCard(card))
+		h.Cards = append(h.Cards, apiCard(card))
 	}
-	for _, t := range c.Timers {
-		s.Timers = append(s.Timers, APITimer(t))
-	}
-	for _, j := range c.Jobs {
-		s.Jobs = append(s.Jobs, jobs.Row(j))
-	}
-	if c.OpenRun != 0 {
-		s.Running = &api.Running{RunID: c.OpenRun}
-		if runID == c.OpenRun {
-			s.Running.Status = status
-		}
-	}
-	return s
+	return h
 }
 
 // APITimer is t as the web app sees it.

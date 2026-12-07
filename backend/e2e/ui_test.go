@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -88,6 +89,11 @@ func TestUI(t *testing.T) {
 			{Text: "Morning. Nothing urgent today.", Pause: release},
 		}
 	}
+	// saved is a reply that saves one line to a memory file; ids must differ within a run.
+	saved := func(id int, file, line string) fakeapi.Reply {
+		c := remember(file, line)
+		return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", id), Name: c.name, Input: c.input}}
+	}
 	// personaCall is a set_persona that adds a line to "You keep Sam on top of Slack.", which a
 	// persona card shows with the line highlighted.
 	personaCall := fakeapi.ToolUse{ID: "toolu_9", Name: "mcp__setup__set_persona",
@@ -105,6 +111,17 @@ func TestUI(t *testing.T) {
 		return []fakeapi.Reply{{Tool: &first}, {Text: "Card's up."}, {Tool: &plain}, {Text: "Sent."},
 			{Tool: &second}, {Text: "Card's up."}}
 	}
+	// A stacked flow's model script: three me.md changes, then the reply; me.md has the line the
+	// second one replaces.
+	stack := func(chan struct{}) []fakeapi.Reply {
+		var out []fakeapi.Reply
+		for i, c := range []call{remember("me.md", "Likes oat milk"), editMe("Reviews PRs at 9", "Reviews PRs at 10"),
+			remember("me.md", "Prefers tea")} {
+			out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
+		}
+		return append(out, fakeapi.Reply{Text: "Three changes are waiting."})
+	}
+	stacked := map[string]bool{"cards.21": true, "cards.22": true, "cards.23": true, "cards.24": true}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -265,10 +282,56 @@ func TestUI(t *testing.T) {
 				{Text: "Done."},
 			}
 		}},
+		{"chat.44", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				saved(1, "loops.md", "Sam waits on the on-call swap"),
+				saved(2, "loops.md", "Priya waits on the Q4 numbers"),
+				saved(3, "loops.md", "Dana waits on the offsite list"),
+				{Text: "Three saved."},
+				saved(4, "loops.md", "Ravi waits on the contract"),
+				saved(5, "done.md", "Sent Priya the Q4 numbers"),
+				saved(6, "loops.md", "Mei waits on the budget"),
+				{Text: "Split."},
+				saved(7, "loops.md", "Omar waits on the audit"),
+				{Text: "One saved."},
+			}
+		}},
+		{"chat.45", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				saved(1, "loops.md", "Sam waits on the on-call swap"),
+				saved(2, "loops.md", "Priya waits on the Q4 numbers"),
+				saved(3, "loops.md", "Dana waits on the offsite list"),
+				{Text: "Three saved."},
+			}
+		}},
 		{"chat.34", func(release chan struct{}) []fakeapi.Reply {
 			notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
 				Input: `{"text":"**Two PRs** wait.","items":[]}`}
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
+		}},
+		{"chat.36", nil},
+		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
+		}},
+		{"chat.38", func(release chan struct{}) []fakeapi.Reply {
+			held := saved(2, "loops.md", "Priya waits on the budget")
+			held.Text, held.Pause = "Checking.", release
+			return []fakeapi.Reply{
+				saved(1, "loops.md", "Sam waits on the on-call swap"),
+				{Text: strings.TrimSpace(strings.Repeat("First reply, long enough to run past the screen. ", 40))},
+				held,
+				{Text: "Second reply, after the owner has scrolled up."},
+			}
+		}},
+		{"chat.39", nil},
+		{"chat.40", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
+		}},
+		{"chat.41", nil},
+		{"chat.46", nil},
+		{"chat.47", nil},
+		{"chat.42", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it."}}
 		}},
 		{"panel.1", held},
 		{"panel.2", nil},
@@ -284,6 +347,11 @@ func TestUI(t *testing.T) {
 		{"bots.20", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
+		{"cards.21", stack},
+		{"cards.22", stack},
+		{"cards.23", stack},
+		{"cards.24", stack},
+		{"cards.25", nil},
 		{"slack.8", nil},
 		{"firstrun.1", nil},
 		{"firstrun.2", nil},
@@ -328,7 +396,11 @@ func TestUI(t *testing.T) {
 		{"motion.4", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Still here.", Pause: release}}
 		}},
-		{"motion.6", proposal()},
+		{"motion.6", func(release chan struct{}) []fakeapi.Reply {
+			c := remember("me.md", "Likes oat milk")
+			save := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: c.name, Input: c.input}}
+			return proposal(save, fakeapi.Reply{Text: "Noted."})(release)
+		}},
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
@@ -365,8 +437,8 @@ func TestUI(t *testing.T) {
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
-		{"setup.9", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		{"setup.17", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it."}, {Text: "Got it."}}
 		}},
 		{"setup.11", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
@@ -379,6 +451,10 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
 	}
+	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
+	// a chat taller than the screen; chat.39 to chat.42 need more than the 40 messages a snapshot holds.
+	chatPairs := map[string]int{"chat.36": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
+		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -423,6 +499,42 @@ func TestUI(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if pairs, ok := chatPairs[f.id]; ok {
+				seedChat(t, home, r.bot, pairs)
+			}
+			if f.id == "chat.41" {
+				// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a
+				// setup question after the reply to m16, which m17 answers.
+				for _, q := range []string{
+					`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+						SELECT run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'send', 'ended', 'Sam Lee', 'Hi Sam', 'done', created_at + 500, created_at + 600
+						FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
+						FROM events WHERE source_id = 'm15'`,
+					`INSERT INTO questions (run_id, question, options, n, total, created_at)
+						SELECT run_id, 'Which tool?', '["a","b"]', 1, 2, created_at + 500 FROM events WHERE source_id = 'm16'`,
+				} {
+					if _, err := openDB(t, home).Exec(q); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if f.id == "cards.25" {
+				// Two me.md changes waiting after m15 and two after m16, past the snapshot's window.
+				for _, after := range []string{"m15", "m16"} {
+					for _, line := range []string{"Likes oat milk", "Prefers tea"} {
+						_, err := openDB(t, home).Exec(`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text,
+							state, created_at, updated_at) SELECT bot_id, run_id, id, 'memory', ?, ?, 'pending',
+							created_at + 500, created_at + 500 FROM events WHERE source_id = ?`, after+line, line, after)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
 			if f.id == "avatar.3" {
 				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
 				if err != nil {
@@ -461,6 +573,9 @@ func TestUI(t *testing.T) {
 			for name, body := range seeded[f.id] {
 				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
 			}
+			if stacked[f.id] {
+				writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at 9\n")
+			}
 			if slackOn {
 				r.connect(t, `["slack"]`)
 			}
@@ -487,8 +602,34 @@ func TestUI(t *testing.T) {
 						slack.Stop()
 					}
 				}
+				if f.id == "setup.17" {
+					// Scout asks its first question with no owner message before it: a reply that
+					// asked, stored like any other.
+					db := openDB(t, home)
+					now := time.Now().UnixMilli()
+					res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)
+						SELECT id, ?1, ?1 FROM bots WHERE name = 'Scout'`, now)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					run, _ := res.LastInsertId()
+					for _, q := range []string{
+						`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+							SELECT bot_id, id, '', '', '{}', ?2 FROM runs WHERE id = ?1`,
+						`INSERT INTO questions (run_id, question, options, n, total, created_at)
+							VALUES (?1, 'What do you write most?', '["Emails","Slack replies","Docs"]', 1, 3, ?2)`,
+					} {
+						if _, err := db.Exec(q, run, now); err != nil {
+							t.Error(err)
+						}
+					}
+				}
 				if f.id == "settings.13" {
 					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
+				}
+				if f.id == "cards.23" {
+					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at noon\n")
 				}
 			}))
 			t.Cleanup(hook.Close)

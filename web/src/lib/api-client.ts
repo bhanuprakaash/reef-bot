@@ -8,6 +8,7 @@ import type {
   CodingSettings,
   Connection,
   CreateBot,
+  History,
   Home,
   JobDetail,
   MemoryText,
@@ -146,6 +147,12 @@ export async function stopJob(botId: number, jobId: string): Promise<void> {
 
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
   await request("POST", `/api/bots/${botId}/messages`, req);
+}
+
+export async function getHistory(botId: number, before: string): Promise<History> {
+  return (
+    await request("GET", `/api/bots/${botId}/messages?before=${encodeURIComponent(before)}`)
+  ).json();
 }
 
 export async function stopRun(botId: number, req: StopRequest): Promise<void> {

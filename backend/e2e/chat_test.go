@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -374,6 +375,82 @@ func TestHistory(t *testing.T) {
 		got := r.watch(t).until(t, "the first snapshot", first)
 		if got.Running != nil || len(got.Messages) != 1 || got.Messages[0].Status != api.StatusFailed {
 			t.Fatalf("after reconnect %+v", got)
+		}
+	})
+
+	t.Run("chat.43 a page of older messages comes with its notices, questions and ended cards", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		other := r.create(t, "Other")
+		ids := seedChat(t, home, r.bot, 50)
+		otherIDs := seedChat(t, home, other, 1)
+		db := openDB(t, home)
+		for _, q := range []string{
+			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`,
+			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'remember', 'loops.md', created_at + 500 FROM events WHERE source_id = 'm3'`,
+			`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'send', 'ended', 'Hi', 'done', created_at + 500,
+				       strftime('%s', 'now') * 1000
+				FROM events WHERE source_id = 'm15'`,
+			`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
+				FROM events WHERE source_id = 'm15'`,
+			`INSERT INTO questions (run_id, question, options, n, total, created_at)
+				SELECT run_id, 'Which?', '["a","b"]', 1, 2, created_at + 500 FROM events WHERE source_id = 'm16'`,
+		} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		snap := r.watch(t).until(t, "the first snapshot", first)
+		if len(snap.Messages) != 40 || snap.Messages[0].ID != ids[60] || snap.Messages[39].ID != ids[99] {
+			t.Fatalf("snapshot has %d messages from %q", len(snap.Messages), snap.Messages[0].ID)
+		}
+		if len(snap.Cards) != 2 || snap.Cards[0].State != api.CardDone || snap.Cards[1].State != api.CardPending {
+			t.Fatalf("snapshot cards %+v, want the pending one and the one that ended since the window began",
+				snap.Cards)
+		}
+
+		older := r.before(t, snap.Messages[0].ID)
+		assertIDs(t, older.Messages, ids[20:60])
+		if len(older.Notices) != 1 || older.Notices[0].After != "m15" || older.Notices[0].File != "people.md" {
+			t.Fatalf("notices %+v, want people.md after m15", older.Notices)
+		}
+		if len(older.Cards) != 1 || older.Cards[0].After != "m15" || older.Cards[0].State != api.CardDone {
+			t.Fatalf("cards %+v, want the ended one after m15", older.Cards)
+		}
+		if len(older.Questions) != 1 || older.Questions[0].After != ids[31] || older.Questions[0].Question != "Which?" {
+			t.Fatalf("questions %+v, want one after %s", older.Questions, ids[31])
+		}
+
+		oldest := r.before(t, older.Messages[0].ID)
+		assertIDs(t, oldest.Messages, ids[:20])
+		if len(oldest.Notices) != 1 || oldest.Notices[0].After != "m3" || oldest.Notices[0].File != "loops.md" {
+			t.Fatalf("notices %+v, want loops.md after m3", oldest.Notices)
+		}
+		if oldest.Questions == nil || oldest.Cards == nil || len(oldest.Questions)+len(oldest.Cards) != 0 {
+			t.Fatalf("questions %+v, cards %+v, want empty lists", oldest.Questions, oldest.Cards)
+		}
+
+		for _, id := range []string{oldest.Messages[0].ID, "nope", otherIDs[1]} {
+			none := r.before(t, id)
+			if none.Messages == nil || none.Notices == nil || none.Questions == nil || none.Cards == nil ||
+				len(none.Messages)+len(none.Notices)+len(none.Questions)+len(none.Cards) != 0 {
+				t.Errorf("before %q: %+v, want empty lists", id, none)
+			}
+		}
+		for path, want := range map[string]int{
+			fmt.Sprintf("/api/bots/%d/messages", r.bot):                  http.StatusBadRequest,
+			fmt.Sprintf("/api/bots/%d/messages?before=", r.bot):          http.StatusBadRequest,
+			fmt.Sprintf("/api/bots/%d/messages?before=%s", 999, ids[60]): http.StatusNotFound,
+		} {
+			if got := r.get(t, path).StatusCode; got != want {
+				t.Errorf("GET %s: %d, want %d", path, got, want)
+			}
 		}
 	})
 }
@@ -806,6 +883,56 @@ func answering(t *testing.T, fake *fakeapi.Server, n int) {
 // committed holds once no run is open and the chat has n messages.
 func committed(n int) func(api.Snapshot) bool {
 	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
+}
+
+// seedChat writes pairs owner messages, "m1" on ("Question 001"), each with its bot reply ("Answer
+// 001"), as committed runs into
+// the home's database, one second apart and ending an hour ago, with no model call. It returns the
+// message ids, oldest first, owner then reply. Call it after start, which makes the database.
+func seedChat(t *testing.T, home string, bot int64, pairs int) []string {
+	t.Helper()
+	db := openDB(t, home)
+	base := time.Now().Add(-time.Hour).Add(-time.Duration(2*pairs) * time.Second).UnixMilli()
+	var ids []string
+	for i := 1; i <= pairs; i++ {
+		at := base + int64(2*i)*1000
+		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, bot, at, at+900)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, _ := res.LastInsertId()
+		id := fmt.Sprintf("m%d", i)
+		if _, err := db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, id, fmt.Sprintf(`{"text":"Question %03d"}`, i), run, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, id, fmt.Sprintf("Answer %03d", i), at+900); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id, fmt.Sprintf("r%d", run))
+	}
+	return ids
+}
+
+// before reads the page of messages before the id for the seeded bot.
+func (r *reefd) before(t *testing.T, id string) api.History {
+	t.Helper()
+	var h api.History
+	decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/messages?before=%s", r.bot, id)), &h)
+	return h
+}
+
+// assertIDs compares the messages' ids with want, in order.
+func assertIDs(t *testing.T, got []api.Message, want []string) {
+	t.Helper()
+	ids := make([]string, len(got))
+	for i, m := range got {
+		ids[i] = m.ID
+	}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("message ids %q, want %q", ids, want)
+	}
 }
 
 // assertMessages compares messages ignoring At, and bot IDs (made by the server).

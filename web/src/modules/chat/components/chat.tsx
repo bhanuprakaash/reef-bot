@@ -1,25 +1,22 @@
-import { type CSSProperties, Fragment, type ReactNode, useRef } from "react";
-import {
-  FromOwner,
-  type MemoryFile,
-  type Message,
-  type Notice,
-  type Snapshot,
-  StatusFailed,
-} from "@/api.gen";
+import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
-import { Card } from "@/modules/chat/components/card";
+import { Cards } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
+import { Live } from "@/modules/chat/components/live";
 import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
+import type { ChatState } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
+const nearBottom = 80;
+const nearTop = 80;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
 
@@ -43,14 +40,21 @@ function noticeOf(
   }
   return { words: `Updated ${n.file}`, icon: "file", open: "file" };
 }
+
+// Notices of one message that say the same, with nothing between them, are one line with a count.
+function grouped(list: Notice[], bot: string, files: MemoryFile[]) {
+  const groups: { n: Notice; said: ReturnType<typeof noticeOf>; count: number }[] = [];
+  for (const n of list) {
+    const said = noticeOf(n, bot, files);
+    const last = groups.at(-1);
+    if (last && last.n.after === n.after && last.said.words === said.words) last.count++;
+    else groups.push({ n, said, count: 1 });
+  }
+  return groups;
+}
+
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
-
-// Live wraps an item that arrived after the chat loaded, so it fades in with a rise; an item that
-// was there on load or on switching bots renders as it is.
-function Live({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <div className="motion-enter flex flex-col">{children}</div> : children;
-}
 
 // What an owner's message that did not go says under its bubble: why, and when it is tried again.
 function Unsent({ m }: { m: Message }) {
@@ -66,7 +70,20 @@ function Unsent({ m }: { m: Message }) {
 }
 
 export function Chat({
-  chat: { messages, notices, questions, cards, running, loaded, files },
+  chat: {
+    messages,
+    notices,
+    questions,
+    cards,
+    running,
+    loaded,
+    files,
+    more,
+    old,
+    older,
+    loadingOlder,
+    olderError,
+  },
   botId,
   botName,
   zone,
@@ -79,7 +96,7 @@ export function Chat({
   onFile,
   onPersona,
 }: {
-  chat: Snapshot & { loaded: boolean };
+  chat: ChatState;
   botId: number;
   botName: string;
   zone: string;
@@ -98,65 +115,132 @@ export function Chat({
       [...messages, ...notices, ...cards, ...questions].map((item) => String(item.id)),
     );
   }
-  const live = (id: string | number) => seen.current !== undefined && !seen.current.has(String(id));
+  const live = (id: string | number) =>
+    seen.current !== undefined && !seen.current.has(String(id)) && !old.has(String(id));
   // The notices and cards that follow the messages whose ids match; those of a message that is no
   // longer in the window go at the end.
   const following = (match: (id: string) => boolean) => (
     <>
-      {notices
-        .filter((n) => match(n.after))
-        .map((n) => {
-          const said = noticeOf(n, botName, files);
-          return (
-            <Live key={n.id} on={live(n.id)}>
-              {said.open ? (
-                <button
-                  type="button"
-                  data-notice
-                  className={`${notice} hover:bg-tilebg hover:text-ink`}
-                  onClick={() =>
-                    said.open === "skill"
-                      ? onSkill(n.file.slice("skill ".length))
-                      : said.open === "persona"
-                        ? onPersona()
-                        : onFile(n.file)
-                  }
-                >
-                  <Icon name={said.icon} size={13} />
-                  {said.words}
-                </button>
-              ) : (
-                <small data-notice className={notice}>
-                  <Icon name={said.icon} size={13} />
-                  {said.words}
-                </small>
-              )}
-            </Live>
-          );
-        })}
-      {cards
-        .filter((c) => match(c.after))
-        .map((c) => (
-          <Live key={c.id} on={live(c.id)}>
-            <Card botId={botId} botName={botName} zone={zone} card={c} />
+      {grouped(
+        notices.filter((n) => match(n.after)),
+        botName,
+        files,
+      ).map(({ n, said, count }) => {
+        const words = count > 1 ? `${said.words} ×${count}` : said.words;
+        return (
+          <Live key={n.id} on={live(n.id)}>
+            {said.open ? (
+              <button
+                type="button"
+                data-notice
+                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                onClick={() =>
+                  said.open === "skill"
+                    ? onSkill(n.file.slice("skill ".length))
+                    : said.open === "persona"
+                      ? onPersona()
+                      : onFile(n.file)
+                }
+              >
+                <Icon name={said.icon} size={13} />
+                {words}
+              </button>
+            ) : (
+              <small data-notice className={notice}>
+                <Icon name={said.icon} size={13} />
+                {words}
+              </small>
+            )}
           </Live>
-        ))}
+        );
+      })}
+      <Cards
+        botId={botId}
+        botName={botName}
+        zone={zone}
+        cards={cards.filter((c) => match(c.after))}
+        live={live}
+      />
     </>
   );
+  const log = useRef<HTMLDivElement>(null);
+  const near = useRef(true);
+  const lastOwner = useRef<string>(undefined);
+  const lastFirst = useRef<string>(undefined);
+  const anchor = useRef<{ node: Element; top: number }>(undefined);
+  const owner = messages.findLast((m) => m.from === FromOwner)?.id;
+  // The log goes to its bottom when it opens, when the owner sent, and when it was near the bottom
+  // before the change: `near` holds that state, as scrolling and this effect last left it. Older
+  // messages above keep the owner's place: the first message that was on screen, `anchor`, is put
+  // back where it was.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes the log's content
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const sent = owner !== lastOwner.current;
+    lastOwner.current = owner;
+    const first = messages[0]?.id;
+    const held = anchor.current;
+    const above = held !== undefined && first !== lastFirst.current;
+    lastFirst.current = first;
+    if (above) {
+      el.scrollTop +=
+        held.node.getBoundingClientRect().top - el.getBoundingClientRect().top - held.top;
+      anchor.current = undefined;
+      return;
+    }
+    if (!sent && !near.current) return;
+    el.scrollTop = el.scrollHeight;
+    near.current = true;
+  }, [messages, notices, cards, questions, running, owner]);
+  const loadOlder = () =>
+    older(() => {
+      const el = log.current;
+      const node = el?.querySelector("[data-from]");
+      if (el && node) {
+        const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        anchor.current = { node, top };
+      }
+    });
+  // A log that does not fill its box has no scroll to reach the top with, so it loads on its own,
+  // until it fills or an error stops it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadOlder is new each render
+  useEffect(() => {
+    const el = log.current;
+    if (el && more && !loadingOlder && !olderError && el.scrollHeight <= el.clientHeight) {
+      loadOlder();
+    }
+  }, [messages, more, loadingOlder, olderError]);
   const asked = useSetupQuestions(questions, messages);
   const chips =
-    setup && messages.length > 0 && !messages.some((m) => m.from === FromOwner) ? categories : [];
+    setup &&
+    messages.length > 0 &&
+    questions.length === 0 &&
+    !messages.some((m) => m.from === FromOwner)
+      ? categories
+      : [];
   return (
     <>
       <div
+        ref={log}
         role="log"
         aria-label="Messages"
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+          if (more && el.scrollTop <= nearTop) loadOlder();
+        }}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
       >
         <div
           style={{ "--bot": colour } as CSSProperties}
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
+          {olderError && (
+            <small role="alert" className="self-center text-[12.5px] text-del">
+              Couldn't load older messages: {olderError.message}
+            </small>
+          )}
           {messages.map((m) => (
             <Fragment key={m.id}>
               <Live on={live(m.id)}>

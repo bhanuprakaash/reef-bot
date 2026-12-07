@@ -264,3 +264,333 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
     expect(text).toContain(kept);
   await page.screenshot({ path: "test-results/markdown.png" });
 });
+
+// backend/e2e/ui_test.go gives chat.36 to chat.38 a chat of 60 messages, taller than the screen.
+const log = (page: Page) => page.getByRole("log", { name: "Messages" });
+const fromBottom = (page: Page) =>
+  log(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+const atBottom = (page: Page) => expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(1);
+const scrollTop = (page: Page) => log(page).evaluate((el) => el.scrollTop);
+
+// scrollUp moves the log to the top (or to `top`) and waits for the scroll event the chat reads.
+const scrollUp = (page: Page, top = 0) =>
+  log(page).evaluate(
+    (el, top) =>
+      new Promise<void>((done) => {
+        el.addEventListener("scroll", () => done(), { once: true });
+        el.scrollTop = top;
+      }),
+    top,
+  );
+
+test("chat.36 a chat opens at its latest message, from the sidebar, the profile's Back or Escape, and on reload", async ({
+  page,
+}) => {
+  await open(page);
+  const last = bot(page, "Answer 030");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await log(page).evaluate((el) => el.scrollHeight > el.clientHeight * 2)).toBe(true);
+  await atBottom(page);
+
+  await page.reload();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  const res = await page.request.post(new URL("/api/bots", reefUrl).href, {
+    data: { name: "Tide", look: "octopus", colour: "sky" },
+  });
+  expect(res.status()).toBe(201);
+  const names = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
+  await scrollUp(page);
+  await names.filter({ hasText: /^Tide/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Tide" })).toBeVisible();
+  await names.filter({ hasText: /^Reef/ }).click();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await scrollUp(page);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await scrollUp(page);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("heading", { name: "Reef", level: 1 })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+});
+
+test("chat.37 sending scrolls to the owner's new message, also when scrolled up", async ({
+  page,
+}) => {
+  await open(page);
+  await atBottom(page);
+  await scrollUp(page);
+  expect(await fromBottom(page)).toBeGreaterThan(500);
+
+  await send(page, "hello");
+  await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+  await release();
+  await expect(bot(page, "Got it.")).toBeVisible();
+});
+
+test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
+  page,
+}) => {
+  await open(page);
+  const notices = page.locator("[data-notice]");
+  await send(page, "first");
+  const first = bot(page, "First reply");
+  await expect(first).toBeVisible();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(notices).toHaveText(["Updated loops.md"]);
+  await expect(notices).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+
+  await send(page, "second");
+  await answering(3);
+  await scrollUp(page);
+  await expect(owner(page, "Question 001")).toHaveCount(1);
+  await scrollUp(page);
+  await release();
+  await expect(notices).toHaveCount(2);
+  await expect(notices.last()).not.toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+  const second = bot(page, "Second reply");
+  await expect(second).toBeVisible();
+  await expect(second).not.toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+});
+
+test("chat.44 notices with the same words in a row show as one line with a count", async ({
+  page,
+}) => {
+  await open(page);
+  const notices = page.locator("[data-notice]");
+  await send(page, "Sam, Priya and Dana wait on me");
+  await expect(bot(page, "Three saved.")).toBeVisible();
+  await expect(notices).toHaveText(["Updated loops.md ×3"]);
+
+  await send(page, "Ravi, Priya's numbers and Mei");
+  await expect(bot(page, "Split.")).toBeVisible();
+  await send(page, "Omar");
+  await expect(bot(page, "One saved.")).toBeVisible();
+
+  const lines = [
+    "Updated loops.md ×3",
+    "Updated loops.md",
+    "Updated done.md",
+    "Updated loops.md",
+    "Updated loops.md",
+  ];
+  await expect(notices).toHaveText(lines);
+  await page.reload();
+  await expect(notices).toHaveText(lines);
+});
+
+test("chat.45 a grouped notice opens its file, and a reload groups the same", async ({ page }) => {
+  await open(page);
+  await send(page, "Sam, Priya and Dana wait on me");
+  await expect(bot(page, "Three saved.")).toBeVisible();
+  const grouped = page.locator("[data-notice]");
+  await expect(grouped).toHaveText(["Updated loops.md ×3"]);
+
+  await grouped.click();
+  const file = page.getByRole("dialog", { name: "loops.md" });
+  await expect(file).toContainText("Dana waits on the offsite list");
+  await page.keyboard.press("Escape");
+  await expect(file).toHaveCount(0);
+
+  await page.reload();
+  await expect(grouped).toHaveText(["Updated loops.md ×3"]);
+  await grouped.click();
+  await expect(page.getByRole("dialog", { name: "loops.md" })).toBeVisible();
+});
+
+// backend/e2e/ui_test.go gives chat.39 to chat.42 a chat of 100 messages: 50 questions, each with
+// an answer, and a snapshot holds the last 40.
+const messages = (page: Page) => page.locator("[data-from]");
+const olderRequests = (page: Page) => {
+  const urls: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/messages?before=")) urls.push(req.url());
+  });
+  return urls;
+};
+
+test("chat.39 a chat opens with its last 40 messages; the top loads the 40 before, then stops", async ({
+  page,
+}) => {
+  const urls = olderRequests(page);
+  await open(page);
+  await expect(messages(page)).toHaveCount(40);
+  await expect(owner(page, "Question 031")).toHaveCount(1);
+  await expect(bot(page, "Answer 050")).toBeVisible();
+  await expect(owner(page, "Question 030")).toHaveCount(0);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(owner(page, "Question 011")).toHaveCount(1);
+  await expect(owner(page, "Question 010")).toHaveCount(0);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(100);
+  await expect(owner(page, "Question 001")).toHaveCount(1);
+
+  const another = page.waitForRequest(/messages\?before=/, { timeout: 1500 });
+  await scrollUp(page);
+  await expect(another).rejects.toThrow("Timeout");
+  await expect(messages(page)).toHaveCount(100);
+  expect(urls).toHaveLength(2);
+});
+
+test("chat.40 after older messages load, the message on screen is where it was", async ({
+  page,
+}) => {
+  await open(page);
+  const read = owner(page, "Question 031");
+  await expect(read).toHaveCount(1);
+  for (const top of [0, 40]) {
+    await page.reload();
+    await expect(messages(page)).toHaveCount(40);
+    await scrollUp(page, top);
+    const before = await read.evaluate((el) => el.getBoundingClientRect().top);
+    await expect(messages(page)).toHaveCount(80);
+    const after = await read.evaluate((el) => el.getBoundingClientRect().top);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+    await expect(read).toBeInViewport();
+  }
+});
+
+test("chat.40 a reply that lands while older messages load doesn't move the message on screen", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(messages(page)).toHaveCount(40);
+  await send(page, "hello");
+  await expect(owner(page, "hello")).toBeVisible();
+  await answering(1);
+  let land = () => {};
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  await page.route(/messages\?before=/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const read = owner(page, "Question 031");
+  await scrollUp(page, 40);
+  const before = await read.evaluate((el) => el.getBoundingClientRect().top);
+
+  await release();
+  await expect(bot(page, "Got it.")).toHaveCount(1);
+  land();
+  await expect(messages(page)).toHaveCount(82);
+  const after = await read.evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+  await expect(read).toBeInViewport();
+});
+
+test("chat.41 older messages come with their notices, setup questions and ended cards", async ({
+  page,
+}) => {
+  await open(page);
+  const notices = page.locator("[data-notice]").filter({ hasText: "Updated people.md" });
+  const ended = page
+    .locator('[data-card][data-state="done"]')
+    .filter({ hasText: "Sent to Sam Lee" });
+  const pending = page.locator('[data-card][data-state="pending"]');
+  const question = page
+    .locator('[data-setup-question="answered"]')
+    .filter({ hasText: "Which tool?" });
+  await expect(messages(page)).toHaveCount(40);
+  await expect(pending).toHaveCount(1);
+  await expect(notices).toHaveCount(0);
+  await expect(ended).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(notices).toHaveCount(1);
+  await expect(ended).toHaveCount(1);
+  await expect(question).toHaveCount(1);
+  await expect(pending).toHaveCount(1);
+  const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
+  await expect(beside.nth(0)).toHaveText("Updated people.md");
+  await expect(beside.nth(1)).toContainText("Sent to Sam Lee");
+  await expect(beside.nth(2)).toContainText("Later");
+
+  await pending.getByRole("button", { name: "Discard" }).click();
+  await expect(beside.nth(2)).toHaveText("Discarded");
+  await expect(pending).toHaveCount(0);
+});
+
+test("chat.42 a snapshot after older messages loaded keeps them", async ({ page }) => {
+  await open(page);
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(owner(page, "Question 011")).toHaveCount(1);
+
+  await send(page, "hello");
+  await expect(bot(page, "Got it.")).toBeVisible();
+  await expect(messages(page)).toHaveCount(82);
+  await expect(owner(page, "Question 011")).toHaveCount(1);
+  await expect(owner(page, "Question 031")).toHaveCount(1);
+  await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
+});
+
+test("chat.46 a failed load of older messages says so, and the next scroll to the top tries again", async ({
+  page,
+}) => {
+  let down = true;
+  await page.route(/messages\?before=/, (route) =>
+    down
+      ? route.fulfill({ status: 500, json: { error: "the history is down" } })
+      : route.continue(),
+  );
+  await open(page);
+  await expect(messages(page)).toHaveCount(40);
+  await scrollUp(page);
+  const alert = log(page).getByRole("alert");
+  await expect(alert).toHaveText("Couldn't load older messages: the history is down");
+  await expect(messages(page)).toHaveCount(40);
+
+  down = false;
+  await scrollUp(page, 200);
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(alert).toHaveCount(0);
+});
+
+// chat.47 gives the browser a window taller than the 100 messages.
+const tall = 12000;
+
+test("chat.47 a chat that doesn't fill the window loads older messages on its own", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: tall });
+  await open(page);
+  await expect(messages(page)).toHaveCount(100);
+  await expect(owner(page, "Question 001")).toBeInViewport();
+});
+
+test("chat.47 a failed load in a chat that doesn't fill the window is not tried again by itself", async ({
+  page,
+}) => {
+  const urls = olderRequests(page);
+  await page.route(/messages\?before=/, (route) =>
+    route.fulfill({ status: 500, json: { error: "the history is down" } }),
+  );
+  await page.setViewportSize({ width: 1280, height: tall });
+  await open(page);
+  await expect(log(page).getByRole("alert")).toHaveText(
+    "Couldn't load older messages: the history is down",
+  );
+  await expect(page.waitForRequest(/messages\?before=/, { timeout: 1500 })).rejects.toThrow(
+    "Timeout",
+  );
+  expect(urls).toHaveLength(1);
+});
