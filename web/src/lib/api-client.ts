@@ -109,6 +109,14 @@ export async function refreshConnections(): Promise<Connection[]> {
   return (await request("POST", "/api/connections/refresh")).json();
 }
 
+export async function signInGitHub(): Promise<Connection> {
+  return (await request("POST", "/api/connections/github/sign-in")).json();
+}
+
+export async function signOutGitHub(): Promise<void> {
+  await request("DELETE", "/api/connections/github");
+}
+
 export async function createBot(req: CreateBot): Promise<Bot> {
   return (await request("POST", "/api/bots", req)).json();
 }

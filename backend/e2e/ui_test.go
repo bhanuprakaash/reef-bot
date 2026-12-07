@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +22,9 @@ import (
 	"time"
 
 	"reefbot/claude"
+	"reefbot/connections"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakegithub"
 	"reefbot/internal/fakeslack"
 )
 
@@ -32,7 +37,8 @@ import (
 // steps. A flow in claudeFlows has a fake claude in the state it names, which REEF_HOOK?state=…
 // changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
-// check says what must have reached Slack once the flow has passed. A flow that starts coding jobs
+// check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
+// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts coding jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // REEF_HOOK, which runs its hook.
 func TestUI(t *testing.T) {
@@ -165,6 +171,10 @@ func TestUI(t *testing.T) {
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
+	}
+	withGitHub := map[string]func(t *testing.T, home string, gh *fakegithub.Server){
+		"github.1":  signedInToGitHub,
+		"github.10": func(*testing.T, string, *fakegithub.Server) {},
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
 	seeded := map[string]map[string]string{
@@ -356,6 +366,8 @@ func TestUI(t *testing.T) {
 		{"cards.24", stack},
 		{"cards.25", nil},
 		{"slack.8", nil},
+		{"github.1", nil},
+		{"github.10", nil},
 		{"firstrun.1", nil},
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
@@ -493,6 +505,13 @@ func TestUI(t *testing.T) {
 				env[f.id] = append(env[f.id], fc.path, "HOME="+t.TempDir())
 			}
 			home := t.TempDir()
+			checkGitHub, githubOn := withGitHub[f.id]
+			var gh *fakegithub.Server
+			if githubOn {
+				var ghEnv []string
+				gh, ghEnv = startGitHub(t, home, fakegithub.Config{})
+				env[f.id] = append(env[f.id], ghEnv...)
+			}
 			r := start(t, home, fake, env[f.id]...)
 			if usd, ok := costs[f.id]; ok {
 				now := time.Now().UnixMilli()
@@ -658,6 +677,9 @@ func TestUI(t *testing.T) {
 			if slackOn {
 				check(t, slack)
 			}
+			if githubOn {
+				checkGitHub(t, home, gh)
+			}
 			if jf.after != nil {
 				jf.after(t, r, fake)
 			}
@@ -690,5 +712,38 @@ func (f *fakeClaude) to(t *testing.T, state string) {
 		if err := os.Rename(script+".gone", script); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// signedInToGitHub checks what a finished sign-in left for home: the first token the fake issued,
+// for its owner, asked for with Reef's scope.
+func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
+	t.Helper()
+	rec, err := connections.ReadGitHub(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.AccessToken != "gho_1" || rec.RefreshToken != "ghr_1" || rec.Login != fakegithub.Login {
+		t.Errorf("the record for %s is %+v, want gho_1, ghr_1 and %s", home, rec, fakegithub.Login)
+	}
+	if rec.ExpiresAt.IsZero() {
+		t.Errorf("the record %+v has no expiry", rec)
+	}
+	if runtime.GOOS == "darwin" { // ReadGitHub read the keychain; this asks it as the owner's shell would
+		out, err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "github:"+home, "-w").Output()
+		if err != nil {
+			t.Fatalf("no keychain entry Reef, github:%s: %v", home, err)
+		}
+		held, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(out)), "go-keyring-base64:"))
+		if err != nil || !strings.Contains(string(held), `"access_token":"gho_1"`) {
+			t.Errorf("the keychain entry does not hold the token gho_1 (%v)", err)
+		}
+	}
+	i := slices.IndexFunc(gh.Requests(), func(r fakegithub.Request) bool { return r.Path == "/login/device/code" })
+	if i < 0 {
+		t.Fatal("GitHub was never asked for a device code")
+	}
+	if got := gh.Requests()[i].Form; got.Get("scope") != "repo read:org" || got.Get("client_id") != "Ov23li5N8B8tlXHi1Rza" {
+		t.Errorf("the device code was asked for with %v", got)
 	}
 }

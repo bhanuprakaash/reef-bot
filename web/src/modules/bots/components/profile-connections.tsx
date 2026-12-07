@@ -6,10 +6,11 @@ import {
   ConnectionFailed,
   ConnectionMissing,
   ConnectionNeedsAuth,
+  ConnectionSigningIn,
 } from "@/api.gen";
 import { ConnectionCard } from "@/components/connection-card";
 import { Icon } from "@/components/icons";
-import { SlackLogo } from "@/components/logos";
+import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { connectionsKey } from "@/components/slack-status";
 import { Switch } from "@/components/switch";
 import { TextField } from "@/components/text-field";
@@ -23,6 +24,19 @@ const states: Record<string, { words: string; tone: string }> = {
   [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-muted" },
   [ConnectionFailed]: { words: "Couldn't reach Slack", tone: "text-del" },
 };
+const githubStates: Record<string, { words: string; tone: string }> = {
+  [ConnectionMissing]: { words: "Not signed in", tone: "text-muted" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label" },
+  [ConnectionFailed]: { words: "Couldn't check GitHub", tone: "text-del" },
+};
+
+// GitHub's groups of tools, by the name a bot keeps them under ("github:code").
+const githubGroups = [
+  ["code", "Code"],
+  ["pulls", "Pull requests"],
+  ["issues", "Issues"],
+  ["ci", "CI"],
+];
 
 // ProfileConnections is what the bot may read: a Settings card for each connection with this bot's
 // switch. A connection that isn't connected shows its state beside a disabled switch.
@@ -41,7 +55,14 @@ export function ProfileConnections({
   const status = data?.find((c) => c.name === "slack")?.status;
   const state = status && states[status];
   const on = bot.connections.includes("slack");
-  const shown = "slack".includes(search.trim().toLowerCase());
+  const github = data?.find((c) => c.name === "github");
+  const githubState = github && githubStates[github.status];
+  const githubOn = bot.connections.includes("github");
+  const wanted = search.trim().toLowerCase();
+  const shown = "slack".includes(wanted);
+  const withoutGitHub = bot.connections.filter((c) => c !== "github" && !c.startsWith("github:"));
+  const toggle = (name: string, next: boolean) =>
+    update.mutate(next ? [...bot.connections, name] : bot.connections.filter((c) => c !== name));
   return (
     <>
       <p className="mt-4.5 mb-3.5 text-[13px] text-label">
@@ -53,7 +74,7 @@ export function ProfileConnections({
         >
           Settings › Connections
         </button>
-        . Slack sends still wait for your OK.
+        . Anything that reaches people still waits for your OK.
       </p>
       <div className="flex h-9.5 items-center gap-2 rounded-lg bg-card px-3 text-label">
         <Icon name="search" size={15} />
@@ -66,39 +87,97 @@ export function ProfileConnections({
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
+      <div className="mt-3 grid grid-cols-2 items-start gap-2.5">
         {shown && (
           <ConnectionCard
             name="Slack"
             logo={<SlackLogo size={22} />}
-            reads="Channels, DMs, threads"
-            from="Borrowed from Claude"
+            detail="Borrowed from Claude"
+            aside={
+              <Switch
+                aria-label="Slack"
+                checked={on}
+                disabled={status !== ConnectionConnected}
+                onChange={(next) =>
+                  update.mutate(
+                    next
+                      ? [...bot.connections, "slack"]
+                      : bot.connections.filter((c) => c !== "slack"),
+                  )
+                }
+              />
+            }
           >
-            {status === ConnectionNeedsAuth ? (
-              <button
-                type="button"
-                className={`${link} text-[12.5px] text-warn`}
-                onClick={() => onSettings("Connections")}
-              >
-                Sign in again
-              </button>
-            ) : state ? (
-              <span className={`text-[12.5px] ${state.tone}`}>{state.words}</span>
-            ) : !status ? (
-              <span className="text-[12.5px] text-label">Checking…</span>
-            ) : null}
-            <Switch
-              aria-label="Slack"
-              checked={on}
-              disabled={status !== ConnectionConnected}
-              onChange={(next) =>
-                update.mutate(
-                  next
-                    ? [...bot.connections, "slack"]
-                    : bot.connections.filter((c) => c !== "slack"),
-                )
-              }
-            />
+            <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
+              <span className="text-label">Channels, DMs, threads</span>
+              {status === ConnectionNeedsAuth ? (
+                <button
+                  type="button"
+                  className={`${link} text-warn`}
+                  onClick={() => onSettings("Connections")}
+                >
+                  Sign in again
+                </button>
+              ) : state ? (
+                <span className={state.tone}>{state.words}</span>
+              ) : !status ? (
+                <span className="text-label">Checking…</span>
+              ) : null}
+            </span>
+          </ConnectionCard>
+        )}
+        {github && "github".includes(wanted) && (
+          <ConnectionCard
+            name="GitHub"
+            logo={<GitHubLogo size={22} />}
+            detail="Provided by Reef"
+            aside={
+              <Switch
+                aria-label="GitHub"
+                checked={githubOn}
+                disabled={github.status !== ConnectionConnected && !githubOn}
+                onChange={(next) =>
+                  update.mutate(
+                    next
+                      ? [...withoutGitHub, "github", ...githubGroups.map(([id]) => `github:${id}`)]
+                      : withoutGitHub,
+                  )
+                }
+              />
+            }
+          >
+            <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
+              <span className="text-label">Repos, PRs, issues, CI</span>
+              {github.status === ConnectionNeedsAuth ? (
+                <button
+                  type="button"
+                  className={`${link} text-warn`}
+                  onClick={() => onSettings("Connections")}
+                >
+                  Sign in again
+                </button>
+              ) : githubState ? (
+                <span className={githubState.tone}>{githubState.words}</span>
+              ) : null}
+            </span>
+            {githubOn && (
+              <ul className="flex flex-col rounded-lg bg-well px-3 py-1.5">
+                {githubGroups.map(([id, name]) => (
+                  <li key={id} className="flex items-center justify-between py-1.5 text-[13px]">
+                    {name}
+                    <Switch
+                      aria-label={name}
+                      checked={bot.connections.includes(`github:${id}`)}
+                      disabled={
+                        github.status !== ConnectionConnected &&
+                        !bot.connections.includes(`github:${id}`)
+                      }
+                      onChange={(next) => toggle(`github:${id}`, next)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </ConnectionCard>
         )}
       </div>

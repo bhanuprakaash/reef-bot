@@ -36,8 +36,16 @@ generated from it.
 	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 	                               409 Error once the name is set
-	GET  /api/connections          []Connection, probed on the first call, then as last probed
+	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
+	                               then as last probed, failed with its Error when claude can't be
+	                               asked; GitHub as it stands
 	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
+	                               with its Code and URL, and on a Mac opens the URL in the owner's
+	                               browser (the desktop webview can't); reefd polls until the owner
+	                               approves, and a sign-in already running is replaced
+	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
+	                               when signed out
 	GET  /api/coding               CodingSettings: the job model and the verifier model
 	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
 	                               in the lists or the same model for both
@@ -173,7 +181,8 @@ export interface Bot {
   running: boolean;
   lastActivity: number /* int64 */; // unix ms of the latest chat line, else of creation
   /**
-   * Connections are the connections the bot may use: "slack". A new bot has none.
+   * Connections are the connections the bot may use: "slack", "github" and GitHub's groups
+   * "github:code", "github:pulls", "github:issues", "github:ci". A new bot has none.
    */
   connections: string[];
   /**
@@ -212,7 +221,7 @@ export interface UpdateBot {
   timezone?: string;
   pinned?: boolean;
   /**
-   * Connections replaces the bot's connections; each must be one Reef knows ("slack").
+   * Connections replaces the bot's connections; each must be one Reef knows (as above).
    */
   connections?: string[];
   /**
@@ -729,15 +738,24 @@ export interface AnswerCard {
 }
 /**
  * Connection is one of the owner's connections as Reef sees it. Slack is borrowed: Claude Code's
- * own Slack connector.
+ * own Slack connector. GitHub is provided: Reef signs the owner in and keeps the token.
  */
 export interface Connection {
-  name: string; // "slack"
+  name: string; // "slack" or "github"
   /**
-   * Status is "connected"; "needs-auth" (sign in again in Claude Code, /mcp); "failed"; or
-   * "missing", when Claude Code has no such connector.
+   * Status is "connected"; "needs-auth" (Slack: sign in again in Claude Code, /mcp; GitHub: the
+   * sign-in was lost, sign in again); "failed"; "signing-in" (GitHub: the owner is entering the
+   * code); or "missing" (Slack: Claude Code has no such connector; GitHub: signed out).
    */
   status: string;
+  login?: string; // GitHub: who is signed in, once they have been
+  code?: string; // GitHub: the code to enter while signing in
+  url?: string; // GitHub: where to enter it while signing in
+  /**
+   * Error is why GitHub's latest sign-in failed, or why its token couldn't be read; why Slack
+   * couldn't be probed.
+   */
+  error?: string;
 }
 /**
  * Connection statuses.
@@ -755,6 +773,10 @@ export const ConnectionFailed = "failed";
  * Connection statuses.
  */
 export const ConnectionMissing = "missing";
+/**
+ * Connection statuses.
+ */
+export const ConnectionSigningIn = "signing-in";
 /**
  * Home is where Reef keeps its data.
  */

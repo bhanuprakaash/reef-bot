@@ -31,11 +31,14 @@ import (
 
 // toolset is the tools of one run.
 type toolset struct {
-	servers    []protocol.Server          // ours, served in the engine
-	mcp        map[string]json.RawMessage // connectors claude connects to itself
-	disallowed []string                   // tools hidden from the model
-	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
-	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
+	servers     []protocol.Server          // ours, served in the engine
+	mcp         map[string]json.RawMessage // connectors claude connects to itself
+	disallowed  []string                   // tools hidden from the model
+	github      []string                   // the GitHub tools the model may use
+	signedOut   []string                   // connections that are on but have no usable sign-in
+	githubToken string                     // the token the run's GitHub server got
+	staged      *briefs.Staged             // what the run has told notify_owner; nil in a chat run
+	reads       *briefs.Reads              // what the run read of its sources; nil in a chat run
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
 	blocks string
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
@@ -69,6 +72,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		return toolset{}, err
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
+	t.github, t.signedOut, t.githubToken = conn.GitHub, conn.SignedOut, conn.GitHubToken
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -78,7 +82,8 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
 		Connections []string          `json:"connections"`
-	}{t.servers, slices.Sorted(maps.Keys(t.mcp))})
+		GitHub      []string          `json:"github,omitempty"`
+	}{t.servers, slices.Sorted(maps.Keys(t.mcp)), t.github})
 	if err != nil {
 		return toolset{}, fmt.Errorf("describe tools: %w", err)
 	}
@@ -86,19 +91,20 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is the run's flag that its session has
-// read Slack: the hook sets it and the gate reads it, one after the other, as the engine reads its
-// messages, and the run reads it once the engine is done. names are the channels the run's Slack
-// results named, by id: the hook adds to it and the status sentences read it, on the same goroutine.
+// read through a connection: the hook sets it and the gate reads it, one after the other, as the
+// engine reads its messages, and the run reads it once the engine is done. names are the channels
+// the run's Slack results named, by id: the hook adds to it and the status sentences read it, on
+// the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *bool, names map[string]string) engine.Spec {
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
-		Gate:     wk.gate(ctx, b, c, t.servers, outside),
+		Gate:     wk.gate(ctx, b, c, t.servers, t.github, outside),
 		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
 		Hooks: []protocol.HookMatcher{
-			{Event: "PostToolUse", Matcher: _slackTools},
-			{Event: "PostToolUseFailure", Matcher: _slackTools},
+			{Event: "PostToolUse", Matcher: _connectorTools},
+			{Event: "PostToolUseFailure", Matcher: _connectorTools},
 		},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
 			if t.reads != nil {
@@ -109,26 +115,29 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			}
 			*outside = true
 			var in struct {
+				Tool     string          `json:"tool_name"`
 				Response json.RawMessage `json:"tool_response"`
 			}
 			_ = json.Unmarshal(p.Input, &in)
-			maps.Copy(names, connections.Names(in.Response))
-			wk.learnHost(ctx, in.Response)
+			if strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__") {
+				maps.Copy(names, connections.Names(in.Response))
+				wk.learnHost(ctx, in.Response)
+			}
 			return protocol.HookResult{}
 		},
 	}
 }
 
-// _slackTools matches the connector's tools in a hook.
-const _slackTools = "^mcp__" + connections.Slack + "__"
+// _connectorTools matches the tools of every connection in a hook: each is an outside read.
+const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + ")__"
 
-// gate answers canUseTool: Slack's tools as the connections package says, a send becomes a card,
-// so does a change of me.md or of the persona and every set_routine, our other tools allowed,
-// anything else denied.
+// gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
+// the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
+// and every set_routine, our other tools allowed, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	github []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
-		if res, ok := connections.Gate(p); ok {
+		if res, ok := connections.Gate(p, github); ok {
 			return res
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
@@ -420,9 +429,13 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if asked {
 			res.Reply = answer
 		}
-		return wk.store.Commit(ctx, c.RunID, events, reply(res), meta,
+		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
+		if slices.Contains(res.Down, connections.GitHub) && wk.conn.GitHubRejected(ctx, t.githubToken) {
+			signIn = append(signIn, connections.GitHub)
+		}
+		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
-				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),
+				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
 	}
 	// A connector that is on but missing never reaches the init message, so the run counts it down.
@@ -564,7 +577,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	outside := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, &outside),
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, &outside),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {
@@ -653,9 +666,21 @@ func routineError(err error) error {
 	return err
 }
 
-// reply is the run's reply, with the line a connector adds when its sign-in has expired.
-func reply(res engine.Result) string {
-	line := connections.SignIn(res.NeedsAuth)
+// lost are the connections whose server the run's init reported without a sign-in: needing it, or
+// for GitHub not connected, as claude reports a rejected token when the server's config holds the
+// Authorization header, since it then doesn't ask for OAuth. A GitHub server can also be down for
+// another reason; the session lacks its tools either way.
+func lost(res engine.Result) []string {
+	names := slices.Clone(res.NeedsAuth)
+	if slices.Contains(res.Down, connections.GitHub) {
+		names = append(names, connections.GitHub)
+	}
+	return names
+}
+
+// reply is the run's reply, with the line a connection in signIn adds: its sign-in has expired.
+func reply(res engine.Result, signIn []string) string {
+	line := connections.SignIn(signIn)
 	switch {
 	case line == "":
 		return res.Reply
@@ -665,23 +690,29 @@ func reply(res engine.Result) string {
 	return res.Reply + "\n\n" + line
 }
 
-// sessionHash is the system hash a run stores. A run whose init reported a connector needing
-// sign-in has no tools of it, and claude keeps a resumed session's first tool list, so the owner
-// signing in would change nothing: a hash no later run sends makes the next run start a new
+// sessionHash is the system hash a run stores. A run whose init reported a connector without a
+// sign-in (lost) has no tools of it, and claude keeps a resumed session's first tool list, so the
+// owner signing in would change nothing: a hash no later run sends makes the next run start a new
 // session.
-func sessionHash(hash string, needsAuth []string) string {
-	if len(needsAuth) == 0 {
+func sessionHash(hash string, lost []string) string {
+	if len(lost) == 0 {
 		return hash
 	}
-	return hash + "+needs-auth:" + strings.Join(needsAuth, ",")
+	return hash + "+needs-auth:" + strings.Join(lost, ",")
 }
 
-// Connections are the owner's connections as last probed; the first call probes.
+// Connections are the owner's connections as last probed; the first call probes. When claude can't
+// be asked, Slack is failed with the reason and GitHub, which doesn't need claude, is as it stands.
 func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
-	if why := wk.claude.Blocked(ctx); why != "" { // the probe starts claude too
-		return nil, errors.New(why)
+	why := wk.claude.Blocked(ctx) // the probe starts claude too
+	if why == "" {
+		conns, err := wk.conn.List(ctx)
+		if err == nil {
+			return conns, nil
+		}
+		why = err.Error()
 	}
-	return wk.conn.List(ctx)
+	return wk.conn.SlackFailed(why), nil
 }
 
 // RefreshConnections probes the owner's connections again.
@@ -745,9 +776,10 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 }
 
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
-// Slack, how to link a message, then the bot's pending cards, then its routines and follow-ups, then
-// its skills, but for those a timer run's timer names, which its message holds in full, then for a
-// bot whose Coding isn't off its jobs that still hold a worktree.
+// Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
+// pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
+// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
+// still hold a worktree.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
@@ -781,6 +813,9 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
 			return "", err
 		}
+	}
+	if off := connections.GitHubOff(c.Connections); off != "" {
+		links += "\n" + off
 	}
 	return links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
 }

@@ -1,12 +1,12 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,11 +186,10 @@ func TestClaude(t *testing.T) {
 			if reqs := fake.Requests(); len(reqs) != 0 {
 				t.Errorf("%d model calls, want none", len(reqs))
 			}
-			var e api.Error
-			res := r.get(t, "/api/connections")
-			_ = json.NewDecoder(res.Body).Decode(&e)
-			if res.StatusCode != http.StatusInternalServerError || e.Error != line {
-				t.Errorf("the connections probe: %d %q, want it refused with the line", res.StatusCode, e.Error)
+			want := []api.Connection{{Name: "slack", Status: api.ConnectionFailed, Error: line},
+				{Name: "github", Status: api.ConnectionMissing}}
+			if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
+				t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
 			}
 		})
 

@@ -666,6 +666,10 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 			t.Fatal(err)
 		}
 	}
+	writeFile(t, filepath.Join(bin, "open"), "#!/bin/sh\necho \"$@\" >> "+filepath.Join(bin, "opened")+"\n")
+	if err := os.Chmod(filepath.Join(bin, "open"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if fake != nil {
 		env = append(fake.Env(), env...)
 	}
