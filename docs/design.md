@@ -385,6 +385,9 @@ users other than the owner.
     owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
     offer), and every scenario's "no reply has a table or a heading" (a `|---` row
     or a `#` heading line outside a code block; `#eng` at a line's start is a channel, not a heading).
+    Evals 41 to 43 share a shape with the `core.md` examples (a standing rule, a push, a mistake),
+    so they are not held out: round 2's review messages, plus new ones the examples and evals never
+    saw, are the held-out check.
     The other lines (habits, limits, inferences, holding to what was seen) have no eval of their
     own: the review rounds score them by hand, and the existing evals must hold. Replaces `core.md` as the mock-up's words.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
