@@ -96,10 +96,10 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is the run's flag that its session has
-// read through a connection: the hook sets it and the gate reads it, one after the other, as the
-// engine reads its messages, and the run reads it once the engine is done. names are the channels
-// the run's Slack results named, by id: the hook adds to it and the status sentences read it, on
-// the same goroutine.
+// read through a connection or searched the web: the hook sets it and the gate reads it, one after
+// the other, as the engine reads its messages, and the run reads it once the engine is done. names
+// are the channels the run's Slack results named, by id: the hook adds to it and the status
+// sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *bool, names map[string]string) engine.Spec {
 	return engine.Spec{
@@ -138,12 +138,15 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 // through the address it opens.
 const _webSearch = "WebSearch"
 
-// _outsideReads matches the tools of every connection, and WebSearch, in a hook: each is an outside read.
-const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" + _webSearch + "$)"
+// _outsideReads matches the tools of every connection, and WebSearch, in a hook: each is an
+// outside read.
+const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
+	_webSearch + "$)"
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
-// and every set_routine, our other tools allowed, anything else denied.
+// and every set_routine, our other tools and the run's built-in tools (builtin) allowed, anything
+// else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {

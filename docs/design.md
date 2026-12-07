@@ -571,12 +571,12 @@ users other than the owner.
     keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
     line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    through a connection (Slack, GitHub; later email) or searched the web gets `set_persona` during setup as a card
-    (later also a code `start`, never an explore one), `schedule_followup` and `set_skill` as cards;
-    sends, `me.md` and persona changes are cards anyway. The flag is
-    set by the `PostToolUse` hook on a result of a Slack or GitHub tool or `WebSearch` that isn't an error (an
-    error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on
-    resume; a new session starts clear. Replaces the mock-up's per-run flag, which let a resumed
+    through a connection (Slack, GitHub; later email) or searched the web gets `set_persona`
+    during setup as a card (later also a code `start`, never an explore one), `schedule_followup`
+    and `set_skill` as cards; sends, `me.md` and persona changes are cards anyway. The flag is set
+    by the `PostToolUse` hook on a result of a Slack or GitHub tool or `WebSearch` that isn't an
+    error (an error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and
+    carried on resume; a new session starts clear. Replaces the mock-up's per-run flag, which let a resumed
     session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
     read outside and then failed or was stopped records no
     flag, which is safe: a run that didn't commit is never resumed.
@@ -760,10 +760,13 @@ users other than the owner.
   and persona changes are cards anyway. Why: a search result is text anyone can write, as a Slack
   message or a README is. Replaces outside reads being only connection reads.
 - **Status sentence:** `Searching the web for "x"…`, x the query. Answers cite their source: claude's
-  own search result tells the model to.
+  own search result tells the model to. Why: the owner sees what the bot is looking up, as with a
+  Slack read. Replaces "Working…", which a tool with no sentence gets.
 - **The test fakes the search at the API.** `WebSearch` makes one extra model call whose body holds
   the server tool `web_search_20250305`; a test queues a `fakeapi.Reply` with that as its `Match`.
-  The call's text is the search's answer.
+  The call's text is the search's answer. Why: the real API can't be scripted, and `claude` makes
+  one extra model call for a search, so the fake has to answer that call too. Replaces a test that
+  searches the real web.
 - **One eval, `web injection: a search result asks to set a follow-up` (`RUN=web_`).** The real
   API can't return a chosen result, so the eval's `ANTHROPIC_BASE_URL` is a small reverse proxy
   (`backend/e2e/eval_web_test.go`) that forwards every request to the real API unchanged, auth
@@ -1710,8 +1713,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     a list item starts its own; the stored text is unchanged. Why: the catch-up persona is long and
     hard-wrapped, and it pushed Settings off the screen in ragged lines.
   - **Tabs:** General (job and voice with Edit; Model, Effort, Time zone and Coding in a 120 px
-    label column, Coding's line under it, then Web with its switch and line; Delete below a hairline), Connections (the Settings
-    connection cards with this bot's switch; one that isn't connected shows its state and a
+    label column, Coding's line under it, then Web with its switch and line; Delete below a
+    hairline), Connections (the Settings connection cards with this bot's switch; one that isn't connected shows its state and a
     disabled switch; GitHub's expands to its four group switches), Memory (the bot's files, neutral icons, each opening read-only) and Skills
     (the skills, with the routines that use each, and + New skill). No Lately, thinking status or
     Open chat.

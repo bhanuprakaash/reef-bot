@@ -202,8 +202,8 @@ function Delete({ bot, pending, onDelete }: { bot: Bot; pending: boolean; onDele
   );
 }
 
-// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web in one label column, then
-// Delete. Every change is one PATCH, with no Save button.
+// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web in one label column,
+// then Delete. Every change is one PATCH, with no Save button.
 export function ProfileGeneral({ bot }: { bot: Bot }) {
   const navigate = useNavigate();
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
