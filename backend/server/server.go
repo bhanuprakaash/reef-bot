@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -204,12 +203,9 @@ func (s *server) showHome(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// openBrowser opens url in the owner's browser. Only macOS has `open` for it; a failure is logged
-// because the card shows the link too.
+// openBrowser opens url in the owner's browser with macOS `open`; a failure is logged because the
+// card shows the link too.
 func (s *server) openBrowser(ctx context.Context, url string) {
-	if runtime.GOOS != "darwin" {
-		return
-	}
 	if out, err := exec.CommandContext(ctx, "open", url).CombinedOutput(); err != nil {
 		s.log.Warn("open browser", "err", err, "out", string(out))
 	}
