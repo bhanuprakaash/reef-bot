@@ -213,7 +213,7 @@ func TestUI(t *testing.T) {
 				"# Not a heading\n| a | b |\n|---|---|\n<b>raw</b> <img src=x onerror=alert(1)>"}}
 		}},
 		{"chat.48", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "Draft below\n\n---\n\nHi team\n---\nThanks"}}
+			return []fakeapi.Reply{{Text: "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd"}}
 		}},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}

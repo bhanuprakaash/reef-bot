@@ -599,10 +599,11 @@ test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page
   await send(page, "draft it");
 
   const reply = bot(page, "Draft below");
-  await expect(reply.locator("hr")).toHaveCount(2);
-  await expect(reply.locator("p")).toHaveText(["Draft below", "Hi team", "Thanks"]);
+  await expect(reply.locator("hr")).toHaveCount(4);
+  await expect(reply.locator("p")).toHaveText(["Draft below", "Hi team", "Thanks", "Bye", "End"]);
   await expect(reply.locator("h1, h2")).toHaveCount(0);
-  expect(await reply.innerText()).not.toContain("---");
+  const text = await reply.innerText();
+  for (const mark of ["---", "***", "___"]) expect(text).not.toContain(mark);
   await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(51, 51, 51)");
   await page.screenshot({ path: "test-results/rule.png" });
 });
