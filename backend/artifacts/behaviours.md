@@ -13,3 +13,5 @@ lives with the evals, not here.
 - `art.8` An artifact opens as its own page with its kind, times and History; an older version opens read-only.
 - `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
+- `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
+- `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.

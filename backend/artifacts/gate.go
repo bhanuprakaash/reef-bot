@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"reefbot/protocol"
 )
@@ -62,6 +64,11 @@ func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) strin
 		return ""
 	case len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite:
 		return "Too big for chat: start a job to make it."
+	case Kind(name) == "html" || Kind(name) == "svg":
+		return "Pages and drawings come from a job: start a job to make it."
+	case SafeName(name) != name:
+		return "A file name may hold only letters, digits, - _ . and spaces, and not start with . : or -, up to " +
+			strconv.Itoa(_maxName) + " bytes."
 	}
 	return ""
 }
@@ -88,6 +95,32 @@ func (a *Artifacts) target(botID int64, path string) (name string, ok bool) {
 		return filepath.Base(resolved), true
 	}
 	return "", false
+}
+
+// _maxName is the longest file name of an artifact, in bytes.
+const _maxName = 100
+
+// SafeName is name with each character other than a letter, a digit, - _ . or a space made a dash,
+// none of . : - at its start, cut to _maxName bytes with its extension kept, and "file" for nothing
+// else. A safe name comes back as it was.
+func SafeName(name string) string {
+	name = strings.TrimLeft(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_. ", r) {
+			return r
+		}
+		return '-'
+	}, name), ".:-")
+	if len(name) > _maxName {
+		ext := filepath.Ext(name)
+		if len(ext) > 16 {
+			ext = ""
+		}
+		name = strings.ToValidUTF8(strings.TrimSuffix(name, ext)[:_maxName-len(ext)], "") + ext
+	}
+	if name == "" {
+		return "file"
+	}
+	return name
 }
 
 // resolve is path with its symlinks followed. What doesn't exist yet is kept as it is, under its

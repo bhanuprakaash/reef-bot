@@ -3,6 +3,7 @@ package artifacts
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -55,6 +56,30 @@ func TestTarget(t *testing.T) {
 			name, ok := a.target(1, tt.give)
 			if name != tt.wantName || ok != tt.wantOK {
 				t.Errorf("target(%q) = %q, %v; want %q, %v", tt.give, name, ok, tt.wantName, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestSafeName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		give string
+		want string
+	}{
+		{"a safe name", "Job hunt_2.v1-é.md", "Job hunt_2.v1-é.md"},
+		{"a newline and a control character", "a\nb\x01c.md", "a-b-c.md"},
+		{"pathspec characters", "[j]ob*?.md", "j-ob--.md"},
+		{"a slash and a leading dot", "../.git", "git"},
+		{"a leading colon and dash", ":-x.md", "x.md"},
+		{"nothing left", "...", "file"},
+		{"too long keeps its extension", strings.Repeat("a", 150) + ".md", strings.Repeat("a", 97) + ".md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SafeName(tt.give); got != tt.want {
+				t.Errorf("SafeName(%q) = %q, want %q", tt.give, got, tt.want)
 			}
 		})
 	}

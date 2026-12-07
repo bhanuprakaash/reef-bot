@@ -184,6 +184,59 @@ func TestArtifacts(t *testing.T) {
 		equal(t, "small.md", readFile(t, small), "# Small\n")
 	})
 
+	t.Run("art.11 a Write of a page or a drawing is denied: they come from a job", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		names := []string{"page.html", "page.htm", "Logo.SVG"}
+		var calls []call
+		for _, name := range names {
+			calls = append(calls, writeFileCall(filepath.Join(dir, name), "<p>hi</p>"))
+		}
+		calls = append(calls, writeFileCall(filepath.Join(dir, "page.md"), "# Page\n"))
+
+		got := talk.say(t, calls...)
+		for i, name := range names {
+			wantDenied(t, "a Write of "+name, got[i], "Pages and drawings come from a job: start a job to make it.")
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				t.Errorf("%s was written", name)
+			}
+		}
+		equal(t, "page.md", readFile(t, filepath.Join(dir, "page.md")), "# Page\n")
+	})
+
+	t.Run("art.12 a Write of a file with an unsafe name is denied", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		rule := "A file name may hold only letters, digits, - _ . and spaces, and not start with . : or -, " +
+			"up to 100 bytes."
+		unsafe := []string{"a\nb.md", "a\x01b.md", "[j]ob.md", "a*b.md", "-rf.md", ":x.md", strings.Repeat("a", 98) + ".md"}
+		var calls []call
+		for _, name := range unsafe {
+			calls = append(calls, writeFileCall(filepath.Join(dir, name), "x\n"))
+		}
+		calls = append(calls, writeFileCall(filepath.Join(dir, "Job hunt_2.v1.md"), "x\n"),
+			writeFileCall(filepath.Join(dir, strings.Repeat("a", 97)+".md"), "x\n"))
+
+		got := talk.say(t, calls...)
+		for i, name := range unsafe {
+			wantDenied(t, fmt.Sprintf("a Write of %q", name), got[i], rule)
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				t.Errorf("%q was written", name)
+			}
+		}
+		for i := len(unsafe); i < len(calls); i++ {
+			if !strings.Contains(got[i], "created successfully") {
+				t.Errorf("%s answered %q", calls[i].input, got[i])
+			}
+		}
+	})
+
 	t.Run("art.3 each change is a commit and a notice that opens the artifact", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

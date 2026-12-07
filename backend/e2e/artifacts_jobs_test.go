@@ -89,7 +89,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
-	t.Run("art.4 an explore job's files become artifacts too", func(t *testing.T) {
+	t.Run("art.4 an explore job's files become artifacts too, a name with a newline or a control character made safe", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderOn(t, api.CodingExplore)
 		hold := make(chan struct{})
@@ -99,12 +99,15 @@ func TestJobsArtifacts(t *testing.T) {
 		c.wakes("The chart is in.")
 		id := c.soleJob(t)
 		from := filesDir(c.home, id)
-		c.job("A4x", bash("toolu_a4x_csv", "printf 'todo\\n1\\n' > "+from+"/todos.csv"), finishes(_answers))
+		c.job("A4x", bash("toolu_a4x_csv", "printf 'todo\\n1\\n' > "+from+"/todos.csv && printf 'x\\n' > "+
+			from+"/$'bad\\nname\\001.csv'"), finishes(_answers))
 		close(hold)
 		c.ended(t, 3)
 
 		equal(t, "todos.csv", readFile(t, filepath.Join(c.r.artifactsDir(), "todos.csv")), "todo\n1\n")
-		equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"), "job "+id+": Added todos.csv")
+		equal(t, "the file with an unsafe name", readFile(t, filepath.Join(c.r.artifactsDir(), "bad-name-.csv")), "x\n")
+		equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"),
+			"job "+id+": Added todos.csv\njob "+id+": Added bad-name-.csv")
 		folderGone(t, from)
 	})
 

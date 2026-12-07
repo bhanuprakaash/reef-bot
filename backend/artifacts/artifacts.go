@@ -197,10 +197,11 @@ func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
 	return Change{Name: name, Added: verb == "Added"}, nil
 }
 
-// Add makes a new artifact of the bot's from content, committed as "job <job>: Added <name>". It never
-// overwrites one: a name already there becomes name-2, name-3 and so on before its extension. It
-// returns the name it used.
+// Add makes a new artifact of the bot's from content, committed as "job <job>: Added <name>". The name is
+// made safe (SafeName), and it never overwrites one: a name already there becomes name-2, name-3 and
+// so on before its extension. It returns the name it used.
 func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (string, error) {
+	name = SafeName(name)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	dir := a.Dir(botID)
