@@ -115,8 +115,13 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			{Event: "PostToolUse", Matcher: _outsideReads},
 			{Event: "PostToolUseFailure", Matcher: _outsideReads},
 			{Event: "PostToolUse", Matcher: _artifactCalls},
+			{Event: "PreToolUse", Matcher: _artifactTools},
 		},
+		Settings: json.RawMessage(`{"autoMemoryEnabled":false}`),
 		Hook: func(p protocol.HookParams) protocol.HookResult {
+			if p.Event == "PreToolUse" {
+				return wk.artifactGuard(b.id, p.Input)
+			}
 			var in struct {
 				Tool  string `json:"tool_name"`
 				Input struct {
@@ -165,8 +170,28 @@ const _webSearch = "WebSearch"
 const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
-// _artifactCalls matches the artifact tools the hook acts on; a Glob needs no hook.
+// _artifactCalls matches the artifact tools the hook acts on after a call; a Glob needs no hook.
 const _artifactCalls = "^(Read|Write|Edit)$"
+
+// _artifactTools matches the artifact tools the hook checks before a call.
+const _artifactTools = "^(Read|Write|Edit|Glob)$"
+
+// artifactGuard denies a call of an artifact tool that the gate would deny. Claude Code allows a Read or
+// Glob in its working folder, which every bot shares, and any call in its project folder, where the
+// transcripts and the auto-memory of every bot are, without asking the gate; a hook's deny beats that.
+func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.HookResult {
+	var in struct {
+		Tool  string          `json:"tool_name"`
+		Input json.RawMessage `json:"tool_input"`
+	}
+	_ = json.Unmarshal(input, &in)
+	why := wk.art.Check(botID, in.Tool, in.Input)
+	if why == "" {
+		return protocol.HookResult{}
+	}
+	return protocol.HookResult{HookSpecificOutput: &protocol.PreToolUseOutput{
+		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
+}
 
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
 // is committed and noticed, and a Read of a file a job made sets the outside-read flag, as its

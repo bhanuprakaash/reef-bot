@@ -1596,8 +1596,20 @@ Each result is the tool result the model got.
   artifacts folder: <the folder>`. Why a file directly in the folder: the folder is flat, and a write
   into `.git` could make git run a command. Measured on claude 2.1.337: a `Write` over a file the
   bot never read, and a `Read` or `Write` of a path that doesn't exist, fail inside claude before the
-  gate asks; a `Glob` with a relative pattern and no `path` runs in claude's cwd, `~/.reef/work`,
-  which is empty and ours, without asking the gate (`../*` finds nothing there).
+  gate asks.
+- **A `PreToolUse` hook on `^(Read|Edit|Write|Glob)$` runs the gate's check and denies,** because
+  claude allows some calls on its own, without asking the gate: a `Read` or `Glob` anywhere in its
+  working folder (`~/.reef/work`, which every bot shares) and a `Read`, `Glob` or `Write` in its
+  project folder (`$CLAUDE_CONFIG_DIR/projects/<the working folder>/`), where every bot's session
+  transcripts and the auto-memory folder are. Tried with claude 2.1.337: a bot read another
+  session's transcript, listed them with `Glob`, and a `Write` of `memory/MEMORY.md` was in a new
+  bot's first request. A hook's `permissionDecision: "deny"` beats claude's own allow, and the model
+  reads its reason after `PreToolUse:<tool> hook error: `. A `Glob` with no `path` runs in the
+  working folder, so it is denied: the deny text says to pass the artifacts folder as `path`. The
+  hook is `protocol.HookResult`'s first field; the gate stays, for what the hook allows. Bot runs'
+  settings also set `autoMemoryEnabled: false` (a job's already do), so claude's own auto-memory
+  is never read into a prompt or written. Replaces "the working folder is empty and ours", which
+  held for the first `Glob` only.
 - **A `Write` or `Edit` over 8 KB (8192 bytes of `content` or `new_string`) is denied: "Too big for
   chat: start a job to make it."** Why: a session is about 40k tokens and 8 KB is about 2k of them;
   charts, HTML, PDFs, spreadsheets, long reports and full rewrites are a job's work, which has the

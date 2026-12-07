@@ -174,7 +174,17 @@ type HookParams struct {
 }
 
 // HookResult is the SDK's hook output. Empty means carry on.
-type HookResult struct{}
+type HookResult struct {
+	HookSpecificOutput *PreToolUseOutput `json:"hookSpecificOutput,omitempty"`
+}
+
+// PreToolUseOutput is what a PreToolUse hook answers to deny the call, whatever claude's own rules
+// would have allowed: PermissionDecision "deny", with the reason the model reads.
+type PreToolUseOutput struct {
+	HookEventName            string `json:"hookEventName"`
+	PermissionDecision       string `json:"permissionDecision"`
+	PermissionDecisionReason string `json:"permissionDecisionReason"`
+}
 
 // RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
 // reply to commit (the SDK's last assistant text), so reefd never decodes the result message itself.

@@ -19,13 +19,22 @@ const _maxWrite = 8 * 1024
 // Tools are the built-in tools a bot gets for its artifacts.
 func Tools() []string { return []string{"Read", "Edit", "Write", "Glob"} }
 
-// Gate answers a call of one of Tools: allowed only for a file directly in the bot's folder, or for
-// Glob in the folder itself, and a Write or Edit of more than 8 KB is denied. ok is false for any
-// other tool.
+// Gate answers a call of one of Tools with Check. ok is false for any other tool.
 func (a *Artifacts) Gate(botID int64, p protocol.CanUseToolParams) (res protocol.CanUseToolResult, ok bool) {
 	if !slices.Contains(Tools(), p.ToolName) {
 		return protocol.CanUseToolResult{}, false
 	}
+	if why := a.Check(botID, p.ToolName, p.Input); why != "" {
+		return protocol.CanUseToolResult{Behavior: "deny", Message: why}, true
+	}
+	return protocol.CanUseToolResult{Behavior: "allow"}, true
+}
+
+// Check is "" when a call of one of Tools is allowed, else what the model is told. Allowed is a file
+// directly in the bot's folder, or Glob given the folder itself as its path. Claude Code allows some
+// calls on its own, so the gate never sees them (a Read or Glob in its working folder, any call in its
+// project folder): a hook asks Check for those too.
+func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) string {
 	var in struct {
 		FilePath  string `json:"file_path"`
 		Path      string `json:"path"`
@@ -33,25 +42,28 @@ func (a *Artifacts) Gate(botID int64, p protocol.CanUseToolParams) (res protocol
 		Content   string `json:"content"`
 		NewString string `json:"new_string"`
 	}
-	_ = json.Unmarshal(p.Input, &in) // an input that doesn't decode names no path, which is denied
-	deny := protocol.CanUseToolResult{Behavior: "deny", Message: "Only your artifacts folder: " + a.Dir(botID)}
+	_ = json.Unmarshal(input, &in) // an input that doesn't decode names no path, which is denied
+	deny := "Only your artifacts folder: " + a.Dir(botID)
 	if err := a.Ensure(botID); err != nil {
-		return deny, true
+		return deny
 	}
-	if p.ToolName == "Glob" {
+	if tool == "Glob" {
 		name, inside := a.target(botID, in.Path)
 		if !inside || name != "" || filepath.IsAbs(in.Pattern) || slices.Contains(strings.Split(in.Pattern, "/"), "..") {
-			return deny, true
+			return deny + ". Pass it as path."
 		}
-		return protocol.CanUseToolResult{Behavior: "allow"}, true
+		return ""
 	}
-	if name, inside := a.target(botID, in.FilePath); !inside || name == "" {
-		return deny, true
+	name, inside := a.target(botID, in.FilePath)
+	switch {
+	case !inside || name == "":
+		return deny
+	case tool == "Read":
+		return ""
+	case len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite:
+		return "Too big for chat: start a job to make it."
 	}
-	if len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite {
-		return protocol.CanUseToolResult{Behavior: "deny", Message: "Too big for chat: start a job to make it."}, true
-	}
-	return protocol.CanUseToolResult{Behavior: "allow"}, true
+	return ""
 }
 
 // target is where path points once symlinks are followed: the bot's folder itself (name "") or a file
