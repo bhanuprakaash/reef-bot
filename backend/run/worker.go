@@ -528,7 +528,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
-	outside := false // the session has read through a connection, searched the web or got a research report
+	outside := false // the session has read through a connection, searched the web or read a research job
 	names := map[string]string{}
 	events, err := wk.said(c)
 	var tools toolset
@@ -543,7 +543,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
 			tools.described, time.Now())
-		outside = pl.Outside || slices.ContainsFunc(c.Events, func(e store.Event) bool { return e.Research })
+		outside = pl.Outside
 	}
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),

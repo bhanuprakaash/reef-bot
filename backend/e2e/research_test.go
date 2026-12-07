@@ -394,25 +394,72 @@ func TestJobsResearch(t *testing.T) {
 		folderGone(t, dir)
 	})
 
-	t.Run("web.9 a research report landing sets the outside-read flag", func(t *testing.T) {
+	t.Run("web.9 reading a research job with jobs sets the outside-read flag", func(t *testing.T) {
 		t.Parallel()
-		setPersona := func() []fakeapi.Reply {
-			return []fakeapi.Reply{{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_persona", Name: _setPersona,
-				Input: `{"text":"Find fares for Sam."}`}}, {Match: _bot, Text: "Done."}}
+		const text = `{"text":"Find fares for Sam."}`
+		setPersona := call{_setPersona, text}
+		queueReads := func(c *coder, id string) {
+			c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__jobs__jobs",
+				Input: toolInput(map[string]any{"id": id})}}, fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{
+				ID: "toolu_persona", Name: _setPersona, Input: text}}, fakeapi.Reply{Match: _bot, Text: "Done."})
 		}
 
-		t.Run("research", func(t *testing.T) {
+		t.Run("read in the run its end woke", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)
-			c.research("R9", finishes(_findings))
+			release := make(chan struct{})
+			c.research("R9", fakeapi.Reply{Text: _findings, Pause: release})
 			c.say("find fares", researchCall("R9 fares", nil))
-			c.fake.Queue(setPersona()...)
+			c.ended(t, 2)
+			queueReads(c, c.soleJob(t))
+			close(release)
 			snap := c.ended(t, 3)
-			equal(t, "set_persona after the report", c.results(t)[0], _held)
+			got := c.results(t)
+			if len(got) != 2 || !strings.Contains(got[0], "report:\n"+_findings) {
+				t.Fatalf("the wake run's results %q, want the report then set_persona's", got)
+			}
+			equal(t, "set_persona after the read", got[1], _held)
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
+			}
+		})
+
+		t.Run("read in a later new session", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			clearPersona(t, c)
+			c.research("R9n", finishes(_findings))
+			c.say("find fares", researchCall("R9n fares", nil))
+			c.wakes("Fares start at 4,100.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			ageLastRun(t, c.home, 2*time.Hour)
+			c.say("show me", jobsCall(map[string]any{"id": id}), setPersona)
+			snap := c.ended(t, 5)
+			equal(t, "set_persona after the read", c.results(t)[1], _held)
+			equal(t, "persona", persona(t, c.r), "")
+			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
+				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
+			}
+		})
+
+		t.Run("landed, not read", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			clearPersona(t, c)
+			release := make(chan struct{})
+			c.research("R9u", fakeapi.Reply{Text: _findings, Pause: release})
+			c.say("find fares", researchCall("R9u fares", nil))
+			c.ended(t, 2)
+			c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_persona", Name: _setPersona,
+				Input: text}}, fakeapi.Reply{Match: _bot, Text: "Done."})
+			close(release)
+			snap := c.ended(t, 3)
+			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
+			if len(snap.Cards) != 0 {
+				t.Errorf("cards %+v, want none: the report was never read", snap.Cards)
 			}
 		})
 
@@ -420,13 +467,16 @@ func TestJobsResearch(t *testing.T) {
 			t.Parallel()
 			c := newCoderOn(t, api.CodingExplore)
 			clearPersona(t, c)
-			c.job("R9x", finishes(_answers))
+			release := make(chan struct{})
+			c.job("R9x", fakeapi.Reply{Text: _answers, Pause: release})
 			c.say("look", exploreCall("R9x notes", c.repo))
-			c.fake.Queue(setPersona()...)
+			c.ended(t, 2)
+			queueReads(c, c.soleJob(t))
+			close(release)
 			snap := c.ended(t, 3)
 			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
 			if len(snap.Cards) != 0 {
-				t.Errorf("cards %+v, want none after an explore job", snap.Cards)
+				t.Errorf("cards %+v, want none after reading an explore job", snap.Cards)
 			}
 		})
 	})

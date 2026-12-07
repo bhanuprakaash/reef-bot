@@ -120,10 +120,9 @@ type BotPatch struct {
 // Event is an event a run took. Text is the owner's message, or for a card event the line that
 // tells the bot how the card ended; a timer event has none.
 type Event struct {
-	ID       int64
-	Source   string // "chat", "card", "job" or "timer"
-	Text     string
-	Research bool // a research job's end: its report is outside content
+	ID     int64
+	Source string // "chat", "card", "job" or "timer"
+	Text   string
 }
 
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
@@ -718,8 +717,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
-			EXISTS (SELECT 1 FROM jobs WHERE jobs.id = events.payload->>'job' AND jobs.kind = 'research')
+		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before
 			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -730,7 +728,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		for rows.Next() {
 			var e Event
 			var notBefore sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &e.Research); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if (e.Source == "timer") != (kind == KindTimer) {

@@ -11,5 +11,5 @@ lives with the evals, not here.
 - `web.6` A research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends.
 - `web.7` A research job with no limits in its brief stops at 15 minutes or $1.
 - `web.8` A research job's first message asks for the report headings; its report comes back as the job-end reply, and follow_up continues its session.
-- `web.9` A research report landing sets the outside-read flag.
+- `web.9` Reading a research job with `jobs` (its report or its log) sets the outside-read flag.
 - `web.10` Now shows a research job's current search or page.

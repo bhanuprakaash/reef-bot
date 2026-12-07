@@ -22,11 +22,12 @@ import (
 	"reefbot/store"
 )
 
-// Server is the in-process server of the job tools and StartTool the tool the gate treats apart:
-// after an outside read it makes a card.
+// Server is the in-process server of the job tools, StartTool the tool the gate treats apart (after
+// an outside read it makes a card) and ReadTool the one that reads a job.
 const (
 	Server    = "jobs"
 	StartTool = "mcp__jobs__start"
+	ReadTool  = "mcp__jobs__jobs"
 )
 
 const (

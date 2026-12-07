@@ -96,10 +96,10 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is the run's flag that its session has
-// read through a connection or searched the web: the hook sets it and the gate reads it, one after
-// the other, as the engine reads its messages, and the run reads it once the engine is done. names
-// are the channels the run's Slack results named, by id: the hook adds to it and the status
-// sentences read it, on the same goroutine.
+// read through a connection, searched the web or read a research job: the hook sets it and the gate
+// reads it, one after the other, as the engine reads its messages, and the run reads it once the
+// engine is done. names are the channels the run's Slack results named, by id: the hook adds to it
+// and the status sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *bool, names map[string]string) engine.Spec {
 	return engine.Spec{
@@ -119,12 +119,18 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
-			*outside = true
 			var in struct {
-				Tool     string          `json:"tool_name"`
+				Tool  string `json:"tool_name"`
+				Input struct {
+					ID string `json:"id"`
+				} `json:"tool_input"`
 				Response json.RawMessage `json:"tool_response"`
 			}
 			_ = json.Unmarshal(p.Input, &in)
+			if in.Tool == jobs.ReadTool && !wk.isResearch(ctx, b.id, in.Input.ID) {
+				return protocol.HookResult{}
+			}
+			*outside = true
 			if strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__") {
 				maps.Copy(names, connections.Names(in.Response))
 				wk.learnHost(ctx, in.Response)
@@ -134,14 +140,21 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	}
 }
 
+// isResearch is whether the bot's job id is a research job: its report is text from pages anyone can
+// write, so reading it is an outside read. A job it can't read is not one.
+func (wk *Worker) isResearch(ctx context.Context, bot int64, id string) bool {
+	j, ok, err := wk.store.Job(ctx, bot, id)
+	return err == nil && ok && j.Kind == jobs.KindResearch
+}
+
 // _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
 // through the address it opens.
 const _webSearch = "WebSearch"
 
-// _outsideReads matches the tools of every connection, and WebSearch, in a hook: each is an
-// outside read.
+// _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
+// in a hook: each is an outside read, the last when the job is a research job.
 const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
-	_webSearch + "$)"
+	_webSearch + "$|" + jobs.ReadTool + "$)"
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
