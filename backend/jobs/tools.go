@@ -124,9 +124,31 @@ func Servers(mode string) []protocol.Server {
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 	if mode == api.CodingExplore {
-		servers[0].Tools[0].Description = _exploreStart
+		for i, tool := range servers[0].Tools {
+			if tool.Name == "start" {
+				servers[0].Tools[i] = exploreStartTool()
+			}
+		}
 	}
 	return servers
+}
+
+// exploreStartTool is start for a bot whose Coding is explore: its schema offers only what an
+// explore job takes.
+func exploreStartTool() protocol.Tool {
+	return protocol.Tool{
+		Name:        "start",
+		Description: _exploreStart,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string",` +
+			`"description":"what the job must answer, written so it needs no other context"},` +
+			`"repo":{"type":"string","description":"the folder's name of a repo you have used, or its ` +
+			`full path the first time; the owner's repo, never a guess"},` +
+			`"kind":{"type":"string","enum":["explore"],"description":"explore to answer a question ` +
+			`about the repo"},` +
+			`"ref":{"description":"branch, tag or commit to start from; default the repo's current HEAD",` +
+			`"type":"string"}},` +
+			`"required":["goal","repo","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}
 }
 
 // Call runs one call of the job tools for the bot, whose Coding is mode and whose run holds the
