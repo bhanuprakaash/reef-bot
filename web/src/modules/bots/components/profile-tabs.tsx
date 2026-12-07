@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-export const tabs = ["General", "Connections", "Memory", "Skills"] as const;
+export const tabs = ["General", "Connections", "Memory", "Skills", "Artifacts"] as const;
 export type Tab = (typeof tabs)[number];
 
 // ProfileTabs is the tab bar. The underline is one element under the active tab, moved by its

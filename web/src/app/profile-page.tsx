@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ghostButton } from "@/components/button";
 import { Icon } from "@/components/icons";
+import { ProfileArtifacts } from "@/modules/bots/components/profile-artifacts";
 import { ProfileConnections } from "@/modules/bots/components/profile-connections";
 import { ProfileGeneral } from "@/modules/bots/components/profile-general";
 import { ProfileHeader } from "@/modules/bots/components/profile-header";
 import { ProfileMemory } from "@/modules/bots/components/profile-memory";
 import { ProfileSkills } from "@/modules/bots/components/profile-skills";
-import { ProfileTabs, type Tab } from "@/modules/bots/components/profile-tabs";
+import { ProfileTabs, type Tab, tabs } from "@/modules/bots/components/profile-tabs";
 import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { useChat } from "@/modules/chat/hooks/use-chat";
@@ -18,7 +19,8 @@ import { useChat } from "@/modules/chat/hooks/use-chat";
 export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: string) => void }) {
   const navigate = useNavigate();
   const chat = useChat(bot.id);
-  const [tab, setTab] = useState<Tab>("General");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(tabs.find((t) => t === params.get("tab")) ?? "General");
   // skill is the one open in the skill dialog: its name, or "" for a new one; routine is the one
   // a skill's chip opened. A name or id that is no skill or routine here (deleted since) opens
   // nothing.
@@ -59,6 +61,9 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
           {tab === "Memory" && chat.loaded && <ProfileMemory bot={bot} files={chat.files} />}
           {tab === "Skills" && chat.loaded && (
             <ProfileSkills skills={chat.skills} onOpen={setSkill} />
+          )}
+          {tab === "Artifacts" && chat.loaded && (
+            <ProfileArtifacts bot={bot} artifacts={chat.artifacts} />
           )}
         </div>
       </div>
