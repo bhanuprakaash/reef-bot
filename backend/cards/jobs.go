@@ -1,7 +1,7 @@
 package cards
 
-// jobs.go is the card for a code job the bot started after an outside read. A job card's Input is
-// the job's start (see JobStart) and Text is the job's goal.
+// jobs.go is the card for a code or research job the bot started after an outside read. A job card's
+// Input is the job's start (see JobStart) and Text is the job's goal.
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"reefbot/api"
+	"reefbot/jobs"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -29,7 +30,7 @@ func JobOf(c store.Card) JobStart {
 	return in
 }
 
-// ProposeJob turns the bot's start of a code job, made after an outside read, into a card and
+// ProposeJob turns the bot's start of a code or research job, made after an outside read, into a card and
 // answers the call: no job starts until the owner clicks Start. goal is the brief's goal.
 func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal string,
 	start JobStart) (protocol.CanUseToolResult, error) {
@@ -45,9 +46,16 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	})
 }
 
+// jobKind is the kind of the job a job card starts.
+func jobKind(c store.Card) string {
+	var b struct{ Kind string }
+	_ = json.Unmarshal(JobOf(c).Brief, &b)
+	return b.Kind
+}
+
 // describedJob is how a job card stands, for a card that is no longer pending.
 func describedJob(owner string, c store.Card) string {
-	what := fmt.Sprintf(`the coding job "%s"`, clip(c.Text, 60))
+	what := fmt.Sprintf(`the %s job "%s"`, jobKind(c), clip(c.Text, 60))
 	switch c.State {
 	case api.CardDone:
 		return fmt.Sprintf("%s approved %s: %s", owner, what, c.Result)
@@ -65,5 +73,8 @@ func describedJob(owner string, c store.Card) string {
 
 // whatJob is what a pending job card would do, up to its text.
 func whatJob(c store.Card) string {
-	return fmt.Sprintf("start a coding job in %s, its goal:", JobOf(c).Path)
+	if jobKind(c) == jobs.KindResearch {
+		return "start a research job, its goal:"
+	}
+	return fmt.Sprintf("start a code job in %s, its goal:", JobOf(c).Path)
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +52,66 @@ const _exploreStart = "This bot can start explore jobs only. It can't start code
 	"the folder's name of a repo you have used, or its full path the first time; use the repo the " +
 	"owner named, and if more than one repo could fit, ask the owner."
 
-// Servers is the job tools, for a bot whose Coding, mode, isn't off. The schemas stay literal JSON so
-// their key order reaches the model unchanged; the descriptions are fixed text, start's by mode.
-func Servers(mode string) []protocol.Server {
+const _researchPart = " A research job (kind research) answers a question from the web: it searches and " +
+	"reads pages, and its report, with its sources, wakes you to answer the owner from it. It needs no " +
+	"repo and holds none of your memory, so put everything it needs in goal. Start one for a question a " +
+	"quick search of your own won't settle (options to compare, several pages to read), not for a quick " +
+	"fact, which you search yourself. done_when (what the answer must cover) and limits are optional; " +
+	"limits default to 15 minutes and $1. After you have read Slack, email or the web in this run, a " +
+	"research job's start shows the owner a card too. A further question on a topic a research job " +
+	"already answered goes to that job with follow_up."
+
+// _researchProps are the brief fields a research job takes besides goal.
+const _researchProps = `"done_when":{"description":"what the answer must cover","type":"array",` +
+	`"items":{"type":"string"}},` +
+	`"limits":{"description":"stop the job after this many minutes or dollars; default 15 minutes and $1",` +
+	`"type":"object","properties":{"minutes":{"type":"number"},"usd":{"type":"number"}}}`
+
+// _researchStart is start for a bot with Web on and Coding off: research jobs only.
+var _researchStart = protocol.Tool{
+	Name: "start",
+	Description: "Hand a question to a research agent that searches and reads the web and reports back. " +
+		"It changes nothing. Start one when the owner asks something a quick search of your own won't " +
+		"settle (options to compare, several pages to read); not for a quick fact, which you search " +
+		"yourself, or an idea they are only thinking aloud about. Its report, with its sources, wakes " +
+		"you to answer the owner from it. It holds none of your memory, so put everything it needs in " +
+		"goal, written so a stranger could answer it. A further question on a topic a research job " +
+		"already answered goes to that job with follow_up, not a new start. It works only in a run " +
+		"that holds a message from the owner; in any other run, propose the job in your message and " +
+		"the owner's yes starts it next run. After you have read Slack, email or the web in this run, " +
+		"its start shows the owner a card and returns \"not started yet\": the job starts only if they " +
+		"approve it after your turn, and they see the card, so don't describe it. Don't retry, and " +
+		"don't say it started. Otherwise it returns the job id at once; the job runs on in the " +
+		"background, for minutes. done_when is what the answer must cover; limits only when the " +
+		"owner said so (default 15 minutes and $1). kind is research.",
+	InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string",` +
+		`"description":"the question to answer, written so it needs no other context"},` +
+		`"kind":{"type":"string","enum":["research"],"description":"research to answer a question ` +
+		`from the web"},` + _researchProps + `},` +
+		`"required":["goal","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+}
+
+// withResearch is start, the code or explore one, for a bot with Web on: it also takes research jobs,
+// which need no repo.
+func withResearch(start protocol.Tool) protocol.Tool {
+	start.Description += _researchPart
+	start.InputSchema = json.RawMessage(strings.NewReplacer(
+		`"enum":["code","explore"]`, `"enum":["code","explore","research"]`,
+		`"enum":["explore"]`, `"enum":["explore","research"]`,
+		`explore to answer a question about it"`, `explore to answer a question about it, research to answer one from the web"`,
+		`explore to answer a question about the repo"`, `explore to answer a question about the repo, research to answer one from the web"`,
+		`the owner's repo, never a guess"`, `the owner's repo, never a guess; none for research"`,
+		`"number"}}}},"required":["goal","repo","kind"]`, `"number"}}}},"required":["goal","kind"]`,
+		`"type":"string"}},"required":["goal","repo","kind"]`,
+		`"type":"string"},`+_researchProps+`},"required":["goal","kind"]`,
+	).Replace(string(start.InputSchema)))
+	return start
+}
+
+// Servers is the job tools, for a bot whose Coding, mode, isn't off or whose Web is on. The schemas
+// stay literal JSON so their key order reaches the model unchanged; the descriptions are fixed text,
+// start's by mode and by Web, which adds research jobs.
+func Servers(mode string, web bool) []protocol.Server {
 	servers := []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "start",
 		Description: "Hand a coding task to a coding agent that works in its own git branch and never " +
@@ -100,7 +158,7 @@ func Servers(mode string) []protocol.Server {
 			`"required":["goal","repo","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name: "jobs",
-		Description: "With no id: one line per coding job. With an id: its state, repo, times, cost, last " +
+		Description: "With no id: one line per job. With an id: its state, repo, times, cost, last " +
 			"activity, report, the verifier's verdict and checks, and the outcome of its push (Reef " +
 			"pushes a verified job and opens the draft pull request itself). `part: \"diff\"` is what " +
 			"it committed, `part: \"log\"` its tool calls; both come in pages.",
@@ -110,7 +168,7 @@ func Servers(mode string) []protocol.Server {
 			`"type":"string"}},"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name: "follow_up",
-		Description: "Send the owner's words to a coding job that isn't running (e.g. the answer to the " +
+		Description: "Send the owner's words to a job that isn't running (e.g. the answer to the " +
 			"question it ended on): its session continues with them. More work on the same repo and " +
 			"topic as a job you have goes here, not in a new start; answer from the job's report when " +
 			"that is enough. Same rule as start: only in a run with a message from the owner.",
@@ -119,16 +177,24 @@ func Servers(mode string) []protocol.Server {
 			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name:        "stop",
-		Description: "Stop a running or queued coding job when the owner asks. It does not wake you.",
+		Description: "Stop a running or queued job when the owner asks. It does not wake you.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},` +
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
-	if mode == api.CodingExplore {
-		for i, tool := range servers[0].Tools {
-			if tool.Name == "start" {
-				servers[0].Tools[i] = exploreStartTool()
-			}
+	for i, tool := range servers[0].Tools {
+		if tool.Name != "start" {
+			continue
 		}
+		switch {
+		case mode == api.CodingExplore:
+			tool = exploreStartTool()
+		case mode == api.CodingOff:
+			tool = _researchStart
+		}
+		if web && mode != api.CodingOff {
+			tool = withResearch(tool)
+		}
+		servers[0].Tools[i] = tool
 	}
 	return servers
 }
@@ -151,9 +217,9 @@ func exploreStartTool() protocol.Tool {
 	}
 }
 
-// Call runs one call of the job tools for the bot, whose Coding is mode and whose run holds the
-// owner's messages owner.
-func (r *Runner) Call(ctx context.Context, bot int64, mode string, owner []int64,
+// Call runs one call of the job tools for the bot, whose Coding is mode, whose Web is web and whose run
+// holds the owner's messages owner.
+func (r *Runner) Call(ctx context.Context, bot int64, mode string, web bool, owner []int64,
 	p protocol.CallToolParams) protocol.CallToolResult {
 	switch p.Tool {
 	case "start":
@@ -161,7 +227,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, mode string, owner []int64
 		if err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.Start(ctx, bot, mode, owner, b)
+		return r.Start(ctx, bot, mode, web, owner, b)
 	case "jobs":
 		var a struct {
 			ID     string  `json:"id"`
@@ -231,8 +297,8 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 		}
 		return paged(string(body), cursor)
 	case "diff":
-		if j.Kind == KindExplore {
-			return text("an explore job commits nothing, so it has no diff")
+		if j.Kind != KindCode {
+			return text("explore and research jobs commit nothing, so they have no diff")
 		}
 		out, err := git(ctx, j.Repo, "diff", j.Base+"...refs/heads/"+j.Branch)
 		if err != nil {
@@ -256,17 +322,21 @@ func goal(j store.Job) string {
 // describe is what jobs shows for one job.
 func describe(j store.Job) string {
 	ago := func(t time.Time) string { return age(time.Since(t)) + " ago" }
+	head := "goal: " + goal(j)
 	where := fmt.Sprintf("branch %s in %s, from %s", j.Branch, j.Repo, j.Base[:min(12, len(j.Base))])
-	if j.Kind == KindExplore {
+	switch j.Kind {
+	case KindExplore:
 		where = fmt.Sprintf("explore, reads %s as it is (HEAD %s)", j.Repo, j.Base[:min(12, len(j.Base))])
+	case KindResearch:
+		head, where = "research: "+goal(j), ""
 	}
-	lines := []string{
-		fmt.Sprintf("%s: %s (run %d)", j.ID, j.State, j.RunNo),
-		"goal: " + goal(j),
-		where,
+	lines := []string{fmt.Sprintf("%s: %s (run %d)", j.ID, j.State, j.RunNo), head}
+	if where != "" {
+		lines = append(lines, where)
+	}
+	lines = append(lines,
 		fmt.Sprintf("created %s; last event %s; cost $%.4f", ago(j.Created), ago(j.LastEvent), j.USD),
-		"last activity: " + cmp.Or(j.LastActivity, "none yet"),
-	}
+		"last activity: "+cmp.Or(j.LastActivity, "none yet"))
 	if j.Error != "" {
 		lines = append(lines, "error: "+j.Error)
 	}
@@ -296,7 +366,8 @@ func describe(j store.Job) string {
 }
 
 // Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
-// jobs that still hold a worktree, so it can follow them up. "" when there are none.
+// jobs it can still follow up, so it can after a long gap: a code job while it holds a worktree, a
+// research job until three days after it ended. "" when there are none.
 func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	js, err := r.st.BotJobs(ctx, bot)
 	if err != nil {
@@ -304,16 +375,27 @@ func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	}
 	var lines []string
 	for _, j := range js {
-		if j.Kind == KindCode && r.holdsWorktree(j.ID) {
-			lines = append(lines, fmt.Sprintf("- %s %s %s %s: %s", j.ID, j.Kind, filepath.Base(j.Repo), j.State,
-				short(goal(j), 80)))
+		code := j.Kind == KindCode && r.holdsWorktree(j.ID)
+		research := j.Kind == KindResearch && (j.Ended.IsZero() || time.Since(j.Ended) < _tidyAfter)
+		if code || research {
+			fields := []string{j.ID, j.Kind, repoName(j), j.State}
+			fields = slices.DeleteFunc(fields, func(s string) bool { return s == "" })
+			lines = append(lines, "- "+strings.Join(fields, " ")+": "+short(goal(j), 80))
 		}
 	}
 	if len(lines) == 0 {
 		return "", nil
 	}
-	return "\n<jobs>\nCoding jobs that still hold a worktree (read one with jobs, continue it with " +
-		"follow_up):\n" + strings.Join(lines, "\n") + "\n</jobs>", nil
+	return "\n<jobs>\nJobs you can follow up (read one with jobs, continue it with follow_up):\n" +
+		strings.Join(lines, "\n") + "\n</jobs>", nil
+}
+
+// repoName is the folder's name of the job's repo, "" for a research job.
+func repoName(j store.Job) string {
+	if j.Repo == "" {
+		return ""
+	}
+	return filepath.Base(j.Repo)
 }
 
 // paged is body as the result of a read: one page, cut on a line end (a line longer than a page is

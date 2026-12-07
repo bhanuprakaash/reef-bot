@@ -31,12 +31,20 @@ const (
 		"final message with a report under exactly these headings: ## Status (one of: success, partial, " +
 		"blocked), ## Answer, ## Notes. If you need the owner's answer to go on, set Status to blocked and " +
 		"put the question under Notes."
+	_researchRule = "You can't change anything: you only search and read the web. Answer from what you found. " +
+		"End your final message with a report under exactly these headings: ## Status (one of: success, " +
+		"partial, blocked), ## Answer, ## Sources (a URL for each claim in the Answer), ## Not confirmed " +
+		"(what you could not check), ## Notes. If you need the owner's answer to go on, set Status to " +
+		"blocked and put the question under Notes."
 )
 
 // reportRule is what a job of this kind is told about its report.
 func reportRule(kind string) string {
-	if kind == KindExplore {
+	switch kind {
+	case KindExplore:
 		return _exploreRule
+	case KindResearch:
+		return _researchRule
 	}
 	return _reportRule
 }
@@ -64,14 +72,18 @@ func prompt(j store.Job) string {
 	if ref == "" {
 		ref = "HEAD"
 	}
+	head := "Goal: " + b.Goal
 	where := fmt.Sprintf("You work in a git worktree of %s on branch %s, started from %s (%s).", j.Repo, j.Branch,
 		ref, j.Base[:min(12, len(j.Base))])
-	if j.Kind == KindExplore {
+	switch j.Kind {
+	case KindExplore:
 		where = fmt.Sprintf("You read the repo folder %s as it is, uncommitted changes included. It is read only.",
 			j.Repo)
+	case KindResearch:
+		head, where = "Question: "+b.Goal, ""
 	}
 	parts := []string{
-		"Goal: " + b.Goal,
+		head,
 		where,
 		bullets("Do not change these paths:", b.PathsForbidden),
 		bullets("Done when:", b.DoneWhen),
@@ -167,8 +179,11 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 
 // spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
 // and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
-// and hooks, and none of the bot's tools or servers.
+// and hooks, and none of the bot's tools or servers. A research job has no sandbox: it has no Bash.
 func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+	if j.Kind == KindResearch {
+		return r.researchSpec(j, b, model, words, resume), nil
+	}
 	gitDir := j.Repo + "/.git"
 	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
 	if j.Kind == KindExplore {
@@ -208,6 +223,22 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 	return spec, nil
 }
 
+// researchSpec is the spec of a research job: only WebSearch and WebFetch, allowed by rule so nothing
+// asks, no settings files, in its empty folder.
+func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string) engine.Spec {
+	spec := engine.Spec{
+		Prompt: words, Model: model, Resume: resume, Dir: r.scratch(j.ID),
+		Tools:          []string{"WebSearch", "WebFetch"},
+		PermissionMode: "default", PermissionPrompts: "none",
+		Settings: json.RawMessage(`{"disableAllHooks":true,"autoMemoryEnabled":false,` +
+			`"permissions":{"allow":["WebSearch","WebFetch"]}}`),
+	}
+	if b.Limits != nil {
+		spec.MaxBudgetUSD = b.Limits.USD
+	}
+	return spec
+}
+
 // work runs one session of the job and ends the job as it ended, unless the owner stopped it
 // (Stop wrote that) or reefd is quitting (the job stays running for the next start to resume).
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
@@ -228,6 +259,12 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	if err != nil {
 		r.broke(err)
 		return
+	}
+	if j.Kind == KindResearch { // made for each session and gone before the job ends
+		if err := os.MkdirAll(spec.Dir, 0o700); err != nil {
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+			return
+		}
 	}
 
 	var last atomic.Int64
@@ -259,6 +296,9 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	}()
 
 	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
+	if j.Kind == KindResearch {
+		_ = os.RemoveAll(spec.Dir)
+	}
 	if errors.Is(err, errStopped) || r.ctx.Err() != nil {
 		return
 	}
@@ -402,8 +442,16 @@ func (r *Runner) read(ctx context.Context, bot int64, id string, raw json.RawMes
 	case m.Type == "assistant":
 		for _, b := range blocks {
 			if b.Type == "tool_use" {
-				line := b.Name + " " + short(argument(b.Input), 100)
-				stored(r.st.SetJobActivity(ctx, id, line))
+				arg := short(argument(b.Input), 100)
+				line := b.Name + " " + arg
+				activity := line
+				switch b.Name {
+				case "WebSearch":
+					activity = `Searching the web for "` + arg + `"`
+				case "WebFetch":
+					activity = "Reading " + arg
+				}
+				stored(r.st.SetJobActivity(ctx, id, activity))
 				r.update(bot)
 				r.logLine(id, line)
 			}
@@ -421,16 +469,18 @@ func (r *Runner) read(ctx context.Context, bot int64, id string, raw json.RawMes
 	return ""
 }
 
-// argument is what a tool call acted on: its command, file, pattern or path, else its input.
+// argument is what a tool call acted on: its command, file, pattern, path, query or URL, else its input.
 func argument(input json.RawMessage) string {
 	var in struct {
 		Command  string `json:"command"`
 		FilePath string `json:"file_path"`
 		Pattern  string `json:"pattern"`
 		Path     string `json:"path"`
+		Query    string `json:"query"`
+		URL      string `json:"url"`
 	}
 	_ = json.Unmarshal(input, &in)
-	for _, s := range []string{in.Command, in.FilePath, in.Pattern, in.Path} {
+	for _, s := range []string{in.Command, in.FilePath, in.Pattern, in.Path, in.Query, in.URL} {
 		if s != "" {
 			return s
 		}

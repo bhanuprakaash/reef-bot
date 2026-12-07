@@ -54,7 +54,7 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
 // timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, the
-// job tools for a bot whose Coding isn't off, and in a timer run notify_owner.
+// job tools for a bot whose Coding isn't off or whose Web is on, and in a timer run notify_owner.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
@@ -77,8 +77,8 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
-	if c.Coding != api.CodingOff {
-		t.servers = append(t.servers, jobs.Servers(c.Coding)...)
+	if c.Coding != api.CodingOff || c.Web {
+		t.servers = append(t.servers, jobs.Servers(c.Coding, c.Web)...)
 	}
 	if c.Web {
 		t.builtin = []string{_webSearch}
@@ -318,16 +318,16 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
-// jobCard makes the card of a code start, after the same checks the start makes. An explore start,
-// or an input that is no brief, is no card: the call itself answers it.
+// jobCard makes the card of a code or research start, after the same checks the start makes. An
+// explore start, or an input that is no brief, is no card: the call itself answers it.
 func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
 	brief, err := jobs.ParseBrief(p.Input)
-	if err != nil || brief.Kind != jobs.KindCode {
+	if err != nil || brief.Kind == jobs.KindExplore {
 		return protocol.CanUseToolResult{}, false, nil
 	}
 	owner := ownerEvents(c)
-	repo, why, err := wk.jobs.Check(ctx, c.Coding, owner, brief)
+	repo, why, err := wk.jobs.Check(ctx, c.Coding, c.Web, owner, brief)
 	switch {
 	case err != nil:
 		return deny("could not read your repos"), true, err
@@ -380,7 +380,7 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return res
 		}
 		if p.Server == jobs.Server {
-			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, c.Coding, ownerEvents(c), p)
+			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, c.Coding, c.Web, ownerEvents(c), p)
 		}
 		if p.Server == skills.Server {
 			res, saved := wk.skills.Call(b.id, c.Owner, p)
@@ -801,8 +801,8 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
 // Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
 // pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
-// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
-// still hold a worktree.
+// timer names, which its message holds in full, then for a bot whose Coding isn't off or whose Web is
+// on the jobs it can still follow up.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
@@ -832,7 +832,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 		}
 	}
 	coding := ""
-	if c.Coding != api.CodingOff {
+	if c.Coding != api.CodingOff || c.Web {
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
 			return "", err
 		}
@@ -1168,7 +1168,7 @@ func (wk *Worker) SetCodingSettings(ctx context.Context, req api.CodingSettings)
 	return req, wk.store.SetCodingModels(ctx, req.JobModel, req.VerifierModel)
 }
 
-// Job is one of the bot's coding jobs, as its dialog shows it. ErrNoJob when it has none by this id.
+// Job is one of the bot's jobs, as its dialog shows it. ErrNoJob when it has none by this id.
 func (wk *Worker) Job(ctx context.Context, botID int64, id string) (api.JobDetail, error) {
 	return wk.jobs.Detail(ctx, botID, id)
 }
@@ -1180,7 +1180,7 @@ func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
 	return err
 }
 
-// Repos are the repos a coding job may work in.
+// Repos are the repos a job may work in.
 func (wk *Worker) Repos(ctx context.Context) ([]api.Repo, error) {
 	repos, err := wk.store.Repos(ctx)
 	out := make([]api.Repo, len(repos))

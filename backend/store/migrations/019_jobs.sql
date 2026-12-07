@@ -1,4 +1,4 @@
--- What a bot may do with coding jobs: off (no job tools), explore or code (explore and code jobs).
+-- What a bot may do with jobs: off (no job tools), explore or code (explore and code jobs).
 ALTER TABLE bots ADD COLUMN coding TEXT NOT NULL DEFAULT 'off' CHECK (coding IN ('off', 'explore', 'code'));
 
 -- The repos a job may work in, by the folder's name. Two folders may share a name.
@@ -9,7 +9,7 @@ CREATE TABLE repos (
   created_at INTEGER NOT NULL
 );
 
--- A coding job. start_key is what a retried run starts again (the owner's messages, the kind, the repo
+-- A job. start_key is what a retried run starts again (the owner's messages, the kind, the repo
 -- and the goal). brief is the bot's brief as JSON; repo is the repo's path. A code job's worktree is
 -- ~/.reef-worktrees/<id>, beside the home. ended_at is when the job last stopped working, NULL while
 -- it works or waits.

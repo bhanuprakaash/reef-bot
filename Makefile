@@ -100,7 +100,7 @@ e2e-sandbox: $(ENGINE)
 
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags jobs -count=1 -run 'TestJobsMore|TestJobsPush' ./e2e
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags jobs -count=1 -run 'TestJobsMore|TestJobsPush|TestJobsResearch' ./e2e
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')

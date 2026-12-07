@@ -76,7 +76,7 @@ func TestUsage(t *testing.T) {
 			}
 		})
 
-		t.Run("usage.6 each bot carries its coding jobs' cost and its look", func(t *testing.T) {
+		t.Run("usage.6 each bot carries its jobs' cost and its look", func(t *testing.T) {
 			if len(u.Bots) != 2 || u.Bots[0].Jobs != 2.50 || u.Bots[1].Jobs != 0 {
 				t.Fatalf("jobs by bot %+v, want Coder 2.50 then Reef 0", u.Bots)
 			}

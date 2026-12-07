@@ -13,7 +13,7 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// jobsFlow is what a UI flow about coding jobs needs besides the bot's own replies.
+// jobsFlow is what a UI flow about jobs needs besides the bot's own replies.
 type jobsFlow struct {
 	// jobs are the jobs the flow starts, one owner message each, in order.
 	jobs func(release chan struct{}) []uiJob
@@ -23,7 +23,7 @@ type jobsFlow struct {
 	after func(t *testing.T, r *reefd, fake *fakeapi.Server)
 }
 
-// uiJob is a coding job a flow starts. The bot starts it, whatever the owner's message says, in a
+// uiJob is a job a flow starts. The bot starts it, whatever the owner's message says, in a
 // repo with the folder name repo, and says "On it: <goal>." The job reports at once, or once hold is
 // closed. wake is what the bot says when the job ends: "" when it never ends. A job with step makes
 // one Bash call before it reports, so it has a step to show while it is held. A queued job is one the

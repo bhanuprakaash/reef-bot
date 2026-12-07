@@ -69,10 +69,11 @@ type ToolUse struct {
 
 // Server is a running fake API.
 type Server struct {
-	t    testing.TB
-	srv  *httptest.Server
-	dir  string // CLAUDE_CONFIG_DIR
-	done chan struct{}
+	t     testing.TB
+	srv   *httptest.Server
+	dir   string // CLAUDE_CONFIG_DIR
+	done  chan struct{}
+	pages *pages
 
 	mu        sync.Mutex
 	queue     []Reply
@@ -95,7 +96,7 @@ type message struct {
 
 // New starts a fake API that lives until the test ends.
 func New(t testing.TB) *Server {
-	s := &Server{t: t, dir: t.TempDir(), done: make(chan struct{})}
+	s := &Server{t: t, dir: t.TempDir(), done: make(chan struct{}), pages: newPages(t)}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(func() {
 		close(s.done)
@@ -119,6 +120,7 @@ func (s *Server) Env() []string {
 		"HTTPS_PROXY=" + s.srv.URL,
 		"HTTP_PROXY=" + s.srv.URL,
 		"NO_PROXY=127.0.0.1",
+		"NODE_EXTRA_CA_CERTS=" + s.pages.ca,
 	}
 }
 
@@ -196,6 +198,10 @@ func (s *Server) Prompts() []string {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect && r.Host == _domainCheck {
+		s.tunnel(w)
+		return
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		s.unexpected(w, "%s %s: read body: %v", r.Method, r.RequestURI, err)

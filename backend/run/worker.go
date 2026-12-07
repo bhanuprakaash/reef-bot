@@ -154,7 +154,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	return wk, nil
 }
 
-// Run works every bot's events, those made while it runs too, and its coding jobs, until ctx is
+// Run works every bot's events, those made while it runs too, and its jobs, until ctx is
 // done, then waits for runs and jobs in progress to stop. A run or job cut off this way stays open
 // in the store, so the next start runs it again. A store write that fails ends Run with that error:
 // reefd exits and the next Open recovers the run, instead of the bot sitting behind a run that never
@@ -286,7 +286,7 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// stops its coding jobs and removes their worktrees, moves its memory and skills aside, then removes
+// stops its jobs and removes their worktrees, moves its memory and skills aside, then removes
 // it and its messages. The runs it stopped put their events back to pending, so a delete that fails
 // leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
@@ -528,7 +528,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
-	outside := false // the session has read through a connection or searched the web
+	outside := false // the session has read through a connection, searched the web or got a research report
 	names := map[string]string{}
 	events, err := wk.said(c)
 	var tools toolset
@@ -543,7 +543,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
 			tools.described, time.Now())
-		outside = pl.Outside
+		outside = pl.Outside || slices.ContainsFunc(c.Events, func(e store.Event) bool { return e.Research })
 	}
 	if err == nil {
 		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),

@@ -83,7 +83,7 @@ type Bot struct {
 	Running      bool      // it has an open chat run; a timer run works unseen
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
-	Coding       string    // what it may do with coding jobs: "off", "explore" or "code"
+	Coding       string    // what it may do with jobs: "off", "explore" or "code"
 	Web          bool      // it may search the web
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
@@ -120,9 +120,10 @@ type BotPatch struct {
 // Event is an event a run took. Text is the owner's message, or for a card event the line that
 // tells the bot how the card ended; a timer event has none.
 type Event struct {
-	ID     int64
-	Source string // "chat", "card", "job" or "timer"
-	Text   string
+	ID       int64
+	Source   string // "chat", "card", "job" or "timer"
+	Text     string
+	Research bool // a research job's end: its report is outside content
 }
 
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
@@ -147,7 +148,7 @@ type Claim struct {
 	Owner    string
 	// Connections are the connections the bot may use.
 	Connections []string
-	// Coding is what the bot may do with coding jobs.
+	// Coding is what the bot may do with jobs.
 	Coding string
 	// Web is whether the bot may search the web.
 	Web bool
@@ -219,6 +220,7 @@ type Message struct {
 type JobBadge struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+	Kind  string `json:"kind"`
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
@@ -260,7 +262,7 @@ type Chat struct {
 	Cards     []Card
 	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer
-	// Jobs are all of the bot's coding jobs, newest first.
+	// Jobs are all of the bot's jobs, newest first.
 	Jobs []Job
 	// Timezone is the bot's, which a brief's times are told in.
 	Timezone string
@@ -716,7 +718,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before
+		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
+			EXISTS (SELECT 1 FROM jobs WHERE jobs.id = events.payload->>'job' AND jobs.kind = 'research')
 			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -727,7 +730,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		for rows.Next() {
 			var e Event
 			var notBefore sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &e.Research); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if (e.Source == "timer") != (kind == KindTimer) {
@@ -832,7 +835,8 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 		_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 			(bot_id, run_id, prompt, reply, meta, created_at, jobs)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?,
-			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state'))
+			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state',
+			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job')))
 			        FROM events WHERE run_id = runs.id AND source = 'job' HAVING count(*) > 0)
 			FROM runs WHERE id = ?`,
 			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)

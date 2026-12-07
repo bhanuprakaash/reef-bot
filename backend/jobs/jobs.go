@@ -1,4 +1,4 @@
-// Package jobs runs the coding jobs a bot starts: each is Claude Code in a sandbox, in a git
+// Package jobs runs the jobs a bot starts: each is Claude Code in a sandbox, in a git
 // worktree of its own, in an engine of its own. It runs inside reefd and outside the bots' run loop;
 // a job's end is an event that wakes its bot. The tools the bot has are tools.go, a job's session
 // is work.go, and the repo it names and the worktree it gets are start.go.
