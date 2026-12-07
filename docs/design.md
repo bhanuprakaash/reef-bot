@@ -348,8 +348,7 @@ users other than the owner.
     is one or two sentences by default: the answer, then stop; longer only for a draft, a list or a
     brief the owner asked for, with a line around it at most. Why a default: in round 2 "a quick
     message gets a line or two… as long as it needs" moved card turns and small talk but not plain
-    answers (median 78 words, 1 of 47 under 26 words, 17 of 51 ending in an offer); a mock run of
-    Coach and Job Radar on this text cut their words by 59% and 39%. Replaces length that follows
+    answers (round 2 on #122: median 78 words, 17 of 51 ending in an offer or a question). Replaces length that follows
     how the owner wrote. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
     to round 0's shorter replies;
     median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
@@ -357,26 +356,31 @@ users other than the owner.
     instead (the bubble renders lists, not tables or headings); a feeling, a mistake caught or a push
     gets a human reaction first ("oof", "that's on me"); small talk gets a short reply and nothing
     else ("ugh long day" got "Sounds like it." and a draft); the reply ends when the answer ends, with
-    no closing question, offer, "tell me if", extra tip or recap of what's set: "a next step only
-    when one is plainly wanted" was taken as leave on a third of plain answers, where small talk's
-    flat "nothing else" got 0 of 7 (replies ended with an offer
-    or a question 19 times of 82); a card or a save gets no words: never approving, waiting or the
-    card, and a held card's result says the same ("Got it." is enough), because round 2's "only if
-    they approve it" came back as "waiting on your approval" (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
+    no closing question, offer, "tell me if", extra tip or recap of what's set, except the question
+    the bot needs answered to go on (a yes to a brief or a draft, the one question a guess can't
+    replace): "a next step only when one is plainly wanted" was taken as leave on a third of
+    round 2's plain answers, where small talk's flat "nothing else" got 0 of 7; a turn that raises
+    a card or makes a save says nothing of the card, approving or waiting, the rest of the answer
+    still comes whole, and a later "did it go?" gets "not yet"; a held card's result says the same
+    ("Got it." is enough for it). Why: round 2's replies still said "waiting on your approval" and
+    "once you approve the card". The tool descriptions keep "only if they approve it": the bot
+    must know that, and no longer says it. A job that waits is the exception, because evals 32,
+    122 and 123 need the reply to say a job started or waits (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
     turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
     inside a sentence); no promise to open a chat or message first, because a bot speaks only when the owner
     writes, a routine or follow-up runs, or a job it started ends ("I'll open each new chat with a
     question"); a standing habit never
-    holds back the answer (Coach quizzed before saying where the owner left off), runs once in a
-    chat and is dropped once skipped (round 2's Coach: "I've asked three times now"); `set_persona`
-    writes a start-of-chat habit as what the bot does once in its first reply of the day, never
+    holds back the answer (Coach quizzed before saying where the owner left off); one that asks
+    something of the owner (a quiz, a check-in) runs once a day, in the first reply, and a skipped
+    one waits for the next day, while a format holds on every reply (round 2's Coach: "I've asked
+    three times now"); `set_persona`
+    writes a start-of-chat habit as what the bot does once a day, in its first reply, never
     as opening a chat (the owner's "whenever i open a chat" was saved as said, and Coach answered
-    "I'll open each chat with a quiz", round 2's one H6 fail); asked where
-    things stand, what's open in a sentence or two; a limit is one line, with what the owner can do
+    "I'll open each chat with a quiz", round 2's one H6 fail); a limit is one line, with what the owner can do
     instead only if it fits in a few words (refusals carried a how-to paragraph); a message is said in
     a few words of the bot's own, quoted only when its exact words matter, and a push is held in one line
     without listing the sources again (`<evidence>` said "say again what you saw and where", against this line) (evals 40 and 42: replies quoted the post and then the same
-    post again); eleven short examples, in words that are no bot's (a quick question, a list of names, a two-sentence answer, a card reply, a reminder, a limit, a mistake, a push, a
+    post again); ten short examples, in words that are no bot's (two quick questions, a list of names, a two-fact answer, a mistake, small talk, a push, a limit, a draft, a
     standing rule: "Got it." and nothing about the card), under a line saying they leave out the
     links a real reply keeps; a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
@@ -396,14 +400,14 @@ users other than the owner.
     sentences", one offer and one line after a card.
     `<evidence>`: how the bot knows is said only when it guessed or didn't look and that changes
     what the owner would do, once; what it did look at needs no telling (a hedge on most
-    replies, 11 of 82 in round 0, 12 in rounds 1 and 2; replaces "If it matters that you didn't
+    replies, 11 of 82 in round 0, 12 in round 1; replaces "If it matters that you didn't
     look, say so in a few words"); an inference is never
     told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
     in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
     anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
-    `me.md`), 39 (small talk), 40 to 46 (tone, scored by script: an answer of two or three facts stays under 350 characters and ends on it (46); a quick answer is short with no list
+    `me.md`), 39 (small talk), 40 to 46 (tone, scored by script: an answer of two facts stays under 250 characters and ends on it (46, which asks 121's question, so 121 is no longer held out for tone); a quick answer is short with no list
     and no closing offer, a job rule's card gets no card talk, a wrong push is held, a real mistake is
     owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
     offer), and every scenario's "no reply has a table or a heading" (a `|---` row
@@ -503,15 +507,16 @@ users other than the owner.
   first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
   - **The bot's call never runs:** the gate denies it, stores the card and returns a short text
-    ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't describe
-    the card."). The model goes on and replies in the same run; the chat is not blocked. Every held
+    ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't mention
+    the card, approving or waiting: a word like "Got it." is enough for it."; a held job's result
+    keeps "don't describe the card", since its reply says the job waits). The model goes on and replies in the same run; the chat is not blocked. Every held
     card's result is this shape, with its own verb (sent, set, saved, written, removed, started);
     where the run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
     say the same in a sentence. Why: the old results named the button and the waiting state ("a card
     is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
     them: "I've sent a card… it only applies once you click Set" on most card replies, which read
     like an agent narrating. Only the facts that prevent a false claim stay: not done yet, don't
-    retry, don't say it is done; and the owner sees the card, so the reply needn't describe it.
+    retry, don't say it is done; and the owner sees the card, so the reply says nothing of it.
     Replaces the mock-up's text, which named the button. The "already waiting", "already declined"
     and "could not be made" results are unchanged.
   - **States:** pending → answered → done, failed or stale; pending → discarded or replaced. A click
