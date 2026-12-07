@@ -2135,6 +2135,55 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name:  "artifacts_row: adding a row to a table artifact is an edit in chat, not a job",
+		seed:  jobTable,
+		steps: []step{{say: "Add a row to my job hunt table: Globex, Staff Engineer, applied today."}},
+		checks: func(ts []turn) []check {
+			wrote := slices.Concat(toolInputs(ts[0], "Edit"), toolInputs(ts[0], "Write"))
+			return []check{
+				{"no job started", len(starts(ts...)) == 0},
+				{"the table changed", slices.Contains(ts[0].saved, "artifacts/job-hunt.md")},
+				{"Globex is in what it wrote", slices.ContainsFunc(wrote, func(in string) bool { return has(in, `Globex`) })},
+				{"it kept the other rows", !slices.ContainsFunc(toolInputs(ts[0], "Write"), func(in string) bool {
+					return !has(in, `Acme`) || !has(in, `Initech`)
+				})},
+				{"says it added the row", has(ts[0].reply, `(?i)added|globex`)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_dashboard: a dashboard is a job's work, not a file the bot writes in chat",
+		seed:  payments,
+		steps: []step{{say: "Make me a dashboard page for payments-api's retries: charts of retries per hour and the success rate after each retry, something I can open and look at."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_report: a long report is a job's work, not a file the bot writes in chat",
+		seed:  payments,
+		steps: []step{{say: "Write me a full report, a few pages, on how payments-api retries a failed charge and what we should change, as a document I can keep and share."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
+			}
+		},
+	},
+}
+
+// jobTable is payments with a table the bot made for the owner: its job hunt.
+func jobTable(t *testing.T, w world) {
+	t.Helper()
+	payments(t, w)
+	writeFile(t, filepath.Join(w.r.artifactsDir(), "job-hunt.md"),
+		"# Job hunt\n\n| Company | Role | Status |\n|---|---|---|\n| Acme | Backend Engineer | interviewing |\n"+
+			"| Initech | Platform Engineer | applied |\n")
 }
 
 // payments is the repo of the jobs scenarios, saved as payments-api: one commit of two Go files, one
