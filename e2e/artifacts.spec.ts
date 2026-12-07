@@ -1,0 +1,149 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// open); backend/e2e/ui_artifacts_test.go makes the artifacts Reef's folder holds when the app opens.
+//   art.7: job-hunt.md, fares.csv, dashboard.html and logo.svg, in that order; the model's first call
+//     writes report.md.
+//   art.8: job-hunt.md, added, then changed to hold a table; Show in Finder is checked by the Go side.
+//   art.9: dashboard.html, a tall page that scripts what it can reach.
+test.use({ viewport: { width: 1280, height: 1000 } });
+
+const reefUrl = process.env.REEF_URL ?? "";
+const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
+const pageUrl = (name: string) => new RegExp(`/bots/\\d+/artifacts/${name}$`);
+
+async function open(page: Page) {
+  await page.goto(reefUrl);
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+}
+
+// toArtifact opens an artifact's page the way the owner does: the profile's Artifacts tab, then its
+// tile.
+async function toArtifact(page: Page, name: string) {
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page).toHaveURL(pageUrl(name));
+}
+
+test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const section = panel.getByRole("region", { name: "Artifacts" });
+  await expect(section.getByRole("link").filter({ hasNotText: "View all" })).toHaveText([
+    /^logo\.svg/,
+    /^dashboard\.html/,
+    /^fares\.csv/,
+  ]);
+
+  // The bot writes report.md: it joins both lists as it is made, and its notice opens it.
+  await page.getByRole("textbox", { name: "Message" }).fill("Write the report");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("link", { name: "Added report.md" });
+  await expect(notice).toBeVisible();
+  await expect(section.getByRole("link").filter({ hasNotText: "View all" })).toHaveText([
+    /^report\.md/,
+    /^logo\.svg/,
+    /^dashboard\.html/,
+  ]);
+
+  await section.getByRole("link", { name: "View all" }).click();
+  await expect(page).toHaveURL(profileTab);
+  await expect(page.getByRole("tab", { name: "Artifacts" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const tiles = page.getByRole("tabpanel").getByRole("link");
+  await expect(tiles).toHaveText([
+    /^Markdownreport\.mdtoday \d+:\d\d$/,
+    /^SVGlogo\.svgtoday \d+:\d\d$/,
+    /^HTMLdashboard\.htmltoday \d+:\d\d$/,
+    /^CSVfares\.csvtoday \d+:\d\d$/,
+    /^Markdownjob-hunt\.mdtoday \d+:\d\d$/,
+  ]);
+
+  await page.goBack();
+  await notice.click();
+  await expect(page).toHaveURL(pageUrl("report.md"));
+  await expect(page.getByText("Fares are up.")).toBeVisible();
+});
+
+test("art.8 an artifact opens as its own page with its kind, times and History; an older version opens read-only", async ({
+  page,
+}) => {
+  await open(page);
+  await toArtifact(page, "job-hunt.md");
+  await expect(page.getByRole("heading", { name: "job-hunt.md" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "job-hunt.md" }).locator("xpath=../p")).toHaveText(
+    /^Markdown · created today \d+:\d\d · updated today \d+:\d\d · 2 versions$/,
+  );
+  const history = page.getByRole("complementary", { name: "History" }).getByRole("link");
+  await expect(history).toHaveText([/^Updated job-hunt\.md/, /^Added job-hunt\.md/]);
+
+  // The latest version is a table; the first had one line.
+  const cells = page.getByRole("cell");
+  await expect(cells).toHaveText(["Acme", "interview"]);
+  await expect(page.getByText("Older version · read only")).toHaveCount(0);
+
+  await history.nth(1).click();
+  await expect(page.getByRole("status")).toContainText("Older version · read only");
+  await expect(page.getByText("Acme: applied")).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to latest" }).click();
+  await expect(page.getByText("Older version · read only")).toHaveCount(0);
+  await expect(cells).toHaveText(["Acme", "interview"]);
+
+  // Show in Finder asks reefd to select the file; backend/e2e/ui_test.go checks what it opened.
+  const shown = page.waitForResponse((res) => res.url().endsWith("/show"));
+  await page.getByRole("button", { name: "Show in Finder" }).click();
+  expect((await shown).status()).toBe(204);
+
+  await page.getByRole("link", { name: "Back to artifacts" }).click();
+  await expect(page).toHaveURL(profileTab);
+  await expect(page.getByRole("tab", { name: "Artifacts" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside", async ({
+  page,
+}) => {
+  await open(page);
+  await toArtifact(page, "dashboard.html");
+  const frame = page.locator("iframe[title=Page]");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  const inside = page.frameLocator("iframe[title=Page]");
+  await expect(inside.locator("#out li")).toHaveText([
+    "chart: function",
+    "origin: null",
+    "cookie: SecurityError",
+    "parent: SecurityError",
+    "fetch: blocked",
+    "image: blocked",
+    "policy: connect-src img-src",
+  ]);
+  await expect(inside.locator("head > meta").first()).toHaveAttribute(
+    "http-equiv",
+    "Content-Security-Policy",
+  );
+
+  const title = page.getByRole("heading", { name: "dashboard.html" });
+  const before = await title.boundingBox();
+  const size = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
+  expect(size[0]).toBe(size[1]);
+  expect((await frame.boundingBox())?.height).toBeLessThan(size[1]);
+
+  await inside.locator("#end").scrollIntoViewIfNeeded();
+  const scrolled = await inside
+    .locator("html")
+    .evaluate((el) => [el.scrollTop, el.scrollHeight, el.clientHeight]);
+  expect(scrolled[0]).toBeGreaterThan(1000);
+  expect(scrolled[1]).toBeGreaterThan(scrolled[2]);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await title.boundingBox()).toEqual(before);
+});
