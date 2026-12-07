@@ -28,3 +28,18 @@ lives with the evals, not here.
 - `github.8` Each GitHub read shows its status sentence.
 - `github.9` `<known>` lists the GitHub groups that are off for the bot.
 - `github.10` Profile's GitHub card shows the four group switches, all on for a bot that just turned GitHub on.
+
+## Gmail
+
+- `gmail.1` Connect Gmail opens Google's sign-in in the browser; once it comes back to this Mac, the card says "Signed in as <email>" and when the sign-in expires, and the token is in the keychain under an entry named for the home.
+- `gmail.2` Sign out deletes the token; the bots keep their switch.
+- `gmail.3` With no Google client in the build, the Gmail card says Gmail isn't set up in this build and offers no Connect.
+- `gmail.4` A bot with Gmail on gets Google's Gmail server with only the read tools, always loaded, in chat, routine and follow-up runs; a bot without it has no Gmail tools; a Send run never has them.
+- `gmail.5` A Gmail tool outside the read list is denied.
+- `gmail.6` A token about to expire is refreshed before the run; a rejected refresh runs without Gmail and a chat reply gets the sign-in line.
+- `gmail.7` After a session reads Gmail, `set_persona` and `me.md` changes are cards, as after a Slack read.
+- `gmail.8` Each Gmail read shows its status sentence.
+- `gmail.9` A routine of a bot with Gmail on has a Gmail line in `<bookmarks>`, and a clean Gmail read moves its Gmail bookmark.
+- `gmail.10` A Gmail read that failed keeps the bookmark and the brief gets the failed-read line for Gmail.
+- `gmail.11` A brief's item from an email is kept in the ledger with a `gmail:` id and listed in the next run's `<ledger>`.
+- `gmail.12` Profile's Gmail card turns Gmail on and off for a bot and says when the sign-in expires.
