@@ -81,9 +81,10 @@ dev: $(ENGINE)
 	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
 
 # Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
-# each on temp homes (backend/e2e/eval_test.go).
+# each on temp homes (backend/e2e/eval_test.go). RUN=setup runs only the scenarios whose name
+# starts with it (spaces are _), as docs/design.md's scoped-eval rule says.
 eval: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run TestEval ./e2e
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run 'TestEval$(if $(RUN),$$/scenarios/$(RUN))' ./e2e
 
 CHROMIUM = e2e/node_modules/.chromium
 
