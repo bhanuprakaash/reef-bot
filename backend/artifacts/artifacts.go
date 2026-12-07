@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -194,6 +195,44 @@ func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
 		return Change{}, err
 	}
 	return Change{Name: name, Added: verb == "Added"}, nil
+}
+
+// Add makes a new artifact of the bot's from content, committed as "job <job>: Added <name>". It never
+// overwrites one: a name already there becomes name-2, name-3 and so on before its extension. It
+// returns the name it used.
+func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	dir := a.Dir(botID)
+	if err := a.ensure(dir); err != nil {
+		return "", err
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	var f *os.File
+	for n := 2; ; n++ {
+		var err error
+		f, err = os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", fmt.Errorf("add artifact: %w", err)
+		}
+		name = fmt.Sprintf("%s-%d%s", stem, n, ext)
+	}
+	_, err := io.Copy(f, content)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(filepath.Join(dir, name))
+		return "", fmt.Errorf("add artifact: %w", err)
+	}
+	if _, err := a.git(dir, "add", "--", name); err != nil {
+		return "", err
+	}
+	if _, err := a.git(dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 // MadeByJob is whether path is an artifact of the bot's whose first commit was a job's.

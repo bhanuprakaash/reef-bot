@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/protocol"
 	"reefbot/store"
@@ -42,6 +43,7 @@ type Runner struct {
 	st    *store.Store
 	cfg   engine.Config
 	home  string
+	art   *artifacts.Artifacts
 	stuck time.Duration // how long a job may send no message before it is stopped
 	// blocked is why no job may start claude now, "" when one may.
 	blocked func(context.Context) string
@@ -64,11 +66,12 @@ type session struct {
 	done    chan struct{} // closed once the engine and claude are gone
 }
 
-// New makes a runner for the jobs in home, whose engines start as cfg says. A job that would start
-// or resume while blocked says why ends failed with that line instead.
-func New(st *store.Store, cfg engine.Config, home string, stuck time.Duration,
+// New makes a runner for the jobs in home, whose engines start as cfg says, and whose files and
+// reports become artifacts in art. A job that would start or resume while blocked says why ends
+// failed with that line instead.
+func New(st *store.Store, cfg engine.Config, home string, art *artifacts.Artifacts, stuck time.Duration,
 	blocked func(context.Context) string, log *slog.Logger) *Runner {
-	return &Runner{st: st, cfg: cfg, home: home, stuck: stuck, blocked: blocked, log: log,
+	return &Runner{st: st, cfg: cfg, home: home, art: art, stuck: stuck, blocked: blocked, log: log,
 		update: func(int64) {},
 		active: map[string]*session{}, gone: map[int64]bool{}}
 }
@@ -115,9 +118,9 @@ func (r *Runner) recover() error {
 		if err := r.st.RunJob(r.ctx, j.ID); err != nil {
 			return err
 		}
-		words, resume := prompt(j), ""
+		words, resume := r.prompt(j), ""
 		if j.Session != "" {
-			words, resume = restarted(j.Kind), j.Session
+			words, resume = r.restarted(j), j.Session
 		}
 		r.logLine(j.ID, fmt.Sprintf("reefd restarted: interrupted, resuming %q", resume))
 		r.launch(j, words, resume)
@@ -138,7 +141,7 @@ func (r *Runner) pump() {
 		return
 	}
 	for _, j := range js {
-		r.launch(j, prompt(j), "")
+		r.launch(j, r.prompt(j), "")
 		r.update(j.Bot)
 	}
 }
@@ -210,7 +213,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	case err != nil:
 		return r.failed("follow up", err)
 	}
-	r.launch(j, words+"\n\n"+reportRule(j.Kind), j.Session)
+	r.launch(j, words+"\n\n"+r.reportRule(j), j.Session)
 	r.update(bot)
 	return text(fmt.Sprintf("Job %s is running again (run %d) with your message.", id, j.RunNo))
 }

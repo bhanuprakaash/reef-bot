@@ -322,6 +322,11 @@ func newID() (string, error) {
 // home unreadable.
 func (r *Runner) worktree(id string) string { return filepath.Join(r.home+"-worktrees", id) }
 
+// files is the folder a code or explore job leaves its files for the owner in: beside the worktrees,
+// so it is outside the home, which the sandbox makes unreadable, and outside the repo, so a file in
+// it is never committed with the branch.
+func (r *Runner) files(id string) string { return filepath.Join(r.home+"-worktrees", id+"-artifacts") }
+
 // scratch is the empty folder a research job works in, in the home's jobs folder.
 func (r *Runner) scratch(id string) string { return filepath.Join(r.home, "jobs", id) }
 

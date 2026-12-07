@@ -4,10 +4,12 @@ package jobs
 // watch for stuck and limits, and how the session's end becomes the job's state.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"reefbot/engine"
 	"reefbot/store"
@@ -38,27 +41,30 @@ const (
 		"blocked and put the question under Notes."
 )
 
-// reportRule is what a job of this kind is told about its report.
-func reportRule(kind string) string {
-	switch kind {
+// reportRule is what a job is told about its report and, for a code or explore job, where to leave
+// files for the owner. A research job has no Write, so no folder.
+func (r *Runner) reportRule(j store.Job) string {
+	files := " Files for the owner (charts, pages, reports, spreadsheets) go in " + r.files(j.ID) +
+		"; each becomes an artifact the owner can open."
+	switch j.Kind {
 	case KindExplore:
-		return _exploreRule
+		return _exploreRule + files
 	case KindResearch:
 		return _researchRule
 	}
-	return _reportRule
+	return _reportRule + files
 }
 
 // restarted is what a job is told when reefd restarted while it worked.
-func restarted(kind string) string {
-	return "The server restarted while you were working. Continue where you left off. " + reportRule(kind)
+func (r *Runner) restarted(j store.Job) string {
+	return "The server restarted while you were working. Continue where you left off. " + r.reportRule(j)
 }
 
 // _status finds the report's Status heading and the word after it.
 var _status = regexp.MustCompile(`(?m)^## Status(?:\s+(\w+))?`)
 
 // prompt is what a job's first run is told: its brief and the report rule.
-func prompt(j store.Job) string {
+func (r *Runner) prompt(j store.Job) string {
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
 	var limits []string
@@ -93,7 +99,7 @@ func prompt(j store.Job) string {
 	if len(limits) > 0 {
 		parts = append(parts, "Limits: "+strings.Join(limits, ", ")+".")
 	}
-	return paragraphs(append(parts, reportRule(j.Kind))...)
+	return paragraphs(append(parts, r.reportRule(j))...)
 }
 
 // bullets is a title and a line for each item, "" when there are none.
@@ -180,7 +186,8 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 
 // spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
 // and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
-// and hooks, and none of the bot's tools or servers. A research job has no sandbox: it has no Bash.
+// and hooks, and none of the bot's tools or servers; its files folder is the one place besides the
+// worktree it may write. A research job has no sandbox: it has no Bash.
 func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
 		return r.researchSpec(j, b, model, words, resume), nil
@@ -207,7 +214,8 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 	}
 	settings, err := json.Marshal(map[string]any{
 		"disableAllHooks": true, "autoMemoryEnabled": false,
-		"permissions": map[string]any{"deny": deny},
+		// An added directory is writable by the Write tool and, in the sandbox, by a command.
+		"permissions": map[string]any{"deny": deny, "additionalDirectories": []string{r.files(j.ID)}},
 	})
 	if err != nil {
 		return engine.Spec{}, fmt.Errorf("encode settings: %w", err)
@@ -261,12 +269,19 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.broke(err)
 		return
 	}
-	if j.Kind == KindResearch { // made for each session and gone before the job ends
-		if err := os.MkdirAll(spec.Dir, 0o700); err != nil {
-			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
-			return
-		}
+	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
+	if j.Kind == KindResearch {
+		folder = spec.Dir // made for each session and gone before the job ends
 	}
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+		return
+	}
+	defer func() {
+		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
+			_ = os.RemoveAll(folder)
+		}
+	}()
 
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
@@ -334,6 +349,66 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	r.finish(write, j, end)
 }
 
+// _maxFile is the most a file a job leaves for the owner may hold, in bytes.
+const _maxFile = 25 << 20
+
+// keep makes new artifacts of what the job made for the owner: each regular file directly in its
+// folder (a dotfile is skipped), and a research job's report when it is done. An existing artifact
+// is never changed. The names added are end.Artifacts, and the report gains a line for them and for
+// each file left out, which is what the bot tells the owner from.
+func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
+	var left []string
+	add := func(name string, content io.Reader) {
+		got, err := r.art.Add(j.Bot, j.ID, name, content)
+		if err != nil {
+			r.log.Warn("job file not kept", "job", j.ID, "file", name, "err", err)
+			left = append(left, "Not saved: "+name+".")
+			return
+		}
+		end.Artifacts = append(end.Artifacts, got)
+	}
+	if j.Kind == KindResearch {
+		if end.State == store.JobDone {
+			add(reportName(goal(j)), strings.NewReader(end.Report))
+		}
+	} else {
+		entries, _ := os.ReadDir(r.files(j.ID)) // none when the job never started
+		for _, e := range entries {
+			info, err := e.Info()
+			if err != nil || !info.Mode().IsRegular() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			if info.Size() > _maxFile {
+				left = append(left, "Skipped "+e.Name()+": over 25 MB.")
+				continue
+			}
+			f, err := os.Open(filepath.Join(r.files(j.ID), e.Name()))
+			if err != nil {
+				left = append(left, "Not saved: "+e.Name()+".")
+				continue
+			}
+			add(e.Name(), f)
+			_ = f.Close()
+		}
+	}
+	lines := left
+	if len(end.Artifacts) > 0 {
+		lines = append([]string{"Artifacts added: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
+	}
+	end.Report = paragraphs(end.Report, strings.Join(lines, "\n"))
+	return end
+}
+
+// reportName is the file name of a research report: its question's words, lowercase, joined by
+// dashes, cut to 60 characters.
+func reportName(question string) string {
+	words := strings.FieldsFunc(strings.ToLower(question), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	name := []rune(strings.Join(words, "-"))
+	return cmp.Or(strings.TrimSuffix(string(name[:min(60, len(name))]), "-"), "report") + ".md"
+}
+
 // finish stores how the job ended and wakes its bot.
 func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 	owner, err := r.st.OwnerName(write)
@@ -341,6 +416,7 @@ func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 		r.broke(err)
 		return
 	}
+	end = r.keep(j, end)
 	applied, err := r.st.EndJob(write, j.ID, end, wakeLine(owner, j.ID, end.State))
 	switch {
 	case err != nil:

@@ -427,7 +427,7 @@ func TestJobs(t *testing.T) {
 		if len(reqs) != 3 {
 			t.Fatalf("the job made %d model calls, want 3: its blocked report, the follow-up's commit and its report", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule)
+		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
 		events := jobEvents(t, c.home)
 		if want := []string{
 			id + ":1 [Job " + id + " is waiting for Sam's answer. Read it with jobs before telling Sam.]",
@@ -561,6 +561,15 @@ func TestJobs(t *testing.T) {
 
 // worktreeOf is the folder of the job's worktree for reefd's home.
 func worktreeOf(home, id string) string { return filepath.Join(home+"-worktrees", id) }
+
+// filesDir is the folder a code or explore job is told to leave files for the owner in.
+func filesDir(home, id string) string { return filepath.Join(home+"-worktrees", id+"-artifacts") }
+
+// filesRule is what a code or explore job is told about filesDir, after its report rule.
+func filesRule(home, id string) string {
+	return " Files for the owner (charts, pages, reports, spreadsheets) go in " + filesDir(home, id) +
+		"; each becomes an artifact the owner can open."
+}
 
 // held is a reply that never finishes: the job is waiting on the model until it is stopped.
 func held() fakeapi.Reply { return fakeapi.Reply{Text: _success, Pause: make(chan struct{})} }

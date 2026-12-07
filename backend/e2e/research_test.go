@@ -396,7 +396,7 @@ func TestJobsResearch(t *testing.T) {
 		snap := c.ended(t, 3)
 		id := c.soleJob(t)
 		report := jobIn(t, c.home, id, "done")
-		equal(t, "the report", report, _findings)
+		equal(t, "the report", report, _findings+"\n\nArtifacts added: r8-fares-blr-to-del.md.")
 		first := userTexts(t, c.researched(t, "R8", 1)[0])[0]
 		want := "Question: R8 fares BLR to DEL?\n\nDone when:\n- a fare for each airline\n\nLimits: 15 minutes, $1.\n\n" + _researchRule
 		equal(t, "the job's first message", first, want)
