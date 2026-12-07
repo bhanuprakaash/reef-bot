@@ -938,6 +938,37 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.60 a job's and its verifier's sessions load none of the owner's MCP servers or connectors", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{}) // mcpServers in .claude.json
+		other := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{})
+		plugin := filepath.Join(t.TempDir(), "notes")
+		writeFile(t, filepath.Join(plugin, ".claude-plugin", "marketplace.json"),
+			`{"name":"local","owner":{"name":"Sam"},"plugins":[{"name":"notes","source":"./notes"}]}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".claude-plugin", "plugin.json"), `{"name":"notes","version":"1.0.0"}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".mcp.json"),
+			`{"mcpServers":{"notes":{"type":"http","url":"`+other.URL()+`"}}}`)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), fmt.Sprintf(
+			`{"extraKnownMarketplaces":{"local":{"source":{"source":"directory","path":%q}}},"enabledPlugins":{"notes@local":true}}`, plugin))
+		c.job("P60", commits(), finishes(_success))
+		c.verifier("P60", passes())
+		c.say("add a.txt", startCall("P60 add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		jobIn(t, c.home, c.soleJob(t), "done")
+
+		for name, want := range map[string]string{"Goal: P60": "Bash,Edit,Glob,Grep,Read,Write",
+			"You verify another agent's work": "Bash,Glob,Grep,Read"} {
+			req := c.requests(name)[0]
+			names := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+			slices.Sort(names)
+			equal(t, "the tools of the session that got "+name, strings.Join(names, ","), want)
+			if bytes.Contains(req, []byte("mcp__plugin_")) {
+				t.Errorf("the request of the session that got %q names a connector's tool", name)
+			}
+		}
+	})
+
 	t.Run("jobs.56 a job can't write the Claude Code settings its next session would load", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
