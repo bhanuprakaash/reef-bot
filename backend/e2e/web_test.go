@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -63,6 +64,14 @@ func TestWeb(t *testing.T) {
 		reqs := fake.Requests()
 		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a routine run of a bot with Web on has %v, want WebSearch and no WebFetch", tools)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "Nothing new."})
+		addFollowup(t, r.home, r.bot, "fares", "Check fares.", thisMinute().Add(-time.Minute))
+		runsEnded(t, r.home, 4)
+		reqs = fake.Requests()
+		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
+			t.Errorf("a follow-up run of a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
 	})
 
