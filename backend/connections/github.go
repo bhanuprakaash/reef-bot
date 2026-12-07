@@ -32,14 +32,16 @@ const (
 	_slowDownBy    = 5 * time.Second
 )
 
-// ErrGitHubNoToken is GitHubToken finding no token a run may use: signed out, or the sign-in was
+// errNoToken is githubToken finding no token a run may use: signed out, or the sign-in was
 // lost because GitHub rejected the refresh.
-var ErrGitHubNoToken = errors.New("no usable GitHub token")
+var errNoToken = errors.New("no usable GitHub token")
 
 var (
 	errPending       = errors.New("authorization pending")
 	errSlowDown      = errors.New("slow down")
 	errSignInEnded   = errors.New("sign-in expired or refused")
+	errOAuth         = errors.New("OAuth error")
+	errRejected      = errors.New("GitHub rejected the token")
 	errBadRefresh    = errors.New("bad_refresh_token")
 	_githubGroupData = []Group{
 		{ID: "code", Name: "Code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
@@ -57,15 +59,6 @@ type Group struct {
 	ID    string
 	Name  string
 	Tools []string // GitHub's own tool names
-}
-
-// GitHubGroups returns GitHub's groups in the order Profile lists them.
-func GitHubGroups() []Group {
-	groups := slices.Clone(_githubGroupData)
-	for i := range groups {
-		groups[i].Tools = slices.Clone(groups[i].Tools)
-	}
-	return groups
 }
 
 // GitHubOff is the line <known> gets for a bot with GitHub on and some groups off, naming them in
@@ -100,8 +93,8 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 	if len(tools) == 0 {
 		return
 	}
-	token, err := c.GitHubToken(ctx)
-	if errors.Is(err, ErrGitHubNoToken) {
+	token, err := c.githubToken(ctx)
+	if errors.Is(err, errNoToken) {
 		run.SignedOut = append(run.SignedOut, GitHub)
 		return
 	}
@@ -110,7 +103,7 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		return
 	}
 	config, _ := json.Marshal(map[string]any{
-		"type": "http", "url": GitHubMCPURL() + "readonly", "alwaysLoad": true,
+		"type": "http", "url": githubMCPURL() + "readonly", "alwaysLoad": true,
 		"headers": map[string]string{
 			"Authorization": "Bearer " + token, "X-MCP-Tools": strings.Join(tools, ","),
 		},
@@ -119,6 +112,7 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		run.MCPServers = map[string]json.RawMessage{}
 	}
 	run.MCPServers[GitHub] = config
+	run.GitHubToken = token
 	for _, t := range tools {
 		run.GitHub = append(run.GitHub, "mcp__"+GitHub+"__"+t)
 	}
@@ -156,11 +150,10 @@ func githubSentence(tool string, input json.RawMessage) string {
 // The tokens are empty once GitHub rejected the refresh; the login stays so the card can say who
 // has to sign in again.
 type GitHubRecord struct {
-	AccessToken      string    `json:"access_token"`
-	RefreshToken     string    `json:"refresh_token"`
-	ExpiresAt        time.Time `json:"expires_at"`
-	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
-	Login            string    `json:"login"`
+	AccessToken  string    `json:"access_token"`
+	RefreshToken string    `json:"refresh_token"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Login        string    `json:"login"`
 }
 
 // ReadGitHub returns the record kept for home, the zero record when there is none.
@@ -187,8 +180,8 @@ func writeGitHub(home string, rec GitHubRecord) error {
 	return writeSecret(home, string(b))
 }
 
-// GitHubMCPURL is GitHub's MCP server: REEF_GITHUB_MCP_URL, else the hosted one.
-func GitHubMCPURL() string {
+// githubMCPURL is GitHub's MCP server: REEF_GITHUB_MCP_URL, else the hosted one.
+func githubMCPURL() string {
 	if u := os.Getenv("REEF_GITHUB_MCP_URL"); u != "" {
 		return u
 	}
@@ -265,11 +258,11 @@ func (c *Connections) Close() {
 	c.wg.Wait()
 }
 
-// GitHubToken returns the token a run gives GitHub's server. A token with under an hour left is
-// refreshed first, one refresh at a time: refresh tokens are single use. ErrGitHubNoToken when
+// githubToken returns the token a run gives GitHub's server. A token with under an hour left is
+// refreshed first, one refresh at a time: refresh tokens are single use. errNoToken when
 // there is none to use; GitHub rejecting the refresh token drops the tokens, keeps the login and
 // makes the connection needs-auth. A refresh that gets no answer is an error and changes nothing.
-func (c *Connections) GitHubToken(ctx context.Context) (string, error) {
+func (c *Connections) githubToken(ctx context.Context) (string, error) {
 	c.ghMu.Lock()
 	defer c.ghMu.Unlock()
 	rec, err := ReadGitHub(c.home)
@@ -277,7 +270,7 @@ func (c *Connections) GitHubToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if rec.AccessToken == "" {
-		return "", ErrGitHubNoToken
+		return "", errNoToken
 	}
 	if rec.RefreshToken == "" || time.Until(rec.ExpiresAt) > _refreshBefore {
 		return rec.AccessToken, nil
@@ -291,7 +284,7 @@ func (c *Connections) GitHubToken(ctx context.Context) (string, error) {
 		if err := writeGitHub(c.home, GitHubRecord{Login: rec.Login}); err != nil {
 			return "", err
 		}
-		return "", ErrGitHubNoToken
+		return "", errNoToken
 	}
 	if err != nil {
 		return "", err
@@ -304,6 +297,25 @@ func (c *Connections) GitHubToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return rec.AccessToken, nil
+}
+
+// GitHubRejected asks GitHub whether it rejects token, the one a run gave its server, and when it
+// does, drops the stored tokens as a rejected refresh does: the login stays and the connection is
+// needs-auth. Any other answer, or none, is false and changes nothing.
+func (c *Connections) GitHubRejected(ctx context.Context, token string) bool {
+	if _, err := c.githubLogin(ctx, token); !errors.Is(err, errRejected) {
+		return false
+	}
+	c.ghMu.Lock()
+	defer c.ghMu.Unlock()
+	rec, err := ReadGitHub(c.home)
+	if err == nil && rec.AccessToken == token {
+		err = writeGitHub(c.home, GitHubRecord{Login: rec.Login})
+	}
+	if err != nil {
+		c.log.Warn("GitHub's rejected token not dropped", "err", err)
+	}
+	return true
 }
 
 // github is the connection as the owner sees it; ghMu is held.
@@ -353,9 +365,10 @@ func (c *Connections) poll(ctx context.Context, s *signing, deviceCode string, i
 		case errors.Is(err, errSlowDown):
 			interval += _slowDownBy
 		case errors.Is(err, errPending):
-		case err != nil:
+		case errors.Is(err, errSignInEnded) || errors.Is(err, errOAuth):
 			c.endSignIn(s, GitHubRecord{}, err)
 			return
+		case err != nil: // GitHub didn't answer: ask again
 		default:
 			login, err := c.githubLogin(ctx, reply.AccessToken)
 			if err != nil {
@@ -398,6 +411,9 @@ func (c *Connections) githubLogin(ctx context.Context, token string) (string, er
 		return "", fmt.Errorf("send GitHub request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return "", errRejected
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub HTTP status: %d", resp.StatusCode)
 	}
@@ -411,10 +427,9 @@ func (c *Connections) githubLogin(ctx context.Context, token string) (string, er
 }
 
 type tokenReply struct {
-	AccessToken      string `json:"access_token"`
-	RefreshToken     string `json:"refresh_token"`
-	ExpiresIn        int    `json:"expires_in"`
-	RefreshExpiresIn int    `json:"refresh_token_expires_in"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
 }
 
 // record counts the lifetimes from start, before the request: the token never outlives them.
@@ -425,9 +440,6 @@ func (r tokenReply) record(start time.Time, login string) (GitHubRecord, error) 
 	rec := GitHubRecord{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, Login: login}
 	if r.ExpiresIn > 0 {
 		rec.ExpiresAt = start.Add(time.Duration(r.ExpiresIn) * time.Second)
-	}
-	if r.RefreshExpiresIn > 0 {
-		rec.RefreshExpiresAt = start.Add(time.Duration(r.RefreshExpiresIn) * time.Second)
 	}
 	return rec, nil
 }
@@ -467,7 +479,7 @@ func (c *Connections) oauth(ctx context.Context, path string, form url.Values, r
 		case "expired_token", "access_denied":
 			return fmt.Errorf("%w: %s", errSignInEnded, failure.Error)
 		}
-		return fmt.Errorf("OAuth error: %s", failure.Error)
+		return fmt.Errorf("%w: %s", errOAuth, failure.Error)
 	}
 	if err := json.Unmarshal(raw, result); err != nil {
 		return fmt.Errorf("decode OAuth response: %w", err)

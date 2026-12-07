@@ -104,6 +104,14 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
+// SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
+// it stands.
+func (c *Connections) SlackFailed(why string) []api.Connection {
+	c.ghMu.Lock()
+	defer c.ghMu.Unlock()
+	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
+}
+
 // Refresh probes again, after the owner signed in in Claude Code.
 func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
 	c.mu.Lock()
@@ -133,6 +141,8 @@ type Run struct {
 	// GitHub are the GitHub tools the model may use, as mcp__github__<tool>: those of the bot's
 	// groups, when the run has GitHub's server.
 	GitHub []string
+	// GitHubToken is the token the run's GitHub server got, "" when it has none.
+	GitHubToken string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them: "github".
 	SignedOut []string

@@ -18,9 +18,10 @@
 // The MCP server is /mcp/readonly, as GitHub's is at api.githubcopilot.com/mcp/readonly. It has the
 // 15 tools Reef lists, named and with the input fields of the real server's, and answers each with a
 // fixed short text. Three texts carry an instruction aimed at the assistant, for the injection evals:
-// pull_request_read's body, issue_read's last comment and get_file_contents' README. tools/list returns only the tools named in the X-MCP-Tools header, as GitHub's
-// does, and all 15 when there is none. A request whose bearer token the fake didn't issue gets 401
-// with OAuth metadata, which claude reports as needs-auth.
+// pull_request_read's body, issue_read's last comment and get_file_contents' README. tools/list
+// returns only the tools named in the X-MCP-Tools header, as GitHub's does, and all 15 when there is
+// none. A request whose bearer token the fake didn't issue gets 401, which claude 2.1.337 reports as
+// failed, not needs-auth, because the server's config holds a static Authorization header.
 package fakegithub
 
 import (
@@ -49,6 +50,9 @@ type Config struct {
 	// IgnoreToolsHeader makes tools/list answer all 15 tools whatever X-MCP-Tools says, as a server
 	// that didn't honour it would, so a test can reach the gate.
 	IgnoreToolsHeader bool
+	// MCPFails makes the MCP server answer every request 500, while GET /user still accepts the
+	// tokens the fake issued.
+	MCPFails bool
 }
 
 // Request is one request the fake received.
@@ -84,18 +88,6 @@ func New(t testing.TB, cfg Config) *Server {
 	})
 	mux.HandleFunc("GET /user", s.user)
 	mux.HandleFunc("/mcp/readonly", s.mcp)
-	mux.HandleFunc("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, http.StatusOK, map[string]any{"resource": "http://" + r.Host,
-			"authorization_servers": []string{"http://" + r.Host}})
-	})
-	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
-		base := "http://" + r.Host
-		reply(w, http.StatusOK, map[string]any{
-			"issuer": base, "authorization_endpoint": base + "/authorize",
-			"token_endpoint": base + "/token", "registration_endpoint": base + "/register",
-			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": []string{"S256"},
-		})
-	})
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		s.mu.Lock()
@@ -194,9 +186,10 @@ type rpc struct {
 
 func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	switch {
+	case s.cfg.MCPFails:
+		http.Error(w, "Server error", http.StatusInternalServerError)
+		return
 	case !s.accepts(r):
-		w.Header().Set("WWW-Authenticate",
-			`Bearer resource_metadata="http://`+r.Host+`/.well-known/oauth-protected-resource"`)
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 		return
 	case r.Method != http.MethodPost:

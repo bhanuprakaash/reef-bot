@@ -298,6 +298,29 @@ func TestGitHub(t *testing.T) {
 			if calls := gh.Calls(); len(calls) != 0 {
 				t.Errorf("GitHub was called: %v", calls)
 			}
+			if c := r.github(t); c.Status != api.ConnectionNeedsAuth || c.Login != fakegithub.Login {
+				t.Errorf("GitHub is %+v, want needs-auth for octocat", c)
+			}
+		})
+
+		t.Run("a server that fails for another reason", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGitHub(t, home, fakegithub.Config{MCPFails: true})
+			r := start(t, home, fake, env...)
+			c := newChat(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+
+			newSession(t, c.ask(t, "one", fakeapi.Reply{Text: "1."}), "one")
+			snap := c.feed.until(t, "the reply", committed(c.msgs))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "1." {
+				t.Errorf("reply %q, want no sign-in line", reply)
+			}
+			if got := r.github(t); got.Status != api.ConnectionConnected {
+				t.Errorf("GitHub is %+v, want it still connected", got)
+			}
+			newSession(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), "two")
 		})
 	})
 

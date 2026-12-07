@@ -67,8 +67,18 @@ test("github.10 Profile's GitHub card shows four group switches, all on for a bo
   await expect(card.getByRole("switch", { name: "CI", exact: true })).not.toBeChecked();
   await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeChecked();
 
+  // Signed out, a bot that has GitHub on can still turn it and its groups off.
+  await page.request.delete(api("/api/connections/github"));
+  await page.goto(reefUrl);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Connections" }).click();
+  await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeEnabled();
+  await expect(card.getByRole("switch", { name: "CI", exact: true })).toBeDisabled();
+  await expect(github).toBeEnabled();
+
   await github.click();
   await expect(card.getByRole("switch")).toHaveCount(1);
+  await expect(github).toBeDisabled();
   const bots: { name: string; connections: string[] }[] = await (
     await page.request.get(api("/api/bots"))
   ).json();

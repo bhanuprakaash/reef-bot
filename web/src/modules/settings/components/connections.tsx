@@ -44,6 +44,7 @@ export function Connections() {
   const slack = data?.find((c) => c.name === "slack");
   const github = data?.find((c) => c.name === "github");
   const state = slack && states[slack.status];
+  const problem = check.error?.message ?? error?.message ?? slack?.error;
   const checking = check.isPending || (!data && !error);
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
@@ -94,9 +95,9 @@ export function Connections() {
         Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
         provided ones itself and keeps their token in your Mac's keychain.
       </p>
-      {(check.error ?? error) && (
+      {problem && (
         <p role="alert" className="mt-2 text-xs text-del">
-          {(check.error ?? error)?.message}
+          {problem}
         </p>
       )}
     </Page>
@@ -120,6 +121,11 @@ function GitHubCard({ github }: { github: Connection }) {
   const connect = (label: string) => (
     <Button variant="secondary" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
       {label}
+    </Button>
+  );
+  const signOutButton = (
+    <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+      Sign out
     </Button>
   );
   return (
@@ -147,15 +153,14 @@ function GitHubCard({ github }: { github: Connection }) {
           <>
             <span className="text-ok">Signed in as @{github.login}</span>
             {connect("Sign in again")}
-            <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-              Sign out
-            </Button>
+            {signOutButton}
           </>
         )}
         {github.status === ConnectionNeedsAuth && (
           <>
             <span className="text-warn">The sign-in expired</span>
             {connect("Sign in again")}
+            {signOutButton}
           </>
         )}
         {(github.status === ConnectionMissing || github.status === ConnectionFailed) &&

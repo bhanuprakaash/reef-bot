@@ -32,7 +32,8 @@
 //	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 //	                               409 Error once the name is set
 //	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
-//	                               then as last probed; GitHub as it stands
+//	                               then as last probed, failed with its Error when claude can't be
+//	                               asked; GitHub as it stands
 //	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
 //	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
 //	                               with its Code and URL; reefd polls until the owner approves, and
@@ -554,7 +555,8 @@ type Connection struct {
 	Login  string `json:"login,omitempty"` // GitHub: who is signed in, once they have been
 	Code   string `json:"code,omitempty"`  // GitHub: the code to enter while signing in
 	URL    string `json:"url,omitempty"`   // GitHub: where to enter it while signing in
-	// Error is why GitHub's latest sign-in failed, or why its token couldn't be read.
+	// Error is why GitHub's latest sign-in failed, or why its token couldn't be read; why Slack
+	// couldn't be probed.
 	Error string `json:"error,omitempty"`
 }
 

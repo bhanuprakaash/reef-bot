@@ -137,7 +137,10 @@ export function ProfileConnections({
                       <Switch
                         aria-label={name}
                         checked={bot.connections.includes(`github:${id}`)}
-                        disabled={github.status !== ConnectionConnected}
+                        disabled={
+                          github.status !== ConnectionConnected &&
+                          !bot.connections.includes(`github:${id}`)
+                        }
                         onChange={(next) => toggle(`github:${id}`, next)}
                       />
                     </li>
@@ -160,7 +163,7 @@ export function ProfileConnections({
             <Switch
               aria-label="GitHub"
               checked={githubOn}
-              disabled={github.status !== ConnectionConnected}
+              disabled={github.status !== ConnectionConnected && !githubOn}
               onChange={(next) =>
                 update.mutate(
                   next

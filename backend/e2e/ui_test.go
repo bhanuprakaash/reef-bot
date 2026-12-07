@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -724,8 +726,18 @@ func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
 	if rec.AccessToken != "gho_1" || rec.RefreshToken != "ghr_1" || rec.Login != fakegithub.Login {
 		t.Errorf("the record for %s is %+v, want gho_1, ghr_1 and %s", home, rec, fakegithub.Login)
 	}
-	if rec.ExpiresAt.IsZero() || rec.RefreshExpiresAt.IsZero() {
+	if rec.ExpiresAt.IsZero() {
 		t.Errorf("the record %+v has no expiry", rec)
+	}
+	if runtime.GOOS == "darwin" { // ReadGitHub read the keychain; this asks it as the owner's shell would
+		out, err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "github:"+home, "-w").Output()
+		if err != nil {
+			t.Fatalf("no keychain entry Reef, github:%s: %v", home, err)
+		}
+		held, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(out)), "go-keyring-base64:"))
+		if err != nil || !strings.Contains(string(held), `"access_token":"gho_1"`) {
+			t.Errorf("the keychain entry does not hold the token gho_1 (%v)", err)
+		}
 	}
 	i := slices.IndexFunc(gh.Requests(), func(r fakegithub.Request) bool { return r.Path == "/login/device/code" })
 	if i < 0 {
