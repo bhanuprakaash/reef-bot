@@ -1431,6 +1431,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   refuse it. The tidy and a bot's deletion remove worktrees only: an explore job has none, so its
   repo folder is never touched. `<known>` lists jobs that hold a worktree, so a new session doesn't
   see an explore or research job there (it can read `jobs`).
+- **A code or explore job leaves files for the owner in a folder of its own** beside its worktree,
+  `<home>-worktrees/<id>-artifacts/`, and its end copies them into its bot's artifacts as new ones
+  (Artifacts: where the folder is and why, 25 MB, never over an existing artifact). Its first,
+  follow-up and restart messages end with where the folder is. It is outside the repo, so no file
+  there is committed or pushed.
 - **A research job is the third kind: a question answered from the web, with no repo.** `start`
   takes `kind: "research"`, and `goal` is the question, written so a stranger could answer it;
   `done_when` (what the answer must cover) and `limits` are optional and `repo`, `check`, `ref`
@@ -1482,6 +1487,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
     confirmed: the bot answers the owner from the report and must say what rests on a page and
     what is a guess. The report is the job-end reply as for the other kinds; `follow_up` continues
     the session, so a further question on the topic costs no new search of what it already read.
+    A done report is also saved as an artifact named for the question (Artifacts); the job has
+    no Write, so Reef's code saves it, and the job is not told of any folder.
   - **The report is an outside read when the bot reads it:** the `PostToolUse` hook on `jobs` sets
     the session's outside-read flag when the call names a research job (its report, or its log),
     so `set_persona`, `schedule_followup`, `set_skill` and a code or research `start` are cards
@@ -1571,7 +1578,7 @@ Each result is the tool result the model got.
   history of a file, with old versions that open, without a version store of our own. Every commit
   uses a fixed identity (`Reef <reef@localhost>`) and none of the owner's git settings, hooks or
   signing. Its message says who made the file: `bot: Added <name>` or `bot: Updated <name>`; a job's
-  is `job <id>: Added <name>` (later), and a file is "made by a job" when its first commit says so.
+  is `job <id>: Added <name>`, and a file is "made by a job" when its first commit says so.
   The repo is made when the folder is first made, which is when a run builds `<known>`: so an
   existing bot gets it on its next run, and one that never runs has no folder. Replaces making it at
   create as well, which `<known>` already covers.
@@ -1617,6 +1624,49 @@ Each result is the tool result the model got.
 - **Reading an artifact a job made is an outside read:** the `PostToolUse` hook on a `Read` of a file
   whose first commit is a job's sets the session's outside-read flag, as a Slack read does, since
   its content may come from the web. A bot's own artifacts set nothing.
+- **A job adds new artifacts and never changes one.** A code or explore job is told, in its first
+  message and in every follow-up and restart message, "Files for the owner (charts, pages, reports,
+  spreadsheets) go in <folder>; each becomes an artifact the owner can open." When its session
+  ends in any way that reaches `finish` (done, failed, blocked, limited, stuck), each regular file
+  directly in that folder is copied into its bot's artifacts and committed `job <id>: Added
+  <name>`, and leaves a notice with the tool `job` (the web words it as for a bot's Write). A
+  name already taken gets `-2`, `-3`… before its extension (the copy is opened exclusively, so
+  nothing is overwritten, a race included); a dotfile, a subfolder and a symlink are skipped, so a
+  link can't carry a file from outside the folder in. A follow-up run's end does the same with the
+  files it left. Why never over one: the bot owns edits (art.4), and a job works from a repo or
+  the web, so what it makes must not silently replace what the owner has. The folder is removed once
+  copied, and when the owner stops the job (nothing is copied); a quit leaves it for the session
+  that resumes.
+- **The folder is `<home>-worktrees/<id>-artifacts/`,** beside the worktrees. Why not under the
+  home: the sandbox denies reading it. Why not in the worktree, as first thought: a file there is
+  committed and pushed with the branch. It is the job's one added directory
+  (`permissions.additionalDirectories` in its settings), made at the start of each session, and
+  both the Write tool and a sandboxed command can write there (measured on claude 2.1.337, Linux:
+  `sandbox.filesystem.allowWrite` alone let a command but not Write; an added directory let both).
+  An explore job's sandbox denies writes to its repo only, so the folder is writable for it too.
+  macOS re-check. A research job has no Write and no folder.
+- **A file over 25 MB (25 × 1024 × 1024 bytes) is skipped,** not copied. Why: a job's files are
+  charts, pages and reports, which are small, and the folder's git keeps every version of what is
+  copied.
+- **The job-end reply says what was added and what was skipped, in the report the bot reads with
+  `jobs`:** the job's report gains "Artifacts added: a.md, b.csv." and one line for each file left
+  out, "Skipped big.bin: over 25 MB." (or "Not saved: <name>." when a copy failed). Why the
+  report and not the wake line: the wake line is fixed text that holds nothing a job wrote, and a
+  file name comes from a job that read a repo or the web; the report is where the bot already
+  reads what a job wrote. Replaces nothing.
+- **A research job's report is saved as an artifact when the job ends done:** named for its
+  question (its letters and digits, lowercase, joined by `-`, cut to 60 characters, then `.md`;
+  `report.md` when there are none), holding the report as the job wrote it, committed and
+  noticed as a job's file, and named in its "Artifacts added" line. The chat shows the notice,
+  which opens the artifact's page, and the bot's reply can point to it. A job that ends blocked,
+  failed, limited or stuck saves nothing: its report is not an answer. A follow-up that ends done
+  saves its own report, as a new artifact (`-2`): the first stays what the job found then, and
+  that is the smallest reading of "never over an existing one".
+- **A job's notices are stored with its end,** in the transaction that stores the end and its
+  event: `notices.run_id` may be null, and `after_event` is the job's end event, so the chat shows
+  them after the bot's reply to it. Why not from the run the end wakes: that run can be retried
+  or cut off, and a notice made there would be made twice or never. Replaces a notice always
+  belonging to a run; a bot's notices are found through their event now, not their run.
 - **Reading is four routes.** `GET /api/bots/{bot}/artifacts` lists them, `GET …/{name}` is one with
   its path and history, `GET …/{name}/content` its bytes with the Content-Type of its kind, `nosniff`
   and, for html and svg, `Content-Security-Policy: sandbox` so that opening one on its own never runs

@@ -13,7 +13,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   `people.md` are shared by every bot; the rest is the bot's own.
 - **Artifact:** a file a bot made for the owner (a table, a write-up, a page), kept in the bot's own
   `artifacts/` folder with a history of its changes. Not memory: memory is what a bot keeps for
-  itself, an artifact is what it makes for the owner.
+  itself, an artifact is what it makes for the owner. A job adds new ones (files it leaves for the
+  owner, a research report) and never changes one.
 - **Artifact page:** an artifact open as a page beside the sidebar (`/bots/:id/artifacts/:name`), at the
   app's height, with its kind, times, History and Show in Finder; its content scrolls inside. An HTML
   artifact runs in it in a sealed frame.
