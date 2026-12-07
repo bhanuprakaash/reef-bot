@@ -65,7 +65,7 @@ users other than the owner.
     prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
     process), `api` and `protocol` (the wire types), `cards`, `connections`, `timers` (routines,
     follow-ups and their tools), `briefs` (what a timer run tells the owner), `internal/fakeapi`,
-    `internal/fakeslack` and `internal/fakegithub` (the test fakes).
+    `internal/fakeslack`, `internal/fakegithub` and `internal/fakegoogle` (the test fakes).
   - **Each feature is a plain Go package** (`cards`, `connections`, `timers`, `briefs`; later
     `skills`, `jobs`). Feature packages import `store`, `engine` and `protocol`, never each other;
     what a click does outside the store is passed in by the caller (`cards.Effects`). `store` owns
@@ -571,10 +571,10 @@ users other than the owner.
     keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
     line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    through a connection (Slack, GitHub; later email) gets `set_persona` during setup as a card
+    through a connection (Slack, GitHub, Gmail) gets `set_persona` during setup as a card
     (later also a code `start`, never an explore one), `schedule_followup` and `set_skill` as cards;
     sends, `me.md` and persona changes are cards anyway. The flag is
-    set by the `PostToolUse` hook on a result of a Slack or GitHub tool that isn't an error (an
+    set by the `PostToolUse` hook on a result of a Slack, GitHub or Gmail tool that isn't an error (an
     error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on
     resume; a new session starts clear. Replaces the mock-up's per-run flag, which let a resumed
     session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
@@ -614,7 +614,9 @@ users other than the owner.
   about five read tools and the rest hidden by Reef; our Google app, browser sign-in back to this
   Mac, because Google's device flow allows no Gmail scope; read is a restricted scope, so in test
   mode sign-ins last 7 days; one Google sign-in serves every Google product, and a new product asks
-  for its own scope later). Replaces Reef's own email tools.
+  for its own scope later). Why Google's server: Reef keeps no email tools of its own to maintain.
+  Why one sign-in: the owner signs in to Google once, not once per product. Replaces Reef's own email
+  tools.
 - **reefd finds the owner's connectors by asking `claude`** (the engine's `connectors` request:
   `query()` with a prompt that never comes, then `mcpServerStatus()` until none is pending, at most
   5 s; no model call, no tokens). Slack is the connector named `slack` or ending in `:slack`
@@ -736,10 +738,14 @@ users other than the owner.
   choose, so Reef passes Google's 23 write tools as disallowed, which hides them, and the gate denies
   any other `mcp__gmail__` tool ("Gmail is read-only here."). `get_draft` and `list_filters` are
   reads Reef doesn't allow: they stay listed and the gate denies them. Why not groups: five tools are
-  few enough to give whole. Chat, routine and follow-up runs of a bot with Gmail on get it; a Send
-  run never does. A Gmail read is an outside read. Status sentences: `Searching your email for
-  "<query>"…` ("Checking your email…" with no query), "Reading an email…" for `get_thread` and
-  `get_message`, "Looking at your labels…", "Checking your drafts…".
+  few enough to give whole. Gmail is read-only: no email send, and the token's scope is
+  `gmail.readonly`, so Google would refuse a write; anything that reaches people still goes through
+  a card. Chat, routine and follow-up runs of a bot with Gmail on get it; a Send run never does. Why
+  chat runs too: Job Radar and Life Admin talk about email in chat, not only on a schedule. Replaces
+  email in routine and follow-up runs only, as in the mock-up. A Gmail read is an outside read.
+  Status sentences: `Searching your email for "<query>"…` ("Checking your email…" with no query),
+  "Reading an email…" for `get_thread` and `get_message`, "Looking at your labels…", "Checking your
+  drafts…".
 - **Gmail signs in through the browser and comes back to reefd.** Google's device flow allows no
   Gmail scope, so Reef uses OAuth for installed apps: `POST /api/connections/gmail/sign-in` answers
   the connection as signing-in with `url`, Google's sign-in page (scope `gmail.readonly openid
@@ -771,8 +777,9 @@ users other than the owner.
   Missing: Connect Gmail. Signing in: "Finish signing in in your browser…" with the link again.
   Signed in: "Signed in as <email>", "Sign-in expires <date>", Sign in again, Sign out. Expired: Sign
   in again and Sign out. `api.Connection` reuses `login` for the email and gains `expires`, RFC 3339,
-  when Google said. Profile's card is a switch and the same expiry line; turning it on needs Gmail
-  connected, turning it off is always possible.
+  when Google said. Why the expiry: in test mode a sign-in lasts 7 days, so the owner sees when it
+  ends. Profile's card is a switch and the same expiry line; turning it on needs Gmail connected,
+  turning it off is always possible.
 - **Profile's line is "Anything that reaches people still waits for your OK."** Replaces "Slack
   sends still wait for your OK."
 
@@ -980,7 +987,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   10:00"), and Cancel follow-up in its row menu: the owner's own action, no card. Queued jobs sit
   there too (Coding).
 - **Bookmarks are per routine and source:** `bookmarks(timer_id, source, since, updated_at)`
-  (migration 013).
+  (migration 013). A Gmail bookmark is a row with source `gmail`: no migration.
   A bookmark is where a routine last read a source up to. A routine run's `<bookmarks>` gives each
   source's time to read from: that routine's bookmark, or 24 hours before the run's start when it has
   none. Slack's line then says how to search from it: `slack_search_public`'s `after` with that Unix
@@ -1770,9 +1777,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     profile: a logo tile (the real logo), the name, what it reads, a hairline, then borrowed or
     provided on the left and the state and Check again on the right (Connected; "Sign in again in
     Claude Code (/mcp)"; "Not set up in Claude Code"; "Couldn't reach Slack"; "Checking…"). Slack,
-    borrowed from Claude, and GitHub, provided by Reef (its card is under Connections). No
-    workspace name, last read, Used by or Manage in Claude: Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved out of
-    first run. Replaces tiles with Check again in a three-dots menu.
+    borrowed from Claude, then GitHub and Gmail, provided by Reef (their cards are under
+    Connections). No workspace name, last read, Used by or Manage in Claude: Reef doesn't hold them.
+    Why Slack lives here: it never blocks using Reef, so it moved out of first run. Replaces tiles with Check again in a three-dots menu.
   - **Reef coding agent:** the crab in a 52 px tile and "Codes in a sandbox; another model checks
     the work."; Models as two rows, Does the work and Checks the work, refusing the same model for
     both; Repos with a count, one line each (folder icon, name, path in mono) with Remove in its
