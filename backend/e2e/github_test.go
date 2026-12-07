@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,9 @@ func TestGitHub(t *testing.T) {
 			URL: gh.URL() + "/login/device"}
 		if started != want {
 			t.Fatalf("sign-in started %+v, want %+v", started, want)
+		}
+		if got := readFile(t, filepath.Join(r.bin, "opened")); got != want.URL+"\n" {
+			t.Errorf("open was given %q, want %q", got, want.URL)
 		}
 		if c := r.github(t); c.Login != fakegithub.Login {
 			t.Errorf("signed in as %q, want %q", c.Login, fakegithub.Login)

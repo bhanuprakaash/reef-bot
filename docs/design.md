@@ -722,7 +722,9 @@ users other than the owner.
   for 15 minutes and a network blip must not waste it. Settings refetches the connections each second while GitHub is `signing-in`. Why: the owner
   enters the code in the browser, so only reefd can notice. Replaces atoll's page polling.
 - **GitHub's card:** Connect GitHub shows the code and a link to `github.com/login/device`; reefd
-  opens that page with macOS `open` when the sign-in starts (on a Mac only; a failure is logged).
+  opens that page with macOS `open` when the sign-in starts (a failure is logged). The tests put
+  a recording `open` first on reefd's PATH. Why: a fake's sign-in page opened in the owner's
+  browser on every test run. Replaces skipping `open` off macOS.
   Why reefd and not the web: the desktop app is a Tauri webview with no opener plugin, so
   `window.open` and a `_blank` link open nothing there; the visible link still serves `make dev`
   and a failed open. Replaces the web opening the page. When signed
