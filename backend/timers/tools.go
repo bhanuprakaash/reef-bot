@@ -68,7 +68,8 @@ func Servers() []protocol.Server {
 			`"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}, {Name: RoutineServer, Tools: []protocol.Tool{{
 		Name: "set_routine",
-		Description: "Set a routine: a run on the owner's schedule, like a morning brief. Give the " +
+		Description: "Set a routine: a run on the owner's schedule, like a morning brief. A schedule is " +
+			"daily, weekdays, weekly on one weekday, or every N minutes. Give the " +
 			"whole routine each call. A different ask is a new routine with its own name, even when " +
 			"routines exist. Change an existing routine (<timers> lists them) only when the owner names " +
 			"it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep " +
@@ -79,10 +80,12 @@ func Servers() []protocol.Server {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
 			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\", ` +
-			`\"fridays HH:MM\" (any one weekday, plural) or \"every Nm\", in the owner's time zone, ` +
-			`e.g. weekdays 08:30"},"prompt":{"type":"string",` +
+			`\"fridays HH:MM\" (weekly, any one weekday, plural) or \"every Nm\", in the owner's time ` +
+			`zone, e.g. weekdays 08:30"},"prompt":{"type":"string",` +
 			`"description":"what each run does and what it tells the owner, written so you ` +
-			`understand it later without this chat"},"paused":{"type":"boolean","description":` +
+			`understand it later without this chat. A run with nothing new says nothing, so never ask ` +
+			`it to say there is nothing new or to repeat a status that hasn't changed"},"paused":` +
+			`{"type":"boolean","description":` +
 			`"true to keep the routine without running it; leave out to run it"},"remove":` +
 			`{"type":"boolean","description":"true to delete the routine"},"rename_to":` +
 			`{"type":"string","description":"a new name for the routine"},"skills":` +

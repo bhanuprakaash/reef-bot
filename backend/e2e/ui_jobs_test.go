@@ -42,7 +42,7 @@ func jobsFlows() map[string]jobsFlow {
 		}
 	}
 	return map[string]jobsFlow{
-		"jobs.57": {jobs: one("Your retry fix is done.")},
+		"jobs.57": {jobs: one("Your retry fix is **done**.")},
 		// Two jobs end one after another; the third works until the owner stops it.
 		"panel.3": {
 			jobs: func(chan struct{}) []uiJob {

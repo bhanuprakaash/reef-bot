@@ -8,6 +8,7 @@ import { Cards } from "@/modules/chat/components/card";
 import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
 import { Live } from "@/modules/chat/components/live";
+import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import type { ChatState } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
@@ -262,9 +263,9 @@ export function Chat({
                 ) : m.jobs?.length ? (
                   <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
                 ) : m.text === "" && questions.some((q) => q.after === m.id) ? null : (
-                  <p data-from={m.from} className={botBubble}>
-                    {m.text}
-                  </p>
+                  <div data-from={m.from} className={botBubble}>
+                    <BotText text={m.text} />
+                  </div>
                 )}
               </Live>
               {asked.states

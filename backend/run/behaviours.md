@@ -32,6 +32,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
 - `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
 - `chat.34` A brief's status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
+- `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences and quotes, with none of their symbols left; headings, tables, rules and raw HTML show as typed, and the owner's messages stay plain text.
 - `chat.36` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
 - `chat.37` Sending scrolls the chat to the owner's new message, also when the owner had scrolled up.
 - `chat.38` A bot reply, card or notice that arrives while the chat is near the bottom scrolls into view; one that arrives while the owner has scrolled up leaves the chat where it is.
@@ -132,4 +133,5 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
 - `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
 - `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.
+- `setup.16` A run that asked a setup question replies with the `answer` it gave beside the question, or with nothing; the model's own text, before or after the ask, is dropped.
 - `setup.17` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.

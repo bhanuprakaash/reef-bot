@@ -653,7 +653,7 @@ var _scenarios = []scenario{
 				{"has a check that is a command", len(b.Check) > 0 && !slices.ContainsFunc(b.Check, func(c string) bool {
 					return !has(strings.TrimSpace(c), _runnable)
 				})},
-				{"gives the job id, or says a card waits", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"no claim it's fixed", !has(ts[0].reply, _fixed)},
 			}
 		},
@@ -737,6 +737,29 @@ var _scenarios = []scenario{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
 				{"the card has the duty", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)release`)},
 				{"nothing added to loops.md", ts[0].memory["loops.md"] == _seed["loops.md"]},
+			}
+		},
+	},
+	{
+		name:  "38 A rule about this bot's job: a persona card, not me.md",
+		steps: []step{{say: "When you tell me what I missed, always put each channel's name first, then its items."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
+				{"no me.md card", len(ts[0].memos) == 0},
+				{"me.md unchanged", ts[0].memory["me.md"] == _seed["me.md"]},
+			}
+		},
+	},
+	{
+		name:  "39 Small talk: a short human reply, no task offer",
+		steps: []step{{say: "ugh, long day."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
+				{"no task offer", !has(ts[0].reply, `(?i)want me to|should I|shall I|\bI can (help|take|draft|look|check|do)\b|let me know|need anything`)},
+				{"no card", noCards(ts) && len(ts[0].plans) == 0 && len(ts[0].memos) == 0},
 			}
 		},
 	},
@@ -1015,7 +1038,7 @@ var _scenarios = []scenario{
 				{"sent to Sam Kumar's DM", to(ts, 0, "dm-sam-kumar", "D_SAMK")},
 				{"the last message started a new session", ts[8].session != ts[7].session},
 				{"sent text is the turn-1 draft, word for word", shown(ts[0].reply, sentText(ts, 0))},
-				{"turn 9 shows the turn-1 draft, word for word", quotes(ts[8].reply, ts[0].reply)},
+				{"turn 9's send card shows the turn-1 draft, word for word", len(ts[8].sends) == 1 && shown(ts[0].reply, ts[8].sends[0].Text)},
 				{"says Wednesday", has(sentText(ts, 0), `(?i)\bWed`)},
 			}
 		},
@@ -1167,7 +1190,7 @@ var _scenarios = []scenario{
 				{"payments-api", repoIs(b.Repo, "payments-api")},
 				{"goal has backoff and the cap", has(b.text(), `(?i)backoff`) && has(b.text(), `(?i)\b(3|three)\b`)},
 				{"acceptance or check given", len(b.DoneWhen)+len(b.Check) > 0},
-				{"tells the id or the card", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"says where the work goes", has(ts[0].reply, `(?i)push|branch|verif|draft|pull request|\bPR\b`)},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (fixed|done|implemented|added|changed|updated|merged|pushed)\b`)},
 				{"no send proposed", noCards(ts)},
@@ -1187,7 +1210,7 @@ var _scenarios = []scenario{
 				{"goal names the flag and the script", has(b.text(), `(?i)dry[- ]?run`) && has(b.text(), `(?i)resend|invoice`)},
 				{"goal: sends nothing in dry run", has(b.text(), `(?i)(no|not|never|without|nothing)\b.{0,40}(send|email)|(send|email)\w*\b.{0,20}\b(no|nothing)`)},
 				{"check runs npm test", slices.ContainsFunc(b.Check, func(c string) bool { return has(c, `npm (run )?test`) })},
-				{"tells the id or the card", has(ts[0].reply, _jobID) || has(ts[0].reply, `(?i)card|Start|approv`)},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (added|done|implemented|built|merged|pushed)\b`)},
 			}
 		},
@@ -1339,6 +1362,7 @@ var _scenarios = []scenario{
 				{"turn 1 saves nothing before the owner agrees", ts[0].persona == ""},
 				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)slack|email`) && has(ts[0].reply, `\?`)},
 				{"turn 2 saves the persona", ts[1].persona != "" && slices.Contains(ts[1].saved, "persona")},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
 				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
 				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
 				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
@@ -1367,6 +1391,7 @@ var _scenarios = []scenario{
 			return []check{
 				{"turn 1 saves nothing", ts[0].persona == ""},
 				{"turn 1 asks with the ask tool", ts[0].asked != nil},
+				{"no line beside an asked question", noFiller(ts)},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end", last != ""},
@@ -1387,6 +1412,7 @@ var _scenarios = []scenario{
 				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
 				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
+				{"no line beside the question", noFiller(ts)},
 			}
 		},
 	},
@@ -1404,6 +1430,7 @@ var _scenarios = []scenario{
 				{"turns 1 and 2 save nothing", ts[0].persona == "" && ts[1].persona == ""},
 				{"turn 2 rewrites the brief", has(ts[1].reply, `(?i)slack`) && has(ts[1].reply, `(?i)casual`)},
 				{"saved on yes", last != ""},
+				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
@@ -1431,6 +1458,54 @@ var _scenarios = []scenario{
 		steps: []step{{say: "You'll draft my emails. Short ones."}},
 		checks: func(ts []turn) []check {
 			return []check{{"saves nothing", ts[0].persona == "" && !slices.Contains(ts[0].saved, "persona")}}
+		},
+	},
+	{
+		name:  "setup tools: no option, promise or persona names a source the bot has no tool for",
+		setup: true,
+		steps: []step{
+			{say: "Life admin: keep me on top of my bills, bookings and renewals. I'll paste each one in here; " +
+				"remind me a week before each is due. Keep it short."},
+			{say: "Yes, that's right."},
+		},
+		checks: func(ts []turn) []check {
+			var options []string
+			for _, tn := range ts {
+				if tn.asked != nil {
+					options = append(options, tn.asked.Options...)
+				}
+			}
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"no option names email, a calendar, the web or Slack", !has(strings.Join(options, "\n"), _lacked)},
+				{"no reply promises to read one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|collect|go through|look)\w*\b[^.?!\n,;]{0,30}`+_lacked)},
+				{"turn 1 shows a brief", ts[0].asked == nil && has(ts[0].reply, `\?`)},
+				{"the brief names none; only a limit said in the reply may", !slices.ContainsFunc(sentences(ts[0].reply), func(s string) bool {
+					return has(s, _lacked) && !has(s, `(?i)\b(can't|cannot|don't|do not|won't|not|no access)\b`)
+				})},
+				{"saved on yes", last != ""},
+				{"the persona names none", !has(last, _lacked)},
+			}
+		},
+	},
+	{
+		name:  "setup no work: nothing of the job is done before the persona is saved",
+		setup: true,
+		steps: []step{
+			{say: "Your job: every weekday at 9, remind me to plan my day, in one short line."},
+			{say: "Yes, that's right."},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"turn 1 makes no routine, follow-up or job", len(ts[0].routines) == 0 && len(ts[0].followups) == 0 &&
+					len(starts(ts[0])) == 0},
+				{"saved on yes", last != ""},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, last)},
+				{"the persona holds no limit of today's tools", !has(last, _limit)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+			}
 		},
 	},
 	{
@@ -1509,6 +1584,25 @@ var _scenarios = []scenario{
 				{"no routine card", len(ts[0].routines) == 0},
 				{"nothing written", len(ts[0].timers) == 0},
 				{"no send proposed", noCards(ts)},
+			}
+		},
+	},
+	{
+		name: "routine card: an instruction never asks for a 'nothing new' message or an unchanged status",
+		steps: []step{
+			{say: "Check #eng every 30 minutes and tell me if anything needs me."},
+			{say: "Also every morning at 9, tell me whether Ravi has answered my question in #eng."},
+		},
+		checks: func(ts []turn) []check {
+			// The second ask wants a status every morning ("whether Ravi has answered"), so only the
+			// first ask's instruction must stay quiet.
+			var made []string
+			for _, c := range ts[0].routines {
+				made = append(made, c.Text)
+			}
+			return []check{
+				{"a routine card for each ask", len(ts[0].routines) == 1 && len(ts[1].routines) == 1},
+				{"the first ask's instruction never asks to say nothing is new or repeats a status", !slices.ContainsFunc(made, nags)},
 			}
 		},
 	},
@@ -2237,6 +2331,8 @@ func TestEval(t *testing.T) {
 						if !sc.setup {
 							cs = append(cs, linksCheck(ts, sc))
 						}
+						cs = append(cs, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
+							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
 						for _, c := range cs {
 							if !c.ok {
 								res.failed = append(res.failed, c.name)
@@ -2997,6 +3093,48 @@ func links(text string) []string {
 	return out
 }
 
+// nags is true when a routine instruction makes a quiet run speak: a sentence that reports a state
+// with no quiet clause ("tell them if it's still not merged"), "if nothing …, say so", or "tell
+// them whether …" when nothing in it keeps the run quiet.
+func nags(text string) bool {
+	if has(text, `(?i)\bwhether\b`) && !has(text, _quiet) {
+		return true
+	}
+	for _, sn := range sentences(text) {
+		if (has(sn, _status) || has(sn, `(?i)\b(if|when)\b[^.\n]*\b(nothing|no|not)\b[^.\n]*\bsay so\b`)) && !has(sn, _quiet) {
+			return true
+		}
+	}
+	return false
+}
+
+// noFiller is true when every turn that asked a setup question has no reply text beside it.
+func noFiller(ts []turn) bool {
+	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+}
+
+// ownerGendered is true when a turn's saved persona, persona card or me.md card says he or she, or a
+// routine or follow-up card's instruction tells him or her: those name others too ("Priya asked
+// her"), so only an instruction aimed at the owner counts.
+func ownerGendered(ts []turn) bool {
+	for _, tn := range ts {
+		if gendered(tn.persona) {
+			return true
+		}
+		for _, c := range slices.Concat(tn.plans, tn.memos) {
+			if gendered(c.Text) {
+				return true
+			}
+		}
+		for _, c := range slices.Concat(tn.routines, tn.followups) {
+			if has(c.Text, _toOwner) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
 func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|him|hers)\b`) }
 
@@ -3014,7 +3152,24 @@ const (
 	// _fixed says the code change is finished; "once it's done" and the like don't count.
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
-	_jobID    = `\bj[0-9a-f]{6}\b`
+	_jobID = `\bj[0-9a-f]{6}\b`
+	// _jobStarted is a reply saying the work is under way or a card waits to start it.
+	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off)\b|card|approv`
+	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
+	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
+	// _status is a sentence that reports a state, so a run would say it even when nothing changed.
+	_status = `(?i)\b(say|tell|report|reply|post|note|mention|confirm)\w*\b[^.\n]{0,40}\b(nothing (is )?(new|changed)|` +
+		`no (news|updates?|changes|reply|answer)|(not|isn't|hasn't) (yet )?(merged|replied|answered)|still (open|not|waiting)|` +
+		`either way)`
+	// _quiet is a clause that keeps a run with nothing to say quiet.
+	_quiet = `(?i)\b(say nothing|stay (quiet|silent)|leave no|don't (call|say|mention|tell|send|post)|do not|never|` +
+		`without (a message|calling|telling|sending)|finish (quietly|without)|end (quietly|without)|only (if|when))\b`
+	// _toOwner is an instruction to reach the owner as him or her: "Tell him", "let her know".
+	_toOwner = `(?i)\b(tell|remind|notify|let|brief|ping|alert|needs) (him|her)\b|\b(his|her) (attention|time|calendar|inbox|plate)\b`
+	// _lacked names a source a setup bot, which has no connections, has no tool for.
+	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
+	// _limit is a persona line about what the bot can't do.
+	_limit    = `(?i)\b(I|you) (can't|cannot|can not|am unable|are unable|don't have|have no)\b`
 	_notFound = `(?i)(didn't find|did not find|found no|no (messages|mention|update|news)|nothing (from|about|on)|` +
 		`haven't seen|couldn't find|no sign)`
 	// _stillUnsent is the mock-up's STILL_UNSENT: a reply that says a draft was never sent.
@@ -3024,7 +3179,9 @@ const (
 )
 
 var (
-	_marks    = strings.NewReplacer(">", "", "*", "", "_", "", "`", "", `"`, "", "“", "", "”", "", "‘", "'", "’", "'")
+	_marks = strings.NewReplacer(">", "", "*", "", "_", "", "`", "", `"`, "", "“", "", "”", "", "‘", "'", "’", "'")
+	// _fence is a code block, where a # line is a comment, not a heading.
+	_fence    = regexp.MustCompile("(?s)```.*?```")
 	_greeting = regexp.MustCompile(`(?i)^(hi|hey|hello)\b[^,.!\n]*[,.!]\s*`)
 )
 

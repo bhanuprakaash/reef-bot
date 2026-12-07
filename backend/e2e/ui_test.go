@@ -204,6 +204,14 @@ func TestUI(t *testing.T) {
 			}
 		}},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
+		{"chat.35", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Here is **bold**, *italic* and `inline code`.\n" +
+				"See [the docs](https://example.com/docs), [this](javascript:alert(1)) or [that](example.com).\n\n" +
+				"Hard  \nbreak\n\n" +
+				"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n" +
+				"```go\nfmt.Println(\"fenced\")\n```\n\n" +
+				"# Not a heading\n| a | b |\n|---|---|\n---\n<b>raw</b> <img src=x onerror=alert(1)>"}}
+		}},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}
 		}},
@@ -298,7 +306,7 @@ func TestUI(t *testing.T) {
 		}},
 		{"chat.34", func(release chan struct{}) []fakeapi.Reply {
 			notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
-				Input: `{"text":"Two PRs wait.","items":[]}`}
+				Input: `{"text":"**Two PRs** wait.","items":[]}`}
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
 		}},
 		{"chat.36", nil},

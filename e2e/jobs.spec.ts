@@ -6,7 +6,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
 // lets a held job end; REEF_HOOK runs the flow's hook.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
-//     "Your retry fix is done."
+//     "Your retry fix is **done**."
 //   jobs.58: "Fix the flaky timer test" in payments-api ends with "The timer test is fixed."; then
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
@@ -78,6 +78,7 @@ test("jobs.57 a job-end reply carries the badge Job N · state with the crab, wh
   await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
 
   const reply = bot(page, "Your retry fix is done.");
+  await expect(reply.locator("strong")).toHaveText("done");
   const badge = reply.getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
   await expect(badge).toHaveText(/^Job j[0-9a-f]{6} · done$/);
   await expect(badge.getByRole("img", crab)).toBeVisible();

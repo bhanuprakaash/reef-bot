@@ -18,8 +18,9 @@ type Question struct {
 	After    string // the ID of the run's reply
 	Question string
 	Options  []string
-	N        int // which question this is
-	Total    int // how many the bot plans
+	Answer   string // the run's reply: an answer to something else the owner asked
+	N        int    // which question this is
+	Total    int    // how many the bot plans
 	At       time.Time
 }
 
@@ -29,9 +30,9 @@ func (s *Store) AddQuestion(ctx context.Context, runID int64, q Question) error 
 	if err != nil {
 		return fmt.Errorf("encode options: %w", err)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO questions (run_id, question, options, n, total, created_at)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING`,
-		runID, q.Question, string(options), q.N, q.Total, nowMs())
+	res, err := s.db.ExecContext(ctx, `INSERT INTO questions (run_id, question, options, answer, n, total, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING`,
+		runID, q.Question, string(options), q.Answer, q.N, q.Total, nowMs())
 	if err != nil {
 		return fmt.Errorf("add question: %w", err)
 	}
@@ -39,6 +40,18 @@ func (s *Store) AddQuestion(ctx context.Context, runID int64, q Question) error 
 		return ErrAsked
 	}
 	return nil
+}
+
+// Answer is what the run answered beside its question, and whether the run asked one.
+func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT answer FROM questions WHERE run_id = ?`, runID).Scan(&answer)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read answer: %w", err)
+	}
+	return answer, true, nil
 }
 
 // questions reads the bot's questions whose run left a reply made from since up to until (unix ms).
