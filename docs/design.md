@@ -914,7 +914,11 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   wording.
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
-  Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
+  Off. An Explore bot's `start` description says so up front (it can start explore jobs only, not
+  code jobs or push fixes, so it must not offer one; the owner can set Coding to Code and explore in
+  Profile); the refusal alone was learned only at call time, and a real bot promised "a code job
+  for the fix". Code bots keep the code description. Replaces one `start` description for every
+  bot with Coding. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
   sets it in Profile, as a segmented control (Off, Explore only, Code and explore) with one line
   under it saying what the choice allows; it saves at once like Model.
   A change doesn't reach what was already set going: a pending job card still starts its job on

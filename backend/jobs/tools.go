@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"reefbot/api"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -35,10 +36,25 @@ const (
 
 var _digits = regexp.MustCompile(`^\d+$`)
 
-// Servers is the job tools, for a bot whose Coding isn't off. The schemas stay literal JSON so their
-// key order reaches the model unchanged; the descriptions are fixed text.
-func Servers() []protocol.Server {
-	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
+const _exploreStart = "This bot can start explore jobs only. It can't start code jobs or push fixes, so " +
+	"never offer one, not even for a small fix: if the owner wants code changed, say this bot can't " +
+	"and that they can set its Coding to \"Code and explore\" in its Profile. An explore job (kind " +
+	"explore) answers a question about a repo's code: it reads the repo as it is and changes " +
+	"nothing, and its report wakes you to answer the owner from it. Start one when the owner asks " +
+	"a question about code; not for a status check or an idea they are only thinking aloud about. " +
+	"A further question on a repo a job of yours already read goes to that job with follow_up, not " +
+	"a new start. It works only in a run that holds a message from the owner; in any other run, " +
+	"propose the job in your message and the owner's yes starts it next run. It never shows a " +
+	"card: it returns the job id at once, and the job runs on in the background, for minutes or " +
+	"longer. The job sees the brief and the repo, nothing else, and never a secret. goal is one " +
+	"paragraph a stranger could act on: the question and where to look. kind is explore. repo is " +
+	"the folder's name of a repo you have used, or its full path the first time; use the repo the " +
+	"owner named, and if more than one repo could fit, ask the owner."
+
+// Servers is the job tools, for a bot whose Coding, mode, isn't off. The schemas stay literal JSON so
+// their key order reaches the model unchanged; the descriptions are fixed text, start's by mode.
+func Servers(mode string) []protocol.Server {
+	servers := []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "start",
 		Description: "Hand a coding task to a coding agent that works in its own git branch and never " +
 			"pushes: Reef pushes the branch and opens a draft pull request once its work has been " +
@@ -106,6 +122,10 @@ func Servers() []protocol.Server {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},` +
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
+	if mode == api.CodingExplore {
+		servers[0].Tools[0].Description = _exploreStart
+	}
+	return servers
 }
 
 // Call runs one call of the job tools for the bot, whose Coding is mode and whose run holds the
