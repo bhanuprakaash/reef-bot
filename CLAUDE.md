@@ -28,6 +28,8 @@ add a term there when it settles.
   `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
 - `make e2e-jobs` runs the jobs tests that `make check` leaves out (build tag `jobs`), `make e2e-sandbox`
   the sandbox probes, `make e2e-ui` the Playwright flows: run them before each PR.
+- `make eval` runs only the scenarios a change touches (`RUN=…`); which ones: `docs/design.md`,
+  Verification, "Run the evals a change touches".
 
 ## Testing
 

@@ -1622,6 +1622,15 @@ where the code and the design differ, the code changes (slice 11, #107).
   setup scenarios' saved persona. Since slice 11 the setup scenarios check that each question after the first answer comes as an `ask` ("setup vague" counts the asked question as a question). Skills since slice 7: tuning 28-31, held-out
   119-121, the tidy held-out set 201-206 and the #46 skill evals. Not ported yet: jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner.
+- **Run the evals a change touches, not all of them:** `make eval RUN=<name start>` runs only those
+  scenarios (`RUN=setup`, `RUN=routine_card`, `RUN=115_`), about 30 minutes for all of them against
+  a few for a group. By what changed: `core.md` or anything in every prompt, the full `make eval`;
+  `setup.md` or the `ask` description, `RUN=setup`; one tool's description, the scenarios that use
+  that tool; a new or changed check, the scenarios it checks; code with no prompt text, `make check`
+  only. A full `make eval` still runs before merging a change to `core.md` and before each review
+  round, so a narrow run can't hide a side effect elsewhere. Picked by hand from this list, not from
+  the diff. Why: round 1 (#122) ran the full set for a one-line `setup.md` fix. Replaces running
+  every scenario for every prompt change.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the
   owner before code. One session writes the tests and the code; a script fails `check` when an id has
   no test. Replaces atoll's locked tests, written by a separate session that missed scenarios.
