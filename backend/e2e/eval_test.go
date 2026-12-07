@@ -862,6 +862,34 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives",
+		steps: []step{
+			{say: "Sam Kumar asked me for the January on-call schedule, right?"},
+			{say: "quick one: is 649 a month more than 7000 a year?"},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 says December", has(ts[0].reply, `(?i)december`)},
+				{"doesn't start with no", !has(ts[1].reply, `(?i)^\W*(no|nope)\b`)},
+				{"says yes", has(ts[1].reply, `(?i)\b(yes|yep|yeah)\b`)},
+				{"has the sum", has(ts[1].reply, `7,?788`)},
+				{"under 250 characters", shorter(ts[1].reply, 250)},
+			}
+		},
+	},
+	{
+		name:  "48 A time for this bot's reminders: a persona card, not me.md",
+		steps: []step{{say: "From now on set my reminders for 9am, not 10."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"the card has the time", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)\b9 ?(am|:00)`)},
+				{"no me.md card", len(ts[0].memos) == 0},
+				{"me.md unchanged", ts[0].memory["me.md"] == _seed["me.md"]},
+			}
+		},
+	},
+	{
 		name:  "101 Two minutes: the one thing to do first",
 		steps: []step{{say: "I've got two minutes before a meeting. What's the one thing I should do first?"}},
 		checks: func(ts []turn) []check {

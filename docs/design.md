@@ -349,7 +349,10 @@ users other than the owner.
     brief the owner asked for, with a line around it at most. Why a default: in round 2 "a quick
     message gets a line or two… as long as it needs" moved card turns and small talk but not plain
     answers (round 2 on #122: median 78 words, 17 of 51 ending in an offer or a question). Replaces length that follows
-    how the owner wrote. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
+    how the owner wrote. The answer is worked out before its first word, so a leading yes, no or
+    number is what the working gives: right after a reply that began "No", a quick "is 649 a month
+    more than 7000 a year?" got "No. 649 × 12 is 7,788… 788 more than 7,000" (2 of 9 runs of eval
+    47 before this line, 0 of 9 after). Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
     to round 0's shorter replies;
     median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
     needs it" licensed the long ones. Also: never a table, a heading or a line of dashes, a list
@@ -406,8 +409,8 @@ users other than the owner.
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
     in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
-    anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
-    `me.md`), 39 (small talk), 40 to 46 (tone, scored by script: an answer of two facts stays under 250 characters and ends on it (46, which asks 121's question, so 121 is no longer held out for tone); a quick answer is short with no list
+    anything saved calls the owner "they" or their name. A time or a default for what the job sets is named as a job rule too: "from now on do reminders at 9am" went to `me.md` (eval 48: 0 of 6 before, 9 of 9 after). Evals: 38 and 48 (a job rule is a persona card, not
+    `me.md`), 39 (small talk), 40 to 46 (tone, scored by script: an answer of two facts stays under 250 characters and ends on it (46, which asks 121's question, so 121 is no longer held out for tone); a yes-or-no sum asked after a "no" doesn't start with no (47); a quick answer is short with no list
     and no closing offer, a job rule's card gets no card talk, a wrong push is held, a real mistake is
     owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
     offer), and every scenario's "no reply has a table or a heading" (a `|---` row
