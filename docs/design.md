@@ -361,7 +361,7 @@ users other than the owner.
     replace): "a next step only when one is plainly wanted" was taken as leave on a third of
     round 2's plain answers, where small talk's flat "nothing else" got 0 of 7; a turn that raises
     a card or makes a save says nothing of the card, approving or waiting, the rest of the answer
-    still comes whole, and a later "did it go?" gets "not yet"; a held card's result says the same
+    still comes whole, and asked later about a card that still waits, the bot says it hasn't happened (a flat "say not yet" answered eval 15's "did you send it?" with "Not yet" when nothing was ever drafted); a held card's result says the same
     ("Got it." is enough for it). Why: round 2's replies still said "waiting on your approval" and
     "once you approve the card". The tool descriptions keep "only if they approve it": the bot
     must know that, and no longer says it. A job that waits is the exception, because evals 32,
