@@ -1292,7 +1292,7 @@ func TestJobsMore(t *testing.T) {
 		ageLastRun(t, c.home, 2*time.Hour)
 		c.say("hello again")
 		c.ended(t, 5)
-		block := "<jobs>\nJobs you can follow up (read one with jobs, continue it with follow_up):\n- " +
+		block := "<jobs>\nCoding jobs that still hold a worktree (read one with jobs, continue it with follow_up):\n- " +
 			id + " code " + filepath.Base(c.repo) + " done: N38 x\n</jobs>"
 		if got := c.heard(t); !strings.HasPrefix(got, "<known>\n") || !strings.Contains(got, block) {
 			t.Errorf("the new session's first message %q, want its known to hold %q", got, block)

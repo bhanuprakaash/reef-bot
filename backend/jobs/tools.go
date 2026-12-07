@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -367,8 +366,7 @@ func describe(j store.Job) string {
 }
 
 // Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
-// jobs it can still follow up, so it can after a long gap: a code job while it holds a worktree, a
-// research job until three days after it ended. "" when there are none.
+// jobs that still hold a worktree, so it can follow them up. "" when there are none.
 func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	js, err := r.st.BotJobs(ctx, bot)
 	if err != nil {
@@ -376,19 +374,16 @@ func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	}
 	var lines []string
 	for _, j := range js {
-		code := j.Kind == KindCode && r.holdsWorktree(j.ID)
-		research := j.Kind == KindResearch && (j.Ended.IsZero() || time.Since(j.Ended) < _tidyAfter)
-		if code || research {
-			fields := []string{j.ID, j.Kind, repoName(j), j.State}
-			fields = slices.DeleteFunc(fields, func(s string) bool { return s == "" })
-			lines = append(lines, "- "+strings.Join(fields, " ")+": "+short(goal(j), 80))
+		if j.Kind == KindCode && r.holdsWorktree(j.ID) {
+			lines = append(lines, fmt.Sprintf("- %s %s %s %s: %s", j.ID, j.Kind, filepath.Base(j.Repo), j.State,
+				short(goal(j), 80)))
 		}
 	}
 	if len(lines) == 0 {
 		return "", nil
 	}
-	return "\n<jobs>\nJobs you can follow up (read one with jobs, continue it with follow_up):\n" +
-		strings.Join(lines, "\n") + "\n</jobs>", nil
+	return "\n<jobs>\nCoding jobs that still hold a worktree (read one with jobs, continue it with " +
+		"follow_up):\n" + strings.Join(lines, "\n") + "\n</jobs>", nil
 }
 
 // repoName is the folder's name of the job's repo, "" for a research job.

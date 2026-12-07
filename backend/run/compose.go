@@ -815,8 +815,8 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
 // Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
 // pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
-// timer names, which its message holds in full, then for a bot whose Coding isn't off or whose Web is
-// on the jobs it can still follow up.
+// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
+// still hold a worktree.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
@@ -846,7 +846,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 		}
 	}
 	coding := ""
-	if c.Coding != api.CodingOff || c.Web {
+	if c.Coding != api.CodingOff {
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
 			return "", err
 		}
