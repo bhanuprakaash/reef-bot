@@ -104,17 +104,14 @@ export function Connections() {
   );
 }
 
-// GitHubCard signs the owner in with GitHub's device code: Connect shows the code and opens the page
-// that takes it, and the page's refetch sees the sign-in finish.
+// GitHubCard signs the owner in with GitHub's device code: Connect shows the code and the page that
+// takes it (reefd opens that page), and the page's refetch sees the sign-in finish.
 function GitHubCard({ github }: { github: Connection }) {
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: connectionsKey });
   const signIn = useMutation({
     mutationFn: signInGitHub,
-    onSuccess: (c) => {
-      if (c.url) window.open(c.url, "_blank", "noreferrer");
-      return refetch();
-    },
+    onSuccess: refetch,
   });
   const signOut = useMutation({ mutationFn: signOutGitHub, onSuccess: refetch });
   const error = github.error ?? signIn.error?.message ?? signOut.error?.message;

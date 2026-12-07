@@ -36,8 +36,9 @@
 //	                               asked; GitHub as it stands
 //	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
 //	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
-//	                               with its Code and URL; reefd polls until the owner approves, and
-//	                               a sign-in already running is replaced
+//	                               with its Code and URL, and on a Mac opens the URL in the owner's
+//	                               browser (the desktop webview can't); reefd polls until the owner
+//	                               approves, and a sign-in already running is replaced
 //	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
 //	                               when signed out
 //	GET  /api/coding               CodingSettings: the job model and the verifier model

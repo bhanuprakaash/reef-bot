@@ -141,7 +141,7 @@ func serve(ctx context.Context) (err error) {
 	}
 	bound := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           guard(token, bound, server.Handler(w, st, *home), app(ui)),
+		Handler:           guard(token, bound, server.Handler(w, st, *home, log), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}

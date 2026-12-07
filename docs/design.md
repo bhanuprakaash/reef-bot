@@ -719,7 +719,11 @@ users other than the owner.
   or a status other than 200 doesn't end it: the poll asks again. Why: the owner has the code open
   for 15 minutes and a network blip must not waste it. Settings refetches the connections each second while GitHub is `signing-in`. Why: the owner
   enters the code in the browser, so only reefd can notice. Replaces atoll's page polling.
-- **GitHub's card:** Connect GitHub shows the code and opens `github.com/login/device`. When signed
+- **GitHub's card:** Connect GitHub shows the code and a link to `github.com/login/device`; reefd
+  opens that page with macOS `open` when the sign-in starts (on a Mac only; a failure is logged).
+  Why reefd and not the web: the desktop app is a Tauri webview with no opener plugin, so
+  `window.open` and a `_blank` link open nothing there; the visible link still serves `make dev`
+  and a failed open. Replaces the web opening the page. When signed
   in: "Signed in as @login", Sign in again and Sign out; when the sign-in expired: "The sign-in
   expired", Sign in again and Sign out. A failed sign-in shows its error. It reads
   "Repos, PRs, issues, CI", and "Provided by Reef" stands where Slack's says "Borrowed from Claude".

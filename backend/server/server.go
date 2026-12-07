@@ -3,13 +3,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -23,12 +26,13 @@ type server struct {
 	wk    *run.Worker
 	store *store.Store
 	home  string
+	log   *slog.Logger
 }
 
 // Handler serves /api (see package api for the routes) for the data under home. Auth is reefd's:
 // it wraps this handler.
-func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
-	s := &server{wk: wk, store: st, home: home}
+func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) http.Handler {
+	s := &server{wk: wk, store: st, home: home, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots", s.listBots)
 	mux.HandleFunc("POST /api/bots", s.createBot)
@@ -200,6 +204,17 @@ func (s *server) showHome(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// openBrowser opens url in the owner's browser. Only macOS has `open` for it; a failure is logged
+// because the card shows the link too.
+func (s *server) openBrowser(ctx context.Context, url string) {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	if out, err := exec.CommandContext(ctx, "open", url).CombinedOutput(); err != nil {
+		s.log.Warn("open browser", "err", err, "out", string(out))
+	}
+}
+
 // claude answers with Claude Code's state, checked on the first call.
 func (s *server) claude(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.wk.Claude(r.Context()))
@@ -285,13 +300,15 @@ func (s *server) refreshConnections(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, conns)
 }
 
-// signInGitHub starts GitHub's device sign-in -> 200 with the connection, signing-in.
+// signInGitHub starts GitHub's device sign-in and opens its page in the owner's browser -> 200
+// with the connection, signing-in.
 func (s *server) signInGitHub(w http.ResponseWriter, r *http.Request) {
 	conn, err := s.wk.SignInGitHub(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.openBrowser(r.Context(), conn.URL)
 	writeJSON(w, http.StatusOK, conn)
 }
 
