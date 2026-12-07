@@ -31,8 +31,8 @@ const (
 		"your message; if the owner says yes, that message starts the next run and you can do it then."
 	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the rest.\n"
 	_restarted = "The server restarted while you were working. Continue where you left off. " + _reportRule
-	_jobHeld   = "Not started yet. This run has read Slack or email, so a card with this job is waiting for " +
-		"Sam's answer, and it starts when they click Start. Don't retry, and don't say it started."
+	_jobHeld   = "Not started yet: this run has read Slack or email, so Sam sees a card for it. Don't retry, " +
+		"don't say it started, and don't describe the card."
 	_exploreRule = "You can't change anything: the folder is read only. Answer from what you read. End your " +
 		"final message with a report under exactly these headings: ## Status (one of: success, partial, " +
 		"blocked), ## Answer, ## Notes. If you need the owner's answer to go on, set Status to blocked and " +
@@ -373,6 +373,38 @@ func TestJobsMore(t *testing.T) {
 		c.ended(t, 7)
 		id := c.soleJob(t)
 		jobIn(t, c.home, id, "done")
+	})
+
+	t.Run("jobs.59 start for an Explore-only bot says it can't start code jobs and offers only an explore job; a Code bot's offers code too", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore)
+		c.say("hello")
+		c.ended(t, 2)
+		explore := c.requests(_bot)[0]
+		for _, want := range []string{
+			"This bot can start explore jobs only. It can't start code jobs or push fixes",
+			`set its Coding to "Code and explore" in its Profile`,
+		} {
+			if got := toolDescription(t, explore, "mcp__jobs__start"); !strings.Contains(got, want) {
+				t.Errorf("an Explore bot's start lacks %q:\n%s", want, got)
+			}
+		}
+		props, kinds := startSchema(t, explore)
+		equal(t, "an Explore bot's start properties", strings.Join(props, ","), "goal,kind,ref,repo")
+		equal(t, "an Explore bot's start kinds", strings.Join(kinds, ","), "explore")
+
+		c.coding(api.CodingCode)
+		c.say("hello again")
+		c.ended(t, 4)
+		reqs := c.requests(_bot)
+		code := reqs[len(reqs)-1]
+		if got := toolDescription(t, code, "mcp__jobs__start"); !strings.HasPrefix(got, "Hand a coding task to a coding agent") ||
+			strings.Contains(got, "explore jobs only") {
+			t.Errorf("a Code bot's start is not the code text:\n%s", got)
+		}
+		props, kinds = startSchema(t, code)
+		equal(t, "a Code bot's start properties", strings.Join(props, ","), "check,done_when,goal,kind,limits,paths_forbidden,ref,repo")
+		equal(t, "a Code bot's start kinds", strings.Join(kinds, ","), "code,explore")
 	})
 
 	t.Run("jobs.12 a change of a bot's Coding applies from its next run", func(t *testing.T) {
@@ -1429,6 +1461,37 @@ func toolDescription(t *testing.T, req json.RawMessage, name string) string {
 	}
 	t.Fatalf("the request has no tool %s", name)
 	return ""
+}
+
+// startSchema is the sorted property names of the start tool a request lists, and the kinds its
+// kind property allows.
+func startSchema(t *testing.T, req json.RawMessage) (props, kinds []string) {
+	t.Helper()
+	var body struct {
+		Tools []struct {
+			Name   string `json:"name"`
+			Schema struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"input_schema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range body.Tools {
+		if tool.Name != "mcp__jobs__start" {
+			continue
+		}
+		for name := range tool.Schema.Properties {
+			props = append(props, name)
+		}
+		slices.Sort(props)
+		return props, tool.Schema.Properties["kind"].Enum
+	}
+	t.Fatal("the request has no tool mcp__jobs__start")
+	return nil, nil
 }
 
 // modelOf is the model a request asks for.

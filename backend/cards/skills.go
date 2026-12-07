@@ -39,9 +39,8 @@ func ProposeSkill(ctx context.Context, st *store.Store, run int64, owner string,
 	}, refusals{
 		declined: owner + " already declined this skill; don't propose it again.",
 		waiting:  "This skill is already waiting for " + owner + "'s answer.",
-		held: "Not saved yet. This session has read Slack or email, so a card with this skill is " +
-			"waiting for " + owner + "'s answer, and it is saved when they click Save it. Don't " +
-			"retry, and don't say it is saved.",
+		held: "Not saved yet: this session has read Slack or email, so " + owner + " sees a card for " +
+			"it. Don't retry, don't say it is saved, and don't describe the card.",
 	})
 }
 

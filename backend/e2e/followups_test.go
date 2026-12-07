@@ -15,15 +15,15 @@ import (
 )
 
 const (
-	_followupHeld = "Not set yet. This run has read Slack or email, so a card with this follow-up is " +
-		"waiting for Sam's answer, and it is set when they click Set. Don't retry, and don't say " +
-		"it is set."
+	_followupHeld = "Not set yet: this run has read Slack or email, so Sam sees a card for it. Don't " +
+		"retry, don't say it is set, and don't describe the card."
 
 	_scheduleDescription = "Come back to something later on your own, e.g. check tomorrow morning " +
 		"whether Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> " +
 		"first so you don't set the same one twice. After you have read Slack or email in this run, " +
-		`it shows the owner a card and returns "not set yet": the follow-up is set when they click ` +
-		"Set, after your turn. Don't retry, and don't say it is set."
+		`it shows the owner a card and returns "not set yet": the follow-up is set only if they ` +
+		"approve it, after your turn. They see the card, so don't describe it. Don't retry, and " +
+		"don't say it is set."
 	_scheduleSchema = `{"type":"object","properties":{"name":{"type":"string","description":` +
 		`"short label, e.g. check-ravi-reply"},"at":{"type":"string","description":"when: owner's ` +
 		`local time as YYYY-MM-DD HH:MM, or ISO with a zone"},"prompt":{"type":"string",` +

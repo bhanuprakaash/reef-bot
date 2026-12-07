@@ -24,8 +24,9 @@ import (
 )
 
 // Unseen ends what a memory tool, or the card that stands for one, tells the model.
-const Unseen = " The owner hasn't seen anything from this turn yet: the answer to what they " +
-	"asked still goes in your final message, in full."
+const Unseen = " The owner hasn't seen anything from this turn yet, not even what you wrote " +
+	"before this call: your message after your last tool call is all they see, so the whole answer " +
+	"goes there. A save is not the answer."
 
 const (
 	_pageChars = 16_000

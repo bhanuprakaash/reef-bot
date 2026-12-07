@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	_routineHeld = "Not set yet. A card with this routine is waiting for Sam's answer, and it is set " +
-		"when they click Set it. Don't retry, and don't say it is set."
-	_removeHeld = "Not removed yet. A card to remove this routine is waiting for Sam's answer, and it " +
-		"is removed when they click Set it. Don't retry, and don't say it is removed."
+	_routineHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
+		"describe the card."
+	_removeHeld = "Not removed yet: Sam sees a card for it. Don't retry, don't say it is removed, and " +
+		"don't describe the card."
 	_brief  = "Read #eng since the last brief."
 	_stale  = "your change to the routine %q was stale (the routine changed since), nothing set"
 	_ownWay = "Owner's own words."

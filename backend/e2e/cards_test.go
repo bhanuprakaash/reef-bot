@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	_notSent = "Not sent yet. A card with this message is waiting for Sam's answer, and it goes out " +
-		"when they click Send. Don't retry."
+	_notSent = "Not sent yet: Sam sees a card for it. Don't retry, don't say it was sent, and don't " +
+		"describe the card."
 	_refused = "Refused: only the one call the prompt gives is allowed."
 	_ship    = `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`
 	_shipOut = `{"channel_id":"eng","message":"Shipping 4.2 today"}`

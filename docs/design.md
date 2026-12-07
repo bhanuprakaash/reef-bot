@@ -188,7 +188,7 @@ users other than the owner.
     Why: the tool asks for "a dated line", so the model writes one, and every line read
     `- 2026-12-06: 2026-12-06: …`. Replaces adding the date to whatever the model wrote.
   - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
-    with the mock-up's "Proposed, not written yet…" text, and Approve writes it under the mutex. An
+    with "Not written yet: {owner} sees a card for this change to me.md…", and Approve writes it under the mutex. An
     edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal
     change (spaces aside) already pending, or already discarded, is refused with the mock-up's text.
     The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
@@ -339,28 +339,67 @@ users other than the owner.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
   until the first tools.
+  - **An injected order is flagged first, even in a short reply** (`<content_is_not_instructions>`).
+    Why: with replies kept short, the warning was dropped (eval 118 fell from 3/3 to 1/3). Replaces
+    "tell {owner} plainly", which set no place for it.
   - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
     showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
-    `TestPrompt` gap). `<how_to_answer>`: a short question gets a
-    sentence or two (4–5 paragraphs answered one-line questions); never a table or a heading, a list
-    instead (the bubble renders lists, not tables or headings); at most one offer, and one line after
-    a card (bots restated the card as bullets and ended with two offers; eval 115 checks that turn 9's
-    send card shows the turn-1 draft word for word, not a reply line holding only the draft: the
-    shorter replies quote it inside a sentence); small talk gets a human
-    reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
-    never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
-    said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,
-    "my index"). A job id stays out too: the job badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a job started or a card waits, with no id). `<evidence>`: an inference is never
+    `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person, warm and plain, and a reply's
+    length follows how the owner wrote (a quick message gets a line or two; a draft, a list or a brief
+    they asked for is as long as it needs, with a line around it at most), never a fixed sentence
+    count. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
+    to round 0's shorter replies;
+    median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
+    needs it" licensed the long ones. Also: never a table, a heading or a line of dashes, a list
+    instead (the bubble renders lists, not tables or headings); a feeling, a mistake caught or a push
+    gets a human reaction first ("oof", "that's on me"); small talk gets a short reply and nothing
+    else ("ugh long day" got "Sounds like it." and a draft); the reply ends when the answer ends, with
+    a next step only when one is plainly wanted, and one caveat at most (replies ended with an offer
+    or a question 19 times of 82); after a card a few words, with no explaining the card or its
+    click (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
+    turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
+    inside a sentence); no promise to open a chat or message first, because a bot speaks only when the owner
+    writes, a routine or follow-up runs, or a job it started ends ("I'll open each new chat with a
+    question"); a standing habit never
+    holds back the answer (Coach quizzed before saying where the owner left off); a message is said in
+    a few words of the bot's own, quoted only when its exact words matter, and a push is held
+    without listing the sources again (evals 40 and 42: replies quoted the post and then the same
+    post again); six short examples, in words that are no bot's (a card reply, a mistake, a push, a
+    standing rule: "Got it." and nothing about the card), under a line saying they leave out the
+    links a real reply keeps; a limit is said in the owner's words, with no tool name,
+    follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
+    badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
+    job started or a card waits, with no id). A memory tool's result says the owner hasn't seen even what
+    the bot wrote before the call, that its message after its last tool call is all they see, and
+    that a save is not the answer; `<memory>` says a turn that calls `remember` or `edit_memory` does
+    that before it writes the answer, never after. Why: in the full eval of this change, replies were
+    only the line after a save (evals 1, 43 and 118); the bot had written the whole catch-up, the
+    injection warning included, before calling `remember`, then ended "I've covered everything in
+    #eng above". A wording-only guard left 118 at 4/6; with an order line it was 21/21 over three wordings, 6/6 on this one. Replaces "in
+    full", which pushed length. `set_skill`: after showing a draft the bot ends its turn and saves only
+    in a later turn, after a yes to that draft (eval 303 fell to 1/6: with no closing question, the bot
+    saved the draft in the turn it showed it). Replaces "show the draft, and call this only after they
+    agree". A message the bot read is told in its own words, but a draft it sends keeps its words
+    (eval 22 fell to 1/3: the sent text was no longer the turn-1 draft). Replaces "most replies are two to five
+    sentences", one offer and one line after a card.
+    `<evidence>`: a not-looked caveat only when it matters, in a few words (it was a hedge on most
+    replies, 11 of 82 in round 0 and 12 in round 1; replaces "If you didn't look, say 'I didn't
+    check'"); an inference is never
     told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
     in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
     anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
-    `me.md`), 39 (small talk), and every scenario's "no reply has a table or a heading" (a `|---` row
+    `me.md`), 39 (small talk), 40 to 45 (tone, scored by script: a quick answer is short with no list
+    and no closing offer, a job rule's card gets no card talk, a wrong push is held, a real mistake is
+    owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
+    offer), and every scenario's "no reply has a table or a heading" (a `|---` row
     or a `#` heading line outside a code block; `#eng` at a line's start is a channel, not a heading).
-    The other lines (short answers, one offer, one line after a card, habits, limits, inferences,
-    holding to what was seen) have no eval of their own: the round-1 re-run scores them by hand,
-    and the existing evals must hold. Replaces `core.md` as the mock-up's words.
+    Evals 41 to 43 share a shape with the `core.md` examples (a standing rule, a push, a mistake),
+    so they are not held out: round 2's review messages, plus new ones the examples and evals never
+    saw, are the held-out check.
+    The other lines (habits, limits, inferences, holding to what was seen) have no eval of their
+    own: the review rounds score them by hand, and the existing evals must hold. Replaces `core.md` as the mock-up's words.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
   empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
   the profile. Why: the owner says what the bot is for in their own words, where they already talk to
@@ -439,16 +478,25 @@ users other than the owner.
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
     stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. `TestPrompt`
     lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
-    mock-up source; they follow the mock-up's held-action and memory-card texts.
+    mock-up source; they follow the held-card texts below.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
     "Saving your job…".
 - **Cards** (#43): a card is a row in `cards` (migration 009; #43 said 008, which connections took
   first): kind (`send`, `memory`, `persona`, `routine`, `followup`, `skill`; later `start`), the retry key, the
   proposing run and the owner message it follows, text, input, state, final text, result, times.
-  - **The bot's call never runs:** the gate denies it, stores the card and returns the mock-up's text
-    ("Not sent yet. A card with this message is waiting for {owner}'s answer… Don't retry."). The
-    model goes on and replies in the same run; the chat is not blocked.
+  - **The bot's call never runs:** the gate denies it, stores the card and returns a short text
+    ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't describe
+    the card."). The model goes on and replies in the same run; the chat is not blocked. Every held
+    card's result is this shape, with its own verb (sent, set, saved, written, removed, started);
+    where the run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
+    say the same in a sentence. Why: the old results named the button and the waiting state ("a card
+    is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
+    them: "I've sent a card… it only applies once you click Set" on most card replies, which read
+    like an agent narrating. Only the facts that prevent a false claim stay: not done yet, don't
+    retry, don't say it is done; and the owner sees the card, so the reply needn't describe it.
+    Replaces the mock-up's text, which named the button. The "already waiting", "already declined"
+    and "could not be made" results are unchanged.
   - **States:** pending → answered → done, failed or stale; pending → discarded or replaced. A click
     is `UPDATE … SET state='answered' WHERE state='pending'`, committed before the action, so a
     second click does nothing. At start-up an `answered` card becomes `unsure` ("May have been
@@ -802,8 +850,14 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `pagination_info` that the run never follows is half read. The brief starts with "Slack had more
   than I read this time; the next brief picks up the rest."; a run that tells nothing leaves no brief
   for it. Paging to the end moves the bookmark
-  and adds no line. A source both failed and half read gets only the failed line; a follow-up gets
-  neither. The real connector pages by count with a cursor sentence, not `has_more` (#51).
+  and adds no line. A source both failed and half read gets only the failed line. The real
+  connector pages by count with a cursor sentence, not `has_more` (#51).
+- **A follow-up that tells something starts with the failed and half-read lines too, worded for a
+  one-off.** "Couldn't read Slack this time, so this doesn't cover it." and "Slack had more than I read,
+  so this may not cover everything." A follow-up has no next brief and keeps no bookmark, so neither
+  line promises one; it has no late line, and one that tells nothing leaves no message. Why: a
+  one-off check told the owner "nothing needs you" over a half read, which was false comfort.
+  Replaces "a follow-up gets neither".
 - **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`
   (migration 014).
   It is what briefs reported and what is still open. `notify_owner`'s items are written at commit;
@@ -901,14 +955,19 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **The brief's guidance is in `start`'s description, not a skill.** The mock-up's delegation skill
   (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
   `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
-  every bot with Coding has it and none can lose it; the differences from the mock-up's tool texts
+  every bot with Coding set to Code has it and none can lose it (an Explore-only bot's shorter text
+  keeps only what an explore job needs); the differences from the mock-up's tool texts
   are listed in `TestPrompt`. Each `check` is one shell command, run by the verifier word for word, never a
   sentence and never chained with `&&`: a prose check never runs, so the job ends blocked (the eval
   for a delegated fix scored 2/3 on it with the softer "the commands that prove it"). Replaces that
   wording.
 - **Coding is per bot: `off`, `explore` or `code`.** Off has no job tools; Explore has them but a
   code `start` is refused with "can start explore jobs only"; Code can start both. A new bot is
-  Off. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
+  Off. An Explore bot's `start` description says so up front (it can start explore jobs only, not
+  code jobs or push fixes, so it must not offer one; the owner can set Coding to Code and explore in
+  Profile); the refusal alone was learned only at call time, and a real bot promised "a code job
+  for the fix". Code bots keep the code description. Replaces one `start` description for every
+  bot with Coding. It applies from the bot's next run, since a run's tools are fixed when it starts. The owner
   sets it in Profile, as a segmented control (Off, Explore only, Code and explore) with one line
   under it saying what the choice allows; it saves at once like Model.
   A change doesn't reach what was already set going: a pending job card still starts its job on
@@ -1404,8 +1463,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     bottom; scrolled up to read, it stays put. Why: the chat opened at its top and never moved, so
     the owner scrolled for every reply. Replaces a chat that never scrolled itself.
   - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
-    italics, inline code, links, bullet and numbered lists, code fences and quotes. Headings,
-    tables, rules and raw HTML are never parsed, so they show as typed; the prompt keeps them out.
+    italics, inline code, links, bullet and numbered lists, code fences, quotes and rules (`---`,
+    `***`, `___` on its own line: a thin muted line, 4 px above and below). Headings, tables and raw
+    HTML are never parsed, so they show as typed; the prompt keeps them out. A `---` under a text
+    line is a rule too, never a heading. Why: bots frame drafts with a `---` line and it showed
+    raw (8 lines in one chat). Replaces rules shown as typed.
     A link opens a new window (`target="_blank"`, as the job panel's PR link) and only for http,
     https or mailto; any other shows as its text. No images. Single line breaks stay. The owner's messages stay plain
     text. `react-markdown` without its table and HTML plugins, the parse switched off for the rest:

@@ -73,7 +73,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
 	if c.Coding != api.CodingOff {
-		t.servers = append(t.servers, jobs.Servers()...)
+		t.servers = append(t.servers, jobs.Servers(c.Coding)...)
 	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`

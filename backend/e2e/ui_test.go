@@ -210,7 +210,10 @@ func TestUI(t *testing.T) {
 				"Hard  \nbreak\n\n" +
 				"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n" +
 				"```go\nfmt.Println(\"fenced\")\n```\n\n" +
-				"# Not a heading\n| a | b |\n|---|---|\n---\n<b>raw</b> <img src=x onerror=alert(1)>"}}
+				"# Not a heading\n| a | b |\n|---|---|\n<b>raw</b> <img src=x onerror=alert(1)>"}}
+		}},
+		{"chat.48", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd"}}
 		}},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}

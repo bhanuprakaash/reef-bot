@@ -23,6 +23,7 @@ lives with the evals, not here.
 ## Who may code
 
 - `jobs.11` A bot with Coding Off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
+- `jobs.59` `start` for a bot with Explore only says in its description that it can start explore jobs only and can't start code jobs or push fixes, and that the owner can set Coding to "Code and explore" in Profile, and its schema offers only kind explore, with no brief fields for code; a Code and explore bot's `start` is the one that describes and offers code jobs.
 - `jobs.12` A change of a bot's Coding applies from its next run.
 
 ## Stop, stuck and limits

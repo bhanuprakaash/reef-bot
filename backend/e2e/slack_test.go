@@ -306,8 +306,8 @@ func TestSlack(t *testing.T) {
 		r = r.as(r.create(t, "Scout"))
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
-		held := "Not set yet. This run has read Slack or email, so a card with this persona is waiting " +
-			"for Sam's answer, and it is set when they click Set. Don't retry, and don't say it is set."
+		held := "Not set yet: this run has read Slack or email, so Sam sees a card for it. Don't retry, " +
+			"don't say it is set, and don't describe the card."
 		states := func() []string {
 			var out []string
 			for _, card := range c.feed.until(t, "the chat", first).Cards {

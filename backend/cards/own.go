@@ -70,8 +70,8 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 	}, refusals{
 		declined: owner + " already declined this change to " + MemoryFile + "; don't propose it again.",
 		waiting:  "This change to " + MemoryFile + " is already waiting for " + owner + "'s answer.",
-		held: "Proposed, not written yet: " + MemoryFile + " is " + owner + "'s own, so a change to it " +
-			"is a card they approve, and it's applied when they do. Don't retry." + unseen,
+		held: "Not written yet: " + owner + " sees a card for this change to " + MemoryFile + ". Don't " +
+			"retry, don't say it is saved, and don't describe the card." + unseen,
 	})
 }
 
@@ -82,12 +82,11 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
 	setup bool) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(current), Old: current})
-	held := "Not set yet. A card with this persona is waiting for " + owner + "'s answer, and it is " +
-		"set when they click Set. Don't retry, and don't say it is set."
+	held := "Not set yet: " + owner + " sees a card for it. Don't retry, don't say it is set, and " +
+		"don't describe the card."
 	if setup {
-		held = "Not set yet. This run has read Slack or email, so a card with this persona is " +
-			"waiting for " + owner + "'s answer, and it is set when they click Set. Don't retry, " +
-			"and don't say it is set."
+		held = "Not set yet: this run has read Slack or email, so " + owner + " sees a card for it. " +
+			"Don't retry, don't say it is set, and don't describe the card."
 	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", text), Text: text, Input: input,
