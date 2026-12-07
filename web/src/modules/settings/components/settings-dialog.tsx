@@ -12,7 +12,7 @@ const pages: { name: string; icon: IconName; page: () => ReactNode }[] = [
   { name: "General", icon: "sliders", page: () => <General /> },
   { name: "Claude", icon: "spark", page: () => <ClaudePage /> },
   { name: "Connections", icon: "plug", page: () => <Connections /> },
-  { name: "Reef coding agent", icon: "code", page: () => <CodingAgent /> },
+  { name: "Reef agent", icon: "code", page: () => <CodingAgent /> },
   { name: "Shared memory", icon: "users", page: () => <SharedMemory /> },
   { name: "Usage", icon: "chart", page: () => <Usage /> },
 ];

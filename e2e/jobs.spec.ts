@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
-// open) and backend/e2e/ui_jobs_test.go the coding jobs it starts. Each message the flow sends
+// open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when the
 // job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
 // lets a held job end; REEF_HOOK runs the flow's hook.
@@ -18,7 +18,7 @@ test.use({ viewport: { width: 1280, height: 1200 } });
 const reefUrl = process.env.REEF_URL ?? "";
 const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
 const api = (path: string) => new URL(path, reefUrl).href;
-const crab = { name: "The coding agent's crab" };
+const crab = { name: "The Reef agent's crab" };
 const sameModel = "invalid request: the verifier must run on a different model than the job";
 
 async function open(page: Page) {
@@ -61,8 +61,8 @@ const jobRegion = (page: Page) => panel(page).getByRole("region", { name: /^Job 
 async function settings(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await dialog.getByRole("button", { name: "Reef coding agent" }).click();
-  await expect(dialog.getByRole("heading", { name: "Reef coding agent", level: 2 })).toBeVisible();
+  await dialog.getByRole("button", { name: "Reef agent" }).click();
+  await expect(dialog.getByRole("heading", { name: "Reef agent", level: 2 })).toBeVisible();
   return dialog;
 }
 
@@ -70,7 +70,7 @@ async function coding(page: Page) {
   return (await page.request.get(api("/api/coding"))).json();
 }
 
-test("jobs.57 a job-end reply carries the badge Job N · state with the crab, which opens the job in the side panel", async ({
+test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab, which opens the job in the side panel", async ({
   page,
 }) => {
   await open(page);
@@ -80,7 +80,7 @@ test("jobs.57 a job-end reply carries the badge Job N · state with the crab, wh
   const reply = bot(page, "Your retry fix is done.");
   await expect(reply.locator("strong")).toHaveText("done");
   const badge = reply.getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
-  await expect(badge).toHaveText(/^Job j[0-9a-f]{6} · done$/);
+  await expect(badge).toHaveText(/^Code j[0-9a-f]{6} · done$/);
   await expect(badge.getByRole("img", crab)).toBeVisible();
   const id = (await badge.textContent())?.match(/j[0-9a-f]{6}/)?.[0] ?? "";
 
@@ -277,7 +277,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   );
 });
 
-test("settings.18 Reef coding agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({
+test("settings.18 Reef agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

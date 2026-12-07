@@ -23,7 +23,7 @@ const modelRows: { key: keyof CodingSettings; label: string; title: string; abou
   },
 ];
 
-// The Reef coding agent's settings: the models it runs on, and the repos its jobs may work in. A
+// The Reef agent's settings: the models it runs on, and the repos its jobs may work in. A
 // model choice is saved at once; the server refuses the same model for both, and the control then
 // stays at what is saved.
 export function CodingAgent() {
@@ -40,7 +40,7 @@ export function CodingAgent() {
   });
   return (
     <Page
-      title="Reef coding agent"
+      title="Reef agent"
       lead="Codes in a sandbox; another model checks the work."
       tile={<CrabTile />}
     >

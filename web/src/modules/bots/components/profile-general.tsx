@@ -244,7 +244,7 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
       </Row>
       <p className="-mt-1 ml-30 text-[12.5px] text-hint">{allows[bot.coding]}</p>
       <p className="mt-1 ml-30 text-[12.5px] text-hint">
-        Models and repos are in Settings › Reef coding agent.
+        Models and repos are in Settings › Reef agent.
       </p>
       <Row label="Web">
         <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />

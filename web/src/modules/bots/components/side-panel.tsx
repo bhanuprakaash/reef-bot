@@ -191,7 +191,7 @@ function JobsList({
               <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
                 <span className="truncate">{j.goal}</span>
                 <span className="truncate text-xs text-label">
-                  {j.repo} · {j.kind} · {stamp(j.ended || j.created)}
+                  {[j.repo, j.kind, stamp(j.ended || j.created)].filter(Boolean).join(" · ")}
                 </span>
               </span>
               <JobTag state={j.state} />

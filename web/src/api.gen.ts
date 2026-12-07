@@ -49,9 +49,9 @@ generated from it.
 	GET  /api/coding               CodingSettings: the job model and the verifier model
 	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
 	                               in the lists or the same model for both
-	GET  /api/repos                []Repo: the repos a coding job may work in
+	GET  /api/repos                []Repo: the repos a job may work in
 	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
-	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's coding jobs; 404
+	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 	                               already ended; 404
 	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
@@ -186,7 +186,7 @@ export interface Bot {
    */
   connections: string[];
   /**
-   * Coding is what the bot may do with coding jobs: CodingOff (no job tools), CodingExplore or
+   * Coding is what the bot may do with jobs: CodingOff (no job tools), CodingExplore or
    * CodingCode (explore and code jobs). A new bot has CodingOff.
    */
   coding: string;
@@ -312,7 +312,7 @@ export interface Message {
    */
   brief?: Brief;
   /**
-   * Jobs are the jobs a bot message took when they ended: its badges, "Job N · <state>", each
+   * Jobs are the jobs a bot message took when they ended: its badges, "<Kind> N · <state>", each
    * opening the job. The bot's reply to a job end has them; an owner message has none.
    */
   jobs?: JobBadge[];
@@ -324,6 +324,7 @@ export interface Message {
 export interface JobBadge {
   id: string; // the job's id, "j" and six hex digits
   state: string;
+  kind: string; // "code", "explore" or "research"
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -459,7 +460,7 @@ export interface SharedFile {
 }
 /**
  * Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
- * after them, the run in progress, the bot's routines, follow-ups and coding jobs for Work, and its
+ * after them, the run in progress, the bot's routines, follow-ups and jobs for Work, and its
  * skills and own memory files for the Memory tab.
  */
 export interface Snapshot {
@@ -476,7 +477,7 @@ export interface Snapshot {
    */
   timers: Timer[];
   /**
-   * Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
+   * Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
    * starting, ending or stopping then shows in Work and View all with no second request.
    */
   jobs: Job[];
@@ -495,7 +496,7 @@ export interface History {
   cards: Card[];
 }
 /**
- * Job is a coding job as Work lists it.
+ * Job is a job as Work lists it.
  */
 export interface Job {
   id: string; // "j" and six hex digits
@@ -687,7 +688,7 @@ export interface CodingSettings {
   verifierModel: string; // the model a verifier runs on
 }
 /**
- * Repo is a repo a coding job may work in. Settings lists them, each with Remove.
+ * Repo is a repo a job may work in. Settings lists them, each with Remove.
  */
 export interface Repo {
   id: number /* int64 */;
@@ -844,7 +845,7 @@ export interface SharedMemory {
 export interface Usage {
   today: number /* float64 */;
   week: number /* float64 */;
-  jobs: number /* float64 */; // the coding jobs' part of Week
+  jobs: number /* float64 */; // the jobs' part of Week
   days: UsageDay[]; // 7, oldest first, today last
   bots: UsageBot[]; // each bot with a cost in the last 7 days, most first
 }
@@ -872,7 +873,7 @@ export interface UsageBot {
   look: string;
   colour: string;
   usd: number /* float64 */;
-  jobs: number /* float64 */; // the coding jobs' part of USD
+  jobs: number /* float64 */; // the jobs' part of USD
 }
 /**
  * Running is the chat run in progress; a timer run is never shown. Its reply shows only once

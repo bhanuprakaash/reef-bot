@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
-// open) and backend/e2e/ui_jobs_test.go the coding jobs it starts. Each message the flow sends
+// open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when a job
 // ends the bot says the wake line. Fetching REEF_RELEASE lets a held reply go on; REEF_HOOK runs
 // the flow's hook.
@@ -22,7 +22,7 @@ const api = (path: string) => new URL(path, reefUrl).href;
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
 const hook = () => fetch(process.env.REEF_HOOK ?? "");
 const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
-const crab = { name: "The coding agent's crab" };
+const crab = { name: "The Reef agent's crab" };
 const profileUrl = /\/bots\/\d+\/profile$/;
 
 async function open(page: Page) {
