@@ -128,7 +128,7 @@ type bot struct {
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
 // waits, then fails. A timer run still working after limit is ended. home is where GitHub's
-// sign-in is kept. ck says whether a run may start claude at all.
+// and Google's sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner,
 	ck *claude.Checker, log *slog.Logger) (*Worker, error) {
@@ -194,6 +194,20 @@ func (wk *Worker) SignInGitHub(ctx context.Context) (api.Connection, error) {
 
 // SignOutGitHub deletes GitHub's token; bots keep their switch.
 func (wk *Worker) SignOutGitHub() error { return wk.conn.SignOutGitHub() }
+
+// SignInGmail starts Google's browser sign-in, which comes back to host, and returns the connection
+// as signing-in.
+func (wk *Worker) SignInGmail(host string) (api.Connection, error) {
+	return wk.conn.SignInGmail(host)
+}
+
+// CompleteGmail finishes the sign-in Google sent the browser back for.
+func (wk *Worker) CompleteGmail(ctx context.Context, state, code, denied string) error {
+	return wk.conn.CompleteGmail(ctx, state, code, denied)
+}
+
+// SignOutGmail deletes Gmail's token; bots keep their switch.
+func (wk *Worker) SignOutGmail() error { return wk.conn.SignOutGmail() }
 
 // wakeBot wakes the bot's runs: a job of it ended and left an event.
 func (wk *Worker) wakeBot(id int64) {

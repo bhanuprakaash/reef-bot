@@ -614,8 +614,7 @@ users other than the owner.
   about five read tools and the rest hidden by Reef; our Google app, browser sign-in back to this
   Mac, because Google's device flow allows no Gmail scope; read is a restricted scope, so in test
   mode sign-ins last 7 days; one Google sign-in serves every Google product, and a new product asks
-  for its own scope later). Replaces Reef's own email tools. Gmail is built after GitHub, on its own
-  branch.
+  for its own scope later). Replaces Reef's own email tools.
 - **reefd finds the owner's connectors by asking `claude`** (the engine's `connectors` request:
   `query()` with a prompt that never comes, then `mcpServerStatus()` until none is pending, at most
   5 s; no model call, no tokens). Slack is the connector named `slack` or ending in `:slack`
@@ -629,7 +628,7 @@ users other than the owner.
   shows the reason under the cards). Why: GitHub doesn't depend on Claude Code, so the owner can
   still sign in to it. Replaces a 500 that listed nothing.
 - **`bots.connections` lists what each bot may use** (migration 008, sorted, each once; `slack`,
-  `github` and GitHub's groups `github:code`, `github:pulls`, `github:issues` and `github:ci`,
+  `gmail`, `github` and GitHub's groups `github:code`, `github:pulls`, `github:issues` and `github:ci`,
   anything else is a 400). A new bot has none; the owner turns a connection on in Profile, and first
   run's catch-up bot has Slack. A group is one more name in the list, beside `github`, so there is no
   migration. Replaces a list of `slack` alone.
@@ -658,9 +657,10 @@ users other than the owner.
   trimmed to what Reef uses; it is not a shared module. Why: atoll's GitHub connection works end to
   end.
 - **The token lives in the macOS keychain, named for the home.** Service `Reef`, account
-  `github:<home>`, where `<home>` is the home's path. Why: a test or dev home never overwrites the
-  owner's sign-in. Builds that aren't for macOS keep the secrets in a file under the home instead;
-  that is the only test seam.
+  `github:<home>` for GitHub and `google:<home>` for Google, where `<home>` is the home's path. Why:
+  a test or dev home never overwrites the owner's sign-in. Builds that aren't for macOS keep each
+  secret in a file under the home instead (`secrets/github.json`, `secrets/google.json`); that is the
+  only test seam.
 - **A token with under an hour left is refreshed before a run, one refresh at a time.** Why: refresh
   tokens are single-use. Replaces atoll's 3-hour live-run rules: a Reef run is short. A refresh that
   GitHub rejects drops the stored tokens and keeps the login, so the card still says who it was,
@@ -729,6 +729,44 @@ users other than the owner.
   "Repos, PRs, issues, CI", and "Provided by Reef" stands where Slack's says "Borrowed from Claude".
 - **GitHub's status sentences:** "Reading <owner/repo>…", "Checking PR #N…", "Looking at issues…",
   "Checking CI…", "Searching GitHub for "x"…"; any other GitHub tool "Checking GitHub…".
+- **Gmail's server is Google's own, with Reef's five read tools, always loaded.** The server is
+  `https://gmailmcp.googleapis.com/mcp/v1` (`REEF_GMAIL_MCP_URL` replaces it whole), with the token as
+  a bearer header and `alwaysLoad`. The reads are `search_threads`, `get_thread`, `get_message`,
+  `list_labels` and `list_drafts`. Google's server lists all 30 of its tools and has no header to
+  choose, so Reef passes Google's 23 write tools as disallowed, which hides them, and the gate denies
+  any other `mcp__gmail__` tool ("Gmail is read-only here."). `get_draft` and `list_filters` are
+  reads Reef doesn't allow: they stay listed and the gate denies them. Why not groups: five tools are
+  few enough to give whole. Chat, routine and follow-up runs of a bot with Gmail on get it; a Send
+  run never does. A Gmail read is an outside read. Status sentences: `Searching your email for
+  "<query>"…` ("Checking your email…" with no query), "Reading an email…" for `get_thread` and
+  `get_message`, "Looking at your labels…", "Checking your drafts…".
+- **Gmail signs in through the browser and comes back to reefd.** Google's device flow allows no
+  Gmail scope, so Reef uses OAuth for installed apps: `POST /api/connections/gmail/sign-in` answers
+  the connection as signing-in with `url`, Google's sign-in page (scope `gmail.readonly openid
+  email`, offline access, PKCE S256, a random state, redirect `http://127.0.0.1:<port>/oauth/google`,
+  reefd's own address), and the web opens it. Google sends the browser to `GET /oauth/google`, which
+  reefd serves outside `/api` and without the cookie, since a redirect from Google is cross-site
+  and the cookie is SameSite=Strict; the sign-in's `state` is its check. It exchanges the code with
+  the verifier, reads the email from the `id_token`'s payload, keeps the tokens and says "Gmail is
+  connected. You can close this tab." A sign-in not finished in 10 minutes is dropped. Why: the
+  redirect is the only way back to this Mac. `REEF_GOOGLE_URL` replaces both of Google's hosts, so
+  one fake serves both.
+- **Reef's Google client is two constants in `backend/connections/gmail.go`, empty until the owner
+  makes the app.** `REEF_GOOGLE_CLIENT_ID` and `REEF_GOOGLE_CLIENT_SECRET` win over them, for tests.
+  With no client id Gmail's status is `unavailable`, Settings says "Gmail isn't set up in this
+  build." with no Connect, and Profile's switch is disabled.
+- **A Google token with under five minutes left is refreshed before a run, one refresh at a time.**
+  Google's last an hour, so GitHub's one hour would refresh on every run. A refresh reply has no new
+  refresh token, so the old one stays. `invalid_grant` drops the tokens, keeps the email and makes
+  the status needs-auth, as for GitHub; so does a sign-in whose refresh token has expired (7 days in
+  test mode, `refresh_token_expires_in`). A run with Gmail on and no usable token runs without it,
+  and a chat reply gets "Gmail's sign-in expired: sign in again in Settings › Connections."; a token
+  Google rejects at the server is `failed` in the init message and gets the same line, as GitHub's.
+- **Gmail's card** reads "Email: search and read", "Provided by Reef". No Google client: no Connect button.
+  Missing: Connect Gmail. Signing in: "Finish signing in in your browser…" with the link again.
+  Signed in: "Signed in as <email>", "Sign-in expires <date>", Sign in again, Sign out. Expired: Sign
+  in again. `api.Connection` reuses `login` for the email and gains `expires`, RFC 3339, when Google
+  said. Profile's card is a switch and the same expiry line; it is off unless Gmail is connected.
 - **Profile's line is "Anything that reaches people still waits for your OK."** Replaces "Slack
   sends still wait for your OK."
 

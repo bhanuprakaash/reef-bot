@@ -129,10 +129,10 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 }
 
 // _connectorTools matches the tools of every connection in a hook: each is an outside read.
-const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + ")__"
+const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + "|" + connections.Gmail + ")__"
 
-// gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
-// the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
+// gate answers canUseTool: Slack's, GitHub's and Gmail's tools as the connections package says
+// (github is the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
 // and every set_routine, our other tools allowed, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -667,13 +667,15 @@ func routineError(err error) error {
 }
 
 // lost are the connections whose server the run's init reported without a sign-in: needing it, or
-// for GitHub not connected, as claude reports a rejected token when the server's config holds the
-// Authorization header, since it then doesn't ask for OAuth. A GitHub server can also be down for
+// for GitHub and Gmail not connected, as claude reports a rejected token when the server's config
+// holds the Authorization header, since it then doesn't ask for OAuth. A server can also be down for
 // another reason; the session lacks its tools either way.
 func lost(res engine.Result) []string {
 	names := slices.Clone(res.NeedsAuth)
-	if slices.Contains(res.Down, connections.GitHub) {
-		names = append(names, connections.GitHub)
+	for _, n := range []string{connections.GitHub, connections.Gmail} {
+		if slices.Contains(res.Down, n) {
+			names = append(names, n)
+		}
 	}
 	return names
 }

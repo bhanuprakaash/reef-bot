@@ -158,7 +158,7 @@ type GitHubRecord struct {
 
 // ReadGitHub returns the record kept for home, the zero record when there is none.
 func ReadGitHub(home string) (GitHubRecord, error) {
-	value, err := readSecret(home)
+	value, err := readSecret(GitHub, home)
 	if err != nil || value == "" {
 		return GitHubRecord{}, err
 	}
@@ -170,14 +170,14 @@ func ReadGitHub(home string) (GitHubRecord, error) {
 }
 
 // DeleteGitHub removes the record kept for home.
-func DeleteGitHub(home string) error { return deleteSecret(home) }
+func DeleteGitHub(home string) error { return deleteSecret(GitHub, home) }
 
 func writeGitHub(home string, rec GitHubRecord) error {
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("encode GitHub record: %w", err)
 	}
-	return writeSecret(home, string(b))
+	return writeSecret(GitHub, home, string(b))
 }
 
 // githubMCPURL is GitHub's MCP server: REEF_GITHUB_MCP_URL, else the hosted one.
@@ -427,9 +427,11 @@ func (c *Connections) githubLogin(ctx context.Context, token string) (string, er
 }
 
 type tokenReply struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresIn    int    `json:"expires_in"`
+	AccessToken      string `json:"access_token"`
+	RefreshToken     string `json:"refresh_token"`
+	ExpiresIn        int    `json:"expires_in"`
+	RefreshExpiresIn int    `json:"refresh_token_expires_in"`
+	IDToken          string `json:"id_token"`
 }
 
 // record counts the lifetimes from start, before the request: the token never outlives them.
