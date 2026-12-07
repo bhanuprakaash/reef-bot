@@ -678,7 +678,8 @@ users other than the owner.
   The gate denies any GitHub tool that is not in the bot's groups.
 - **Each bot turns each group on.** Profile's GitHub card expands to four switches (Code, Pull
   requests, Issues, CI), all on by default; a bot gets only its groups' tools. Changing a group
-  starts a new session, as turning a connection on does. GitHub only for now; Gmail gets groups if it
+  starts a new session, as turning a connection on does. A bot with GitHub on and every group off
+  gets no server: without `X-MCP-Tools` GitHub's server lists every read tool. GitHub only for now; Gmail gets groups if it
   needs them, Slack later.
 - **A bot knows what is off.** `<known>` says which groups of a connection the bot has on are off,
   so it says "CI is off for me; turn it on in my Profile" and does not guess. Code adds the line;
@@ -691,8 +692,12 @@ users other than the owner.
 - **Sign out deletes the token; bots keep their switches.** A run with GitHub on and no usable token
   runs without GitHub, and the reply gets "GitHub's sign-in expired: sign in again in Settings ›
   Connections." Replaces atoll's stopping the run. A 401 at the MCP server shows in the run's init
-  message as claude's own needs-auth and gives the same line, so no `GET /user` is made before each
-  run. The line goes into chat replies only: GitHub is not a brief source, so a timer run gets none.
+  message as `failed`, not needs-auth (claude asks for OAuth only when the server's config has no
+  Authorization header; measured on 2.1.337), and a GitHub server that isn't connected gives the same
+  line, so no `GET /user` is made before each run. Why not needs-auth only: the token is the one thing
+  Reef sends that can be wrong. A token that can't be read or refreshed for another reason (GitHub
+  didn't answer) leaves the server out of that run, logs it and adds no line, as the sign-in is not
+  lost. The line goes into chat replies only: GitHub is not a brief source, so a timer run gets none.
 - **The routes:** `POST /api/connections/github/sign-in` starts the device sign-in and
   `DELETE /api/connections/github` signs out. `api.Connection` gains `login`, `code`, `url` and
   `error`, and the status `signing-in`: `GET /api/connections` answers GitHub with the code and url

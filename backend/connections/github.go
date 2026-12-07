@@ -68,6 +68,90 @@ func GitHubGroups() []Group {
 	return groups
 }
 
+// GitHubOff is the line <known> gets for a bot with GitHub on and some groups off, naming them in
+// group order; "" when none is off.
+func GitHubOff(names []string) string {
+	if !slices.Contains(names, GitHub) {
+		return ""
+	}
+	var off []string
+	for _, g := range _githubGroupData {
+		if !slices.Contains(names, GitHub+":"+g.ID) {
+			off = append(off, g.Name)
+		}
+	}
+	if len(off) == 0 {
+		return ""
+	}
+	return "GitHub: " + strings.Join(off, ", ") + " off for you; the owner turns them on in your Profile."
+}
+
+// addGitHub gives run GitHub's server with the tools of the groups among names. GitHub's server
+// lists every read tool when it has no X-MCP-Tools, so a bot with no group gets no server. With the
+// token lost the run has none and reports GitHub signed out; with a token that couldn't be read or
+// refreshed it has none either, and the error is logged.
+func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
+	var tools []string
+	for _, g := range _githubGroupData {
+		if slices.Contains(names, GitHub+":"+g.ID) {
+			tools = append(tools, g.Tools...)
+		}
+	}
+	if len(tools) == 0 {
+		return
+	}
+	token, err := c.GitHubToken(ctx)
+	if errors.Is(err, ErrGitHubNoToken) {
+		run.SignedOut = append(run.SignedOut, GitHub)
+		return
+	}
+	if err != nil {
+		c.log.Warn("GitHub's token not available to a run", "err", err)
+		return
+	}
+	config, _ := json.Marshal(map[string]any{
+		"type": "http", "url": GitHubMCPURL() + "readonly", "alwaysLoad": true,
+		"headers": map[string]string{
+			"Authorization": "Bearer " + token, "X-MCP-Tools": strings.Join(tools, ","),
+		},
+	})
+	if run.MCPServers == nil {
+		run.MCPServers = map[string]json.RawMessage{}
+	}
+	run.MCPServers[GitHub] = config
+	for _, t := range tools {
+		run.GitHub = append(run.GitHub, "mcp__"+GitHub+"__"+t)
+	}
+}
+
+// githubSentence is the status line for a GitHub tool call, from the real server's input fields.
+func githubSentence(tool string, input json.RawMessage) string {
+	var in struct {
+		Owner      string      `json:"owner"`
+		Repo       string      `json:"repo"`
+		PullNumber json.Number `json:"pullNumber"`
+		Query      string      `json:"query"`
+	}
+	_ = json.Unmarshal(input, &in)
+	switch tool {
+	case "get_file_contents", "list_branches", "list_commits", "get_commit":
+		if in.Owner != "" && in.Repo != "" {
+			return "Reading " + in.Owner + "/" + in.Repo + "…"
+		}
+	case "pull_request_read":
+		if in.PullNumber != "" {
+			return "Checking PR #" + in.PullNumber.String() + "…"
+		}
+	case "list_issues", "issue_read":
+		return "Looking at issues…"
+	case "actions_list", "get_job_logs":
+		return "Checking CI…"
+	case "search_repositories", "search_code", "search_pull_requests", "search_issues":
+		return `Searching GitHub for "` + in.Query + `"…`
+	}
+	return "Checking GitHub…"
+}
+
 // GitHubRecord is what Reef keeps of the owner's GitHub sign-in, as one entry in the secret store.
 // The tokens are empty once GitHub rejected the refresh; the login stays so the card can say who
 // has to sign in again.

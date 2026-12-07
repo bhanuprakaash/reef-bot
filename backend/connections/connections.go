@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -24,7 +25,10 @@ import (
 // mcp__slack__<tool>.
 const Slack = "slack"
 
-const _signedOut = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
+const (
+	_signedOut       = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
+	_githubSignedOut = "GitHub's sign-in expired: sign in again in Settings › Connections."
+)
 
 var (
 	// _reads are the mock-up's list of Slack tools a bot may use, word for word. A Slack tool not in
@@ -63,6 +67,7 @@ type Connections struct {
 	eng  engine.Config
 	home string
 	http *http.Client
+	log  *slog.Logger
 
 	mu     sync.Mutex // held while probing, so concurrent first uses probe once
 	probed bool
@@ -83,8 +88,8 @@ type found struct {
 
 // New returns Connections that probe through engines started from eng, and keep GitHub's sign-in
 // for home.
-func New(eng engine.Config, home string) *Connections {
-	return &Connections{eng: eng, home: home, http: &http.Client{Timeout: 30 * time.Second}}
+func New(eng engine.Config, home string, log *slog.Logger) *Connections {
+	return &Connections{eng: eng, home: home, http: &http.Client{Timeout: 30 * time.Second}, log: log}
 }
 
 // List returns the connections as last probed, probing first if none was.
@@ -125,39 +130,60 @@ type Run struct {
 	MCPServers map[string]json.RawMessage
 	// Disallowed are the connectors' tools hidden from the model.
 	Disallowed []string
+	// GitHub are the GitHub tools the model may use, as mcp__github__<tool>: those of the bot's
+	// groups, when the run has GitHub's server.
+	GitHub []string
+	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
+	// server for them: "github".
+	SignedOut []string
 }
 
 // ForRun returns what a run of a bot with these connections turned on adds. A connection whose
 // connector Claude Code doesn't have adds nothing; one whose sign-in expired is added, and the run
-// reports it.
+// reports it. GitHub is added from its groups among names, with the token.
 func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
-	if !slices.Contains(names, Slack) {
-		return Run{}, nil
+	var run Run
+	if slices.Contains(names, Slack) {
+		if err := c.addSlack(ctx, &run); err != nil {
+			return Run{}, err
+		}
 	}
+	if slices.Contains(names, GitHub) {
+		c.addGitHub(ctx, names, &run)
+	}
+	return run, nil
+}
+
+func (c *Connections) addSlack(ctx context.Context, run *Run) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.probed {
 		if err := c.probe(ctx); err != nil {
-			return Run{}, err
+			return err
 		}
 	}
-	if c.slack.status == api.ConnectionMissing {
-		return Run{}, nil
+	if c.slack.status != api.ConnectionMissing {
+		run.MCPServers = map[string]json.RawMessage{Slack: c.slack.config}
+		run.Disallowed = slices.Clone(_writes)
 	}
-	return Run{
-		MCPServers: map[string]json.RawMessage{Slack: c.slack.config},
-		Disallowed: slices.Clone(_writes),
-	}, nil
+	return nil
 }
 
-// Gate answers a canUseTool for a Slack tool: a read is allowed, any other is denied. ok is false
-// for a tool that isn't Slack's.
-func Gate(p protocol.CanUseToolParams) (res protocol.CanUseToolResult, ok bool) {
-	if !strings.HasPrefix(p.ToolName, "mcp__slack__") {
+// Gate answers a canUseTool for a Slack or GitHub tool: a Slack read is allowed, any other Slack
+// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has.
+// ok is false for a tool that is neither's.
+func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseToolResult, ok bool) {
+	switch {
+	case strings.HasPrefix(p.ToolName, "mcp__slack__"):
+		if !slices.Contains(_reads, p.ToolName) {
+			return protocol.CanUseToolResult{Behavior: "deny", Message: "Slack is read-only in this test."}, true
+		}
+	case strings.HasPrefix(p.ToolName, "mcp__github__"):
+		if !slices.Contains(github, p.ToolName) {
+			return protocol.CanUseToolResult{Behavior: "deny", Message: "That GitHub tool is off for this bot."}, true
+		}
+	default:
 		return protocol.CanUseToolResult{}, false
-	}
-	if !slices.Contains(_reads, p.ToolName) {
-		return protocol.CanUseToolResult{Behavior: "deny", Message: "Slack is read-only in this test."}, true
 	}
 	return protocol.CanUseToolResult{Behavior: "allow"}, true
 }
@@ -185,6 +211,9 @@ func Host(result []byte) string {
 // connector takes ids, so a channel id not in names shows as "a channel".
 func Sentence(tool string, input json.RawMessage, names map[string]string) (line string, ok bool) {
 	server, name, _ := strings.Cut(tool, ".")
+	if server == GitHub {
+		return githubSentence(name, input), true
+	}
 	if server != Slack {
 		return "", false
 	}
@@ -212,13 +241,17 @@ func Sentence(tool string, input json.RawMessage, names map[string]string) (line
 	return "", false
 }
 
-// SignIn is the line a reply gets when a run's MCP servers include one whose sign-in expired, or ""
-// when none does.
-func SignIn(needsAuth []string) string {
-	if slices.Contains(needsAuth, Slack) {
-		return _signedOut
+// SignIn is the line a reply gets for each of these connections, named as their MCP servers are: the
+// ones a run's init reported needing sign-in and those ForRun left out as signed out. "" when none.
+func SignIn(lost []string) string {
+	var lines []string
+	if slices.Contains(lost, Slack) {
+		lines = append(lines, _signedOut)
 	}
-	return ""
+	if slices.Contains(lost, GitHub) {
+		lines = append(lines, _githubSignedOut)
+	}
+	return strings.Join(lines, "\n\n")
 }
 
 func (c *Connections) list() []api.Connection {

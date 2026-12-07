@@ -141,7 +141,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk := &Worker{
 		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, jobs: jr,
-		conn: connections.New(eng, home), claude: ck, log: log,
+		conn: connections.New(eng, home, log), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -528,7 +528,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
-	outside := false // the session has read Slack
+	outside := false // the session has read through a connection
 	names := map[string]string{}
 	events, err := wk.said(c)
 	var tools toolset
