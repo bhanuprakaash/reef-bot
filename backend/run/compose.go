@@ -106,7 +106,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Tools:    t.builtin,
-		Gate:     wk.gate(ctx, b, c, t.servers, t.github, outside),
+		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside),
 		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
 		Hooks: []protocol.HookMatcher{
 			{Event: "PostToolUse", Matcher: _outsideReads},
@@ -145,12 +145,12 @@ const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub 
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
 // and every set_routine, our other tools allowed, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	github []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	github, builtin []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
 		}
-		if c.Web && p.ToolName == _webSearch {
+		if slices.Contains(builtin, p.ToolName) {
 			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
@@ -590,7 +590,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	outside := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, &outside),
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {
