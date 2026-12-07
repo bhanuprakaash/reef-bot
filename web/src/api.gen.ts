@@ -186,12 +186,13 @@ export interface Bot {
    */
   connections: string[];
   /**
-   * Coding is what the bot may do with jobs: CodingOff (no job tools), CodingExplore or
+   * Coding is what the bot may do with jobs: CodingOff (no code or explore jobs), CodingExplore or
    * CodingCode (explore and code jobs). A new bot has CodingOff.
    */
   coding: string;
   /**
-   * Web is whether the bot may search the web in its runs. A new bot has it off.
+   * Web is whether the bot may search the web in its runs and start research jobs. A new bot has
+   * it off.
    */
   web: boolean;
   /**
@@ -240,7 +241,7 @@ export interface UpdateBot {
 /**
  * Coding choices of a bot.
  */
-export const CodingOff = "off"; // no job tools
+export const CodingOff = "off"; // no code or explore jobs
 /**
  * Coding choices of a bot.
  */

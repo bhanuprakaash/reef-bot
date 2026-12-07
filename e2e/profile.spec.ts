@@ -374,9 +374,9 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     panel.getByRole("radiogroup", { name: "Effort" }),
     panel.getByRole("combobox", { name: "Time zone" }),
     panel.getByRole("radiogroup", { name: "Coding" }),
-    panel.getByText("This bot can't start jobs. It has no job tools."),
+    panel.getByText("This bot can't start code or explore jobs."),
     panel.getByRole("switch", { name: "Web" }),
-    panel.getByText("Search the web in its runs. Results count as outside reads."),
+    panel.getByText("Search the web in its runs and start research jobs. Results count as outside reads."),
   ];
   const lefts = await Promise.all(
     [...controls, ...["Model", "Effort", "Time zone", "Coding", "Web"].map(label)].map(

@@ -41,7 +41,7 @@ export function CodingAgent() {
   return (
     <Page
       title="Reef agent"
-      lead="Codes in a sandbox; another model checks the work."
+      lead="Codes in a sandbox, explores repos and researches the web; another model checks the work."
       tile={<CrabTile />}
     >
       <Section label="Models">

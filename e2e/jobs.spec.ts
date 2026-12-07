@@ -289,7 +289,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();
   await expect(
-    dialog.getByText("Codes in a sandbox; another model checks the work."),
+    dialog.getByText("Codes in a sandbox, explores repos and researches the web; another model checks the work."),
   ).toBeVisible();
   const job = dialog.getByRole("radiogroup", { name: "Job model" });
   const verifier = dialog.getByRole("radiogroup", { name: "Verifier model" });
@@ -351,7 +351,7 @@ test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its
   const profile = page.getByRole("tabpanel");
   const choice = profile.getByRole("radiogroup", { name: "Coding" });
   await expect(choice.getByRole("radio", { name: "Off" })).toBeChecked();
-  await expect(profile.getByText("This bot can't start jobs. It has no job tools.")).toBeVisible();
+  await expect(profile.getByText("This bot can't start code or explore jobs.")).toBeVisible();
   await choice.getByRole("radio", { name: "Code and explore" }).click();
   await expect(choice.getByRole("radio", { name: "Code and explore" })).toBeChecked();
   await expect(
