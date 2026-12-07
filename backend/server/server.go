@@ -49,6 +49,8 @@ func Handler(wk *run.Worker, st *store.Store, home string) http.Handler {
 	mux.HandleFunc("GET /api/busy", s.busy)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
+	mux.HandleFunc("POST /api/connections/github/sign-in", s.signInGitHub)
+	mux.HandleFunc("DELETE /api/connections/github", s.signOutGitHub)
 	mux.HandleFunc("GET /api/coding", s.coding)
 	mux.HandleFunc("PUT /api/coding", s.setCoding)
 	mux.HandleFunc("GET /api/repos", s.repos)
@@ -281,6 +283,25 @@ func (s *server) refreshConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, conns)
+}
+
+// signInGitHub starts GitHub's device sign-in -> 200 with the connection, signing-in.
+func (s *server) signInGitHub(w http.ResponseWriter, r *http.Request) {
+	conn, err := s.wk.SignInGitHub(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, conn)
+}
+
+// signOutGitHub deletes GitHub's token -> 204.
+func (s *server) signOutGitHub(w http.ResponseWriter, _ *http.Request) {
+	if err := s.wk.SignOutGitHub(); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // coding answers with the models the coding agent runs on.

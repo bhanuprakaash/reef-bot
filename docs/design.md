@@ -697,6 +697,10 @@ users other than the owner.
   `DELETE /api/connections/github` signs out. `api.Connection` gains `login`, `code`, `url` and
   `error`, and the status `signing-in`: `GET /api/connections` answers GitHub with the code and url
   while the owner enters the code, the login once signed in, and the error when a sign-in failed.
+  reefd polls GitHub at the reply's interval (`slow_down` adds 5 s) in one goroutine, until the
+  owner approves, the code expires or is refused, or reefd stops; a new sign-in or a sign out ends
+  it. Settings refetches the connections each second while GitHub is `signing-in`. Why: the owner
+  enters the code in the browser, so only reefd can notice. Replaces atoll's page polling.
 - **GitHub's card:** Connect GitHub shows the code and opens `github.com/login/device`. When signed
   in: "Signed in as @login", Sign in again and Sign out. A failed sign-in shows its error. It reads
   "Repos, PRs, issues, CI", and "Provided by Reef" stands where Slack's says "Borrowed from Claude".

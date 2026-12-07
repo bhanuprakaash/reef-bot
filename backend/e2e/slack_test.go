@@ -90,7 +90,7 @@ func TestSlack(t *testing.T) {
 		if got := slackTools(toolNames(t, fake.Requests()[0])); len(got) != 0 {
 			t.Fatalf("a bot without Slack has %v", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}}) {
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 
@@ -249,7 +249,7 @@ func TestSlack(t *testing.T) {
 		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
 		talk := newTalk(t, r, fake)
 
-		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}}) {
+		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 		talk.say(t)
@@ -409,7 +409,7 @@ func TestSlack(t *testing.T) {
 		if got := got(); got == nil || len(got) != 0 {
 			t.Fatalf("after turning off: %#v, want []", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}}) {
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("with no connector: %+v", got)
 		}
 	})

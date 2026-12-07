@@ -127,11 +127,11 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A timer run still working after limit is ended. ck says whether a run may
-// start claude at all.
+// waits, then fails. A timer run still working after limit is ended. home is where GitHub's
+// sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	limit time.Duration, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner, ck *claude.Checker,
-	log *slog.Logger) (*Worker, error) {
+	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner,
+	ck *claude.Checker, log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk := &Worker{
 		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, jobs: jr,
-		conn: connections.New(eng), claude: ck, log: log,
+		conn: connections.New(eng, home), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
 	}
@@ -180,11 +180,20 @@ func (wk *Worker) Run(ctx context.Context) error {
 	wk.ctx = nil
 	wk.mu.Unlock()
 	wk.wg.Wait()
+	wk.conn.Close()
 	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
 }
+
+// SignInGitHub starts GitHub's device sign-in and returns the connection as signing-in.
+func (wk *Worker) SignInGitHub(ctx context.Context) (api.Connection, error) {
+	return wk.conn.SignInGitHub(ctx)
+}
+
+// SignOutGitHub deletes GitHub's token; bots keep their switch.
+func (wk *Worker) SignOutGitHub() error { return wk.conn.SignOutGitHub() }
 
 // wakeBot wakes the bot's runs: a job of it ended and left an event.
 func (wk *Worker) wakeBot(id int64) {

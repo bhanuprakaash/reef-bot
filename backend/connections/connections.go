@@ -1,16 +1,19 @@
 // Package connections finds the connectors in the owner's Claude Code and says what a bot with one
 // turned on gets: its MCP server, which of its tools the model may use, and its status sentences.
-// Slack is the one connection, borrowed: Claude Code's own Slack connector, which keeps its sign-in.
+// Slack is borrowed: Claude Code's own Slack connector, which keeps its sign-in. GitHub is provided:
+// Reef signs the owner in and keeps the token (github.go).
 package connections
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"reefbot/api"
 	"reefbot/engine"
@@ -57,11 +60,19 @@ func prefixed(names string) []string {
 // Connections probes the owner's connectors once, when first needed, and remembers the answer until
 // Refresh.
 type Connections struct {
-	eng engine.Config
+	eng  engine.Config
+	home string
+	http *http.Client
 
 	mu     sync.Mutex // held while probing, so concurrent first uses probe once
 	probed bool
 	slack  found
+
+	ghMu        sync.Mutex // held while GitHub's sign-in changes, so a token refreshes one at a time
+	signing     *signing   // the device-flow sign-in in progress, nil when none
+	signInError string     // why the latest sign-in failed
+	closed      bool
+	wg          sync.WaitGroup // the sign-in's goroutine
 }
 
 // found is the Slack connector as last probed.
@@ -70,9 +81,10 @@ type found struct {
 	config json.RawMessage // the SDK's config with alwaysLoad, which may carry sign-in headers
 }
 
-// New returns Connections that probe through engines started from eng.
-func New(eng engine.Config) *Connections {
-	return &Connections{eng: eng}
+// New returns Connections that probe through engines started from eng, and keep GitHub's sign-in
+// for home.
+func New(eng engine.Config, home string) *Connections {
+	return &Connections{eng: eng, home: home, http: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // List returns the connections as last probed, probing first if none was.
@@ -97,8 +109,15 @@ func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
-// Valid is true for a connection name Reef knows.
-func Valid(name string) bool { return name == Slack }
+// Valid is true for a connection name Reef knows: Slack, GitHub or one of GitHub's groups
+// ("github:code").
+func Valid(name string) bool {
+	if name == Slack || name == GitHub {
+		return true
+	}
+	id, ok := strings.CutPrefix(name, GitHub+":")
+	return ok && slices.ContainsFunc(_githubGroupData, func(g Group) bool { return g.ID == id })
+}
 
 // Run is what a run of a bot adds for its connections.
 type Run struct {
@@ -203,7 +222,9 @@ func SignIn(needsAuth []string) string {
 }
 
 func (c *Connections) list() []api.Connection {
-	return []api.Connection{{Name: Slack, Status: c.slack.status}}
+	c.ghMu.Lock()
+	defer c.ghMu.Unlock()
+	return []api.Connection{{Name: Slack, Status: c.slack.status}, c.github()}
 }
 
 // probe asks claude for the owner's connectors; mu is held. A failed probe changes nothing.
