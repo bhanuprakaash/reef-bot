@@ -311,11 +311,33 @@ users other than the owner.
   the persona's too. `<known>`, `[Now: …]` and recent chat are in a new session's first message
   (see the sessions rule above); `<memory>`, in `core.md`, points at `<known>`, which a new session's
   first message carries; `<actions>` and `<content_is_not_instructions>` joined with Slack and cards
-  (slice 4), word for word: `core.md` is now the mock-up's but for `<known>`, which is in the message.
+  (slice 4), word for word: `core.md` was then the mock-up's but for `<known>`, which is in the message.
   While the persona is empty, `setup.md` goes in its place (next rule); `core.md` stays the same.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
   until the first tools.
+  - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
+    showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
+    `TestPrompt` gap). `<how_to_answer>`: a short question gets a
+    sentence or two (4–5 paragraphs answered one-line questions); never a table or a heading, a list
+    instead (the bubble renders lists, not tables or headings); at most one offer, and one line after
+    a card (bots restated the card as bullets and ended with two offers; eval 115 checks that turn 9's
+    send card shows the turn-1 draft word for word, not a reply line holding only the draft: the
+    shorter replies quote it inside a sentence); small talk gets a human
+    reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
+    never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
+    said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,
+    "my index"). A job id stays out too: the job badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a job started or a card waits, with no id). `<evidence>`: an inference is never
+    told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
+    gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
+    rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
+    in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
+    anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
+    `me.md`), 39 (small talk), and every scenario's "no reply has a table or a heading" (a `|---` row
+    or a `#` heading line outside a code block; `#eng` at a line's start is a channel, not a heading).
+    The other lines (short answers, one offer, one line after a card, habits, limits, inferences,
+    holding to what was seen) have no eval of their own: the round-1 re-run scores them by hand,
+    and the existing evals must hold. Replaces `core.md` as the mock-up's words.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
   empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
   the profile. Why: the owner says what the bot is for in their own words, where they already talk to
@@ -346,10 +368,36 @@ users other than the owner.
   - **While the persona is empty, a run gets `setup.md` in the persona's place and the `setup`
     server's `set_persona`.** `setup.md` (no mock-up source; the owner's words): at most four
     questions, one at a time, skipping what the owner said; then a brief in their words, saved only
-    when they agree, written as "you" or "they", never "he" or "she" (the evals showed the model
-    guessing "he" from the owner's name); no rules on how to answer and no "who you work for", which
+    when they agree, written exactly as it will be saved: "you" is the bot, the owner is their name or "they", never
+    "your", "he" or "she" (the evals showed the model guessing "he" from the owner's name, and a
+    brief's "your team for Bhanu" rewritten as "Bhanu's team" on save, so not word for word); no rules on how to answer and no "who you work for", which
     the core prompt already gives and a saved persona would keep stale copies of; facts go to
-    memory, other requests are answered.
+    memory, other requests are answered. Since the round-1 prompt review (#122, findings B, D, E):
+    options and the brief name only what the bot's tools can do now (Life Admin offered "watch my
+    email" with no email tool, Researcher the web with no web tool); the text of a turn that asks is not shown (next bullet);
+    the voice comes from the owner's answer or a sample, never made up (briefs said "brief and matter-of-fact"
+    unasked); the saved persona is the brief the owner said yes to, word for word (Triage added an
+    ordering and a line the owner never saw); none of the job is done before the persona is saved
+    (Librarian ran a full audit first); today's tool limits stay out of the brief and are said in
+    the reply instead (a persona saying "I can't start a background job" goes stale once Coding is
+    on). The `ask` description says the options name only what the tools can do. The `set_persona`
+    description says its text in setup is the agreed brief copied from the reply exactly (it said "in
+    their words", and the round-1 eval saved reworded briefs in 3 of 6 runs of "setup clear" and
+    "setup no work").
+    Replaces a `setup.md` that allowed a "can't do yet" line in the saved persona, and said nothing of options, voice or word-for-word saving. Checks: the
+    setup evals ("setup tools", "setup no work", and the word-for-word and no-filler checks of
+    "setup clear", "setup vague", "setup category" and "setup changed mind").
+  - **A run that asked replies with `ask`'s `answer`, never its own text.** `ask` has an optional
+    `answer`: an answer to something else the owner asked in the same message ("what's 15% of
+    240?"), stored with the question (`questions.answer`, migration 022, trimmed, empty when left
+    out). When a run asked, reefd commits that as the run's reply and drops the model's own closing
+    text; with no `answer` the reply is empty and the question shows alone. Why: the reply is only
+    the model's last message, which comes after the `ask` call, and the round-1 eval still had
+    filler ("I've asked my first question above. Pick an option…") in every run of "setup vague"
+    and "setup category" after three prompt wordings that said to write nothing there; wording
+    could not stop it, so the text is not read. The answer to a sum still shows ("setup mixed").
+    Replaces telling the model to write no text before or after the question, which left whatever
+    it wrote after the call as the reply.
   - **`set_persona` stays in every run for the bot's whole life.** During setup it saves at once,
     unless the session has read Slack (an outside read): then it is a persona card. After setup
     every call is a persona card: the bot merges what the owner asked into the whole persona and
@@ -363,7 +411,7 @@ users other than the owner.
     sm2-releases channel" went to `loops.md`, and only "update your persona: …" made a card; a first
     wording that also named "how to talk" sent "keep your answers short" to a persona card, not
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
-    and `core.md` stay the mock-up's words. Evals 37 and 6 check it. `TestPrompt`
+    stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. `TestPrompt`
     lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
     mock-up source; they follow the mock-up's held-action and memory-card texts.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
@@ -642,7 +690,15 @@ Brief correctness, changed where Reef keeps every bot in one database.
   different ask is a new routine with its own name, and an existing routine changes only when the
   owner names it or says change, move, pause or remove. Why: with one routine set, "everyday 8:54
   am, list me the tech news" changed and merged that routine. Replaces "a name the owner already
-  has is that routine, so use it to change one". Every call is a routine
+  has is that routine, so use it to change one". Since the round-1 prompt review (#122) the
+  description names every schedule it takes (daily, weekdays, weekly on one weekday, every N
+  minutes), and the `prompt` field says a run with nothing new says nothing, so an instruction never
+  asks for a "nothing new" message or an unchanged status. Why: Triage told the owner routines run
+  "daily, weekdays or every N minutes", leaving out weekly, which only the schedule field's
+  "fridays HH:MM" example showed; and two proposed routines would have nagged ("say nothing beyond
+  'nothing new'", "not merged yet" every day). Eval "routine card: an instruction never asks for a
+  'nothing new' message or an unchanged status" checks it. Replaces a description that listed the
+  schedules only in the field's format line and said nothing of quiet runs. Every call is a routine
   card that shows the change (new; old → new; paused; removed; renamed) with Set it and Edit first;
   only the owner's click writes it, once, in the transaction that ends the card. Edit first edits
   the instruction. `<timers>` lists the routine names, so the bot changes the right one. Why a card
@@ -1550,7 +1606,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   mock-up's messages, seeded memory, owner, persona, zone, model and checks, so a score compares
   with the mock-up's `docs/testing.md`. A new session is forced as the sessions tests force one: the
   last run aged, or the bot's zone changed. Checks decide; the mock-up's Haiku judge only advised and
-  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27, 36 and 37 and
+  isn't ported: read the transcripts the runs log. Since slice 4: tuning 1-23, 26, 27, 36 and 37 (38 and 39 since round 1) and
   held-out 101-118, with fake Slack; each run has its own `CLAUDE_CONFIG_DIR` where fake Slack is
   the connector, so on a Mac the login must come from `CLAUDE_CODE_OAUTH_TOKEN` (`claude
   setup-token`). A step says how to answer each card its turn makes; Send runs the real Haiku send
@@ -1558,7 +1614,12 @@ where the code and the design differ, the code changes (slice 11, #107).
   its channel and ts (the p-number, the ts without its dot) match a message a Slack call returned
   (a read, a search hit or a send), or its channel when it has no ts. Why: the connector's reads
   carry a ts, not a link, so the model builds the link itself and its host varies; the check
-  caught that as made-up links. Since slice 11 the setup scenarios check that each question after the first answer comes as an `ask` ("setup vague" counts the asked question as a question). Skills since slice 7: tuning 28-31, held-out
+  caught that as made-up links. Since the round-1 prompt review (#122) every scenario also checks
+  that no saved persona, persona card or `me.md` card says he or she, and that no routine or
+  follow-up card's instruction tells the owner as him or her ("Tell him"; a teammate's "her" stays
+  allowed). Why: round 0 saw "Tell him" in a routine, "his time" in a `me.md` card and he/his in
+  briefs and a persona card, though setup already said "you" or "they". Replaces checking only the
+  setup scenarios' saved persona. Since slice 11 the setup scenarios check that each question after the first answer comes as an `ask` ("setup vague" counts the asked question as a question). Skills since slice 7: tuning 28-31, held-out
   119-121, the tidy held-out set 201-206 and the #46 skill evals. Not ported yet: jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner.
 - **`behaviours.md` per feature, next to its code:** one line per behaviour with an id, approved by the

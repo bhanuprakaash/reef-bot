@@ -413,6 +413,13 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	pl prompt.Plan, outside bool, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
 	if c.Timer == nil {
+		answer, asked, err := wk.store.Answer(ctx, c.RunID)
+		if err != nil {
+			return err
+		}
+		if asked {
+			res.Reply = answer
+		}
 		return wk.store.Commit(ctx, c.RunID, events, reply(res), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, res.NeedsAuth),

@@ -25,8 +25,9 @@ const _setPersona = "mcp__setup__set_persona"
 func setupServer(owner string, setup bool) protocol.Server {
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
-		Description: "Save your job and voice as your persona, replacing the whole text. Only after " +
-			owner + " agreed to the brief; in their words. After setup, this proposes the new whole " +
+		Description: "Save your job and voice as your persona, replacing the whole text. In setup, only after " +
+			owner + " agreed to the brief, and text is that brief copied from your reply exactly: add, drop " +
+			"and reword nothing. After setup, this proposes the new whole " +
 			"persona as a card for them to set. When " + owner + " gives you a standing duty (something " +
 			"to watch or do from now on), call this with your whole persona with it merged in; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
@@ -36,12 +37,15 @@ func setupServer(owner string, setup bool) protocol.Server {
 	if setup {
 		srv.Tools = append(srv.Tools, protocol.Tool{
 			Name: "ask",
-			Description: "Ask " + owner + " one setup question with 2 to 4 options to pick from. " +
-				"They answer in their next message: an option's words, their own, or \"Skip\". Ask only one " +
-				"question per turn, then end your turn with no more text: they see the question and options on " +
-				"their own, so don't repeat or point to them.",
+			Description: "Ask " + owner + " one setup question with 2 to 4 options to pick from. Each " +
+				"option names only what your tools can do now. They answer in their next message: an " +
+				"option's words, their own, or \"Skip\". Ask only one question per turn. The text you write " +
+				"in a turn that asks is never shown: they see the question and options on their own. If " +
+				"they asked something else in this message, put its answer in answer; otherwise leave it out.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"question":{"type":"string"},` +
 				`"options":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4},` +
+				`"answer":{"description":"an answer to something else they asked in this message, else leave it out",` +
+				`"type":"string"},` +
 				`"n":{"description":"which question this is, from 1","type":"integer","minimum":1,"maximum":4},` +
 				`"of":{"description":"how many questions you plan in all, 4 at most","type":"integer",` +
 				`"minimum":1,"maximum":4}},"required":["question","options","n","of"],` +
@@ -56,13 +60,15 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	var in struct {
 		Question string   `json:"question"`
 		Options  []string `json:"options"`
+		Answer   string   `json:"answer"`
 		N        int      `json:"n"`
 		Of       int      `json:"of"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return toolText("the input is not a question with options, n and of", true)
 	}
-	q := store.Question{Question: strings.TrimSpace(in.Question), N: in.N, Total: in.Of}
+	q := store.Question{Question: strings.TrimSpace(in.Question), Answer: strings.TrimSpace(in.Answer),
+		N: in.N, Total: in.Of}
 	for _, o := range in.Options {
 		if o = strings.TrimSpace(o); o != "" && !slices.Contains(q.Options, o) {
 			q.Options = append(q.Options, o)
@@ -84,7 +90,7 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 		return toolText("could not show your question", true)
 	}
 	b.changed()
-	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: write nothing more, unless you owe an answer to something else they asked, and never repeat or point to the question.", false)
+	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
 }
 
 // setPersona saves the persona set_persona was given; saved is true when it was.

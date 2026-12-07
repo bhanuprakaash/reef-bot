@@ -121,7 +121,7 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m1", "Writing")
 		got := feed.until(t, "the run commits", committed(3))
 		equal(t, "tool result", toolResults(t, fake.Requests()[1])[0],
-			"Asked: they see the question and its options. Their answer comes as their next message. End your turn now: write nothing more, unless you owe an answer to something else they asked, and never repeat or point to the question.")
+			"Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.")
 		want := api.Question{After: got.Messages[2].ID, Question: "What do you write most?",
 			Options: []string{"Emails", "Slack replies", "Docs"}, N: 1, Of: 3}
 		for _, s := range []api.Snapshot{got, r.watch(t).until(t, "a later snapshot", first)} {
@@ -153,7 +153,7 @@ func TestSetup(t *testing.T) {
 			}
 		})
 
-		t.Run("text written beside an ask is not the reply", func(t *testing.T) {
+		t.Run("text written beside an ask is dropped", func(t *testing.T) {
 			fake.Queue(
 				fakeapi.Reply{Text: "Here is the brief. Is it right?", Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: _ask,
 					Input: question}},
@@ -161,7 +161,7 @@ func TestSetup(t *testing.T) {
 			)
 			r.send(t, "m3", "Docs")
 			got := feed.until(t, "the run commits", committed(7))
-			equal(t, "reply", got.Messages[6].Text, "Okay.")
+			equal(t, "reply", got.Messages[6].Text, "")
 		})
 
 		t.Run("a new session is told the questions it asked", func(t *testing.T) {
@@ -174,6 +174,34 @@ func TestSetup(t *testing.T) {
 				t.Errorf("the new session was not told the question:\n%s", p)
 			}
 		})
+	})
+
+	t.Run("setup.16 a run that asked replies with its answer or nothing, not its own closing text", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _ask,
+				Input: `{"question":"What do you write most?","options":["Emails","Docs"],"answer":"  15% of 240 is 36.  ","n":1,"of":2}`}},
+			fakeapi.Reply{Text: "I've asked a question above."},
+		)
+		r.send(t, "m1", "Writing. Also, what's 15% of 240?")
+		got := feed.until(t, "the run commits", committed(3))
+		equal(t, "reply", got.Messages[2].Text, "15% of 240 is 36.")
+		if len(got.Questions) != 1 || got.Questions[0].After != got.Messages[2].ID {
+			t.Errorf("questions %+v, want one after the reply", got.Questions)
+		}
+
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _ask,
+				Input: `{"question":"How should you sound?","options":["Warm","Formal"],"n":2,"of":2}`}},
+			fakeapi.Reply{Text: "I've asked a question above."},
+		)
+		r.send(t, "m2", "Emails")
+		got = feed.until(t, "the run commits", committed(5))
+		equal(t, "reply", got.Messages[4].Text, "")
+		if len(got.Questions) != 2 || got.Questions[1].After != got.Messages[4].ID {
+			t.Errorf("questions %+v, want a second after the empty reply", got.Questions)
+		}
 	})
 
 	t.Run("setup.15 set_persona saves the persona with a set_persona notice and the profile shows it", func(t *testing.T) {
