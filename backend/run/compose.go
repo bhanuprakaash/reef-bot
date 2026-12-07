@@ -78,7 +78,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
 	if c.Coding != api.CodingOff || c.Web {
-		t.servers = append(t.servers, jobs.Servers(c.Coding, c.Web)...)
+		t.servers = append(t.servers, jobs.Servers(jobs.Access{Coding: c.Coding, Web: c.Web})...)
 	}
 	if c.Web {
 		t.builtin = []string{_webSearch}
@@ -327,7 +327,7 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 		return protocol.CanUseToolResult{}, false, nil
 	}
 	owner := ownerEvents(c)
-	repo, why, err := wk.jobs.Check(ctx, c.Coding, c.Web, owner, brief)
+	repo, why, err := wk.jobs.Check(ctx, jobs.Access{Coding: c.Coding, Web: c.Web}, owner, brief)
 	switch {
 	case err != nil:
 		return deny("could not read your repos"), true, err
@@ -380,7 +380,8 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return res
 		}
 		if p.Server == jobs.Server {
-			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, c.Coding, c.Web, ownerEvents(c), p)
+			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, jobs.Access{Coding: c.Coding, Web: c.Web},
+				ownerEvents(c), p)
 		}
 		if p.Server == skills.Server {
 			res, saved := wk.skills.Call(b.id, c.Owner, p)

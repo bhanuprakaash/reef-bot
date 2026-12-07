@@ -108,10 +108,10 @@ func withResearch(start protocol.Tool) protocol.Tool {
 	return start
 }
 
-// Servers is the job tools, for a bot whose Coding, mode, isn't off or whose Web is on. The schemas
+// Servers is the job tools, for a bot whose Coding isn't off or whose Web is on. The schemas
 // stay literal JSON so their key order reaches the model unchanged; the descriptions are fixed text,
 // start's by mode and by Web, which adds research jobs.
-func Servers(mode string, web bool) []protocol.Server {
+func Servers(access Access) []protocol.Server {
 	servers := []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "start",
 		Description: "Hand a coding task to a coding agent that works in its own git branch and never " +
@@ -185,13 +185,13 @@ func Servers(mode string, web bool) []protocol.Server {
 		if tool.Name != "start" {
 			continue
 		}
-		switch mode {
+		switch access.Coding {
 		case api.CodingExplore:
 			tool = exploreStartTool()
 		case api.CodingOff:
 			tool = _researchStart
 		}
-		if web && mode != api.CodingOff {
+		if access.Web && access.Coding != api.CodingOff {
 			tool = withResearch(tool)
 		}
 		servers[0].Tools[i] = tool
@@ -217,9 +217,9 @@ func exploreStartTool() protocol.Tool {
 	}
 }
 
-// Call runs one call of the job tools for the bot, whose Coding is mode, whose Web is web and whose run
-// holds the owner's messages owner.
-func (r *Runner) Call(ctx context.Context, bot int64, mode string, web bool, owner []int64,
+// Call runs one call of the job tools for the bot, which may do what access says and whose run holds
+// the owner's messages owner.
+func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int64,
 	p protocol.CallToolParams) protocol.CallToolResult {
 	switch p.Tool {
 	case "start":
@@ -227,7 +227,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, mode string, web bool, own
 		if err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.Start(ctx, bot, mode, web, owner, b)
+		return r.Start(ctx, bot, access, owner, b)
 	case "jobs":
 		var a struct {
 			ID     string  `json:"id"`
@@ -246,7 +246,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, mode string, web bool, own
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.FollowUp(ctx, bot, mode, owner, a.ID, a.Text)
+		return r.FollowUp(ctx, bot, access, owner, a.ID, a.Text)
 	case "stop":
 		var a struct{ ID string }
 		if err := json.Unmarshal(p.Input, &a); err != nil {

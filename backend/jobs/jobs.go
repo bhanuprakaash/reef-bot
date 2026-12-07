@@ -164,9 +164,9 @@ func (r *Runner) broke(err error) {
 	r.abort(err)
 }
 
-// FollowUp continues a job that isn't running with the owner's words, in its own session. mode is
-// the bot's Coding and owner the ids of the owner's messages the run holds.
-func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []int64, id,
+// FollowUp continues a job that isn't running with the owner's words, in its own session. access is
+// what the bot may do and owner the ids of the owner's messages the run holds.
+func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner []int64, id,
 	words string) protocol.CallToolResult {
 	if len(owner) == 0 {
 		return fail("Can't send this to the job: this run has no message from the owner. Propose it in " +
@@ -186,7 +186,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
 	case r.active[id] != nil:
 		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
-	case j.Kind == KindCode && mode != api.CodingCode:
+	case j.Kind == KindCode && access.Coding != api.CodingCode:
 		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
 	case j.Session == "":
 		return fail(fmt.Sprintf("Job %s has no session to continue.", id))

@@ -25,6 +25,12 @@ const (
 	KindResearch = "research"
 )
 
+// Access is what a bot may do with jobs: its Coding and whether its Web is on.
+type Access struct {
+	Coding string
+	Web    bool
+}
+
 // Brief is what the bot hands a job, as the start tool's input.
 type Brief struct {
 	Goal           string   `json:"goal"`
@@ -60,12 +66,12 @@ func ParseBrief(input json.RawMessage) (Brief, error) {
 	return b, nil
 }
 
-// Start is the bot's start of a job. mode is the bot's Coding, web whether its Web is on, and owner
-// the ids of the owner's messages the run holds. It returns the job's id at once, the job queued or running; a start the
+// Start is the bot's start of a job. access is what the bot may do and owner the ids of the owner's
+// messages the run holds. It returns the job's id at once, the job queued or running; a start the
 // run made already returns that job.
-func (r *Runner) Start(ctx context.Context, bot int64, mode string, web bool, owner []int64,
+func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []int64,
 	b Brief) protocol.CallToolResult {
-	repo, why, err := r.check(ctx, mode, web, owner, b)
+	repo, why, err := r.check(ctx, access, owner, b)
 	if err != nil || why != "" {
 		return r.refused(why, err)
 	}
@@ -206,23 +212,23 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 
 // Check says why the bot's start can't go, "" when it can, and which repo it names. It saves
 // nothing: a repo named by its path is saved when the job starts.
-func (r *Runner) Check(ctx context.Context, mode string, web bool, owner []int64, b Brief) (repo store.Repo,
+func (r *Runner) Check(ctx context.Context, access Access, owner []int64, b Brief) (repo store.Repo,
 	why string, err error) {
-	return r.check(ctx, mode, web, owner, b)
+	return r.check(ctx, access, owner, b)
 }
 
-func (r *Runner) check(ctx context.Context, mode string, web bool, owner []int64, b Brief) (store.Repo, string,
+func (r *Runner) check(ctx context.Context, access Access, owner []int64, b Brief) (store.Repo, string,
 	error) {
 	switch {
 	case len(owner) == 0:
 		return store.Repo{}, "Can't start a job: this run has no message from the owner. Propose it in " +
 			"your message; if the owner says yes, that message starts the next run and you can do it then.", nil
-	case b.Kind == KindResearch && !web:
+	case b.Kind == KindResearch && !access.Web:
 		return store.Repo{}, "This bot can't start research jobs: its Web switch is off. Tell the owner " +
 			"they can turn Web on in its Profile.", nil
 	case b.Kind == KindResearch:
 		return store.Repo{}, "", nil
-	case b.Kind == KindCode && mode != api.CodingCode:
+	case b.Kind == KindCode && access.Coding != api.CodingCode:
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil
 	}
