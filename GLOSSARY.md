@@ -14,6 +14,9 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Artifact:** a file a bot made for the owner (a table, a write-up, a page), kept in the bot's own
   `artifacts/` folder with a history of its changes. Not memory: memory is what a bot keeps for
   itself, an artifact is what it makes for the owner.
+- **Artifact page:** an artifact open as a page beside the sidebar (`/bots/:id/artifacts/:name`), at the
+  app's height, with its kind, times, History and Show in Finder; its content scrolls inside. An HTML
+  artifact runs in it in a sealed frame.
 - **Progress item:** unfinished work a bot saves (a draft, a half-done task) so a later session can
   pick it up; one file in the bot's `progress/` folder.
 - **Notice:** the quiet line a memory, progress, persona or skill save leaves in the chat, after the owner
@@ -95,7 +98,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Stop.
 - **Up next:** the side panel's queued jobs and follow-ups.
 - **Profile:** a bot's page beside the sidebar (`/bots/:id/profile`): cover, creature, name, and the
-  tabs General, Connections, Memory and Skills.
+  tabs General, Connections, Memory, Skills and Artifacts.
 - **Cover:** the band at the top of a profile, computed from the bot's colour; nothing stored.
 - **Avatar:** the owner's picture, one of 12 Reef objects, picked at random at first start and
   changed in Settings › General. Never an animal, so the owner never looks like a bot.

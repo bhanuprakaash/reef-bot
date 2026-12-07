@@ -1624,6 +1624,57 @@ Each result is the tool result the model got.
   file's commits. `POST …/{name}/show` selects the file in Finder (`open -R`). Why git's `show`
   and not a copy of each version: the history is already there.
 
+- **An artifact opens as a page of its own beside the sidebar, like the profile**
+  (`/bots/:id/artifacts/:name`), from a tile in Profile › Artifacts, a row of the side panel's
+  Artifacts or the chat notice. Not a dialog: a dashboard or a report needs the room. Back (the bot's
+  name and "Artifacts") returns to the profile's Artifacts tab. The page is the app's height: Back, the
+  header and History stay put, and the content scrolls inside its own box (an HTML page inside its
+  frame), so the window never scrolls. The header has the file name, its kind, who made it ("made by
+  job <id>" for a job's), when it was created and last changed ("today 10:14", "Nov 3 10:14", in the
+  bot's time zone), the number of versions and Show in Finder (`POST …/show`); a file with no viewer
+  has Show in Finder on its card instead, so there is one button. Under the content: "<bot> keeps
+  this. Ask it in the chat to change it.", and for a page "Runs sealed: no network, no Reef, no
+  cookies." The page reads the artifact when it opens, not live. Replaces opening it in a dialog, as a
+  memory file does, which has no room.
+- **History is a column at the page's right,** newest change first, each with its words ("Updated
+  job-hunt.md") and when. A click opens that change as the artifact was, read-only: the page keeps
+  the artifact's header, the content comes from `…/content?version=<id>`, and a bar over it says
+  "Older version · read only" with the change and Back to latest. The choice is the URL
+  (`?version=<id>`), so a reload and the browser's Back keep it; the newest change is the artifact as
+  it is, so it has no `version`, and an id that is not one of the older changes shows the latest.
+  Why: nothing is edited by hand, so an old version needs no restore, only to be seen.
+- **Viewers, by kind.** Markdown renders with tables, strikethrough and links (`react-markdown` with
+  `remark-gfm`; headings, lists, quotes, code and tables, no raw HTML and no images, since a job's
+  text may come from the web). CSV is a table from the file's first row, read by a small parser that
+  handles quotes, commas and line breaks inside quotes and `\r\n`, showing the first 1,000 rows. An
+  image, an SVG and a PDF are shown from the content route's address (`<img>`, `<iframe>`), an SVG
+  never inline, so a script in it can't run as Reef. Anything else is a card with its name, kind, size
+  and Show in Finder. The PDF viewer is the web view's own; the route's headers (`nosniff`, no
+  `sandbox`) leave it alone, which was tried in Chromium. Why `<img>` for an SVG: an image never runs
+  scripts.
+- **An HTML artifact runs in a sealed frame:** `<iframe sandbox="allow-scripts">` (never
+  `allow-same-origin`, so it has no origin of its own: no cookies, no storage, no `parent`, and a
+  request to Reef is a cross-origin one), its `srcdoc` the page's text with a
+  `Content-Security-Policy` `<meta>` put first, ahead of the page's own head and scripts:
+  `default-src 'none'; script-src 'unsafe-inline' <Reef's origin>/artifact-libs/chart.umd.js;
+  style-src 'unsafe-inline'; img-src data: blob:; font-src data:`. So the page has no network
+  (`fetch`, images, fonts, frames, forms all refused), and runs its own scripts and the shipped
+  library only. The page is shown from text, not from the content route's address, so that the
+  policy is ours; opened on its own the route is `sandbox` (above). The frame's background is white,
+  since a page is drawn for paper. Known limit: a CSP can't stop a page from navigating its own frame
+  (`location = "https://…"`), which would carry out what the page itself holds; the frame holds
+  nothing of Reef's. Replaces letting the page run as Reef's origin, which any script could abuse.
+- **A few chart libraries ship with Reef,** for a job to use in an HTML artifact: Chart.js, at
+  `/artifact-libs/chart.umd.js` (`<script src="/artifact-libs/chart.umd.js"></script>`, then
+  `new Chart(…)`). The path is the one the CSP names; any other script source is refused. The
+  frame's base address is the app's, so the relative path works as written (tried). The file is the
+  `chart.js` package's own UMD build (`web/package.json`), copied into the build at that path by
+  `web/vite.config.ts`, and served by `make dev` from the same place, so it needs no copy in git and
+  follows the package's version. Why Chart.js: one small file, every common chart, no build step.
+  Add a library by adding its path to that plugin's list and to the policy.
+- **The chat notice is a link** to the page: "Added <name>" for a `Write` or a job's file, "Updated
+  <name>" for an `Edit`.
+
 ## Processes
 
 - **Tauri → one Go backend → one engine per run → `claude`.** Stopping a run kills its process group.
@@ -1787,7 +1838,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   the owner looks.
 - **The bot list is read once, in the app layout** (`useBots`, one `EventSource`), and passed down by
   props; the owner comes through TanStack Query. The open bot is the URL (`/bots/:id`, its profile
-  `/bots/:id/profile`; `/` redirects to the first bot, and a `/bots/:id` the list doesn't have goes
+  `/bots/:id/profile`, an artifact `/bots/:id/artifacts/:name`; `/` redirects to the first bot, and a `/bots/:id` the list doesn't have goes
   to `/`). With no bots the whole window, sidebar too, says "No bots yet" with New bot. The side
   panel's open state is not in the URL.
 - **Header:** the island, centred over the chat column: the bot's creature (22 px) and name in a
@@ -1850,7 +1901,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   **Now** (the running job: a pulsing dot in the bot's colour, its title, its current step in mono,
   and Stop; "View all jobs (n) →" under it), **Routines** (one line each, its schedule or "Paused"
   on the right; a row opens the routine dialog) and **Up next** (queued jobs and follow-ups; a
-  follow-up's menu cancels it). No status line under the name: thinking shows only in the chat. A
+  follow-up's menu cancels it), then **Artifacts** once the bot has one (the newest three, each with
+  its kind's icon, its name and when it changed, and View all, which opens the profile's Artifacts
+  tab). No status line under the name: thinking shows only in the chat. A
   job opens in the panel, in its state (Job states, under Coding). Replaces the 420 px drawer with
   sticky Profile, Work and Memory tabs. Why: the owner opens the panel to see what the bot is doing
   and will do; settings moved to the profile, where they have room.
@@ -1876,9 +1929,14 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Tabs:** General (job and voice with Edit; Model, Effort, Time zone and Coding in a 120 px
     label column, Coding's line under it, then Web with its switch and line; Delete below a
     hairline), Connections (the Settings connection cards with this bot's switch; one that isn't connected shows its state and a
-    disabled switch; GitHub's expands to its four group switches), Memory (the bot's files, neutral icons, each opening read-only) and Skills
-    (the skills, with the routines that use each, and + New skill). No Lately, thinking status or
-    Open chat.
+    disabled switch; GitHub's expands to its four group switches), Memory (the bot's files, neutral icons, each opening read-only), Skills
+    (the skills, with the routines that use each, and + New skill) and Artifacts (a grid of two
+    columns, the one changed last first: each tile has its kind, its name in mono and when it
+    changed, and opens the artifact's page). No Lately, thinking status or Open chat.
+  - **A tab can be opened by the URL** (`/bots/:id/profile?tab=Artifacts`): it picks the tab the
+    page opens on and is not kept as the owner changes tabs. Why: the artifact page's Back and the
+    side panel's View all must land on Artifacts, and a link is all they need. Replaces the profile
+    always opening on General.
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
     list lacks ("UTC") is added to it, so the field never shows another zone than the bot's.
   - **Saving:** each change is one `PATCH`, with no Save button. Choices and switches save at
