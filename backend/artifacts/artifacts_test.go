@@ -1,6 +1,8 @@
 package artifacts
 
 import (
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +62,26 @@ func TestMadeByJob(t *testing.T) {
 		}
 	})
 }
+
+func TestAdd_over25MB(t *testing.T) {
+	t.Parallel()
+	a := New(t.TempDir())
+	dir := a.Dir(1)
+
+	if _, err := a.Add(1, "7", "big.bin", io.LimitReader(zeros{}, MaxFile+1)); !errors.Is(err, ErrTooBig) {
+		t.Errorf("Add of one byte over: %v, want ErrTooBig", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "big.bin")); err == nil {
+		t.Error("big.bin was left")
+	}
+	if got, err := a.Add(1, "7", "fits.bin", io.LimitReader(zeros{}, MaxFile)); err != nil || got != "fits.bin" {
+		t.Errorf("Add of exactly 25 MB = %q, %v", got, err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { return len(p), nil }
 
 func TestAdd_failedCommitLeavesNoFile(t *testing.T) {
 	t.Parallel()

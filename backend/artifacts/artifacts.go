@@ -28,6 +28,12 @@ import (
 // not one of its changes.
 var ErrNoArtifact = errors.New("no such artifact")
 
+// ErrTooBig is returned by Add for content of more than MaxFile bytes.
+var ErrTooBig = errors.New("file over 25 MB")
+
+// MaxFile is the most a file a job adds may hold, in bytes.
+const MaxFile = 25 << 20
+
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
 var _job = regexp.MustCompile(`^job (\S+): `)
 
@@ -222,7 +228,10 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		}
 		name = fmt.Sprintf("%s-%d%s", stem, n, ext)
 	}
-	_, err := io.Copy(f, content)
+	n, err := io.Copy(f, io.LimitReader(content, MaxFile+1))
+	if err == nil && n > MaxFile {
+		err = ErrTooBig
+	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		_ = os.Remove(filepath.Join(dir, name))
 		return "", fmt.Errorf("add artifact: %w", err)

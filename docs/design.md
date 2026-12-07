@@ -1657,15 +1657,25 @@ Each result is the tool result the model got.
   message and in every follow-up and restart message, "Files for the owner (charts, pages, reports,
   spreadsheets) go in <folder>; each becomes an artifact the owner can open." When its session
   ends in any way that reaches `finish` (done, failed, blocked, limited, stuck), each regular file
-  directly in that folder is copied into its bot's artifacts and committed `job <id>: Added
+  directly in that folder is moved into its bot's artifacts and committed `job <id>: Added
   <name>`, and leaves a notice with the tool `job` (the web words it as for a bot's Write). A
   name already taken gets `-2`, `-3`… before its extension (the copy is opened exclusively, so
-  nothing is overwritten, a race included); a dotfile, a subfolder and a symlink are skipped, so a
-  link can't carry a file from outside the folder in. A follow-up run's end does the same with the
-  files it left. Why never over one: the bot owns edits (art.4), and a job works from a repo or
-  the web, so what it makes must not silently replace what the owner has. The folder is removed once
-  copied, and when the owner stops the job (nothing is copied); a quit leaves it for the session
-  that resumes.
+  nothing is overwritten, a race included). A dotfile, a subfolder and a symlink are skipped, and
+  a file is opened with `O_NOFOLLOW|O_NONBLOCK` and checked on the open file: regular, one link
+  only (`Nlink == 1`), up to 25 MB; the copy stops at 25 MB + 1 byte and is refused. So a link or a
+  hard link can't carry a file from outside the folder in, and a pipe can't hang reefd. A follow-up
+  run's end does the same with the files it left. Why never over one: the bot owns edits (art.4),
+  and a job works from a repo or the web, so what it makes must not silently replace what the owner
+  has. Moved: each source file is removed once its artifact is committed, and its name is added to
+  `.kept` in the folder, so a session that ends again after a crash that came before the job's end
+  was stored adds nothing twice and still names what the first end added (its notice and its
+  "Artifacts added" line). A research report is written into the job's folder (`<home>/jobs/<id>/`)
+  and moved like a file, unless `.kept` already names one. A failed `add` or `commit` removes the
+  copy. The folder is removed when the job's session is over, and when the owner stops the job
+  (nothing is moved); a quit leaves it for the session that resumes. If the job's end is not stored
+  because the owner's Stop came first, the files already moved stay artifacts, with no notice and no
+  line in a report: they are the bot's, and the list and the page show them. Replaces copying the
+  files and leaving the folder as it was, which added a file twice after a crash.
 - **The folder is `<home>-worktrees/<id>-artifacts/`,** beside the worktrees. Why not under the
   home: the sandbox denies reading it. Why not in the worktree, as first thought: a file there is
   committed and pushed with the branch. It is the job's one added directory
