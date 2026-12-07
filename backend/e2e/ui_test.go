@@ -25,6 +25,7 @@ import (
 	"reefbot/connections"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakegithub"
+	"reefbot/internal/fakegoogle"
 	"reefbot/internal/fakeslack"
 )
 
@@ -38,8 +39,9 @@ import (
 // changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
-// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts coding jobs
-// is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
+// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow in withGmail has
+// a fake Google as reefd's Google, with a Google client, and the same kind of check. A flow that
+// starts coding jobs is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // REEF_HOOK, which runs its hook.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
@@ -175,6 +177,10 @@ func TestUI(t *testing.T) {
 	withGitHub := map[string]func(t *testing.T, home string, gh *fakegithub.Server){
 		"github.1":  signedInToGitHub,
 		"github.10": func(*testing.T, string, *fakegithub.Server) {},
+	}
+	withGmail := map[string]func(t *testing.T, home string, g *fakegoogle.Server){
+		"gmail.1":  signedInToGmail,
+		"gmail.12": func(*testing.T, string, *fakegoogle.Server) {},
 	}
 	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
 	seeded := map[string]map[string]string{
@@ -368,6 +374,9 @@ func TestUI(t *testing.T) {
 		{"slack.8", nil},
 		{"github.1", nil},
 		{"github.10", nil},
+		{"gmail.1", nil},
+		{"gmail.3", nil},
+		{"gmail.12", nil},
 		{"firstrun.1", nil},
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
@@ -511,6 +520,14 @@ func TestUI(t *testing.T) {
 				var ghEnv []string
 				gh, ghEnv = startGitHub(t, home, fakegithub.Config{})
 				env[f.id] = append(env[f.id], ghEnv...)
+			}
+			checkGmail, gmailOn := withGmail[f.id]
+			var google *fakegoogle.Server
+			if gmailOn {
+				var googleEnv []string
+				google, googleEnv = startGoogle(t, fakegoogle.Config{})
+				env[f.id] = append(env[f.id], googleEnv...)
+				t.Cleanup(func() { _ = connections.DeleteGoogle(home) })
 			}
 			r := start(t, home, fake, env[f.id]...)
 			if usd, ok := costs[f.id]; ok {
@@ -680,6 +697,9 @@ func TestUI(t *testing.T) {
 			if githubOn {
 				checkGitHub(t, home, gh)
 			}
+			if gmailOn {
+				checkGmail(t, home, google)
+			}
 			if jf.after != nil {
 				jf.after(t, r, fake)
 			}
@@ -745,5 +765,55 @@ func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
 	}
 	if got := gh.Requests()[i].Form; got.Get("scope") != "repo read:org" || got.Get("client_id") != "Ov23li5N8B8tlXHi1Rza" {
 		t.Errorf("the device code was asked for with %v", got)
+	}
+}
+
+// signedInToGmail checks what a finished sign-in left for home: the first token the fake issued,
+// for its owner, good for about an hour and refreshable for 7 days, asked for with Reef's scope and
+// PKCE, and exchanged with the client's secret.
+func signedInToGmail(t *testing.T, home string, g *fakegoogle.Server) {
+	t.Helper()
+	rec, err := connections.ReadGoogle(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.AccessToken != "ya29.1" || rec.RefreshToken != "1//refresh" || rec.Email != fakegoogle.Email {
+		t.Errorf("the record for %s is %+v, want ya29.1, 1//refresh and %s", home, rec, fakegoogle.Email)
+	}
+	if d := time.Until(rec.ExpiresAt); d < 50*time.Minute || d > time.Hour {
+		t.Errorf("the token expires in %v, want about an hour", d)
+	}
+	if d := time.Until(rec.RefreshExpiresAt); d < 6*24*time.Hour || d > 7*24*time.Hour {
+		t.Errorf("the sign-in expires in %v, want about 7 days", d)
+	}
+	var asked, exchanged *fakegoogle.Request
+	for _, r := range g.Requests() {
+		switch r.Path {
+		case "/o/oauth2/v2/auth":
+			asked = &r
+		case "/token":
+			exchanged = &r
+		}
+	}
+	if asked == nil || exchanged == nil {
+		t.Fatalf("Google was asked for %+v and %+v", asked, exchanged)
+	}
+	q := asked.Query
+	for k, want := range map[string]string{"client_id": "reef-test-client", "response_type": "code",
+		"scope": "https://www.googleapis.com/auth/gmail.readonly openid email", "access_type": "offline",
+		"prompt": "consent", "code_challenge_method": "S256"} {
+		if q.Get(k) != want {
+			t.Errorf("the sign-in page was asked with %s=%q, want %q", k, q.Get(k), want)
+		}
+	}
+	if !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") || !strings.HasSuffix(q.Get("redirect_uri"), "/oauth/google") ||
+		q.Get("state") == "" || q.Get("code_challenge") == "" {
+		t.Errorf("the sign-in page was asked with %v", q)
+	}
+	f := exchanged.Form
+	if f.Get("grant_type") != "authorization_code" || f.Get("client_id") != "reef-test-client" ||
+		f.Get("client_secret") != "reef-test-secret" || f.Get("code_verifier") == "" ||
+		f.Get("redirect_uri") != q.Get("redirect_uri") {
+		t.Errorf("the code was exchanged with %v", f)
 	}
 }

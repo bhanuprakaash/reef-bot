@@ -361,7 +361,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
   await expect(card.getByText("Borrowed from Claude")).toBeVisible();
-  await expect(dialog.getByRole("region")).toHaveCount(2);
+  await expect(dialog.getByRole("region")).toHaveCount(3);
   const check = card.getByRole("button", { name: "Check Slack again" });
   const hook = (state = "") => page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
 
@@ -402,9 +402,9 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
   await shot(page, "connections-not-set-up");
 
-  await dialog.getByRole("textbox", { name: "Search connections" }).fill("gmail");
+  await dialog.getByRole("textbox", { name: "Search connections" }).fill("calendar");
   await expect(card).toHaveCount(0);
-  for (const gone of ["Manage", "Used by", "Last read", "Gmail"]) {
+  for (const gone of ["Manage", "Used by", "Last read"]) {
     await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
   }
 });
