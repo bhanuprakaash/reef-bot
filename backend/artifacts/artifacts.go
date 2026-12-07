@@ -252,8 +252,10 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 	for _, art := range all[:min(len(all), _listed)] {
 		names = append(names, art.Name)
 	}
+	limit := "never use them to look for anything elsewhere."
 	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
 	if jobs {
+		limit = "never use them to look for a repo, a file or data elsewhere: a job can."
 		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start); " +
 			"edit small text artifacts yourself."
 	}
@@ -261,8 +263,9 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 	if len(names) > 0 {
 		newest = "\nNewest first: " + strings.Join(names, ", ")
 	}
-	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ": Read, Edit, Write " +
-		"and Glob work there and nowhere else, up to 8 KB a Write or Edit. " + rule + newest + "\n</artifacts>", nil
+	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ". Read, Edit, Write " +
+		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " + rule + newest +
+		"\n</artifacts>", nil
 }
 
 // _listed is how many artifact names <artifacts> lists.
