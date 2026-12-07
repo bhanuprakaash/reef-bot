@@ -112,11 +112,7 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 // SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub
 // and Gmail as they stand.
 func (c *Connections) SlackFailed(why string) []api.Connection {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	c.gmMu.Lock()
-	defer c.gmMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github(), c.gmail()}
+	return append([]api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}}, c.provided()...)
 }
 
 // Refresh probes again, after the owner signed in in Claude Code.
@@ -287,11 +283,18 @@ func SignIn(lost []string) string {
 }
 
 func (c *Connections) list() []api.Connection {
+	return append([]api.Connection{{Name: Slack, Status: c.slack.status}}, c.provided()...)
+}
+
+// provided is GitHub and Gmail as they stand, each read under its own lock so a wait on one never
+// holds up the other.
+func (c *Connections) provided() []api.Connection {
 	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	gh := c.github()
+	c.ghMu.Unlock()
 	c.gmMu.Lock()
 	defer c.gmMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: c.slack.status}, c.github(), c.gmail()}
+	return []api.Connection{gh, c.gmail()}
 }
 
 // probe asks claude for the owner's connectors; mu is held. A failed probe changes nothing.
