@@ -195,9 +195,9 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 }
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
-// remember or edit_memory on me.md, set_persona once the persona is set or after Slack was read,
-// every set_routine, and schedule_followup, set_skill and a code start after Slack was read. ok is
-// false for any other call.
+// remember or edit_memory on me.md, set_persona once the persona is set or after an outside read,
+// every set_routine, and schedule_followup, set_skill and a code or research start after an outside
+// read. ok is false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)

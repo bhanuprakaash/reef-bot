@@ -48,7 +48,9 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 
 // jobKind is the kind of the job a job card starts.
 func jobKind(c store.Card) string {
-	var b struct{ Kind string }
+	var b struct {
+		Kind string `json:"kind"`
+	}
 	_ = json.Unmarshal(JobOf(c).Brief, &b)
 	return b.Kind
 }

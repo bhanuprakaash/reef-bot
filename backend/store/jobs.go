@@ -125,7 +125,7 @@ func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, e
 }
 
 // AddJob stores a queued job, and saves its repo under RepoName unless it is saved already, in one
-// transaction: a job is never stored without the repo it was made in.
+// transaction: a job made in a repo is never stored without it. A research job has none.
 func (s *Store) AddJob(ctx context.Context, n NewJob) error {
 	now := nowMs()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {

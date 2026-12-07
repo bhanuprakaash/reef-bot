@@ -392,13 +392,14 @@ type History struct {
 type Job struct {
 	ID      string `json:"id"` // "j" and six hex digits
 	Goal    string `json:"goal"`
-	Kind    string `json:"kind"`    // "code" or "explore"
-	Repo    string `json:"repo"`    // the repo's folder name
+	Kind    string `json:"kind"`    // "code", "explore" or "research"
+	Repo    string `json:"repo"`    // the repo's folder name; "" for a research job
 	State   string `json:"state"`   // one of the Job states
 	Created int64  `json:"created"` // unix ms
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
-	// Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+	// Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or
+	// `Reading <url>`. "" before its first.
 	Step string `json:"step"`
 	// Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
 	Ahead int `json:"ahead"`

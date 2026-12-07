@@ -501,8 +501,8 @@ export interface History {
 export interface Job {
   id: string; // "j" and six hex digits
   goal: string;
-  kind: string; // "code" or "explore"
-  repo: string; // the repo's folder name
+  kind: string; // "code", "explore" or "research"
+  repo: string; // the repo's folder name; "" for a research job
   state: string; // one of the Job states
   created: number /* int64 */; // unix ms
   /**
@@ -510,7 +510,8 @@ export interface Job {
    */
   ended: number /* int64 */;
   /**
-   * Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+   * Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or
+   * `Reading <url>`. "" before its first.
    */
   step: string;
   /**
