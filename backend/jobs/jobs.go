@@ -186,6 +186,10 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
 	case r.active[id] != nil:
 		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
+	case j.Kind == KindResearch && !access.Web:
+		return fail("This bot can't work on research jobs: its Web switch is off.")
+	case j.Kind != KindResearch && access.Coding == api.CodingOff:
+		return fail("This bot can't work on explore or code jobs: its Coding is off.")
 	case j.Kind == KindCode && access.Coding != api.CodingCode:
 		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
 	case j.Session == "":

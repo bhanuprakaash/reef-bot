@@ -228,6 +228,9 @@ func (r *Runner) check(ctx context.Context, access Access, owner []int64, b Brie
 			"they can turn Web on in its Profile.", nil
 	case b.Kind == KindResearch:
 		return store.Repo{}, "", nil
+	case access.Coding == api.CodingOff:
+		return store.Repo{}, "This bot can start research jobs only. Tell the owner it can start explore " +
+			"or code jobs once its Coding is set in its Profile.", nil
 	case b.Kind == KindCode && access.Coding != api.CodingCode:
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil

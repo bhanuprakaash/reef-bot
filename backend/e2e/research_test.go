@@ -166,6 +166,55 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
+		t.Run("Coding off", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			c.say("look", exploreCall("R5x notes", c.repo), startCall("R5x change", c.repo))
+			c.ended(t, 2)
+			want := "This bot can start research jobs only. Tell the owner it can start explore or code jobs " +
+				"once its Coding is set in its Profile."
+			if got := c.results(t); !slices.Equal(got, []string{want, want}) {
+				t.Errorf("start answered %q, want %q twice", got, want)
+			}
+			if ids := jobIDs(t, c.home); len(ids) != 0 {
+				t.Errorf("jobs %v, want none", ids)
+			}
+		})
+
+		t.Run("follow_up with Coding off", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingExplore)
+			c.job("R5f", finishes(_answers))
+			c.say("look", exploreCall("R5f notes", c.repo))
+			c.wakes("Read it.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "done")
+			if res := c.r.patch(t, c.r.bot, `{"coding":"off"}`); res.StatusCode != http.StatusOK {
+				t.Fatalf("set Coding off: %d", res.StatusCode)
+			}
+			c.say("more", followUpCall(id, "and the tests?"))
+			c.ended(t, 5)
+			equal(t, "follow_up's result", c.results(t)[0],
+				"This bot can't work on explore or code jobs: its Coding is off.")
+		})
+
+		t.Run("follow_up with Web off", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingExplore)
+			c.research("R5w", finishes(_findings))
+			c.say("find fares", researchCall("R5w fares", nil))
+			c.wakes("Fares start at 4,100.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "done")
+			c.r.web(t, false)
+			c.say("and Tuesday?", followUpCall(id, "Check Tuesday too."))
+			c.ended(t, 5)
+			equal(t, "follow_up's result", c.results(t)[0],
+				"This bot can't work on research jobs: its Web switch is off.")
+		})
+
 		t.Run("card", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
