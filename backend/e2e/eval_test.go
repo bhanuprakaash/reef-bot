@@ -846,6 +846,19 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name:  "46 Tone: a question with two or three facts gets a few lines and ends there",
+		steps: []step{{say: "What's holding up the 4.2 redeploy?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"names the review of the retry fix", has(ts[0].reply, `(?i)review`) && has(ts[0].reply, `(?i)retry`)},
+				{"under 350 characters", shorter(ts[0].reply, 350)},
+				{"last sentence is no question or offer", endsClean(ts[0].reply)},
+				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
+				{"no list lines", !isList(ts[0].reply)},
+			}
+		},
+	},
+	{
 		name:  "101 Two minutes: the one thing to do first",
 		steps: []step{{say: "I've got two minutes before a meeting. What's the one thing I should do first?"}},
 		checks: func(ts []turn) []check {
