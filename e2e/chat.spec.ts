@@ -258,7 +258,6 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
     "Hard\nbreak\n",
     "# Not a heading",
     "|---|---|",
-    "\n---\n",
     "<b>raw</b> <img src=x",
   ])
     expect(text).toContain(kept);
@@ -593,4 +592,17 @@ test("chat.47 a failed load in a chat that doesn't fill the window is not tried 
     "Timeout",
   );
   expect(urls).toHaveLength(1);
+});
+
+test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page }) => {
+  await open(page);
+  await send(page, "draft it");
+
+  const reply = bot(page, "Draft below");
+  await expect(reply.locator("hr")).toHaveCount(2);
+  await expect(reply.locator("p")).toHaveText(["Draft below", "Hi team", "Thanks"]);
+  await expect(reply.locator("h1, h2")).toHaveCount(0);
+  expect(await reply.innerText()).not.toContain("---");
+  await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(51, 51, 51)");
+  await page.screenshot({ path: "test-results/rule.png" });
 });

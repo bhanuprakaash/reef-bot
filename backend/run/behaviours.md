@@ -32,7 +32,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
 - `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
 - `chat.34` A brief's status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
-- `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences and quotes, with none of their symbols left; headings, tables, rules and raw HTML show as typed, and the owner's messages stay plain text.
+- `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences, quotes and rules (a `---`, `***` or `___` line is a horizontal rule), with none of their symbols left; headings, tables and raw HTML show as typed, and the owner's messages stay plain text.
 - `chat.36` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
 - `chat.37` Sending scrolls the chat to the owner's new message, also when the owner had scrolled up.
 - `chat.38` A bot reply, card or notice that arrives while the chat is near the bottom scrolls into view; one that arrives while the owner has scrolled up leaves the chat where it is.
@@ -45,6 +45,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.45` A grouped notice clicks like one notice (it opens the file), and a reload groups the same.
 - `chat.46` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
 - `chat.47` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
+- `chat.48` A `---` line in a bot's message is a horizontal rule, also right under a text line: no "---" text is left, and the line above stays text, not a heading.
 
 ## Stop
 

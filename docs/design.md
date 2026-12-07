@@ -1415,8 +1415,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     bottom; scrolled up to read, it stays put. Why: the chat opened at its top and never moved, so
     the owner scrolled for every reply. Replaces a chat that never scrolled itself.
   - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
-    italics, inline code, links, bullet and numbered lists, code fences and quotes. Headings,
-    tables, rules and raw HTML are never parsed, so they show as typed; the prompt keeps them out.
+    italics, inline code, links, bullet and numbered lists, code fences, quotes and rules (`---`,
+    `***`, `___` on its own line: a thin muted line, 4 px above and below). Headings, tables and raw
+    HTML are never parsed, so they show as typed; the prompt keeps them out. A `---` under a text
+    line is a rule too, never a heading. Why: bots frame drafts with a `---` line and it showed
+    raw (8 lines in one chat). Replaces rules shown as typed.
     A link opens a new window (`target="_blank"`, as the job panel's PR link) and only for http,
     https or mailto; any other shows as its text. No images. Single line breaks stay. The owner's messages stay plain
     text. `react-markdown` without its table and HTML plugins, the parse switched off for the rest:
