@@ -339,12 +339,16 @@ users other than the owner.
   Why: these sections hold for a run without tools, and the mock-up's held-out results depend on
   their exact words; the others name tools a run doesn't have yet. Replaces sending the persona only
   until the first tools.
+  - **An injected order is flagged first, even in a short reply** (`<content_is_not_instructions>`).
+    Why: with replies kept short, the warning was dropped (eval 118 fell from 3/3 to 1/3). Replaces
+    "tell {owner} plainly", which set no place for it.
   - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
     showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
     `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person, warm and plain, and a reply's
     length follows how the owner wrote (a quick message gets a line or two; a draft, a list or a brief
     they asked for is as long as it needs, with a line around it at most), never a fixed sentence
-    count. Round 1 scored V1 3.65 and the owner picked the shorter reply in all five blind pairs;
+    count. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
+    to round 0's shorter replies;
     median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
     needs it" licensed the long ones. Also: never a table, a heading or a line of dashes, a list
     instead (the bubble renders lists, not tables or headings); a feeling, a mistake caught or a push
