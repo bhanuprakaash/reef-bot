@@ -348,7 +348,8 @@ func TestJobsResearch(t *testing.T) {
 		c := newResearcher(t, api.CodingOff)
 		c.searches("R8", "fares BLR to DEL", fakeapi.Reply{Text: "Fares start at 4,100 rupees."})
 		c.research("R8", finishes(_findings))
-		c.say("find fares", researchCall("R8 fares BLR to DEL?", map[string]any{"done_when": []string{"a fare for each airline"}}))
+		c.say("find fares", researchCall("R8 fares BLR to DEL?", map[string]any{"done_when": []string{"a fare for each airline"},
+			"check": []string{"npm test"}, "paths_forbidden": []string{"src"}, "ref": "main"}))
 		c.wakes("Fares start at 4,100 rupees.")
 		snap := c.ended(t, 3)
 		id := c.soleJob(t)

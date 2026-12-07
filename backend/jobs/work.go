@@ -81,6 +81,7 @@ func prompt(j store.Job) string {
 			j.Repo)
 	case KindResearch:
 		head, where = "Question: "+b.Goal, ""
+		b.PathsForbidden, b.Check = nil, nil
 	}
 	parts := []string{
 		head,
