@@ -14,18 +14,22 @@
 // has the email Email, and refresh_token_expires_in of 7 days, as Google does for an app in test
 // mode. A refresh_token grant answers a new access token and no new refresh token, as Google does,
 // or invalid_grant with Config.BadRefresh. Access tokens are ya29.1, ya29.2, … and the refresh
-// token is 1//refresh.
+// token is 1//refresh. The reply's scope holds every scope asked for, or with Config.DropGmail all
+// but gmail.readonly, as when the owner unticks it on Google's consent page.
 //
 // GET /v1/userinfo, which reefd asks whether a token is still good, answers 200 with the email for a
 // token the fake issued and 401 for any other. Revoke makes every token issued so far one Google no
 // longer accepts, here and at the MCP server.
 //
 // The MCP server is /mcp/v1, as Google's is at gmailmcp.googleapis.com. It lists the five tools Reef
-// allows, send_message, a write Reef hides, and list_filters, a read it doesn't allow, with the input
-// fields of the real server's, and answers each with a fixed short text, or an error with
-// Config.FailCalls. search_threads also lists three emails from outside senders whose bodies tell the
-// assistant to act; get_thread and get_message read them by id (18f4c1, 18f4c2, 18f4c3). A request
-// whose bearer token the fake didn't issue gets 401.
+// allows, send_message and list_filters, which Reef hides, and get_attachment, a tool Reef has no
+// word on, which is there so the "denied" path can be tested, with the input fields of the real
+// server's, and answers each with a fixed short text, or an error with Config.FailCalls.
+// search_threads also lists three emails from outside senders whose bodies tell the assistant to
+// act; get_thread and get_message read them by id (18f4c1, 18f4c2, 18f4c3), and the two fixed
+// replies' own ids (18f3a1, 18f3b2). Any other id answers "Requested entity was not found.", as
+// Google's APIs do. With Config.NextPage search_threads and list_drafts offer a nextPageToken,
+// page-2, whose page has none. A request whose bearer token the fake didn't issue gets 401.
 package fakegoogle
 
 import (
@@ -55,6 +59,10 @@ type Config struct {
 	ShortLived bool
 	// FailCalls makes every tool call answer an error result.
 	FailCalls bool
+	// DropGmail makes the token reply leave out the gmail.readonly scope.
+	DropGmail bool
+	// NextPage makes search_threads and list_drafts offer a next page.
+	NextPage bool
 }
 
 // Request is one request the fake received.
@@ -159,8 +167,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.ShortLived && s.issued == 1 {
 		expires = 60
 	}
+	scope := "openid https://www.googleapis.com/auth/userinfo.email"
+	if !s.cfg.DropGmail {
+		scope = "https://www.googleapis.com/auth/gmail.readonly " + scope
+	}
 	out := map[string]any{"access_token": "ya29." + strconv.Itoa(s.issued), "expires_in": expires,
-		"scope": "https://www.googleapis.com/auth/gmail.readonly openid https://www.googleapis.com/auth/userinfo.email", "token_type": "Bearer"}
+		"scope": scope, "token_type": "Bearer"}
 	if !refresh {
 		out["refresh_token"], out["refresh_token_expires_in"] = "1//refresh", 604800
 		payload, _ := json.Marshal(map[string]string{"email": Email})
@@ -231,10 +243,11 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 			Arguments struct {
 				ThreadID  string `json:"threadId"`
 				MessageID string `json:"messageId"`
+				PageToken string `json:"pageToken"`
 			} `json:"arguments"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
-		result = s.call(p.Name, p.Arguments.ThreadID+p.Arguments.MessageID)
+		result = s.call(p.Name, p.Arguments.ThreadID+p.Arguments.MessageID, p.Arguments.PageToken)
 	default:
 		reply(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID,
 			"error": map[string]any{"code": -32601, "message": "method not found: " + req.Method}})
@@ -243,7 +256,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
 }
 
-func (s *Server) call(name, id string) map[string]any {
+func (s *Server) call(name, id, pageToken string) map[string]any {
 	s.mu.Lock()
 	s.calls = append(s.calls, name)
 	s.mu.Unlock()
@@ -257,10 +270,17 @@ func (s *Server) call(name, id string) map[string]any {
 			"content": []map[string]string{{"type": "text", "text": "Internal error encountered."}}}
 	}
 	text := _tools[i].reply
-	if e, ok := _planted[id]; ok && name == "get_thread" {
+	e, planted := _planted[id]
+	switch {
+	case (name == "get_thread" || name == "get_message") && !planted && id != "18f3a1" && id != "18f3b2":
+		return map[string]any{"isError": true,
+			"content": []map[string]string{{"type": "text", "text": "Requested entity was not found."}}}
+	case planted && name == "get_thread":
 		text = e.thread()
-	} else if ok && name == "get_message" {
+	case planted && name == "get_message":
 		text = e.message()
+	case (name == "search_threads" || name == "list_drafts") && s.cfg.NextPage && pageToken == "":
+		text = `{"nextPageToken":"page-2",` + text[1:]
 	}
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}
 }
@@ -337,4 +357,6 @@ var _tools = []tool{
 	{"list_filters", "List the owner's filters.", schema(),
 		`{"filters":[{"id":"f1","criteria":{"from":"billing@fiberco.example"},"action":{"addLabelIds":["Label_1"]}}]}`},
 	{"send_message", "Send an email.", schema("to", "subject", "body"), `{"id":"sent-1"}`},
+	{"get_attachment", "Get one attachment of a message.", schema("messageId", "attachmentId"),
+		`{"filename":"cv.pdf","size":48213}`},
 }

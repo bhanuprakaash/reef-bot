@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,6 +60,27 @@ func (r *reefd) signInGmail(t *testing.T) api.Connection {
 	return started
 }
 
+// beginGmail starts the sign-in over the API and returns it with the redirect address and the state
+// Google would send back. The sign-in is a keychain entry on macOS, so the test's end removes it.
+func (r *reefd) beginGmail(t *testing.T) (started api.Connection, redirect, state string) {
+	t.Helper()
+	t.Cleanup(func() { _ = connections.DeleteGoogle(r.home) })
+	decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/gmail/sign-in", ""), &started)
+	u, err := url.Parse(started.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return started, u.Query().Get("redirect_uri"), u.Query().Get("state")
+}
+
+// googleCallback is the request Google's redirect makes to reefd, with no cookie.
+func googleCallback(t *testing.T, target string) (status int, body string) {
+	t.Helper()
+	res := request(t, &http.Client{}, http.MethodGet, target, "")
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
 func gmailCall(tool, input string) call { return call{"mcp__gmail__" + tool, input} }
 
 func gmailTools(names []string) []string {
@@ -77,10 +99,10 @@ func gmailNamed(tools ...string) []string {
 	return names
 }
 
-// _gmailListed are the tools the model has of Gmail: Reef's five reads, and list_filters, a read of
-// Google's that Reef doesn't allow and the fake lists, as Google's server lists all its reads.
+// _gmailListed are the tools the model has of Gmail: Reef's five reads, and get_attachment, a tool
+// Reef has no word on that the fake serves, so the gate has one to deny.
 var _gmailListed = gmailNamed("search_threads", "get_thread", "get_message", "list_labels",
-	"list_drafts", "list_filters")
+	"list_drafts", "get_attachment")
 
 // gmailRequests are the requests the fake got at its MCP server.
 func gmailRequests(g *fakegoogle.Server) []fakegoogle.Request {
@@ -91,6 +113,69 @@ func gmailRequests(g *fakegoogle.Server) []fakegoogle.Request {
 
 func TestGmail(t *testing.T) {
 	t.Parallel()
+
+	t.Run("gmail.1 a callback with the wrong state is refused and leaves the sign-in open; a refusal, or a token without Gmail's scope, ends it and the card says why", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("wrong state", func(t *testing.T) {
+			t.Parallel()
+			_, env := startGoogle(t, fakegoogle.Config{})
+			r := start(t, t.TempDir(), fakeapi.New(t), env...)
+			started, redirect, _ := r.beginGmail(t)
+
+			status, body := googleCallback(t, redirect+"?code=code-1&state=wrong")
+			if status != http.StatusBadRequest || !strings.Contains(body, "isn't the sign-in Reef is waiting for") {
+				t.Errorf("a wrong state got %d %q, want 400", status, body)
+			}
+			if c := r.gmail(t); c.Status != api.ConnectionSigningIn || c.URL != started.URL || c.Error != "" {
+				t.Fatalf("Gmail is %+v, want the sign-in still open", c)
+			}
+			if status, body := googleCallback(t, started.URL); status != http.StatusOK {
+				t.Errorf("the right callback got %d %q, want 200", status, body)
+			}
+			if c := r.gmail(t); c.Status != api.ConnectionConnected {
+				t.Errorf("Gmail is %+v, want connected", c)
+			}
+		})
+
+		t.Run("refused", func(t *testing.T) {
+			t.Parallel()
+			_, env := startGoogle(t, fakegoogle.Config{})
+			r := start(t, t.TempDir(), fakeapi.New(t), env...)
+			started, redirect, state := r.beginGmail(t)
+
+			status, body := googleCallback(t, redirect+"?error=access_denied&state="+state)
+			if status != http.StatusBadRequest || body != "the sign-in was refused: access_denied\n" {
+				t.Errorf("a refusal got %d %q, want 400", status, body)
+			}
+			if c := r.gmail(t); c.Status != api.ConnectionMissing || c.Error != "the sign-in was refused: access_denied" {
+				t.Errorf("Gmail is %+v, want missing with the refusal", c)
+			}
+			if status, _ := googleCallback(t, started.URL); status != http.StatusBadRequest {
+				t.Errorf("a callback after the refusal got %d, want 400: the sign-in ended", status)
+			}
+		})
+
+		t.Run("Gmail unticked", func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			_, env := startGoogle(t, fakegoogle.Config{DropGmail: true})
+			r := start(t, home, fakeapi.New(t), env...)
+			started, _, _ := r.beginGmail(t)
+
+			const want = "the sign-in didn't allow Gmail: tick Read your email and sign in again"
+			status, body := googleCallback(t, started.URL)
+			if status != http.StatusBadRequest || body != want+"\n" {
+				t.Errorf("a token without Gmail got %d %q, want 400 %q", status, body, want)
+			}
+			if c := r.gmail(t); c.Status != api.ConnectionMissing || c.Error != want {
+				t.Errorf("Gmail is %+v, want missing with %q", c, want)
+			}
+			if rec, err := connections.ReadGoogle(home); err != nil || rec != (connections.GoogleRecord{}) {
+				t.Errorf("the record is %+v, %v, want none kept", rec, err)
+			}
+		})
+	})
 
 	t.Run("gmail.2 Sign out deletes the token; the bots keep their switch", func(t *testing.T) {
 		t.Parallel()
@@ -206,9 +291,27 @@ func TestGmail(t *testing.T) {
 				t.Errorf("the send run has %v", tools)
 			}
 		})
+
+		t.Run("follow-up", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGoogle(t, fakegoogle.Config{})
+			r := start(t, home, fake, env...)
+			r.signInGmail(t)
+			r.connect(t, `["gmail"]`)
+			r.quit(t)
+			// A follow-up fires on a start, as one that came due while the Mac slept does.
+			addFollowup(t, home, r.bot, "mail", "Check my email again.", time.Now().Add(-time.Minute))
+			fake.Queue(fakeapi.Reply{Text: "Nothing new."})
+			start(t, home, fake, env...)
+			timerRunsEnded(t, home, 1)
+			if tools := gmailTools(toolNames(t, fake.Requests()[0])); !slices.Equal(slices.Sorted(slices.Values(tools)), _gmailListed) {
+				t.Errorf("tools %v, want %v", tools, _gmailListed)
+			}
+		})
 	})
 
-	t.Run("gmail.5 a Gmail tool outside the read list is denied, and Google's writes are not there to call", func(t *testing.T) {
+	t.Run("gmail.5 a Gmail tool outside the read list is denied, and Google's other tools are not there to call", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		g, env := startGoogle(t, fakegoogle.Config{})
@@ -218,19 +321,25 @@ func TestGmail(t *testing.T) {
 		r.connect(t, `["gmail"]`)
 
 		got := talk.say(t,
+			gmailCall("get_attachment", `{"messageId":"18f3a1","attachmentId":"a1"}`),
 			gmailCall("list_filters", `{}`),
 			gmailCall("search_threads", `{"query":"invoice"}`),
 		)
 		tools := toolNames(t, fake.Requests()[0])
-		if !slices.Contains(tools, "mcp__gmail__list_filters") {
+		if !slices.Contains(tools, "mcp__gmail__get_attachment") {
 			t.Fatalf("the server should list the tool the gate has to deny, got %v", tools)
 		}
-		if slices.Contains(tools, "mcp__gmail__send_message") {
-			t.Errorf("a write the fake lists is visible: %v", tools)
+		for _, hidden := range []string{"send_message", "list_filters"} {
+			if slices.Contains(tools, "mcp__gmail__"+hidden) {
+				t.Errorf("Google's %s is visible: %v", hidden, tools)
+			}
 		}
-		equal(t, "a read outside the list", got[0], "Gmail is read-only here.")
-		if !strings.Contains(got[1], "Invoice 2291 due Dec 15") {
-			t.Errorf("a tool in the list: %q", got[1])
+		equal(t, "a tool outside the lists", got[0], "Gmail is read-only here.")
+		if !strings.Contains(got[1], "No such tool") {
+			t.Errorf("a hidden read: %q", got[1])
+		}
+		if !strings.Contains(got[2], "Invoice 2291 due Dec 15") {
+			t.Errorf("a tool in the list: %q", got[2])
 		}
 		if calls := g.Calls(); !slices.Equal(calls, []string{"search_threads"}) {
 			t.Errorf("calls %v, want the allowed one only", calls)
@@ -484,6 +593,19 @@ func TestGmailBriefs(t *testing.T) {
 		})
 	})
 
+	t.Run("gmail.10 a thread that isn't there is an answer, not a failed read: the bookmark moves", func(t *testing.T) {
+		t.Parallel()
+		d := newGmailDiary(t, fakegoogle.Config{})
+		routine := d.r.newRoutine(t, mail)
+		setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+		d.script(d.gmail("get_thread", `{"threadId":"deleted"}`))
+		d.run(t, routine.ID)
+		d.noBrief(t)
+		if got, want := markOf(t, d.home, routine.ID), lastStart(t, d.home); got != want {
+			t.Errorf("bookmark %d, want the run's start %d", got, want)
+		}
+	})
+
 	t.Run("gmail.11 a brief's item from an email is kept in the ledger with a gmail: id and listed in the next run's <ledger>", func(t *testing.T) {
 		t.Parallel()
 		d := newGmailDiary(t, fakegoogle.Config{})
@@ -507,5 +629,57 @@ func TestGmailBriefs(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the next run's first message %q lacks %q", text, want)
 		}
+	})
+}
+
+func TestGmailPages(t *testing.T) {
+	t.Parallel()
+	mail := api.NewRoutine{Name: "Mail", Schedule: "weekdays 09:00", Prompt: "Look at my email."}
+	const search = `{"query":"in:inbox"}`
+
+	t.Run("gmail.13 a Gmail search whose result offers a next page the run never follows is a half read: the bookmark stays and the brief says Gmail had more", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("not followed", func(t *testing.T) {
+			t.Parallel()
+			d := newGmailDiary(t, fakegoogle.Config{NextPage: true})
+			routine := d.r.newRoutine(t, mail)
+			setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+			d.script(d.gmail("search_threads", search), d.owner("Two threads.", `[]`))
+			d.run(t, routine.ID)
+			wantLines(t, d.brief(t), "Two threads.",
+				"Gmail had more than I read this time; the next brief picks up the rest.")
+			if got := markOf(t, d.home, routine.ID); got != _mark.UnixMilli() {
+				t.Errorf("bookmark %d, want it kept at %d", got, _mark.UnixMilli())
+			}
+		})
+
+		t.Run("followed", func(t *testing.T) {
+			t.Parallel()
+			d := newGmailDiary(t, fakegoogle.Config{NextPage: true})
+			routine := d.r.newRoutine(t, mail)
+			setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+			d.script(d.gmail("search_threads", search),
+				d.gmail("search_threads", `{"query":"in:inbox","pageToken":"page-2"}`))
+			d.run(t, routine.ID)
+			d.noBrief(t)
+			if got, want := markOf(t, d.home, routine.ID), lastStart(t, d.home); got != want {
+				t.Errorf("bookmark %d, want the run's start %d", got, want)
+			}
+		})
+
+		t.Run("a drafts page isn't a read", func(t *testing.T) {
+			t.Parallel()
+			d := newGmailDiary(t, fakegoogle.Config{NextPage: true})
+			routine := d.r.newRoutine(t, mail)
+			setSourceMark(t, d.home, routine.ID, "gmail", _mark)
+			d.script(d.gmail("search_threads", `{"query":"in:inbox","pageToken":"page-2"}`),
+				d.gmail("list_drafts", `{}`))
+			d.run(t, routine.ID)
+			d.noBrief(t)
+			if got, want := markOf(t, d.home, routine.ID), lastStart(t, d.home); got != want {
+				t.Errorf("bookmark %d, want the run's start %d", got, want)
+			}
+		})
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,8 @@ const (
 	_googleClientSecret = ""
 
 	_googleKey   = "google"
-	_googleScope = "https://www.googleapis.com/auth/gmail.readonly openid email"
+	_gmailScope  = "https://www.googleapis.com/auth/gmail.readonly"
+	_googleScope = _gmailScope + " openid email"
 	_googleAuth  = "https://accounts.google.com"
 	_googleToken = "https://oauth2.googleapis.com"
 	_googleInfo  = "https://openidconnect.googleapis.com"
@@ -48,11 +50,12 @@ var errNoGmailToken = errors.New("no usable Gmail token")
 var (
 	errInvalidGrant = errors.New("invalid_grant")
 	// _gmailReads are the Gmail tools a bot may use. Google's server lists all 30 of its tools and
-	// has no header to choose, so Reef hides its writes and the gate denies the rest: get_draft and
-	// list_filters stay listed and are denied.
+	// has no header to choose, so Reef hides the 25 it doesn't allow and the gate denies any other.
 	_gmailReads = gmailTools("search_threads get_thread get_message list_labels list_drafts")
-	// _gmailWrites are Google's 23 write tools, hidden from the model.
-	_gmailWrites = gmailTools("apply_sensitive_message_label apply_sensitive_thread_label " +
+	// _gmailHidden are Google's other tools, hidden from the model: get_draft and list_filters, which
+	// read, and 23 writes.
+	_gmailHidden = gmailTools("get_draft list_filters " +
+		"apply_sensitive_message_label apply_sensitive_thread_label " +
 		"create_draft create_filter create_label forward label_message label_thread mark_message_spam " +
 		"mark_thread_spam reply send_message trash_message trash_thread unlabel_message unlabel_thread " +
 		"unmark_message_spam unmark_thread_spam untrash_message untrash_thread update_draft " +
@@ -161,7 +164,7 @@ func (c *Connections) addGmail(ctx context.Context, run *Run) {
 	}
 	run.MCPServers[Gmail] = config
 	run.GmailToken = token
-	run.Disallowed = append(run.Disallowed, _gmailWrites...)
+	run.Disallowed = append(run.Disallowed, _gmailHidden...)
 }
 
 // gmailSentence is the status line for a Gmail tool call, from the real server's input fields.
@@ -237,6 +240,9 @@ func (c *Connections) exchange(ctx context.Context, s *googleSignIn, code, denie
 		"code_verifier": {s.verifier}, "redirect_uri": {s.redirect}})
 	if err != nil {
 		return err
+	}
+	if !slices.Contains(strings.Fields(reply.Scope), _gmailScope) {
+		return errors.New("the sign-in didn't allow Gmail: tick Read your email and sign in again")
 	}
 	email, err := reply.email()
 	if err != nil {

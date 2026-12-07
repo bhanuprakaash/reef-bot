@@ -432,6 +432,7 @@ type tokenReply struct {
 	ExpiresIn        int    `json:"expires_in"`
 	RefreshExpiresIn int    `json:"refresh_token_expires_in"`
 	IDToken          string `json:"id_token"`
+	Scope            string `json:"scope"`
 }
 
 // record counts the lifetimes from start, before the request: the token never outlives them.

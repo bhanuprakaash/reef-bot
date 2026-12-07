@@ -23,11 +23,14 @@ func Sources(connections []string) []string {
 
 var (
 	// _answer is a tool error that is an answer, not a failure: the thing asked for isn't there.
-	// It is matched at the start, so a channel named timeout-alerts can't pass for one.
-	_answer = regexp.MustCompile(`^(execution_failed: )?(channel_not_found|not_in_channel|thread_not_found)`)
+	// It is matched at the start, so a channel named timeout-alerts can't pass for one. Google's
+	// APIs say "Requested entity was not found." (NOT_FOUND) for Gmail.
+	_answer = regexp.MustCompile(`^(execution_failed: )?` +
+		`(channel_not_found|not_in_channel|thread_not_found|Requested entity was not found)`)
 	// _reading are the tools that read messages; slack_search_channels, list_labels and list_drafts
 	// read none.
-	_reading = regexp.MustCompile(`^(slack_(read_channel|read_thread|search_public)|search_threads|get_thread|get_message)$`)
+	_reading = regexp.MustCompile(`^(slack_(read_channel|read_thread|search_public)|` +
+		`search_threads|get_thread|get_message)$`)
 )
 
 // Reads is what one timer run did with its sources, from its tool calls: which it read, which
@@ -75,9 +78,10 @@ func (r *Reads) Hook(p protocol.HookParams) {
 		}
 		return
 	}
-	if _reading.MatchString(tool) {
-		r.read[source] = true
+	if !_reading.MatchString(tool) {
+		return
 	}
+	r.read[source] = true
 	delete(in.Input, "cursor")
 	delete(in.Input, "pageToken")
 	key, _ := json.Marshal(in.Input)

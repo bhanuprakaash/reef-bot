@@ -735,10 +735,11 @@ users other than the owner.
   `https://gmailmcp.googleapis.com/mcp/v1` (`REEF_GMAIL_MCP_URL` replaces it whole), with the token as
   a bearer header and `alwaysLoad`. The reads are `search_threads`, `get_thread`, `get_message`,
   `list_labels` and `list_drafts`. Google's server lists all 30 of its tools and has no header to
-  choose, so Reef passes Google's 23 write tools as disallowed, which hides them, and the gate denies
-  any other `mcp__gmail__` tool ("Gmail is read-only here."). `get_draft` and `list_filters` are
-  reads Reef doesn't allow: they stay listed and the gate denies them. Why not groups: five tools are
-  few enough to give whole. Gmail is read-only: no email send, and the token's scope is
+  choose, so Reef passes the 25 it doesn't allow as disallowed, which hides them (23 writes, and
+  the reads `get_draft` and `list_filters`), and the gate denies any other `mcp__gmail__` tool, one
+  Google adds later ("Gmail is read-only here."). Why hide the two reads too: the model sees exactly
+  the five reads and never tries a tool the gate would refuse. Replaces leaving them listed and
+  denied. Why not groups: five tools are few enough to give whole. Gmail is read-only: no email send, and the token's scope is
   `gmail.readonly`, so Google would refuse a write; anything that reaches people still goes through
   a card. Chat, routine and follow-up runs of a bot with Gmail on get it; a Send run never does. Why
   chat runs too: Job Radar and Life Admin talk about email in chat, not only on a schedule. Replaces
@@ -752,23 +753,33 @@ users other than the owner.
   email`, offline access, PKCE S256, a random state, redirect `http://127.0.0.1:<port>/oauth/google`,
   reefd's own address), and the web opens it. Google sends the browser to `GET /oauth/google`, which
   reefd serves outside `/api` and without the cookie, since a redirect from Google is cross-site
-  and the cookie is SameSite=Strict; the sign-in's `state` is its check. It exchanges the code with
-  the verifier, reads the email from the `id_token`'s payload, keeps the tokens and says "Gmail is
+  and the cookie is SameSite=Strict; the sign-in's `state` is its only check. A callback whose state
+  isn't the open sign-in's answers 400 and leaves the sign-in open, so a stray request can't end the
+  owner's sign-in. With the right state, `error=` (the owner refused) ends the sign-in and the card
+  shows "the sign-in was refused: <error>". Otherwise reefd exchanges the code with the verifier.
+  Google's granular consent lets the owner untick Gmail, so a token reply whose `scope` lacks
+  `gmail.readonly` fails the sign-in, keeps nothing, and the card says "the sign-in didn't allow
+  Gmail: tick Read your email and sign in again". Replaces taking any token reply as signed in. A good reply
+  gives the email from the `id_token`'s payload, the tokens are kept and the page says "Gmail is
   connected. You can close this tab." A sign-in not finished in 10 minutes is dropped. Why: the
   redirect is the only way back to this Mac. `REEF_GOOGLE_URL` replaces all of Google's hosts (sign-in,
   token and userinfo), so one fake serves them.
 - **Reef's Google client is two constants in `backend/connections/gmail.go`, empty until the owner
   makes the app.** `REEF_GOOGLE_CLIENT_ID` and `REEF_GOOGLE_CLIENT_SECRET` win over them, for tests.
-  With no client id Gmail's status is `unavailable`, Settings says "Gmail isn't set up in this
+  Why: a desktop app's client is public (a secret inside a binary is no secret), so it is compiled in, and
+  the environment overrides only exist for tests. With no client id Gmail's status is `unavailable`, Settings says "Gmail isn't set up in this
   build." with no Connect, and Profile's switch is disabled.
 - **A Google token with under five minutes left is refreshed before a run, one refresh at a time.**
   Google's last an hour, so GitHub's one hour would refresh on every run. A refresh reply has no new
   refresh token, so the old one stays. `invalid_grant` drops the tokens, keeps the email and makes
-  the status needs-auth, as for GitHub; so does a sign-in whose refresh token has expired (7 days in
-  test mode, `refresh_token_expires_in`). A run with Gmail on and no usable token runs without it,
+  the status needs-auth, as for GitHub. A sign-in whose refresh token has expired (7 days in test
+  mode, `refresh_token_expires_in`) shows needs-auth from `refresh_expires_at` at once, but keeps
+  its tokens until a refresh fails: a run with an access token that still lives gets Gmail, and the
+  first refresh after it dies is rejected and drops them. A run with Gmail on and no usable token runs without it,
   and a chat reply gets "Gmail's sign-in expired: sign in again in Settings › Connections."; a token
   Google rejects at the server is `failed` in the init message, as GitHub's. A Gmail server that
-  isn't connected is not proof the sign-in expired, so after the run reefd calls Google's
+  isn't connected is not proof the sign-in expired, so after a chat run (a timer run gets the
+  failed-read line, not the sign-in line) reefd calls Google's
   `GET /v1/userinfo` once with the token the run used: 401 drops the tokens, keeps the email (status
   needs-auth) and adds the line; any other answer adds none and changes nothing. A run whose server
   connected makes no call. Either way the session's hash changes. Why: the same as GitHub's: an
@@ -1015,7 +1026,10 @@ Brief correctness, changed where Reef keeps every bot in one database.
   Replaces Slack's three tools as the only reads.
 - **A failed read keeps the bookmark and says so.** A source is failed when its server didn't
   connect, or any of its tools errored with something other than a known answer, matched at the
-  start, `execution_failed: ` allowed (`channel_not_found`, `not_in_channel`, `thread_not_found`).
+  start, `execution_failed: ` allowed (`channel_not_found`, `not_in_channel`, `thread_not_found`,
+  and for Gmail Google's "Requested entity was not found.", NOT_FOUND: a ledger item whose email
+  was deleted would otherwise freeze the bookmark for good). The Gmail text is how Google's APIs
+  say it, not checked against the real MCP server.
   A source that is on but missing from the run (its connector isn't set up, or Gmail is signed out)
   counts as down, since the init message never lists it. One failed call keeps the
   bookmark even if a retry worked: the retry may have read less. The brief
@@ -1025,7 +1039,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   messages. Replaces a line that named Slack alone.
 - **A half read keeps the bookmark and says so.** A read whose result offers a next page that the
   run never follows is half read: Slack's `pagination_info` names a cursor, Gmail's result has a
-  `nextPageToken`, which `pageToken` follows. The brief starts with "Slack had more
+  `nextPageToken`, which `pageToken` follows. Only a reading tool's result counts (the reads
+  above): a `list_drafts` page or a `slack_search_channels` page is not email or messages read, so
+  it never makes a source half read. The brief starts with "Slack had more
   than I read this time; the next brief picks up the rest."; a run that tells nothing leaves no brief
   for it. Paging to the end moves the bookmark
   and adds no line. A source both failed and half read gets only the failed line. The real
