@@ -77,8 +77,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Explore job:** a read-only job that answers a question about a repo, reading its folder as it is:
   no worktree, verifier or push. A bot whose Coding is Explore only may start these alone.
 - **Research job:** a job that answers a question from the web with `WebSearch` and `WebFetch` and
-  no repo, in an empty folder removed when it ends. A bot with Web on may start one; its report is
-  an outside read.
+  no repo, in an empty folder removed when it ends. A bot with Web on may start one; reading its
+  report with `jobs` is an outside read.
 - **Engine:** the process that runs Claude for one run.
 - **Home:** the folder that holds one Reef's data: its database, lock, backups and logs
   (`~/.reef`; a temp folder in tests). Settings calls it the data folder.
