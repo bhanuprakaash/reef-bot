@@ -907,7 +907,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
 - **The brief's guidance is in `start`'s description, not a skill.** The mock-up's delegation skill
   (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
   `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
-  every bot with Coding has it and none can lose it; the differences from the mock-up's tool texts
+  every bot with Coding set to Code has it and none can lose it (an Explore-only bot's shorter text
+  keeps only what an explore job needs); the differences from the mock-up's tool texts
   are listed in `TestPrompt`. Each `check` is one shell command, run by the verifier word for word, never a
   sentence and never chained with `&&`: a prose check never runs, so the job ends blocked (the eval
   for a delegated fix scored 2/3 on it with the softer "the commands that prove it"). Replaces that
