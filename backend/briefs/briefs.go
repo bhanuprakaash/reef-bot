@@ -127,13 +127,12 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line. Only a routine's brief has any.
+// failed line, then the half-read line. A follow-up's brief has no late line, and its other two say
+// nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
-	if b.Kind != api.TimerRoutine {
-		return lines
-	}
-	if b.Fired.Sub(b.Due) > _late {
+	routine := b.Kind == api.TimerRoutine
+	if routine && b.Fired.Sub(b.Due) > _late {
 		due, fired := b.Due, b.Fired
 		if loc, err := time.LoadLocation(zone); err == nil {
 			due, fired = due.In(loc), fired.In(loc)
@@ -142,13 +141,19 @@ func Lines(b store.Brief, zone string) []string {
 			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
 	}
 	if len(b.Failed) > 0 {
-		lines = append(lines,
-			"Couldn't read "+names(b.Failed)+" this time, so this doesn't cover it; the next brief will.")
+		line := "Couldn't read " + names(b.Failed) + " this time, so this doesn't cover it"
+		if routine {
+			line += "; the next brief will"
+		}
+		lines = append(lines, line+".")
 	}
 	half := slices.DeleteFunc(slices.Clone(b.Half), func(s string) bool { return slices.Contains(b.Failed, s) })
 	if len(half) > 0 {
-		lines = append(lines,
-			names(half)+" had more than I read this time; the next brief picks up the rest.")
+		line := names(half) + " had more than I read, so this may not cover everything."
+		if routine {
+			line = names(half) + " had more than I read this time; the next brief picks up the rest."
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }

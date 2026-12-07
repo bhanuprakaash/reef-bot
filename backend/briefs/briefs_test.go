@@ -39,8 +39,15 @@ func TestLines(t *testing.T) {
 				"Couldn't read Slack this time, so this doesn't cover it; the next brief will.",
 				"Gmail had more than I read this time; the next brief picks up the rest.",
 			}},
-		{"a follow-up has none", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due.Add(time.Hour),
-			Failed: []string{"slack"}, Half: []string{"gmail"}}, "Asia/Tokyo", []string{}},
+		{"a follow-up is never late", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due.Add(time.Hour)},
+			"Asia/Tokyo", []string{}},
+		{"a follow-up failed", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due, Failed: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it."}},
+		{"a follow-up half read", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due, Half: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Slack had more than I read, so this may not cover everything."}},
+		{"a follow-up failed and half read of one source says only failed", store.Brief{Kind: api.TimerFollowup, Due: due,
+			Fired: due, Failed: []string{"slack"}, Half: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

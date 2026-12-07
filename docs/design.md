@@ -802,8 +802,14 @@ Brief correctness, changed where Reef keeps every bot in one database.
   `pagination_info` that the run never follows is half read. The brief starts with "Slack had more
   than I read this time; the next brief picks up the rest."; a run that tells nothing leaves no brief
   for it. Paging to the end moves the bookmark
-  and adds no line. A source both failed and half read gets only the failed line; a follow-up gets
-  neither. The real connector pages by count with a cursor sentence, not `has_more` (#51).
+  and adds no line. A source both failed and half read gets only the failed line. The real
+  connector pages by count with a cursor sentence, not `has_more` (#51).
+- **A follow-up that tells something starts with the failed and half-read lines too, worded for a
+  one-off.** "Couldn't read Slack this time, so this doesn't cover it." and "Slack had more than I read,
+  so this may not cover everything." A follow-up has no next brief and keeps no bookmark, so neither
+  line promises one; it has no late line, and one that tells nothing leaves no message. Why: a
+  one-off check told the owner "nothing needs you" over a half read, which was false comfort.
+  Replaces "a follow-up gets neither".
 - **The ledger is per bot:** `ledger(bot_id, id, summary, status, first_reported, last_reported)`
   (migration 014).
   It is what briefs reported and what is still open. `notify_owner`'s items are written at commit;
