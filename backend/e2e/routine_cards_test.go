@@ -13,9 +13,9 @@ import (
 
 const (
 	_routineHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-		"describe the card."
+		"mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	_removeHeld = "Not removed yet: Sam sees a card for it. Don't retry, don't say it is removed, and " +
-		"don't describe the card."
+		"don't mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	_brief  = "Read #eng since the last brief."
 	_stale  = "your change to the routine %q was stale (the routine changed since), nothing set"
 	_ownWay = "Owner's own words."

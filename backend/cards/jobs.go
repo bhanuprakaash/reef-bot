@@ -41,7 +41,7 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 		declined: owner + " already declined this job; don't propose it again.",
 		waiting:  "This job is already waiting for " + owner + "'s answer.",
 		held: "Not started yet: this run has read Slack or email, so " + owner + " sees a card for " +
-			"it. Don't retry, don't say it started, and don't describe the card.",
+			"it. Don't retry, don't say it started, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough.",
 	})
 }
 

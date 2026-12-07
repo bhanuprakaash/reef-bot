@@ -71,7 +71,7 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 		declined: owner + " already declined this change to " + MemoryFile + "; don't propose it again.",
 		waiting:  "This change to " + MemoryFile + " is already waiting for " + owner + "'s answer.",
 		held: "Not written yet: " + owner + " sees a card for this change to " + MemoryFile + ". Don't " +
-			"retry, don't say it is saved, and don't describe the card." + unseen,
+			"retry, don't say it is saved, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough." + unseen,
 	})
 }
 
@@ -83,10 +83,10 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text
 	setup bool) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(current), Old: current})
 	held := "Not set yet: " + owner + " sees a card for it. Don't retry, don't say it is set, and " +
-		"don't describe the card."
+		"don't mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	if setup {
 		held = "Not set yet: this run has read Slack or email, so " + owner + " sees a card for it. " +
-			"Don't retry, don't say it is set, and don't describe the card."
+			"Don't retry, don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", text), Text: text, Input: input,

@@ -41,10 +41,10 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 	ch api.RoutineChange, prompt string) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(ch)
 	held := "Not set yet: " + owner + " sees a card for it. Don't retry, don't say it is set, and " +
-		"don't describe the card."
+		"don't mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	if ch.Remove {
 		held = "Not removed yet: " + owner + " sees a card for it. Don't retry, don't say it is " +
-			"removed, and don't describe the card."
+			"removed, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough."
 	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
@@ -70,7 +70,7 @@ func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner stri
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
 		held: "Not set yet: this run has read Slack or email, so " + owner + " sees a card for it. " +
-			"Don't retry, don't say it is set, and don't describe the card.",
+			"Don't retry, don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough.",
 	})
 }
 
