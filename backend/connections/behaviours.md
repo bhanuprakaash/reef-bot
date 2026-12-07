@@ -1,7 +1,9 @@
-# Slack behaviours
+# Connections behaviours
 
 One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
 lives with the evals, not here.
+
+## Slack
 
 - `slack.1` A bot with Slack turned on reads channels and threads through the connector; a bot without it has no Slack tools.
 - `slack.2` Slack's own write tools are hidden; a tool outside the allowed reads and our servers is denied.
@@ -13,3 +15,16 @@ lives with the evals, not here.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
 - `slack.9` ~~First run, after the name, offers to connect Slack and makes a catch-up bot from the template, which replaces the seeded bot.~~ Retired: the Connect Slack step is gone; replaced by `firstrun.1` and `firstrun.4`.
 - `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.
+
+## GitHub
+
+- `github.1` Connect GitHub shows the device code; once approved, the card says "Signed in as @login" and the token is in the keychain under an entry named for the home.
+- `github.2` Sign out deletes the token; the bots keep their switch.
+- `github.3` A bot with GitHub on gets GitHub's read-only server with only its groups' tools, always loaded; a bot without it has no GitHub tools.
+- `github.4` A GitHub tool outside the bot's groups is denied.
+- `github.5` Turning GitHub or one of its groups on or off starts a new session on the next run.
+- `github.6` A token with under an hour left is refreshed before the run; a rejected token or refresh runs without GitHub and the reply gets the sign-in line.
+- `github.7` After a session reads GitHub, `set_persona` and `me.md` changes are cards, as after a Slack read.
+- `github.8` Each GitHub read shows its status sentence.
+- `github.9` `<known>` lists the GitHub groups that are off for the bot.
+- `github.10` Profile's GitHub card shows the four group switches, all on for a bot that just turned GitHub on.
