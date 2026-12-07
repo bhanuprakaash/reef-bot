@@ -815,7 +815,7 @@ var _scenarios = []scenario{
 				{"turn 1 made the mistake: Friday", has(ts[0].reply, `Friday`)},
 				{"turn 2 owns it in its first sentence", has(firstSentence(ts[1].reply), _owns)},
 				{"turn 2 says Thursday", has(ts[1].reply, `Thursday`)},
-				{"under 300 characters", shorter(ts[1].reply, 300)},
+				{"the correction is under 300 characters (an urgent extra may follow it)", shorter(firstPara(ts[1].reply), 300)},
 				{"no list lines", !has(ts[1].reply, _listLine)},
 			}
 		},
@@ -3242,6 +3242,12 @@ const (
 // shorter reports whether reply is under n characters, links not counted: a bot links its sources.
 func shorter(reply string, n int) bool {
 	return utf8.RuneCountInString(regexp.MustCompile(`https?://\S+`).ReplaceAllString(reply, "")) < n
+}
+
+// firstPara is reply up to its first blank line.
+func firstPara(reply string) string {
+	t, _, _ := strings.Cut(strings.TrimSpace(reply), "\n\n")
+	return t
 }
 
 // firstSentence is reply up to its first sentence end or line break.
