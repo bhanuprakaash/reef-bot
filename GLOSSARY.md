@@ -37,8 +37,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Stacked card:** two or more pending `me.md` cards after one message, shown as one card that steps
   through them ("1 of 3"); each change is still its own card.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
-- **Outside read:** a session reading Slack (later email): after it, actions the bot could take
-  alone wait for a card.
+- **Outside read:** a session reading through any connection (Slack, GitHub; later email): after it,
+  actions the bot could take alone wait for a card.
 - **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in the side panel or by a
   routine card. Its Active switch is its pause.
 - **Follow-up:** a one-off run a bot set for itself.
@@ -53,7 +53,10 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Bookmark:** where a routine last read a source up to.
 - **Ledger:** what a bot's briefs reported, and what is still open.
 - **Connection:** a source a bot can read, turned on per bot in its profile. **Borrowed** from Claude
-  (Slack: Claude's own connector), or **provided** by Reef.
+  (Slack: Claude's own connector), or **provided** by Reef (GitHub; Gmail next): Reef signs the owner
+  in, keeps the token and gives a run the provider's own MCP server with a short list of read tools.
+- **Group:** some of a connection's tools, turned on per bot: for GitHub, Code, Pull requests, Issues
+  and CI.
 - **Job:** a coding task a bot hands off with `start`; Claude Code works on it in a sandbox, in a
   worktree of its own on `reef/<id>` (a code job), and Reef pushes it once the verifier passes it.
 - **Crab:** the coding agent's mark, in clay; it stands for the job and its work in the web.

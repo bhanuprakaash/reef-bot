@@ -64,8 +64,8 @@ users other than the owner.
   - Backend packages: `store` (the SQLite record), `run`, `server` (HTTP and SSE), `prompt` (system
     prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
     process), `api` and `protocol` (the wire types), `cards`, `connections`, `timers` (routines,
-    follow-ups and their tools), `briefs` (what a timer run tells the owner), `internal/fakeapi` and
-    `internal/fakeslack` (the test fakes).
+    follow-ups and their tools), `briefs` (what a timer run tells the owner), `internal/fakeapi`,
+    `internal/fakeslack` and `internal/fakegithub` (the test fakes).
   - **Each feature is a plain Go package** (`cards`, `connections`, `timers`, `briefs`; later
     `skills`, `jobs`). Feature packages import `store`, `engine` and `protocol`, never each other;
     what a click does outside the store is passed in by the caller (`cards.Effects`). `store` owns
@@ -321,7 +321,7 @@ users other than the owner.
   (memory and progress: "Checking your notes…", "Updating your notes…", "Opening a saved draft…",
   "Saving a draft…", "Removing a draft…"; Slack: "Checking #eng…", "Reading the thread in #eng…",
   "Searching Slack for "…"…", "Looking at your channels…", "Preparing a message to #eng for your
-  approval…"); a tool without one shows "Working…". The connector's tool names differ from the
+  approval…"; GitHub's are under Connections); a tool without one shows "Working…". The connector's tool names differ from the
   mock-up's fake: `slack_search_public` takes the search sentence, `slack_search_channels` the
   channels one. The real connector takes a channel id, not a name (the owner saw "Checking
   #C04E5DX38G4…"), and reefd has no Slack token to look a name up. So a run remembers the
@@ -488,7 +488,7 @@ users other than the owner.
     Replaces telling the model to write no text before or after the question, which left whatever
     it wrote after the call as the reply.
   - **`set_persona` stays in every run for the bot's whole life.** During setup it saves at once,
-    unless the session has read Slack (an outside read): then it is a persona card. After setup
+    unless the session has made an outside read: then it is a persona card. After setup
     every call is a persona card: the bot merges what the owner asked into the whole persona and
     proposes it once; Set replaces the persona, and the new system prompt starts a new session. A
     card whose persona changed since it was proposed is stale; a newer pending persona card replaces
@@ -571,13 +571,14 @@ users other than the owner.
     keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
     line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    Slack (from slice 6, email) gets `set_persona` during setup as a card (later also a code
-    `start`, never an explore one), `schedule_followup` and `set_skill` as cards; sends, `me.md` and
-    persona changes are cards anyway. The flag is
-    set by the `PostToolUse` hook on a Slack result that isn't an error (an error fires
-    `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on resume; a
-    new session starts clear. Replaces the mock-up's per-run flag, which let a resumed session act on
-    Slack text read a run earlier. A run that read Slack and then failed or was stopped records no
+    through a connection (Slack, GitHub; later email) gets `set_persona` during setup as a card
+    (later also a code `start`, never an explore one), `schedule_followup` and `set_skill` as cards;
+    sends, `me.md` and persona changes are cards anyway. The flag is
+    set by the `PostToolUse` hook on a result of a Slack or GitHub tool that isn't an error (an
+    error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and carried on
+    resume; a new session starts clear. Replaces the mock-up's per-run flag, which let a resumed
+    session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
+    read outside and then failed or was stopped records no
     flag, which is safe: a run that didn't commit is never resumed.
 - **Memory saves show as a notice** in the chat (and persona saves, from setup); the reply doesn't
   mention them. Each save is a
@@ -603,9 +604,18 @@ users other than the owner.
 ## Connections
 
 - **Two kinds, one shape:** kind (borrowed or provided), how the bot reaches it (MCP server or our
-  tools), sign-in state. Tokens in the macOS keychain. Each bot picks which it can use.
-- **Slack borrowed** (Claude's Slack connector). **Gmail provided** (our Google app; read is a
-  restricted scope, so in test mode sign-ins last 7 days).
+  tools), sign-in state. Each bot picks which it can use. **Borrowed:** Claude holds the sign-in and
+  the token (Slack: Claude's own connector). **Provided:** Reef runs the sign-in, keeps the token in
+  the macOS keychain, and gives a run the provider's own remote MCP server with a short list of read
+  tools. Why provided: the review found bots with nothing to read (Gmail for Job Radar and Life
+  Admin, GitHub for Go Scout and Build Log). Replaces every connection being borrowed from Claude.
+- **Slack borrowed** (Claude's Slack connector). **GitHub provided** (Reef's GitHub OAuth app).
+  **Gmail provided** (Google's own Gmail MCP server, `https://gmailmcp.googleapis.com/mcp/v1`, with
+  about five read tools and the rest hidden by Reef; our Google app, browser sign-in back to this
+  Mac, because Google's device flow allows no Gmail scope; read is a restricted scope, so in test
+  mode sign-ins last 7 days; one Google sign-in serves every Google product, and a new product asks
+  for its own scope later). Replaces Reef's own email tools. Gmail is built after GitHub, on its own
+  branch.
 - **reefd finds the owner's connectors by asking `claude`** (the engine's `connectors` request:
   `query()` with a prompt that never comes, then `mcpServerStatus()` until none is pending, at most
   5 s; no model call, no tokens). Slack is the connector named `slack` or ending in `:slack`
@@ -614,9 +624,11 @@ users other than the owner.
   (none, or one with no config). The probe runs at first need and is cached until the owner clicks
   Check again (`POST /api/connections/refresh`); a probe that fails fails the run that needed it and
   isn't cached. Why: Go holds no Slack token; the sign-in stays Claude Code's.
-- **`bots.connections` lists what each bot may use** (migration 008, sorted, each once; only
-  `slack` so far, anything else is a 400). A new bot has none; the owner turns Slack on in Profile,
-  and first run's catch-up bot has it.
+- **`bots.connections` lists what each bot may use** (migration 008, sorted, each once; `slack`,
+  `github` and GitHub's groups `github:code`, `github:pulls`, `github:issues` and `github:ci`,
+  anything else is a 400). A new bot has none; the owner turns a connection on in Profile, and first
+  run's catch-up bot has Slack. A group is one more name in the list, beside `github`, so there is no
+  migration. Replaces a list of `slack` alone.
 - **A run of a bot with Slack on gets the connector unless it is missing**, with `alwaysLoad` so its
   tools are in the prompt, sent on `initialize`. The run's own init message is the truth: a connector
   whose sign-in expired adds the mock-up's line to the reply ("Slack's sign-in expired: sign in
@@ -636,6 +648,62 @@ users other than the owner.
   `Slack links: none known yet; give the channel and the time instead of a link.` A session that began
   before the base was known keeps the old line until its next new session. Replaces the bot guessing
   the host.
+- **GitHub signs in with atoll's device flow and GitHub OAuth app,** its client ID, no secret, scope
+  `repo read:org`. Reef shows a code and the owner enters it at `github.com/login/device`. atoll's
+  code (`connection/github.go`, `connection/connection.go`) is copied into `backend/connections`,
+  trimmed to what Reef uses; it is not a shared module. Why: atoll's GitHub connection works end to
+  end.
+- **The token lives in the macOS keychain, named for the home.** Service `Reef`, account
+  `github:<home>`, where `<home>` is the home's path. Why: a test or dev home never overwrites the
+  owner's sign-in. Builds that aren't for macOS keep the secrets in a file under the home instead;
+  that is the only test seam.
+- **A token with under an hour left is refreshed before a run, one refresh at a time.** Why: refresh
+  tokens are single-use. Replaces atoll's 3-hour live-run rules: a Reef run is short. A refresh that
+  GitHub rejects drops the stored tokens and keeps the login, so the card still says who it was,
+  with status needs-auth.
+- **A run of a bot with GitHub on gets GitHub's own MCP server, read-only, with a short fixed list
+  of tools, always loaded.** The server is `https://api.githubcopilot.com/mcp/` with `readonly`
+  appended by reefd, and an `X-MCP-Tools` header naming 15 tools, so the server never lists the rest;
+  `alwaysLoad` puts them in the prompt, with no tool search. Why a short list: a bot with Slack,
+  GitHub and Gmail gets about 30 connection tools; every read tool would make about 48, where choice
+  between tools gets worse (the integrations research). Tool search for the rest comes only if
+  evals show the short list missing what the owner needs.
+- **The 15 tools are in four groups:**
+  - **Code:** `get_me`, `search_repositories`, `get_file_contents`, `search_code`, `list_branches`,
+    `list_commits`, `get_commit`
+  - **Pull requests:** `list_pull_requests`, `pull_request_read`, `search_pull_requests`
+  - **Issues:** `list_issues`, `issue_read`, `search_issues`
+  - **CI:** `actions_list`, `get_job_logs`
+
+  The gate denies any GitHub tool that is not in the bot's groups.
+- **Each bot turns each group on.** Profile's GitHub card expands to four switches (Code, Pull
+  requests, Issues, CI), all on by default; a bot gets only its groups' tools. Changing a group
+  starts a new session, as turning a connection on does. GitHub only for now; Gmail gets groups if it
+  needs them, Slack later.
+- **A bot knows what is off.** `<known>` says which groups of a connection the bot has on are off,
+  so it says "CI is off for me; turn it on in my Profile" and does not guess. Code adds the line;
+  `core.md` is unchanged. The card that turns a group on is later work.
+- **Chat, routine and follow-up runs of a bot with GitHub on get it.** A Send run never does. GitHub
+  is not a brief source: no bookmark and no failed-read line.
+- **A GitHub read is an outside read:** it sets the session's outside-read flag, as a Slack read does
+  (Backend and UI, cards). Reads of any connection are outside reads, not only Slack's.
+- **GitHub is read-only,** as Slack is: anything that reaches other people still goes through a card.
+- **Sign out deletes the token; bots keep their switches.** A run with GitHub on and no usable token
+  runs without GitHub, and the reply gets "GitHub's sign-in expired: sign in again in Settings ›
+  Connections." Replaces atoll's stopping the run. A 401 at the MCP server shows in the run's init
+  message as claude's own needs-auth and gives the same line, so no `GET /user` is made before each
+  run. The line goes into chat replies only: GitHub is not a brief source, so a timer run gets none.
+- **The routes:** `POST /api/connections/github/sign-in` starts the device sign-in and
+  `DELETE /api/connections/github` signs out. `api.Connection` gains `login`, `code`, `url` and
+  `error`, and the status `signing-in`: `GET /api/connections` answers GitHub with the code and url
+  while the owner enters the code, the login once signed in, and the error when a sign-in failed.
+- **GitHub's card:** Connect GitHub shows the code and opens `github.com/login/device`. When signed
+  in: "Signed in as @login", Sign in again and Sign out. A failed sign-in shows its error. It reads
+  "Repos, PRs, issues, CI", and "Provided by Reef" stands where Slack's says "Borrowed from Claude".
+- **GitHub's status sentences:** "Reading <owner/repo>…", "Checking PR #N…", "Looking at issues…",
+  "Checking CI…", "Searching GitHub for "x"…"; any other GitHub tool "Checking GitHub…".
+- **Profile's line is "Anything that reaches people still waits for your OK."** Replaces "Slack
+  sends still wait for your OK."
 
 ## Routines and briefs
 
@@ -753,7 +821,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   model", which ended it with a red box from the cached status.
 - **A routine run uses its bot's connections** (Profile), like any run. A routine has none of its
   own. Its sources (its `<bookmarks>` lines, its bookmarks and its read outcome) are the sources Reef
-  reads that its bot has on, not every source Reef reads. A source the bot turns on later has no
+  reads that its bot has on, not every source Reef reads; GitHub is not one (Connections). A source the bot turns on later has no
   bookmark, so its first window starts 24 hours before that run; a bookmark left from before it was
   turned off stays. Why: a Slack-off bot got a Slack bookmark and a Slack line it couldn't read, and
   with Gmail every routine would get Gmail ones. Replaces every routine reading every source.
@@ -1560,7 +1628,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Tabs:** General (job and voice with Edit; Model, Effort, Time zone and Coding in a 120 px
     label column, Coding's line under it; Delete below a hairline), Connections (the Settings
     connection cards with this bot's switch; one that isn't connected shows its state and a
-    disabled switch), Memory (the bot's files, neutral icons, each opening read-only) and Skills
+    disabled switch; GitHub's expands to its four group switches), Memory (the bot's files, neutral icons, each opening read-only) and Skills
     (the skills, with the routines that use each, and + New skill). No Lately, thinking status or
     Open chat.
   - **Time zone is a select** of the browser's zone names, saved at once like Model. A zone the
@@ -1622,9 +1690,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Connections:** a search field and a grid of cards, two a row, the same card as on the
     profile: a logo tile (the real logo), the name, what it reads, a hairline, then borrowed or
     provided on the left and the state and Check again on the right (Connected; "Sign in again in
-    Claude Code (/mcp)"; "Not set up in Claude Code"; "Couldn't reach Slack"; "Checking…"). Slack
-    only for now, borrowed from Claude. No workspace name, last read, Used by or Manage in Claude:
-    Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved out of
+    Claude Code (/mcp)"; "Not set up in Claude Code"; "Couldn't reach Slack"; "Checking…"). Slack,
+    borrowed from Claude, and GitHub, provided by Reef (its card is under Connections). No
+    workspace name, last read, Used by or Manage in Claude: Reef doesn't hold them. Why Slack lives here: it never blocks using Reef, so it moved out of
     first run. Replaces tiles with Check again in a three-dots menu.
   - **Reef coding agent:** the crab in a 52 px tile and "Codes in a sandbox; another model checks
     the work."; Models as two rows, Does the work and Checks the work, refusing the same model for
@@ -1704,6 +1772,13 @@ where the code and the design differ, the code changes (slice 11, #107).
     config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
     first 8 hex digits of the SHA-256 of the dir's path; the fake deletes that one entry when the
     owner signs in again and when the test ends, so no test leaves one behind.
+  - `backend/internal/fakegithub`: GitHub, faked for provided connections: the device sign-in,
+    `GET /user`, the token refresh, and an HTTP MCP server with the 15 tools that filters
+    `tools/list` by the `X-MCP-Tools` header, as GitHub's server does. reefd reads `REEF_GITHUB_URL`
+    (for `github.com` and `api.github.com`) and `REEF_GITHUB_MCP_URL` (for
+    `https://api.githubcopilot.com/mcp/`; reefd appends `readonly`), and the fake's address goes
+    into both. One test per behaviour id, no more: no unit tests for what an end-to-end test
+    already shows.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
