@@ -72,3 +72,22 @@ func TestServers_research(t *testing.T) {
 		})
 	}
 }
+
+func TestServers_researchJobs(t *testing.T) {
+	tests := []struct {
+		name string
+		give Access
+		want bool
+	}{
+		{"web only", Access{Coding: api.CodingOff, Web: true}, false},
+		{"code and web", Access{Coding: api.CodingCode, Web: true}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Servers(tt.give)[0].Tools[1].Description
+			if talks := strings.Contains(got, "verifier") || strings.Contains(got, "push"); talks != tt.want {
+				t.Errorf("the jobs tool talks about a verifier or a push: %t, want %t:\n%s", talks, tt.want, got)
+			}
+		})
+	}
+}

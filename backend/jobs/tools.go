@@ -67,45 +67,81 @@ const _researchProps = `"done_when":{"description":"what the answer must cover",
 	`"limits":{"description":"stop the job after this many minutes or dollars; default 15 minutes and $1",` +
 	`"type":"object","properties":{"minutes":{"type":"number"},"usd":{"type":"number"}}}`
 
-// _researchStart is start for a bot with Web on and Coding off: research jobs only.
-var _researchStart = protocol.Tool{
-	Name: "start",
-	Description: "Hand a question to a research agent that searches and reads the web and reports back. " +
-		"It changes nothing. Start one when the owner asks something a quick search of your own won't " +
-		"settle (options to compare, several pages to read); not for a quick fact, which you search " +
-		"yourself, or an idea they are only thinking aloud about. Its report, with its sources, wakes " +
-		"you to answer the owner from it. It holds none of your memory, so put everything it needs in " +
-		"goal, written so a stranger could answer it. A further question on a topic a research job " +
-		"already answered goes to that job with follow_up, not a new start. It works only in a run " +
-		"that holds a message from the owner; in any other run, propose the job in your message and " +
-		"the owner's yes starts it next run. After you have read Slack, email or the web in this run, " +
-		"its start shows the owner a card and returns \"not started yet\": the job starts only if they " +
-		"approve it after your turn, and they see the card, so don't describe it. Don't retry, and " +
-		"don't say it started. Otherwise it returns the job id at once; the job runs on in the " +
-		"background, for minutes. done_when is what the answer must cover; limits only when the " +
-		"owner said so (default 15 minutes and $1). kind is research.",
-	InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string",` +
-		`"description":"the question to answer, written so it needs no other context"},` +
-		`"kind":{"type":"string","enum":["research"],"description":"research to answer a question ` +
-		`from the web"},` + _researchProps + `},` +
-		`"required":["goal","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+// researchStartTool is start for a bot with Web on and Coding off: research jobs only.
+func researchStartTool() protocol.Tool {
+	return protocol.Tool{
+		Name: "start",
+		Description: "Hand a question to a research agent that searches and reads the web and reports back. " +
+			"It changes nothing. Start one when the owner asks something a quick search of your own won't " +
+			"settle (options to compare, several pages to read); not for a quick fact, which you search " +
+			"yourself, or an idea they are only thinking aloud about. Its report, with its sources, wakes " +
+			"you to answer the owner from it. It holds none of your memory, so put everything it needs in " +
+			"goal, written so a stranger could answer it. A further question on a topic a research job " +
+			"already answered goes to that job with follow_up, not a new start. It works only in a run " +
+			"that holds a message from the owner; in any other run, propose the job in your message and " +
+			"the owner's yes starts it next run. After you have read Slack, email or the web in this run, " +
+			"its start shows the owner a card and returns \"not started yet\": the job starts only if they " +
+			"approve it after your turn, and they see the card, so don't describe it. Don't retry, and " +
+			"don't say it started. Otherwise it returns the job id at once; the job runs on in the " +
+			"background, for minutes. done_when is what the answer must cover; limits only when the " +
+			"owner said so (default 15 minutes and $1). kind is research.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string",` +
+			`"description":"the question to answer, written so it needs no other context"},` +
+			`"kind":{"type":"string","enum":["research"],"description":"research to answer a question ` +
+			`from the web"},` + _researchProps + `},` +
+			`"required":["goal","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}
 }
 
-// withResearch is start, the code or explore one, for a bot with Web on: it also takes research jobs,
-// which need no repo.
-func withResearch(start protocol.Tool) protocol.Tool {
+// _codeResearchSchema and _exploreResearchSchema are start's schema for a bot with Web on whose
+// Coding is code or explore: it also takes research jobs, which need no repo, so repo isn't required.
+const _codeResearchSchema = `{"type":"object","properties":{"goal":{"type":"string",` +
+	`"description":"what the job must achieve, written so it needs no other context"},` +
+	`"repo":{"type":"string","description":"the folder's name of a repo you have used, or its ` +
+	`full path the first time; the owner's repo, never a guess; none for research"},` +
+	`"kind":{"type":"string","enum":["code","explore","research"],"description":"code to change the repo, ` +
+	`explore to answer a question about it, research to answer one from the web"},` +
+	`"ref":{"description":"branch, tag or commit to start from; default the repo's current HEAD",` +
+	`"type":"string"},` +
+	`"paths_forbidden":{"description":"paths the job must not change","type":"array",` +
+	`"items":{"type":"string"}},` +
+	`"done_when":{"description":"acceptance lines: what must be true when it is done",` +
+	`"type":"array","items":{"type":"string"}},` +
+	`"check":{"description":"commands that prove it, e.g. npm test","type":"array",` +
+	`"items":{"type":"string"}},` +
+	`"limits":{"description":"stop the job after this many minutes or dollars","type":"object",` +
+	`"properties":{"minutes":{"type":"number"},"usd":{"type":"number"}}}},` +
+	`"required":["goal","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`
+
+const _exploreResearchSchema = `{"type":"object","properties":{"goal":{"type":"string",` +
+	`"description":"what the job must answer, written so it needs no other context"},` +
+	`"repo":{"type":"string","description":"the folder's name of a repo you have used, or its ` +
+	`full path the first time; the owner's repo, never a guess; none for research"},` +
+	`"kind":{"type":"string","enum":["explore","research"],"description":"explore to answer a question ` +
+	`about the repo, research to answer one from the web"},` +
+	`"ref":{"description":"branch, tag or commit to start from; default the repo's current HEAD",` +
+	`"type":"string"},` + _researchProps + `},` +
+	`"required":["goal","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`
+
+// withResearch is start, the code or explore one, for a bot with Web on: schema is the one that also
+// takes research jobs.
+func withResearch(start protocol.Tool, schema string) protocol.Tool {
 	start.Description += _researchPart
-	start.InputSchema = json.RawMessage(strings.NewReplacer(
-		`"enum":["code","explore"]`, `"enum":["code","explore","research"]`,
-		`"enum":["explore"]`, `"enum":["explore","research"]`,
-		`explore to answer a question about it"`, `explore to answer a question about it, research to answer one from the web"`,
-		`explore to answer a question about the repo"`, `explore to answer a question about the repo, research to answer one from the web"`,
-		`the owner's repo, never a guess"`, `the owner's repo, never a guess; none for research"`,
-		`"number"}}}},"required":["goal","repo","kind"]`, `"number"}}}},"required":["goal","kind"]`,
-		`"type":"string"}},"required":["goal","repo","kind"]`,
-		`"type":"string"},`+_researchProps+`},"required":["goal","kind"]`,
-	).Replace(string(start.InputSchema)))
+	start.InputSchema = json.RawMessage(schema)
 	return start
+}
+
+// researchJobsTool is jobs for a bot with Web on and Coding off: it has no diff, verifier or push.
+func researchJobsTool() protocol.Tool {
+	return protocol.Tool{
+		Name: "jobs",
+		Description: "With no id: one line per job. With an id: its state, times, cost, last activity and " +
+			"report. `part: \"log\"` is its tool calls, in pages.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
+			`"part":{"type":"string","enum":["log"]},` +
+			`"cursor":{"description":"next_cursor from the previous page, to read the rest",` +
+			`"type":"string"}},"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}
 }
 
 // Servers is the job tools, for a bot whose Coding isn't off or whose Web is on. The schemas
@@ -182,17 +218,17 @@ func Servers(access Access) []protocol.Server {
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 	for i, tool := range servers[0].Tools {
-		if tool.Name != "start" {
-			continue
-		}
-		switch access.Coding {
-		case api.CodingExplore:
+		switch {
+		case tool.Name == "start" && access.Coding == api.CodingOff:
+			tool = researchStartTool()
+		case tool.Name == "start" && access.Coding == api.CodingExplore && access.Web:
+			tool = withResearch(exploreStartTool(), _exploreResearchSchema)
+		case tool.Name == "start" && access.Coding == api.CodingExplore:
 			tool = exploreStartTool()
-		case api.CodingOff:
-			tool = _researchStart
-		}
-		if access.Web && access.Coding != api.CodingOff {
-			tool = withResearch(tool)
+		case tool.Name == "start" && access.Web:
+			tool = withResearch(tool, _codeResearchSchema)
+		case tool.Name == "jobs" && access.Coding == api.CodingOff:
+			tool = researchJobsTool()
 		}
 		servers[0].Tools[i] = tool
 	}
