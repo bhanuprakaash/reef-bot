@@ -358,13 +358,15 @@ users other than the owner.
     or a question 19 times of 82); after a card a few words, with no explaining the card or its
     click (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
     turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
-    inside a sentence); no promise to start a chat, because a bot speaks only when the owner writes
-    or a routine or follow-up runs ("I'll open each new chat with a question"); a standing habit never
+    inside a sentence); no promise to open a chat or message first, because a bot speaks only when the owner
+    writes, a routine or follow-up runs, or a job it started ends ("I'll open each new chat with a
+    question"); a standing habit never
     holds back the answer (Coach quizzed before saying where the owner left off); a message is said in
     a few words of the bot's own, quoted only when its exact words matter, and a push is held
     without listing the sources again (evals 40 and 42: replies quoted the post and then the same
     post again); six short examples, in words that are no bot's (a card reply, a mistake, a push, a
-    standing rule: "Got it." and nothing about the card); a limit is said in the owner's words, with no tool name,
+    standing rule: "Got it." and nothing about the card), under a line saying they leave out the
+    links a real reply keeps; a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
     badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
     job started or a card waits, with no id). A memory tool's result no longer says the answer goes in
