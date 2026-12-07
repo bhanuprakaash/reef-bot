@@ -32,18 +32,18 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
 - `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
 - `chat.34` A brief's status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
-- `chat.35` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
-- `chat.36` Sending scrolls the chat to the owner's new message, also when the owner had scrolled up.
-- `chat.37` A bot reply, card or notice that arrives while the chat is near the bottom scrolls into view; one that arrives while the owner has scrolled up leaves the chat where it is.
-- `chat.38` A chat opens with its last 40 messages; scrolling to the top loads the 40 before them, and stops once nothing is older.
-- `chat.39` After older messages load, the message that was on screen is still there, in the same place, also when a reply arrived while they loaded.
-- `chat.40` Older messages come with their notices, setup questions and ended cards; pending cards show whatever is loaded.
-- `chat.41` A snapshot after older messages loaded (a new message, a reply) keeps them.
-- `chat.42` `GET /api/bots/{bot}/messages?before=<id>` answers up to 40 messages before that one, oldest first, with their notices, setup questions and cards; before the first message it answers none.
-- `chat.43` Notices with the same words in a row after one message show as one line with a count, "Updated loops.md ×3"; a different notice between them keeps them apart, and a single notice has no count.
-- `chat.44` A grouped notice clicks like one notice (it opens the file), and a reload groups the same.
-- `chat.45` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
-- `chat.46` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
+- `chat.36` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
+- `chat.37` Sending scrolls the chat to the owner's new message, also when the owner had scrolled up.
+- `chat.38` A bot reply, card or notice that arrives while the chat is near the bottom scrolls into view; one that arrives while the owner has scrolled up leaves the chat where it is.
+- `chat.39` A chat opens with its last 40 messages; scrolling to the top loads the 40 before them, and stops once nothing is older.
+- `chat.40` After older messages load, the message that was on screen is still there, in the same place, also when a reply arrived while they loaded.
+- `chat.41` Older messages come with their notices, setup questions and ended cards; pending cards show whatever is loaded.
+- `chat.42` A snapshot after older messages loaded (a new message, a reply) keeps them.
+- `chat.43` `GET /api/bots/{bot}/messages?before=<id>` answers up to 40 messages before that one, oldest first, with their notices, setup questions and cards; before the first message it answers none.
+- `chat.44` Notices with the same words in a row after one message show as one line with a count, "Updated loops.md ×3"; a different notice between them keeps them apart, and a single notice has no count.
+- `chat.45` A grouped notice clicks like one notice (it opens the file), and a reload groups the same.
+- `chat.46` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
+- `chat.47` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
 
 ## Stop
 
@@ -125,11 +125,11 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.6` A persona typed in Profile ends setup too.
 - `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.
 - `setup.8` Once the persona is set, the next run uses the normal prompt; `set_persona` stays, as a card.
-- `setup.9` ~~The greeting's chips show until the owner sends something, then go, also after a reload.~~ Retired: they also go once a setup question shows; replaced by `setup.16`.
+- `setup.9` ~~The greeting's chips show until the owner sends something, then go, also after a reload.~~ Retired: they also go once a setup question shows; replaced by `setup.17`.
 - `setup.10` While the persona is empty a run has an `ask` tool (a question, 2 to 4 options, which question this is and how many it plans); once the persona is set it has none.
 - `setup.11` An `ask` shows as a setup question under the bot's message: "n of m" with pips, the question, numbered options, Something else, and Back, Skip and Next; the composer says "Or type your answer". It is stored, so a reload shows it.
 - `setup.12` Picking an option (a click or its number key) and Next (or Enter) sends the option's words as the owner's message; the question folds into one line with the answer and Change.
 - `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
 - `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
 - `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.
-- `setup.16` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.
+- `setup.17` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.

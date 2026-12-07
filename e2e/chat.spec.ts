@@ -225,7 +225,7 @@ test("chat.34 a brief's status lines sit above its text with an icon each", asyn
   await expect(failed.locator("svg path")).toHaveAttribute("d", /^M9\.5 4L7\.5 20/);
 });
 
-// backend/e2e/ui_test.go gives chat.35 to chat.37 a chat of 60 messages, taller than the screen.
+// backend/e2e/ui_test.go gives chat.36 to chat.38 a chat of 60 messages, taller than the screen.
 const log = (page: Page) => page.getByRole("log", { name: "Messages" });
 const fromBottom = (page: Page) =>
   log(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
@@ -243,7 +243,7 @@ const scrollUp = (page: Page, top = 0) =>
     top,
   );
 
-test("chat.35 a chat opens at its latest message, from the sidebar, the profile's Back or Escape, and on reload", async ({
+test("chat.36 a chat opens at its latest message, from the sidebar, the profile's Back or Escape, and on reload", async ({
   page,
 }) => {
   await open(page);
@@ -282,7 +282,7 @@ test("chat.35 a chat opens at its latest message, from the sidebar, the profile'
   await atBottom(page);
 });
 
-test("chat.36 sending scrolls to the owner's new message, also when scrolled up", async ({
+test("chat.37 sending scrolls to the owner's new message, also when scrolled up", async ({
   page,
 }) => {
   await open(page);
@@ -297,7 +297,7 @@ test("chat.36 sending scrolls to the owner's new message, also when scrolled up"
   await expect(bot(page, "Got it.")).toBeVisible();
 });
 
-test("chat.37 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
+test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {
   await open(page);
@@ -325,7 +325,7 @@ test("chat.37 a reply or notice near the bottom scrolls into view; scrolled up t
   expect(await scrollTop(page)).toBe(0);
 });
 
-test("chat.43 notices with the same words in a row show as one line with a count", async ({
+test("chat.44 notices with the same words in a row show as one line with a count", async ({
   page,
 }) => {
   await open(page);
@@ -351,7 +351,7 @@ test("chat.43 notices with the same words in a row show as one line with a count
   await expect(notices).toHaveText(lines);
 });
 
-test("chat.44 a grouped notice opens its file, and a reload groups the same", async ({ page }) => {
+test("chat.45 a grouped notice opens its file, and a reload groups the same", async ({ page }) => {
   await open(page);
   await send(page, "Sam, Priya and Dana wait on me");
   await expect(bot(page, "Three saved.")).toBeVisible();
@@ -370,7 +370,7 @@ test("chat.44 a grouped notice opens its file, and a reload groups the same", as
   await expect(page.getByRole("dialog", { name: "loops.md" })).toBeVisible();
 });
 
-// backend/e2e/ui_test.go gives chat.38 to chat.41 a chat of 100 messages: 50 questions, each with
+// backend/e2e/ui_test.go gives chat.39 to chat.42 a chat of 100 messages: 50 questions, each with
 // an answer, and a snapshot holds the last 40.
 const messages = (page: Page) => page.locator("[data-from]");
 const olderRequests = (page: Page) => {
@@ -381,7 +381,7 @@ const olderRequests = (page: Page) => {
   return urls;
 };
 
-test("chat.38 a chat opens with its last 40 messages; the top loads the 40 before, then stops", async ({
+test("chat.39 a chat opens with its last 40 messages; the top loads the 40 before, then stops", async ({
   page,
 }) => {
   const urls = olderRequests(page);
@@ -407,7 +407,7 @@ test("chat.38 a chat opens with its last 40 messages; the top loads the 40 befor
   expect(urls).toHaveLength(2);
 });
 
-test("chat.39 after older messages load, the message on screen is where it was", async ({
+test("chat.40 after older messages load, the message on screen is where it was", async ({
   page,
 }) => {
   await open(page);
@@ -425,7 +425,7 @@ test("chat.39 after older messages load, the message on screen is where it was",
   }
 });
 
-test("chat.39 a reply that lands while older messages load doesn't move the message on screen", async ({
+test("chat.40 a reply that lands while older messages load doesn't move the message on screen", async ({
   page,
 }) => {
   await open(page);
@@ -454,7 +454,7 @@ test("chat.39 a reply that lands while older messages load doesn't move the mess
   await expect(read).toBeInViewport();
 });
 
-test("chat.40 older messages come with their notices, setup questions and ended cards", async ({
+test("chat.41 older messages come with their notices, setup questions and ended cards", async ({
   page,
 }) => {
   await open(page);
@@ -488,7 +488,7 @@ test("chat.40 older messages come with their notices, setup questions and ended 
   await expect(pending).toHaveCount(0);
 });
 
-test("chat.41 a snapshot after older messages loaded keeps them", async ({ page }) => {
+test("chat.42 a snapshot after older messages loaded keeps them", async ({ page }) => {
   await open(page);
   await scrollUp(page);
   await expect(messages(page)).toHaveCount(80);
@@ -502,7 +502,7 @@ test("chat.41 a snapshot after older messages loaded keeps them", async ({ page 
   await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
 });
 
-test("chat.45 a failed load of older messages says so, and the next scroll to the top tries again", async ({
+test("chat.46 a failed load of older messages says so, and the next scroll to the top tries again", async ({
   page,
 }) => {
   let down = true;
@@ -525,10 +525,10 @@ test("chat.45 a failed load of older messages says so, and the next scroll to th
   await expect(alert).toHaveCount(0);
 });
 
-// chat.46 gives the browser a window taller than the 100 messages.
+// chat.47 gives the browser a window taller than the 100 messages.
 const tall = 12000;
 
-test("chat.46 a chat that doesn't fill the window loads older messages on its own", async ({
+test("chat.47 a chat that doesn't fill the window loads older messages on its own", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: tall });
@@ -537,7 +537,7 @@ test("chat.46 a chat that doesn't fill the window loads older messages on its ow
   await expect(owner(page, "Question 001")).toBeInViewport();
 });
 
-test("chat.46 a failed load in a chat that doesn't fill the window is not tried again by itself", async ({
+test("chat.47 a failed load in a chat that doesn't fill the window is not tried again by itself", async ({
   page,
 }) => {
   const urls = olderRequests(page);

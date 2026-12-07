@@ -378,7 +378,7 @@ func TestHistory(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.42 a page of older messages comes with its notices, questions and ended cards", func(t *testing.T) {
+	t.Run("chat.43 a page of older messages comes with its notices, questions and ended cards", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		r := start(t, home, fakeapi.New(t))

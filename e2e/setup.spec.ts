@@ -41,7 +41,7 @@ const answered = (page: Page) => page.locator('[data-setup-question="answered"]'
 const owner = (page: Page) => log(page).locator('[data-from="owner"]');
 const chip = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-test("setup.16 the greeting's chips show until the bot asks a setup question or the owner sends, then stay gone", async ({
+test("setup.17 the greeting's chips show until the bot asks a setup question or the owner sends, then stay gone", async ({
   page,
 }) => {
   await openNewBot(page);

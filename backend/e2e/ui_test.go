@@ -274,7 +274,7 @@ func TestUI(t *testing.T) {
 				{Text: "Done."},
 			}
 		}},
-		{"chat.43", func(chan struct{}) []fakeapi.Reply {
+		{"chat.44", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{
 				saved(1, "loops.md", "Sam waits on the on-call swap"),
 				saved(2, "loops.md", "Priya waits on the Q4 numbers"),
@@ -288,7 +288,7 @@ func TestUI(t *testing.T) {
 				{Text: "One saved."},
 			}
 		}},
-		{"chat.44", func(chan struct{}) []fakeapi.Reply {
+		{"chat.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{
 				saved(1, "loops.md", "Sam waits on the on-call swap"),
 				saved(2, "loops.md", "Priya waits on the Q4 numbers"),
@@ -301,11 +301,11 @@ func TestUI(t *testing.T) {
 				Input: `{"text":"Two PRs wait.","items":[]}`}
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
 		}},
-		{"chat.35", nil},
-		{"chat.36", func(release chan struct{}) []fakeapi.Reply {
+		{"chat.36", nil},
+		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
-		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
+		{"chat.38", func(release chan struct{}) []fakeapi.Reply {
 			held := saved(2, "loops.md", "Priya waits on the budget")
 			held.Text, held.Pause = "Checking.", release
 			return []fakeapi.Reply{
@@ -315,14 +315,14 @@ func TestUI(t *testing.T) {
 				{Text: "Second reply, after the owner has scrolled up."},
 			}
 		}},
-		{"chat.38", nil},
-		{"chat.39", func(release chan struct{}) []fakeapi.Reply {
+		{"chat.39", nil},
+		{"chat.40", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
-		{"chat.40", nil},
-		{"chat.45", nil},
+		{"chat.41", nil},
 		{"chat.46", nil},
-		{"chat.41", func(chan struct{}) []fakeapi.Reply {
+		{"chat.47", nil},
+		{"chat.42", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}}
 		}},
 		{"panel.1", held},
@@ -429,7 +429,7 @@ func TestUI(t *testing.T) {
 		{"setup.2", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "What do you write most?"}}
 		}},
-		{"setup.16", func(chan struct{}) []fakeapi.Reply {
+		{"setup.17", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}, {Text: "Got it."}}
 		}},
 		{"setup.11", asks(write)},
@@ -444,9 +444,9 @@ func TestUI(t *testing.T) {
 		}},
 	}
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
-	// a chat taller than the screen; chat.38 to chat.41 need more than the 40 messages a snapshot holds.
-	chatPairs := map[string]int{"chat.35": 30, "chat.36": 30, "chat.37": 30, "chat.38": 50, "chat.39": 50,
-		"chat.40": 50, "chat.41": 50, "chat.45": 50, "chat.46": 50, "cards.25": 50}
+	// a chat taller than the screen; chat.39 to chat.42 need more than the 40 messages a snapshot holds.
+	chatPairs := map[string]int{"chat.36": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
+		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -494,7 +494,7 @@ func TestUI(t *testing.T) {
 			if pairs, ok := chatPairs[f.id]; ok {
 				seedChat(t, home, r.bot, pairs)
 			}
-			if f.id == "chat.40" {
+			if f.id == "chat.41" {
 				// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a
 				// setup question after the reply to m16, which m17 answers.
 				for _, q := range []string{
@@ -594,7 +594,7 @@ func TestUI(t *testing.T) {
 						slack.Stop()
 					}
 				}
-				if f.id == "setup.16" {
+				if f.id == "setup.17" {
 					// Scout asks its first question with no owner message before it: a reply that
 					// asked, stored like any other.
 					db := openDB(t, home)
