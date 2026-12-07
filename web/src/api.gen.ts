@@ -402,7 +402,8 @@ export interface UpdateRoutine {
 }
 /**
  * Notice is one memory, progress, persona or artifact save: a quiet line after the owner message its run
- * answered, in the order the saves were made. It is stored, so a reload shows it.
+ * answered (a job's file: after the message that tells the bot the job ended), in the order the saves
+ * were made. It is stored, so a reload shows it.
  */
 export interface Notice {
   id: number /* int64 */;
@@ -410,7 +411,7 @@ export interface Notice {
   file: string; // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
   /**
    * Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
-   * "Write" when the file was added and "Edit" when it was changed.
+   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it.
    */
   tool: string;
   at: number /* int64 */; // unix ms
