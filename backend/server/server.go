@@ -324,14 +324,15 @@ func (s *server) signOutGitHub(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// signInGmail starts Google's browser sign-in, which comes back to this address -> 200 with the
-// connection, signing-in.
+// signInGmail starts Google's browser sign-in, which comes back to this address, and opens its page
+// in the owner's browser -> 200 with the connection, signing-in.
 func (s *server) signInGmail(w http.ResponseWriter, r *http.Request) {
 	conn, err := s.wk.SignInGmail(r.Host)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.openBrowser(r.Context(), conn.URL)
 	writeJSON(w, http.StatusOK, conn)
 }
 

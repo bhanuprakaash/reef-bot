@@ -185,17 +185,14 @@ function GitHubCard({ github }: { github: Connection }) {
   );
 }
 
-// GmailCard signs the owner in at Google: Connect opens Google's sign-in page, which sends the
-// browser back to reefd, and the page's refetch sees the sign-in finish.
+// GmailCard signs the owner in at Google: Connect has reefd open Google's sign-in page, which sends
+// the browser back to reefd, and the page's refetch sees the sign-in finish.
 function GmailCard({ gmail }: { gmail: Connection }) {
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: connectionsKey });
   const signIn = useMutation({
     mutationFn: signInGmail,
-    onSuccess: (c) => {
-      if (c.url) window.open(c.url, "_blank", "noreferrer");
-      return refetch();
-    },
+    onSuccess: refetch,
   });
   const signOut = useMutation({ mutationFn: signOutGmail, onSuccess: refetch });
   const error = gmail.error ?? signIn.error?.message ?? signOut.error?.message;

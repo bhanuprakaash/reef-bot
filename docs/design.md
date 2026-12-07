@@ -751,7 +751,8 @@ users other than the owner.
   Gmail scope, so Reef uses OAuth for installed apps: `POST /api/connections/gmail/sign-in` answers
   the connection as signing-in with `url`, Google's sign-in page (scope `gmail.readonly openid
   email`, offline access, PKCE S256, a random state, redirect `http://127.0.0.1:<port>/oauth/google`,
-  reefd's own address), and the web opens it. Google sends the browser to `GET /oauth/google`, which
+  reefd's own address), and reefd opens it in the owner's browser with macOS `open`, as it opens
+  GitHub's page (and Google refuses sign-in inside an embedded webview anyway). Google sends the browser to `GET /oauth/google`, which
   reefd serves outside `/api` and without the cookie, since a redirect from Google is cross-site
   and the cookie is SameSite=Strict; the sign-in's `state` is its only check. A callback whose state
   isn't the open sign-in's answers 400 and leaves the sign-in open, so a stray request can't end the

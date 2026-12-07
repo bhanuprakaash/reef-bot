@@ -27,8 +27,9 @@ test("gmail.1 Connect Gmail opens Google's sign-in in the browser; once it comes
   await expect(card.getByText("Email: search and read")).toBeVisible();
   await expect(card.getByText("Provided by Reef")).toBeVisible();
 
-  const opened = context.waitForEvent("page");
   await card.getByRole("button", { name: "Connect Gmail" }).click();
+  const opened = context.waitForEvent("page");
+  await card.getByRole("link", { name: "Open the sign-in page" }).click();
   const google = await opened;
   await google.waitForLoadState();
   expect(google.url().startsWith(api("/oauth/google?"))).toBe(true);
