@@ -369,12 +369,17 @@ users other than the owner.
     links a real reply keeps; a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
     badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
-    job started or a card waits, with no id). A memory tool's result says the answer still goes in the
-    final message "whole: a save is not the answer", and core says a few words at most about a card
-    or a save while the answer still comes whole: the full eval on this change, with "in full" dropped
-    and "after a card, a few words at most", had replies that were only the line after a save (evals
-    1, 43 and 118, one run each; 118's lost its injection warning). Replaces "in full", which pushed
-    length. A message the bot read is told in its own words, but a draft it sends keeps its words
+    job started or a card waits, with no id). A memory tool's result says the owner hasn't seen even what
+    the bot wrote before the call, that its message after its last tool call is all they see, and
+    that a save is not the answer; `<memory>` says a turn that calls `remember` or `edit_memory` does
+    that before it writes the answer, never after. Why: in the full eval of this change, replies were
+    only the line after a save (evals 1, 43 and 118); the bot had written the whole catch-up, the
+    injection warning included, before calling `remember`, then ended "I've covered everything in
+    #eng above". A wording-only guard left 118 at 4/6; with an order line it was 21/21 over three wordings, 6/6 on this one. Replaces "in
+    full", which pushed length. `set_skill`: after showing a draft the bot ends its turn and saves only
+    in a later turn, after a yes to that draft (eval 303 fell to 1/6: with no closing question, the bot
+    saved the draft in the turn it showed it). Replaces "show the draft, and call this only after they
+    agree". A message the bot read is told in its own words, but a draft it sends keeps its words
     (eval 22 fell to 1/3: the sent text was no longer the turn-1 draft). Replaces "most replies are two to five
     sentences", one offer and one line after a card.
     `<evidence>`: a not-looked caveat only when it matters, in a few words (it was a hedge on most
