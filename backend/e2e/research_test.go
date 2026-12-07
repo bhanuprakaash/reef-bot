@@ -497,7 +497,7 @@ func TestJobsResearch(t *testing.T) {
 				return len(s.Jobs) == 1 && s.Jobs[0].Kind == "research" && s.Jobs[0].State == "running" && s.Jobs[0].Step == step
 			}
 		}
-		c.feed.until(t, "Now shows the search", now(`Searching the web for "fares BLR to DEL"`))
+		c.feed.until(t, "Now shows the search", now(`Searching the web for "fares BLR to DEL"…`))
 		close(search)
 		c.feed.until(t, "Now shows the page", now("Reading "+url))
 		close(page)

@@ -448,7 +448,7 @@ func (r *Runner) read(ctx context.Context, bot int64, id string, raw json.RawMes
 				activity := line
 				switch b.Name {
 				case "WebSearch":
-					activity = `Searching the web for "` + arg + `"`
+					activity = `Searching the web for "` + arg + `"…`
 				case "WebFetch":
 					activity = "Reading " + arg
 				}
