@@ -15,3 +15,5 @@ lives with the evals, not here.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
 - `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
+- `art.13` A run goes on when the bot's artifacts folder can't be made: its `<known>` leaves out the `<artifacts>` block.
+- `art.14` A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.

@@ -37,16 +37,69 @@ const MaxFile = 25 << 20
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
 var _job = regexp.MustCompile(`^job (\S+): `)
 
-// Artifacts is the artifacts under one home. One mutex covers every change of a folder; reefd is
-// the only writer.
+// Artifacts is the artifacts under one home. Reefd is the only writer: each bot's folder has a mutex
+// for its changes, and its list of commits is kept until the next change.
 type Artifacts struct {
-	home string
-	mu   sync.Mutex
+	home    string
+	mu      sync.Mutex // guards folders
+	folders map[int64]*folder
+}
+
+// folder is what is kept for one bot's folder.
+type folder struct {
+	change sync.Mutex // one change of the folder at a time
+
+	mu      sync.Mutex // guards the rest
+	gen     int        // bumped by each change
+	cached  bool
+	commits []commit // the folder's history, when cached
 }
 
 // New returns the artifacts under home.
 func New(home string) *Artifacts {
-	return &Artifacts{home: home}
+	return &Artifacts{home: home, folders: map[int64]*folder{}}
+}
+
+func (a *Artifacts) folder(botID int64) *folder {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f, ok := a.folders[botID]
+	if !ok {
+		f = &folder{}
+		a.folders[botID] = f
+	}
+	return f
+}
+
+// changed drops the cached history; a change calls it when it is done.
+func (f *folder) changed() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gen++
+	f.cached, f.commits = false, nil
+}
+
+// history is the folder's commits, newest first, from the cache when no change has come since it was
+// read.
+func (a *Artifacts) history(botID int64) ([]commit, error) {
+	f := a.folder(botID)
+	f.mu.Lock()
+	cached, gen := f.commits, f.gen
+	fresh := f.cached
+	f.mu.Unlock()
+	if fresh {
+		return cached, nil
+	}
+	commits, err := a.log(a.Dir(botID))
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	if f.gen == gen { // a change during the read leaves what it read stale
+		f.cached, f.commits = true, commits
+	}
+	f.mu.Unlock()
+	return commits, nil
 }
 
 // Change is one commit of the bot's: Added when the file was new, else updated. Name is "" when the
@@ -63,8 +116,9 @@ func (a *Artifacts) Dir(botID int64) string {
 
 // Ensure makes the bot's folder and its git repo when it has none.
 func (a *Artifacts) Ensure(botID int64) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	f := a.folder(botID)
+	f.change.Lock()
+	defer f.change.Unlock()
 	return a.ensure(a.Dir(botID))
 }
 
@@ -84,7 +138,7 @@ func (a *Artifacts) List(botID int64) ([]api.Artifact, error) {
 			files[e.Name()] = info
 		}
 	}
-	commits, err := a.history(dir)
+	commits, err := a.history(botID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +178,7 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
-	commits, err := a.history(dir, name)
+	commits, err := a.log(dir, name)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
@@ -159,7 +213,7 @@ func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
 		}
 		return body, nil
 	}
-	commits, err := a.history(dir, name)
+	commits, err := a.log(dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -172,8 +226,10 @@ func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
 // Commit commits the file at path, which the gate allowed a Write or Edit of, with the message
 // "bot: Added <name>" or "bot: Updated <name>".
 func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	f := a.folder(botID)
+	f.change.Lock()
+	defer f.change.Unlock()
+	defer f.changed()
 	name, ok := a.target(botID, path)
 	if !ok || name == "" {
 		return Change{}, ErrNoArtifact
@@ -208,8 +264,10 @@ func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
 // so on before its extension. It returns the name it used.
 func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (string, error) {
 	name = SafeName(name)
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	fold := a.folder(botID)
+	fold.change.Lock()
+	defer fold.change.Unlock()
+	defer fold.changed()
 	dir := a.Dir(botID)
 	if err := a.ensure(dir); err != nil {
 		return "", err
@@ -263,8 +321,10 @@ func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 // number after it when that name is taken, so a bot that reuses the id starts with none. It does
 // nothing when the bot has no folder.
 func (a *Artifacts) Retire(botID int64, at time.Time) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	f := a.folder(botID)
+	f.change.Lock()
+	defer f.change.Unlock()
+	defer f.changed()
 	src := a.Dir(botID)
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -372,8 +432,8 @@ type commit struct {
 	files   []string
 }
 
-// history is the folder's commits, newest first, limited to the files named.
-func (a *Artifacts) history(dir string, files ...string) ([]commit, error) {
+// log is the folder's commits, newest first, limited to the files named.
+func (a *Artifacts) log(dir string, files ...string) ([]commit, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return nil, nil // never written to: no repo yet, and nothing committed
 	}

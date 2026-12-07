@@ -184,6 +184,35 @@ func TestArtifacts(t *testing.T) {
 		equal(t, "small.md", readFile(t, small), "# Small\n")
 	})
 
+	t.Run("art.13 a run goes on when its artifacts folder can't be made, with no <artifacts> block", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		writeFile(t, r.artifactsDir(), "a file where the folder should be\n")
+		talk := newTalk(t, r, fake)
+
+		got := talk.say(t)
+		equal(t, "the tool results", strings.Join(got, ","), "")
+		prompt := fake.Prompts()[0]
+		if !strings.Contains(prompt, "<known>") || strings.Contains(prompt, "<artifacts>") {
+			t.Errorf("the first message %q, want <known> and no <artifacts>", prompt)
+		}
+	})
+
+	t.Run("art.14 a bot that can start a research job is told to hand big files to one", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		r.web(t, true)
+		talk := newTalk(t, r, fake)
+
+		talk.say(t)
+		prompt := fake.Prompts()[0]
+		if !strings.Contains(prompt, "to a job (start)") || strings.Contains(prompt, "you can't start a job") {
+			t.Errorf("the first message %q, want the job wording of <artifacts>", prompt)
+		}
+	})
+
 	t.Run("art.11 a Write of a page or a drawing is denied: they come from a job", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

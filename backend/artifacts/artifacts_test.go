@@ -63,6 +63,40 @@ func TestMadeByJob(t *testing.T) {
 	})
 }
 
+func TestList_keptUntilTheNextChange(t *testing.T) {
+	a := New(t.TempDir())
+	if _, err := a.Add(1, "7", "a.md", strings.NewReader("a\n")); err != nil {
+		t.Fatal(err)
+	}
+	list := func() string {
+		got, err := a.List(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, art := range got {
+			names = append(names, art.Name)
+		}
+		return strings.Join(names, ",")
+	}
+	if got := list(); got != "a.md" {
+		t.Fatalf("List = %q, want a.md", got)
+	}
+
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", "") // a List that asks git now fails
+	if got := list(); got != "a.md" {
+		t.Errorf("List without git = %q, want a.md from the kept history", got)
+	}
+	t.Setenv("PATH", path)
+	if _, err := a.Add(1, "8", "b.md", strings.NewReader("b\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); got != "b.md,a.md" {
+		t.Errorf("List after an Add = %q, want b.md,a.md", got)
+	}
+}
+
 func TestAdd_over25MB(t *testing.T) {
 	t.Parallel()
 	a := New(t.TempDir())

@@ -1634,8 +1634,10 @@ Each result is the tool result the model got.
   folder's full path, that the four tools work in that folder only (up to 8 KB a Write or Edit) and
   are never to look for a repo, a file or data elsewhere, one sentence (hand charts, HTML, PDFs,
   spreadsheets, long reports and full rewrites to a job; edit small text artifacts yourself) and the
-  newest 20 names. A bot whose Coding is off, which can't start a job, is told to make small text
-  artifacts only and say so for anything bigger. Why not the tool description, as the grill said:
+  newest 20 names. A bot that can't start a job (Coding off and Web off; Web alone gives it research
+  jobs, which Coding off doesn't take away) is told to make small text artifacts only and say so for
+  anything bigger. A folder that can't be made or listed leaves the block out, logged, and the run
+  goes on: a git failure is not the owner's failure to chat. Replaces failing the run. Why not the tool description, as the grill said:
   claude's own descriptions can't be changed, and `<known>` is in every run's first message already.
   Why "never to look elsewhere": with the tools in the run, a bot asked for a dashboard of a repo
   ran `Glob` to find the repo, found nothing in claude's empty work folder and asked the owner for
@@ -1646,7 +1648,11 @@ Each result is the tool result the model got.
   reach no one but the owner. The hook commits the changed file and stores a notice with the file
   `artifacts/<name>` and the tool `Write` when the call added the file or `Edit` when it changed it
   (so the web needs no more than the tool to say "Added" or "Updated"), then the run's watchers get
-  a new snapshot, which carries `artifacts`, the bot's list, newest change first. A write that
+  a new snapshot, which carries `artifacts`, the bot's list, newest change first. The list's
+  history (`git log` of the whole folder) is kept per bot until that bot's next commit, `Add` or
+  `Retire`, since reefd is the only writer and every snapshot asks for it; a change that comes
+  while it is read leaves it unkept. Each bot's folder has its own lock, so one bot's 25 MB copy
+  doesn't hold up another's commit. A write that
   leaves the file as it was commits nothing and leaves no notice. Why: the chat is the record of what
   the bot did, as for memory.
 - **Reading an artifact a job made is an outside read:** the `PostToolUse` hook on a `Read` of a file
