@@ -149,7 +149,7 @@ func APIBot(b store.Bot) api.Bot {
 	out := api.Bot{
 		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
-		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections, Coding: b.Coding,
+		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections, Coding: b.Coding, Web: b.Web,
 	}
 	if !b.LastBrief.IsZero() {
 		out.LastBrief = b.LastBrief.UnixMilli()

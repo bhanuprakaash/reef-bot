@@ -34,6 +34,7 @@ type toolset struct {
 	servers     []protocol.Server          // ours, served in the engine
 	mcp         map[string]json.RawMessage // connectors claude connects to itself
 	disallowed  []string                   // tools hidden from the model
+	builtin     []string                   // the built-in tools the model gets
 	github      []string                   // the GitHub tools the model may use
 	signedOut   []string                   // connections that are on but have no usable sign-in
 	githubToken string                     // the token the run's GitHub server got
@@ -79,11 +80,15 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if c.Coding != api.CodingOff {
 		t.servers = append(t.servers, jobs.Servers(c.Coding)...)
 	}
+	if c.Web {
+		t.builtin = []string{_webSearch}
+	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
 		Connections []string          `json:"connections"`
 		GitHub      []string          `json:"github,omitempty"`
-	}{t.servers, slices.Sorted(maps.Keys(t.mcp)), t.github})
+		Builtin     []string          `json:"builtin,omitempty"`
+	}{t.servers, slices.Sorted(maps.Keys(t.mcp)), t.github, t.builtin})
 	if err != nil {
 		return toolset{}, fmt.Errorf("describe tools: %w", err)
 	}
@@ -100,11 +105,12 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
+		Tools:    t.builtin,
 		Gate:     wk.gate(ctx, b, c, t.servers, t.github, outside),
 		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
 		Hooks: []protocol.HookMatcher{
-			{Event: "PostToolUse", Matcher: _connectorTools},
-			{Event: "PostToolUseFailure", Matcher: _connectorTools},
+			{Event: "PostToolUse", Matcher: _outsideReads},
+			{Event: "PostToolUseFailure", Matcher: _outsideReads},
 		},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
 			if t.reads != nil {
@@ -128,8 +134,12 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	}
 }
 
-// _connectorTools matches the tools of every connection in a hook: each is an outside read.
-const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + ")__"
+// _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
+// through the address it opens.
+const _webSearch = "WebSearch"
+
+// _outsideReads matches the tools of every connection, and WebSearch, in a hook: each is an outside read.
+const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" + _webSearch + "$)"
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
@@ -139,6 +149,9 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
+		}
+		if c.Web && p.ToolName == _webSearch {
+			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
 			b.changed()
@@ -762,6 +775,13 @@ var _sentences = map[string]string{
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
 // one is "Working…".
 func sentence(tool string, input json.RawMessage, names map[string]string) string {
+	if tool == _webSearch {
+		var in struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(input, &in)
+		return `Searching the web for "` + in.Query + `"…`
+	}
 	if line, ok := connections.Sentence(tool, input, names); ok {
 		return line
 	}
