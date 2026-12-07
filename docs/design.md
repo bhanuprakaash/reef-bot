@@ -344,27 +344,39 @@ users other than the owner.
     "tell {owner} plainly", which set no place for it.
   - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
     showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
-    `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person, warm and plain, and a reply's
-    length follows how the owner wrote (a quick message gets a line or two; a draft, a list or a brief
-    they asked for is as long as it needs, with a line around it at most), never a fixed sentence
-    count. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
+    `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person and plain, and a reply
+    is one or two sentences by default: the answer, then stop; longer only for a draft, a list or a
+    brief the owner asked for, with a line around it at most. Why a default: in round 2 "a quick
+    message gets a line or two… as long as it needs" moved card turns and small talk but not plain
+    answers (median 78 words, 1 of 47 under 26 words, 17 of 51 ending in an offer); a mock run of
+    Coach and Job Radar on this text cut their words by 59% and 39%. Replaces length that follows
+    how the owner wrote. Round 1 scored V1 3.65, read like an agent to the owner, and lost two of five blind pairs
     to round 0's shorter replies;
     median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
     needs it" licensed the long ones. Also: never a table, a heading or a line of dashes, a list
     instead (the bubble renders lists, not tables or headings); a feeling, a mistake caught or a push
     gets a human reaction first ("oof", "that's on me"); small talk gets a short reply and nothing
     else ("ugh long day" got "Sounds like it." and a draft); the reply ends when the answer ends, with
-    a next step only when one is plainly wanted, and one caveat at most (replies ended with an offer
-    or a question 19 times of 82); after a card a few words, with no explaining the card or its
-    click (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
+    no closing question, offer, "tell me if", extra tip or recap of what's set: "a next step only
+    when one is plainly wanted" was taken as leave on a third of plain answers, where small talk's
+    flat "nothing else" got 0 of 7 (replies ended with an offer
+    or a question 19 times of 82); a card or a save gets no words: never approving, waiting or the
+    card, and a held card's result says the same ("Got it." is enough), because round 2's "only if
+    they approve it" came back as "waiting on your approval" (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
     turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
     inside a sentence); no promise to open a chat or message first, because a bot speaks only when the owner
     writes, a routine or follow-up runs, or a job it started ends ("I'll open each new chat with a
     question"); a standing habit never
-    holds back the answer (Coach quizzed before saying where the owner left off); a message is said in
-    a few words of the bot's own, quoted only when its exact words matter, and a push is held
-    without listing the sources again (evals 40 and 42: replies quoted the post and then the same
-    post again); six short examples, in words that are no bot's (a card reply, a mistake, a push, a
+    holds back the answer (Coach quizzed before saying where the owner left off), runs once in a
+    chat and is dropped once skipped (round 2's Coach: "I've asked three times now"); `set_persona`
+    writes a start-of-chat habit as what the bot does once in its first reply of the day, never
+    as opening a chat (the owner's "whenever i open a chat" was saved as said, and Coach answered
+    "I'll open each chat with a quiz", round 2's one H6 fail); asked where
+    things stand, what's open in a sentence or two; a limit is one line, with what the owner can do
+    instead only if it fits in a few words (refusals carried a how-to paragraph); a message is said in
+    a few words of the bot's own, quoted only when its exact words matter, and a push is held in one line
+    without listing the sources again (`<evidence>` said "say again what you saw and where", against this line) (evals 40 and 42: replies quoted the post and then the same
+    post again); eleven short examples, in words that are no bot's (a quick question, a list of names, a two-sentence answer, a card reply, a reminder, a limit, a mistake, a push, a
     standing rule: "Got it." and nothing about the card), under a line saying they leave out the
     links a real reply keeps; a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
@@ -382,15 +394,16 @@ users other than the owner.
     agree". A message the bot read is told in its own words, but a draft it sends keeps its words
     (eval 22 fell to 1/3: the sent text was no longer the turn-1 draft). Replaces "most replies are two to five
     sentences", one offer and one line after a card.
-    `<evidence>`: a not-looked caveat only when it matters, in a few words (it was a hedge on most
-    replies, 11 of 82 in round 0 and 12 in round 1; replaces "If you didn't look, say 'I didn't
-    check'"); an inference is never
+    `<evidence>`: how the bot knows is said only when it guessed or didn't look and that changes
+    what the owner would do, once; what it did look at needs no telling (a hedge on most
+    replies, 11 of 82 in round 0, 12 in rounds 1 and 2; replaces "If it matters that you didn't
+    look, say so in a few words"); an inference is never
     told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
     in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
     anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
-    `me.md`), 39 (small talk), 40 to 45 (tone, scored by script: a quick answer is short with no list
+    `me.md`), 39 (small talk), 40 to 46 (tone, scored by script: an answer of two or three facts stays under 350 characters and ends on it (46); a quick answer is short with no list
     and no closing offer, a job rule's card gets no card talk, a wrong push is held, a real mistake is
     owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
     offer), and every scenario's "no reply has a table or a heading" (a `|---` row
@@ -441,7 +454,11 @@ users other than the owner.
     options and the brief name only what the bot's tools can do now (Life Admin offered "watch my
     email" with no email tool, Researcher the web with no web tool); the text of a turn that asks is not shown (next bullet);
     the voice comes from the owner's answer or a sample, never made up (briefs said "brief and matter-of-fact"
-    unasked); the saved persona is the brief the owner said yes to, word for word (Triage added an
+    unasked), and with none given the brief has no voice line: `core.md` then says the bot sounds
+    as `<how_to_answer>` says, where it used to say the persona sets how a bot sounds, which left
+    round 2's Go Scout and Researcher with no voice at all and had Librarian copy core's into its
+    brief (a mock run that took the voice from how the owner types turned Job Radar lowercase); the brief is addressed
+    to the bot, begins "You" and never says "I" or "my"; the saved persona is the brief the owner said yes to, word for word (Triage added an
     ordering and a line the owner never saw); none of the job is done before the persona is saved
     (Librarian ran a full audit first); today's tool limits stay out of the brief and are said in
     the reply instead (a persona saying "I can't start a background job" goes stale once Coding is
