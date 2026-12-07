@@ -729,6 +729,13 @@ users other than the owner.
   in: "Signed in as @login", Sign in again and Sign out; when the sign-in expired: "The sign-in
   expired", Sign in again and Sign out. A failed sign-in shows its error. It reads
   "Repos, PRs, issues, CI", and "Provided by Reef" stands where Slack's says "Borrowed from Claude".
+- **Connection cards lay out top down.** The header holds the logo, the name with a state dot
+  beside it (Settings) and one line under the name; a switch sits at the header's right (Profile).
+  The state, who provides it and the buttons stack under the header, left-aligned; the device code
+  shows large with a Copy button; Profile's group switches sit in an inset well; cards keep their
+  own height in the grid. Why: one row with "Provided by" on the left squeezed the state and buttons
+  into a narrow right-aligned column, and a short card stretched to its neighbour's height.
+  Replaces the one-row footer.
 - **GitHub's status sentences:** "Reading <owner/repo>…", "Checking PR #N…", "Looking at issues…",
   "Checking CI…", "Searching GitHub for "x"…"; any other GitHub tool "Checking GitHub…".
 - **Profile's line is "Anything that reaches people still waits for your OK."** Replaces "Slack

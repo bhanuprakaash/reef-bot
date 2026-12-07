@@ -9,7 +9,7 @@ import {
   ConnectionSigningIn,
 } from "@/api.gen";
 import { Button } from "@/components/button";
-import { ConnectionCard } from "@/components/connection-card";
+import { CardBody, ConnectionCard } from "@/components/connection-card";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { connectionsKey } from "@/components/slack-status";
@@ -64,29 +64,31 @@ export function Connections() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
+      <div className="mt-3 grid grid-cols-2 items-start gap-2.5">
         {shown && (
           <ConnectionCard
             name="Slack"
             logo={<SlackLogo size={24} />}
-            reads="Channels, DMs, threads"
-            from="Borrowed from Claude"
+            detail="Channels, DMs, threads"
           >
-            <span
-              className={`text-[12.5px] leading-snug ${checking ? "text-label" : state ? state.tone : "text-del"}`}
-            >
-              {checking ? "Checking…" : state ? state.words : "Couldn't check"}
-            </span>
-            {!checking && (
-              <button
-                type="button"
-                aria-label="Check Slack again"
-                onClick={() => check.mutate()}
-                className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-label hover:bg-button hover:text-ink"
-              >
-                <Icon name="refresh" size={14} />
-              </button>
-            )}
+            <CardBody>
+              <span className="flex min-h-7 w-full items-center justify-between gap-2">
+                <span className={checking ? "text-label" : state ? state.tone : "text-del"}>
+                  {checking ? "Checking…" : state ? state.words : "Couldn't check"}
+                </span>
+                {!checking && (
+                  <button
+                    type="button"
+                    aria-label="Check Slack again"
+                    onClick={() => check.mutate()}
+                    className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-label hover:bg-button hover:text-ink"
+                  >
+                    <Icon name="refresh" size={14} />
+                  </button>
+                )}
+              </span>
+              <span className="text-hint">Borrowed from Claude</span>
+            </CardBody>
           </ConnectionCard>
         )}
         {github && "github".includes(wanted) && <GitHubCard github={github} />}
@@ -104,6 +106,13 @@ export function Connections() {
   );
 }
 
+// GitHub's state as a dot and a word in the card's header.
+const githubDots: Record<string, { words: string; tone: string; dot: string }> = {
+  [ConnectionConnected]: { words: "Connected", tone: "text-ok", dot: "bg-ok" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label", dot: "bg-label" },
+  [ConnectionNeedsAuth]: { words: "Expired", tone: "text-warn", dot: "bg-warn" },
+};
+
 // GitHubCard signs the owner in with GitHub's device code: Connect shows the code and the page that
 // takes it (reefd opens that page), and the page's refetch sees the sign-in finish.
 function GitHubCard({ github }: { github: Connection }) {
@@ -114,60 +123,95 @@ function GitHubCard({ github }: { github: Connection }) {
     onSuccess: refetch,
   });
   const signOut = useMutation({ mutationFn: signOutGitHub, onSuccess: refetch });
+  const [copied, setCopied] = useState(false);
   const error = github.error ?? signIn.error?.message ?? signOut.error?.message;
+  const dot = githubDots[github.status];
   const connect = (label: string) => (
     <Button variant="secondary" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
       {label}
     </Button>
   );
-  const signOutButton = (
-    <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-      Sign out
-    </Button>
+  const actions = (
+    <span className="flex gap-1">
+      {connect("Sign in again")}
+      <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+        Sign out
+      </Button>
+    </span>
   );
+  const from = <span className="text-hint">Provided by Reef</span>;
   return (
     <ConnectionCard
       name="GitHub"
       logo={<GitHubLogo size={24} />}
-      reads="Repos, PRs, issues, CI"
-      from="Provided by Reef"
-    >
-      <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 text-[12.5px] leading-snug">
-        {github.status === ConnectionSigningIn && (
-          <span className="text-label">
-            Enter <code className="font-mono text-ink">{github.code}</code> at{" "}
-            <a
-              href={github.url}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-3 hover:text-ink"
-            >
-              {github.url?.replace(/^https?:\/\//, "")}
-            </a>
+      detail="Repos, PRs, issues, CI"
+      status={
+        dot && (
+          <span className={`flex flex-none items-center gap-1.5 text-xs ${dot.tone}`}>
+            <span aria-hidden="true" className={`size-1.75 rounded-full ${dot.dot}`} />
+            {dot.words}
           </span>
+        )
+      }
+    >
+      <CardBody>
+        {github.status === ConnectionSigningIn && (
+          <>
+            <span className="text-label">Enter this code on the GitHub page that just opened:</span>
+            <span className="flex items-center gap-2.5">
+              <code className="font-mono text-[22px] tracking-wider text-ink">{github.code}</code>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  navigator.clipboard.writeText(github.code ?? "").then(() => setCopied(true))
+                }
+              >
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </span>
+            <span className="text-label">
+              Page didn't open?{" "}
+              <a
+                href={github.url}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-3 hover:text-ink"
+              >
+                {github.url?.replace(/^https?:\/\//, "")}
+              </a>
+            </span>
+          </>
         )}
         {github.status === ConnectionConnected && (
           <>
-            <span className="text-ok">Signed in as @{github.login}</span>
-            {connect("Sign in again")}
-            {signOutButton}
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[13px] text-ink">Signed in as @{github.login}</span>
+              {from}
+            </span>
+            {actions}
           </>
         )}
         {github.status === ConnectionNeedsAuth && (
           <>
-            <span className="text-warn">The sign-in expired</span>
-            {connect("Sign in again")}
-            {signOutButton}
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[13px] text-warn">The sign-in expired</span>
+              {from}
+            </span>
+            {actions}
           </>
         )}
-        {(github.status === ConnectionMissing || github.status === ConnectionFailed) &&
-          connect("Connect GitHub")}
+        {(github.status === ConnectionMissing || github.status === ConnectionFailed) && (
+          <>
+            {from}
+            {connect("Connect GitHub")}
+          </>
+        )}
         {error && (
-          <span role="alert" className="basis-full text-del">
+          <span role="alert" className="text-del">
             {error}
           </span>
         )}
-      </span>
+      </CardBody>
     </ConnectionCard>
   );
 }

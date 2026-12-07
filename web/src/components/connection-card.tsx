@@ -1,25 +1,25 @@
 import type { ReactNode } from "react";
 
-// A connection as a card: its logo, name and what it reads; then who provides it on the left and
-// whatever the page needs on the right (its state and Check again in Settings, a switch on a
-// bot's profile). more adds rows under them, for a connection with parts to turn on.
+// A connection as a card: its logo, name and one line under the name; status sits beside the name,
+// aside at the header's right (a switch); children stack under the header, left-aligned, so long states and
+// buttons get the card's full width.
 export function ConnectionCard({
   name,
   logo,
-  reads,
-  from,
+  detail,
+  status,
+  aside,
   children,
-  more,
 }: {
   name: string;
   logo: ReactNode;
-  reads: string;
-  from: string;
+  detail: string;
+  status?: ReactNode;
+  aside?: ReactNode;
   children?: ReactNode;
-  more?: ReactNode;
 }) {
   return (
-    <section aria-label={name} className="flex flex-col gap-3.5 rounded-xl bg-card p-4">
+    <section aria-label={name} className="flex flex-col gap-3 rounded-xl bg-card p-4">
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
@@ -28,17 +28,24 @@ export function ConnectionCard({
           {logo}
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
-          <span className="text-[15px]">{name}</span>
-          <span className="text-[12.5px] text-label">{reads}</span>
+          <span className="flex items-center gap-2.5">
+            <span className="text-[15px]">{name}</span>
+            {status}
+          </span>
+          <span className="text-[12.5px] text-label">{detail}</span>
         </span>
+        {aside}
       </div>
-      <div className="flex min-h-7 items-center gap-2 border-t border-line pt-3">
-        <span className="flex-none text-[12.5px] whitespace-nowrap text-hint">{from}</span>
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
-          {children}
-        </span>
-      </div>
-      {more}
+      {children}
     </section>
+  );
+}
+
+// CardBody is the part under a card's header: a rule, then rows stacked left.
+export function CardBody({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2.5 border-t border-line pt-3 text-[12.5px] leading-snug">
+      {children}
+    </div>
   );
 }
