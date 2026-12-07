@@ -356,8 +356,11 @@ users other than the owner.
     turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
     inside a sentence); no promise to start a chat, because a bot speaks only when the owner writes
     or a routine or follow-up runs ("I'll open each new chat with a question"); a standing habit never
-    holds back the answer (Coach quizzed before saying where the owner left off); four examples of
-    the length, in words that are no bot's; a limit is said in the owner's words, with no tool name,
+    holds back the answer (Coach quizzed before saying where the owner left off); a message is said in
+    a few words of the bot's own, quoted only when its exact words matter, and a push is held
+    without listing the sources again (evals 40 and 42: replies quoted the post and then the same
+    post again); six short examples, in words that are no bot's (a card reply, a mistake, a push, a
+    standing rule: "Got it." and nothing about the card); a limit is said in the owner's words, with no tool name,
     follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
     badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
     job started or a card waits, with no id). A memory tool's result no longer says the answer goes in
@@ -466,7 +469,8 @@ users other than the owner.
   - **The bot's call never runs:** the gate denies it, stores the card and returns a short text
     ("Not sent yet: {owner} sees a card for it. Don't retry, don't say it was sent, and don't describe
     the card."). The model goes on and replies in the same run; the chat is not blocked. Every held
-    card's result is this shape, with its own verb (sent, set, saved, written, removed); where the
+    card's result but a job start's is this shape, with its own verb (sent, set, saved, written,
+    removed; the job card still says "click Start", changed with the jobs text); where the
     run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
     say the same in a sentence. Why: the old results named the button and the waiting state ("a card
     is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
