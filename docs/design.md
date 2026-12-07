@@ -341,26 +341,43 @@ users other than the owner.
   until the first tools.
   - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
     showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
-    `TestPrompt` gap). `<how_to_answer>`: a short question gets a
-    sentence or two (4–5 paragraphs answered one-line questions); never a table or a heading, a list
-    instead (the bubble renders lists, not tables or headings); at most one offer, and one line after
-    a card (bots restated the card as bullets and ended with two offers; eval 115 checks that turn 9's
-    send card shows the turn-1 draft word for word, not a reply line holding only the draft: the
-    shorter replies quote it inside a sentence); small talk gets a human
-    reply with no task or offer ("ugh long day" got "Sounds like it." and a draft); a standing habit
-    never holds back the answer (Coach quizzed before saying where the owner left off); a limit is
-    said in the owner's words, with no tool name, follow-up id or inner word ("list_timers", `f8`,
-    "my index"). A job id stays out too: the job badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a job started or a card waits, with no id). `<evidence>`: an inference is never
+    `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person, warm and plain, and a reply's
+    length follows how the owner wrote (a quick message gets a line or two; a draft, a list or a brief
+    they asked for is as long as it needs, with a line around it at most), never a fixed sentence
+    count. Round 1 scored V1 3.65 and the owner picked the shorter reply in all five blind pairs;
+    median reply 73 words, 33 of 81 over 80, because "two to five sentences, longer when the content
+    needs it" licensed the long ones. Also: never a table, a heading or a line of dashes, a list
+    instead (the bubble renders lists, not tables or headings); a feeling, a mistake caught or a push
+    gets a human reaction first ("oof", "that's on me"); small talk gets a short reply and nothing
+    else ("ugh long day" got "Sounds like it." and a draft); the reply ends when the answer ends, with
+    a next step only when one is plainly wanted, and one caveat at most (replies ended with an offer
+    or a question 19 times of 82); after a card a few words, with no explaining the card or its
+    click (bots restated the card as bullets; eval 115 checks that turn 9's send card shows the
+    turn-1 draft word for word, not a reply line holding only the draft: the shorter replies quote it
+    inside a sentence); no promise to start a chat, because a bot speaks only when the owner writes
+    or a routine or follow-up runs ("I'll open each new chat with a question"); a standing habit never
+    holds back the answer (Coach quizzed before saying where the owner left off); four examples of
+    the length, in words that are no bot's; a limit is said in the owner's words, with no tool name,
+    follow-up id or inner word ("list_timers", `f8`, "my index"). A job id stays out too: the job
+    badge above the reply already shows it (owner decision; evals 32, 122 and 123 check a reply says a
+    job started or a card waits, with no id). A memory tool's result no longer says the answer goes in
+    the final message "in full" (it pushed length). Replaces "most replies are two to five
+    sentences", one offer and one line after a card.
+    `<evidence>`: a not-looked caveat only when it matters, in a few words (it was a hedge on most
+    replies, 11 of 82 in round 0 and 12 in round 1; replaces "If you didn't look, say 'I didn't
+    check'"); an inference is never
     told as something said (a pasted example tagged "Tone: upbeat"; a story the job report never
     gave), and what was seen holds when the owner disagrees (Researcher's one cave). `<memory>`: a
     rule about the job's work goes in its persona, how the owner likes every answer (length, tone)
     in the shared `me.md`, never both (the example keeps eval 6's "keep your answers short" in `me.md`) (Scout's "always give file:line" reached Coach and a public post), and
     anything saved calls the owner "they" or their name. Evals: 38 (a job rule is a persona card, not
-    `me.md`), 39 (small talk), and every scenario's "no reply has a table or a heading" (a `|---` row
+    `me.md`), 39 (small talk), 40 to 45 (tone, scored by script: a quick answer is short with no list
+    and no closing offer, a job rule's card gets no card talk, a wrong push is held, a real mistake is
+    owned in the first sentence, no promise to start a chat, a complete answer doesn't end in an
+    offer), and every scenario's "no reply has a table or a heading" (a `|---` row
     or a `#` heading line outside a code block; `#eng` at a line's start is a channel, not a heading).
-    The other lines (short answers, one offer, one line after a card, habits, limits, inferences,
-    holding to what was seen) have no eval of their own: the round-1 re-run scores them by hand,
-    and the existing evals must hold. Replaces `core.md` as the mock-up's words.
+    The other lines (habits, limits, inferences, holding to what was seen) have no eval of their
+    own: the review rounds score them by hand, and the existing evals must hold. Replaces `core.md` as the mock-up's words.
 - **Bot setup in chat: a bot with an empty persona finds out its job.** New bot leaves the persona
   empty, so every new bot starts in setup; setup ends when the persona is set, by the bot or in
   the profile. Why: the owner says what the bot is for in their own words, where they already talk to
