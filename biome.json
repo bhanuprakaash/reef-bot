@@ -44,6 +44,26 @@
       }
     },
     {
+      "includes": ["web/src/modules/artifacts/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@/modules/**", "!@/modules/artifacts/**"],
+                    "message": "Modules never import from other modules; compose them in app/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["web/src/modules/chat/**"],
       "linter": {
         "rules": {

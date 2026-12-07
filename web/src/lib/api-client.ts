@@ -1,6 +1,7 @@
 import type {
   AnswerCard,
   Error as ApiError,
+  ArtifactDetail,
   Bot,
   Busy,
   Card,
@@ -208,6 +209,27 @@ export async function updateSkill(botId: number, name: string, req: SkillRequest
 
 export async function deleteSkill(botId: number, name: string): Promise<void> {
   await request("DELETE", `/api/bots/${botId}/skills/${name}`);
+}
+
+export async function getArtifact(botId: number, name: string): Promise<ArtifactDetail> {
+  return (await request("GET", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}`)).json();
+}
+
+// artifactContentUrl is where an artifact's bytes are, as they are now or as the change version
+// made them.
+export const artifactContentUrl = (botId: number, name: string, version?: string): string =>
+  `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/content${version ? `?version=${version}` : ""}`;
+
+export async function getArtifactText(
+  botId: number,
+  name: string,
+  version?: string,
+): Promise<string> {
+  return (await request("GET", artifactContentUrl(botId, name, version))).text();
+}
+
+export async function showArtifact(botId: number, name: string): Promise<void> {
+  await request("POST", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/show`);
 }
 
 export const streamUrl = (botId: number): string => `/api/bots/${botId}/stream`;
