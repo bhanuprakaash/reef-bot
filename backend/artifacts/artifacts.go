@@ -196,8 +196,12 @@ func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
 	return Change{Name: name, Added: verb == "Added"}, nil
 }
 
-// MadeByJob is whether the artifact's first commit was a job's.
-func (a *Artifacts) MadeByJob(botID int64, name string) bool {
+// MadeByJob is whether path is an artifact of the bot's whose first commit was a job's.
+func (a *Artifacts) MadeByJob(botID int64, path string) bool {
+	name, ok := a.target(botID, path)
+	if !ok {
+		return false
+	}
 	d, err := a.Detail(botID, name)
 	return err == nil && d.Job != ""
 }
@@ -253,9 +257,12 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start); " +
 			"edit small text artifacts yourself."
 	}
+	newest := ""
+	if len(names) > 0 {
+		newest = "\nNewest first: " + strings.Join(names, ", ")
+	}
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ": Read, Edit, Write " +
-		"and Glob work there and nowhere else, up to 8 KB a Write or Edit. " + rule + "\nNewest first: " +
-		strings.Join(names, ", ") + "\n</artifacts>", nil
+		"and Glob work there and nowhere else, up to 8 KB a Write or Edit. " + rule + newest + "\n</artifacts>", nil
 }
 
 // _listed is how many artifact names <artifacts> lists.
@@ -317,6 +324,9 @@ func (a *Artifacts) history(dir string, files ...string) ([]commit, error) {
 	args := append([]string{"log", "-z", "--format=%x01%H%x00%ct%x00%s", "--name-only"}, "--")
 	out, err := a.git(dir, append(args, files...)...)
 	if err != nil {
+		if _, headErr := a.git(dir, "rev-parse", "-q", "--verify", "HEAD"); exited(headErr) {
+			return nil, nil // the repo has no commit yet
+		}
 		return nil, err
 	}
 	var commits []commit

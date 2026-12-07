@@ -342,7 +342,7 @@ func TestSessions(t *testing.T) {
 				"- loops.md: Loops: open promises and people waiting\n" +
 				"- people.md: People: who's who and how to reach them\n" +
 				"<progress>\nUnfinished work, one item each (read one with read_progress before acting on it):\n" +
-				"- p1: Draft DM to Dana: on-call schedule\n</progress>\n</known>\n\n" +
+				"- p1: Draft DM to Dana: on-call schedule\n</progress>" + r.artifactsBlock("Sam") + "\n</known>\n\n" +
 				"<recent_chat>\nThe last messages of this chat:\n\n" +
 				"Sam: q2\nYou: a2\n\nSam: q3\nYou: a3\n\nSam: q4\nYou: a4\n\nSam: q5\nYou: a5\n\nSam: q6\nYou: a6\n" +
 				"</recent_chat>\n\n[Now: " + clock + " GMT+5:30 (Asia/Kolkata)]\nq7"
@@ -367,7 +367,7 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
 			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
-				_starterKnown+"\n</known>\n\nsecond")
+				_starterKnown+r.artifactsBlock("")+"\n</known>\n\nsecond")
 
 		// The bot's own write is in its session already, and people.md was named once.
 		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
@@ -381,7 +381,7 @@ func TestSessions(t *testing.T) {
 			"<known>\nChanged since you last saw them: progress/p1.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
 				_starterKnown+"\n<progress>\nUnfinished work, one item each (read one with read_progress "+
-				"before acting on it):\n- p1: Draft DM to Dana\n</progress>\n</known>\n\nfifth")
+				"before acting on it):\n- p1: Draft DM to Dana\n</progress>"+r.artifactsBlock("")+"\n</known>\n\nfifth")
 	})
 
 	t.Run("sessions.8 a resumed run still names a file another bot wrote during the run that wrote it too", func(t *testing.T) {
@@ -418,6 +418,6 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
 			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
-				_starterKnown+"\n</known>\n\nthird")
+				_starterKnown+r.artifactsBlock("")+"\n</known>\n\nthird")
 	})
 }

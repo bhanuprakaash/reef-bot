@@ -291,8 +291,8 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
 // stops its jobs and removes their worktrees, moves its memory, skills and artifacts aside, then
-// removes// it and its messages. The runs it stopped put their events back to pending, so a delete that fails
-// leaves the bot working again.
+// removes it and its messages. The runs it stopped put their events back to pending, so a delete
+// that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {

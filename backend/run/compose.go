@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/artifacts"
 	"reefbot/briefs"
 	"reefbot/cards"
 	"reefbot/connections"
@@ -54,7 +55,8 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
 // timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, the
-// job tools for a bot whose Coding isn't off or whose Web is on, and in a timer run notify_owner.
+// job tools for a bot whose Coding isn't off or whose Web is on, in a timer run notify_owner, and
+// the built-in tools for its artifacts, with WebSearch for a bot with Web on.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
@@ -80,8 +82,9 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if c.Coding != api.CodingOff || c.Web {
 		t.servers = append(t.servers, jobs.Servers(jobs.Access{Coding: c.Coding, Web: c.Web})...)
 	}
+	t.builtin = artifacts.Tools()
 	if c.Web {
-		t.builtin = []string{_webSearch}
+		t.builtin = append(t.builtin, _webSearch)
 	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
@@ -111,22 +114,28 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Hooks: []protocol.HookMatcher{
 			{Event: "PostToolUse", Matcher: _outsideReads},
 			{Event: "PostToolUseFailure", Matcher: _outsideReads},
+			{Event: "PostToolUse", Matcher: _artifactCalls},
 		},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
+			var in struct {
+				Tool  string `json:"tool_name"`
+				Input struct {
+					Path string `json:"file_path"`
+					ID   string `json:"id"`
+				} `json:"tool_input"`
+				Response json.RawMessage `json:"tool_response"`
+			}
+			_ = json.Unmarshal(p.Input, &in)
+			if slices.Contains(artifacts.Tools(), in.Tool) {
+				wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside)
+				return protocol.HookResult{}
+			}
 			if t.reads != nil {
 				t.reads.Hook(p)
 			}
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
-			var in struct {
-				Tool  string `json:"tool_name"`
-				Input struct {
-					ID string `json:"id"`
-				} `json:"tool_input"`
-				Response json.RawMessage `json:"tool_response"`
-			}
-			_ = json.Unmarshal(p.Input, &in)
 			if in.Tool == jobs.ReadTool && !wk.isResearch(ctx, b.id, in.Input.ID) {
 				return protocol.HookResult{}
 			}
@@ -156,10 +165,34 @@ const _webSearch = "WebSearch"
 const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
+// _artifactCalls matches the artifact tools the hook acts on; a Glob needs no hook.
+const _artifactCalls = "^(Read|Write|Edit)$"
+
+// artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
+// is committed and noticed, and a Read of a file a job made sets the outside-read flag, as its
+// content may come from the web. The notice's tool is Write for a file it added, else Edit.
+func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *bool) {
+	if tool == "Read" {
+		if wk.art.MadeByJob(b.id, path) {
+			*outside = true
+		}
+		return
+	}
+	ch, err := wk.art.Commit(b.id, path)
+	switch {
+	case err != nil:
+		wk.log.Warn("artifact not committed", "bot", b.id, "run", c.RunID, "err", err)
+	case ch.Name != "" && ch.Added:
+		wk.notice(ctx, b, c.RunID, "Write", "artifacts/"+ch.Name)
+	case ch.Name != "":
+		wk.notice(ctx, b, c.RunID, "Edit", "artifacts/"+ch.Name)
+	}
+}
+
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
-// and every set_routine, our other tools and the run's built-in tools (builtin) allowed, anything
-// else denied.
+// and every set_routine, our other tools and the run's built-in tools (builtin) allowed, those for
+// artifacts only inside the bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -167,6 +200,9 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 			return res
 		}
 		if slices.Contains(builtin, p.ToolName) {
+			if res, ok := wk.art.Gate(b.id, p); ok {
+				return res
+			}
 			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
@@ -833,11 +869,11 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 	return "Working…"
 }
 
-// known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
-// Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
-// pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
-// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
-// still hold a worktree.
+// known is the blocks that join memory's in <known>, each with its leading newline: the bot's
+// artifacts folder, for a bot with Slack how to link a message, for a bot with GitHub on and some
+// groups off, which, then the bot's pending cards, then its routines and follow-ups, then its skills,
+// but for those a timer run's timer names, which its message holds in full, then for a bot whose
+// Coding isn't off its jobs that still hold a worktree.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
@@ -866,6 +902,10 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
 		}
 	}
+	made, err := wk.art.Block(c.Owner, c.Bot, c.Coding != api.CodingOff)
+	if err != nil {
+		return "", err
+	}
 	coding := ""
 	if c.Coding != api.CodingOff {
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
@@ -875,7 +915,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
 	}
-	return links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
+	return made + links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The

@@ -40,8 +40,8 @@ var (
 	_dated  = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
 	_month  = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
 	// _retired is the name of a folder Retire left in deleted/: the bot's id, the time, and for
-	// skills "-skills", then "-2", "-3" when the name was taken.
-	_retired = regexp.MustCompile(`^\d+-(\d{8}T\d{6}Z)(?:-skills)?(?:-\d+)?$`)
+	// skills "-skills" and for artifacts "-artifacts", then "-2", "-3" when the name was taken.
+	_retired = regexp.MustCompile(`^\d+-(\d{8}T\d{6}Z)(?:-skills|-artifacts)?(?:-\d+)?$`)
 )
 
 // TidyPrompt is the tidy run's message, naming the files it is to tidy.

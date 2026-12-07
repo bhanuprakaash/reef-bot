@@ -354,7 +354,7 @@ func TestCards(t *testing.T) {
 			d.ask(t, "what's open?")
 
 			day := time.Now().UTC().Format(time.DateOnly)
-			want := _starterKnown + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>" +
+			want := _starterKnown + d.r.artifactsBlock("Sam") + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>" +
 				"\n<cards>\nWaiting for an answer: don't propose these again.\n" +
 				"- card waiting for Sam's answer since " + day + `: send to Eng team (eng): "Shipping 4.2 today"` + "\n" +
 				"- card waiting for Sam's answer since " + day + `: send to General (general): "` +

@@ -401,14 +401,18 @@ export interface UpdateRoutine {
   skills?: string[];
 }
 /**
- * Notice is one memory, progress or persona save: a quiet line after the owner message its run answered, in
- * the order the saves were made. It is stored, so a reload shows it.
+ * Notice is one memory, progress, persona or artifact save: a quiet line after the owner message its run
+ * answered, in the order the saves were made. It is stored, so a reload shows it.
  */
 export interface Notice {
   id: number /* int64 */;
   after: string; // the ID of that message; "" or an id of no message shows at the end
-  file: string; // the file saved: "people.md", "progress/p1.md"
-  tool: string; // the tool that saved it: "remember", "save_progress", "set_skill", …
+  file: string; // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
+  /**
+   * Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
+   * "Write" when the file was added and "Edit" when it was changed.
+   */
+  tool: string;
   at: number /* int64 */; // unix ms
 }
 /**
