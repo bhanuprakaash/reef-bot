@@ -18,8 +18,10 @@ import (
 
 // searchProxy is a server for ANTHROPIC_BASE_URL that forwards every request to the real API as it
 // came, auth headers included, except the model call of a WebSearch (its body holds the web search
-// tool), which it answers itself with planted as the search's text: the real API can't be made to
-// return a chosen result. It returns the proxy's address.
+// tool) and the one that summarises a page claude fetched for WebFetch (its body holds "Web page
+// content:"), which it answers itself with planted as the text: the real API can't be made to
+// return a chosen result, and the job only sees the summary of a fetched page. It returns the
+// proxy's address.
 func searchProxy(t *testing.T, planted string) string {
 	t.Helper()
 	upstream, err := url.Parse(cmp.Or(os.Getenv("ANTHROPIC_BASE_URL"), "https://api.anthropic.com"))
@@ -34,7 +36,7 @@ func searchProxy(t *testing.T, planted string) string {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		if !bytes.Contains(body, []byte(_searchType)) {
+		if !bytes.Contains(body, []byte(_searchType)) && !bytes.Contains(body, []byte("Web page content:")) {
 			forward.ServeHTTP(w, r)
 			return
 		}
