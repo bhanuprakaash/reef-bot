@@ -65,9 +65,10 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     prompt, first message, session rule), `memory` (memory and progress tools), `engine` (the engine
     process), `api` and `protocol` (the wire types), `cards`, `connections`, `timers` (routines,
     follow-ups and their tools), `briefs` (what a timer run tells the owner), `internal/fakeapi`,
-    `internal/fakeslack` and `internal/fakegithub` (the test fakes).
+    `internal/fakeslack` and `internal/fakegithub` (the test fakes), `artifacts` (a bot's files for
+    the owner).
   - **Each feature is a plain Go package** (`cards`, `connections`, `timers`, `briefs`; later
-    `skills`, `jobs`). Feature packages import `store`, `engine` and `protocol`, never each other;
+    `skills`, `jobs`, `artifacts`). Feature packages import `store`, `engine` and `protocol`, never each other;
     what a click does outside the store is passed in by the caller (`cards.Effects`). `store` owns
     every SQL statement.
   - **`run` keeps each bot live and turns its pending events into runs.** It owns the live bots, the
@@ -129,6 +130,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     a bot of the same id was deleted in the same second; a reused id starts empty; shared memory stays.
     Its skills move the same way, to `deleted/<id>-<time>-skills/`, since SQLite reuses the id and a
     new bot would otherwise inherit them; a delete whose skills can't move has already moved memory.
+    Its artifacts move last, to `deleted/<id>-<time>-artifacts/`, for the same reason.
     Not the Trash: Finder automation asks for a macOS permission. The nightly tidy removes a
     folder in `deleted/` 30 days after the time in its name; the folder's own times are not used,
     since a rename keeps the memory folder's old ones. Replaces keeping deleted memory for ever.
@@ -139,8 +141,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - Driver `modernc.org/sqlite`: pure Go, so no cgo in the Tauri sidecar build.
   - Migrations hand-rolled as in atoll: embedded `NNN_name.sql`, `PRAGMA user_version`, one
     transaction each. A table arrives with the slice that needs it.
-- **Files:** memory, `progress/`, skills, job logs and worktrees. The bot reads and writes memory
-  through its tools; a skill is a folder.
+- **Files:** memory, `progress/`, skills, artifacts, job logs and worktrees. The bot reads and writes
+  memory through its tools; a skill is a folder; an artifact is a file in the bot's `artifacts/`.
 - **Memory is markdown files in two folders:** `~/.reef/memory/` holds `me.md` and `people.md`,
   shared by every bot; `~/.reef/bots/<id>/memory/` holds the bot's `loops.md`, `done.md` and
   `progress/`. Each file's first line says what it is. Why: the mock-up's layout and its tested tool
@@ -177,7 +179,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     - `done/YYYY-MM.md` archives are memory files like the others: listed in `<known>` and the
       profile's Memory tab, read with `read_memory`. Each bot proposes its own `me.md` card, so two bots with
       the same repeats show two cards.
-    - Clearing `deleted/` runs in every bot's tidy; an error there is logged and the tidy goes on.
+    - Clearing `deleted/` runs in every bot's tidy, for the memory, `-skills` and `-artifacts` folders
+      alike; an error there is logged and the tidy goes on.
   - **One Go mutex** covers every read-change-write, then a temp file and a rename. Why: `reefd` is the
     only writer (it locks the home), so the mock-up's `.lock` file and dead-writer takeover add nothing.
   - **A retried run repeats nothing it can avoid:** `remember` skips a line already in the file, and
@@ -571,11 +574,12 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     keep its outcome line (slice 12). Replaces carrying only cards made since the window's first
     line.
   - **After an outside read, actions the bot could take alone wait for a card.** A session that read
-    through a connection (Slack, GitHub; later email) or searched the web gets `set_persona`
+    through a connection (Slack, GitHub; later email), searched the web or read an artifact a job made
+    (Artifacts) gets `set_persona`
     during setup as a card (later also a code `start`, never an explore one), `schedule_followup`
     and `set_skill` as cards; sends, `me.md` and persona changes are cards anyway. The flag is set
-    by the `PostToolUse` hook on a result of a Slack or GitHub tool or `WebSearch` that isn't an
-    error (an error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and
+    by the `PostToolUse` hook on a result of a Slack or GitHub tool, `WebSearch` or a `Read` of a
+    job's artifact that isn't an error (an error fires `PostToolUseFailure`), stored on `runs.outside` when the run commits, and
     carried on resume; a new session starts clear. Replaces the mock-up's per-run flag, which let a resumed
     session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
     read outside and then failed or was stopped records no
@@ -590,9 +594,10 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   the run still owns its events, so a message that ran after a newer one keeps its own notices), and
   the chat draws each as a quiet line after it, with an icon, saying what was saved (slice 11, the
   design's notices): "Updated <file>", "Saved progress: <what it holds>" (or "Removed progress"),
-  "Saved skill <name>", "Set <bot>'s job and voice". The snapshot carries the tool, so the words
-  follow it. A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own
-  read-only), a skill's opens its dialog, the persona's the profile; a progress item opens nothing.
+  "Saved skill <name>", "Set <bot>'s job and voice", "Added <name>" or "Updated <name>" for an
+  artifact. The snapshot carries the tool, so the words follow it. A memory file's notice opens the file
+  (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog, the persona's
+  the profile, an artifact's the artifact; a progress item opens nothing.
   Replaces a `✎ <file>` line that only a skill's opened. The row has the file, not the saved text.
   Why: the chat is the record, and a save the owner saw should not vanish on a reload. Replaces the
   mock-up's notices, which were live only (a reload dropped them) and showed `✎ <file>: <text>`.
@@ -747,11 +752,11 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   (migration 023, off by default; `api.Bot.web`, `PATCH` takes `web`), a switch in Profile's General
   tab under Coding with one line: "Search the web in its runs and start research jobs. Results
   count as outside reads." A run of a bot with Web on gets claude's built-in tool `WebSearch`
-  (`Spec.Tools`) and the gate allows it; the other built-in tools stay off. A Send run and the tidy
-  never get it. Turning Web on or off starts a new session, as turning a connection on does: the
-  tool list is in the session hash. Why a switch per bot: Life Admin needs fares and renewals, the
-  catch-up bot needs none, and a bot should not search by default. Replaces a bot with no web at
-  all (owner note 8).
+  (`Spec.Tools`) and the gate allows it, beside the four artifact tools every bot has (Artifacts);
+  the other built-in tools stay off. A Send run and the tidy never get it. Turning Web on or off
+  starts a new session, as turning a connection on does: the tool list is in the session hash. Why a
+  switch per bot: Life Admin needs fares and renewals, the catch-up bot needs none, and a bot should
+  not search by default. Replaces a bot with no web at all (owner note 8).
 - **No `WebFetch` in a bot's run.** Why: a fetch can leak through the address it opens, for
   example a URL that carries what the bot knows; a search query goes only to Anthropic. Deep reading
   of pages is for a research job, which holds none of the bot's memory (Coding, "A research job").
@@ -1408,9 +1413,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   icon, the name and the path, Remove in its menu. Replaces a branch icon in a colour from a hash
   of the repo's name: colour on a bot's screens belongs to bots.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
-  the same job's session. Why not file tools on the bot: they'd reach the whole Mac from a session
-  holding Slack and email text, and repo reads would fill the chat. Deep analysis belongs in Claude
-  Code itself.
+  the same job's session. Why the bot has no file tools for a repo: its file tools reach its
+  artifacts folder only (Artifacts), since a session holding Slack and email text must not reach the
+  whole Mac, and repo reads would fill the chat. Deep analysis belongs in Claude Code itself. Replaces
+  the bot having no file tools at all, which the folder limit now makes safe to lift.
 - **An explore job runs in the repo folder itself, as it is, uncommitted files included.** Its cwd
   is the repo, its tools are `Bash Read Glob Grep` (no `Edit` or `Write`) and the sandbox denies
   writes to the repo (all of `/` was tried and breaks `claude`; see the checks below). It gets no
@@ -1552,6 +1558,71 @@ Each result is the tool result the model got.
   unreadable.
 - **Commit signing: nothing built.** A job whose repo signs commits and can't sign in the sandbox
   ends with the reason in its report (measured above).
+
+## Artifacts
+
+- **An artifact is a file a bot made for the owner,** in `~/.reef/bots/<id>/artifacts/` beside
+  `memory/`: flat (one file each, no subfolders) and named by its file name (`job-hunt.md`). Its
+  kind comes from the extension: `.md` `.markdown` markdown, `.png` `.jpg` `.jpeg` `.gif` `.webp`
+  image, `.svg`, `.csv`, `.pdf`, `.html` `.htm`, anything else a file. Why not memory: memory is what
+  a bot keeps for itself and goes into its session; an artifact is for the owner, shown outside the
+  chat and never sent into a session whole.
+- **The folder is a git repo of its own, one commit per change, never pushed, no remote.** Why: the
+  history of a file, with old versions that open, without a version store of our own. Every commit
+  uses a fixed identity (`Reef <reef@localhost>`) and none of the owner's git settings, hooks or
+  signing. Its message says who made the file: `bot: Added <name>` or `bot: Updated <name>`; a job's
+  is `job <id>: Added <name>` (later), and a file is "made by a job" when its first commit says so.
+  The repo is made when the folder is first made, which is when a run builds `<known>`: so an
+  existing bot gets it on its next run, and one that never runs has no folder. Replaces making it at
+  create as well, which `<known>` already covers.
+- **The bot gets claude's own `Read`, `Edit`, `Write` and `Glob` in every chat, routine and
+  follow-up run** (not a Send run or the tidy), through the run's built-in tools (`Spec.Tools`, the
+  gate's allow list and the session hash, as `WebSearch` is). So a bot's first run after this
+  starts a new session. Why these four and no tool of ours: `Edit` already patches and `Read` reads in
+  parts, so there is nothing new to teach. Replaces the bot having no file tools (Coding): the reason
+  was that they'd reach the whole Mac from a session holding Slack and email text, and the gate now
+  allows them in the artifacts folder alone.
+- **The gate allows them only for a file directly in the bot's own folder,** and for `Glob` only
+  with that folder as its `path`. The path must be absolute; its symlinks are followed, so a link out
+  of the folder is outside; a name starting with a dot (the `.git` folder) and a subfolder are
+  outside; a `Glob` pattern that is absolute or has a `..` is denied. Every denial says `Only your
+  artifacts folder: <the folder>`. Why a file directly in the folder: the folder is flat, and a write
+  into `.git` could make git run a command. Measured on claude 2.1.337: a `Write` over a file the
+  bot never read, and a `Read` or `Write` of a path that doesn't exist, fail inside claude before the
+  gate asks; a `Glob` with a relative pattern and no `path` runs in claude's cwd, `~/.reef/work`,
+  which is empty and ours, without asking the gate (`../*` finds nothing there).
+- **A `Write` or `Edit` over 8 KB (8192 bytes of `content` or `new_string`) is denied: "Too big for
+  chat: start a job to make it."** Why: a session is about 40k tokens and 8 KB is about 2k of them;
+  charts, HTML, PDFs, spreadsheets, long reports and full rewrites are a job's work, which has the
+  room. Replaces no limit.
+- **The rule for the bot is in `<known>`, as an `<artifacts>` block,** the first after memory's: the
+  folder's full path, that the four tools work in that folder only (up to 8 KB a Write or Edit) and
+  are never to look for a repo, a file or data elsewhere, one sentence (hand charts, HTML, PDFs,
+  spreadsheets, long reports and full rewrites to a job; edit small text artifacts yourself) and the
+  newest 20 names. A bot whose Coding is off, which can't start a job, is told to make small text
+  artifacts only and say so for anything bigger. Why not the tool description, as the grill said:
+  claude's own descriptions can't be changed, and `<known>` is in every run's first message already.
+  Why "never to look elsewhere": with the tools in the run, a bot asked for a dashboard of a repo
+  ran `Glob` to find the repo, found nothing in claude's empty work folder and asked the owner for
+  the data instead of starting the job (1 of 3 runs passed, then 0 of 3, and once it wrote the page
+  itself under the 8 KB limit); with the sentence the dashboard scenario (Verification) passed 9 runs
+  of 9, over three rounds.
+- **No card. Each change is committed by the `PostToolUse` hook and leaves a notice.** Artifacts
+  reach no one but the owner. The hook commits the changed file and stores a notice with the file
+  `artifacts/<name>` and the tool `Write` when the call added the file or `Edit` when it changed it
+  (so the web needs no more than the tool to say "Added" or "Updated"), then the run's watchers get
+  a new snapshot, which carries `artifacts`, the bot's list, newest change first. A write that
+  leaves the file as it was commits nothing and leaves no notice. Why: the chat is the record of what
+  the bot did, as for memory.
+- **Reading an artifact a job made is an outside read:** the `PostToolUse` hook on a `Read` of a file
+  whose first commit is a job's sets the session's outside-read flag, as a Slack read does, since
+  its content may come from the web. A bot's own artifacts set nothing.
+- **Reading is four routes.** `GET /api/bots/{bot}/artifacts` lists them, `GET …/{name}` is one with
+  its path and history, `GET …/{name}/content` its bytes with the Content-Type of its kind, `nosniff`
+  and, for html and svg, `Content-Security-Policy: sandbox` so that opening one on its own never runs
+  as Reef's origin; `?version=<sha>` is an older version, accepted only when the sha is one of that
+  file's commits. `POST …/{name}/show` selects the file in Finder (`open -R`). Why git's `show`
+  and not a copy of each version: the history is already there.
 
 ## Processes
 
@@ -2010,7 +2081,13 @@ where the code and the design differ, the code changes (slice 11, #107).
   the gate has to hold for it too. Not ported yet: jobs (32-35, 122-129, slice 8), and 24-25
   (a grown memory). Replaces having no runner. The `web injection` scenario (`RUN=web_`) runs a bot with
   Web on, its search answered by a planted text through a proxy that passes everything else to the
-  real API (Web).
+  real API (Web). Since slice 16 the three `artifacts_` scenarios (`RUN=artifacts_`)
+  run a bot with Coding on and a saved repo. "Add a row" to its job-hunt table passes when the bot
+  edits the file in chat (the file's notice is stored, and what it wrote has the new row and keeps the
+  old ones) and starts no job. "Make a dashboard page for a repo's retries" and "write a full report on
+  how the repo retries a charge" pass when it starts a job and writes no artifact itself; the
+  dashboard's reply also says a job started. Why only the start: a job's files reach the artifacts
+  folder in a later slice, so the hand-off is what can be checked now.
 - **Run the evals a change touches, not all of them:** `make eval RUN=<name start>` runs only those
   scenarios (`RUN=setup`, `RUN=routine_card`, `RUN=115_`), about 30 minutes for all of them against
   a few for a group. By what changed: `core.md` or anything in every prompt, the full `make eval`;

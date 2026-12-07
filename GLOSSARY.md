@@ -11,6 +11,9 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Only the open bot's creature moves.
 - **Memory:** what a bot keeps between runs, as files the owner can read and edit. `me.md` and
   `people.md` are shared by every bot; the rest is the bot's own.
+- **Artifact:** a file a bot made for the owner (a table, a write-up, a page), kept in the bot's own
+  `artifacts/` folder with a history of its changes. Not memory: memory is what a bot keeps for
+  itself, an artifact is what it makes for the owner.
 - **Progress item:** unfinished work a bot saves (a draft, a half-done task) so a later session can
   pick it up; one file in the bot's `progress/` folder.
 - **Notice:** the quiet line a memory, progress, persona or skill save leaves in the chat, after the owner
