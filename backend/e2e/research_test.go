@@ -334,10 +334,10 @@ func TestJobsResearch(t *testing.T) {
 			c.wakes("Done.")
 			c.ended(t, 3)
 			id := c.soleJob(t)
-			if got := briefOf(t, c.home, id); len(got) != 1 || got["usd"] != 2 {
-				t.Errorf("limits %v, want only the $2 the bot gave", got)
+			if got := briefOf(t, c.home, id); len(got) != 2 || got["minutes"] != 15 || got["usd"] != 2 {
+				t.Errorf("limits %v, want the $2 the bot gave and 15 minutes", got)
 			}
-			if got := userTexts(t, c.researched(t, "R7g", 1)[0]); !strings.Contains(got[0], "\n\nLimits: $2.\n\n") {
+			if got := userTexts(t, c.researched(t, "R7g", 1)[0]); !strings.Contains(got[0], "\n\nLimits: 15 minutes, $2.\n\n") {
 				t.Errorf("the job was told %q, want its limits", got[0])
 			}
 		})

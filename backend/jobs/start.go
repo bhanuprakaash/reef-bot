@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -144,7 +145,7 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 
 // begin makes the job of this brief in repo, a code job in a worktree of its own, an explore job
 // in the folder itself and a research job in none (repo is empty), and starts it when a slot is free.
-// A research brief with no limits gets 15 minutes and $1. fresh is false when the owner's messages, kind,
+// A research brief with no minutes gets 15 and with no dollars $1. fresh is false when the owner's messages, kind,
 // repo and goal made a job already: that is returned and nothing starts. why says what the model is told
 // when it can't be made.
 func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, repo store.Repo) (j store.Job,
@@ -167,8 +168,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 			return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
 		}
 	}
-	if b.Kind == KindResearch && (b.Limits == nil || *b.Limits == (Limits{})) {
-		b.Limits = &Limits{Minutes: 15, USD: 1}
+	if b.Kind == KindResearch {
+		limits := cmp.Or(b.Limits, &Limits{})
+		b.Limits = &Limits{Minutes: cmp.Or(limits.Minutes, 15), USD: cmp.Or(limits.USD, 1)}
 	}
 	id, err := newID()
 	if err != nil {
