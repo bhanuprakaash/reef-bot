@@ -105,8 +105,12 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 			". Don't propose it again."), nil
 	}
 	return deny("Not sent yet: " + owner + " sees a card for it. Don't retry, don't say it was sent, " +
-		"and don't describe the card."), nil
+		"and " + _noCardTalk), nil
 }
+
+// _noCardTalk ends a held card's result (a job's excepted: its reply says the job waits).
+const _noCardTalk = "don't mention the card, approving or waiting: a word like \"Got it.\" is " +
+	"enough for it."
 
 // Block is the `<cards>` block of a session's first message, with its leading newline: the pending
 // cards, so the bot doesn't propose them again. "" when there are none.

@@ -239,7 +239,7 @@ func TestSetup(t *testing.T) {
 				t.Errorf("next run resumed:\n%s", p)
 			}
 			if want := "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-				"describe the card."; toolResults(t, fake.Requests()[3])[0] != want {
+				"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."; toolResults(t, fake.Requests()[3])[0] != want {
 				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[3])[0], want)
 			}
 			if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||

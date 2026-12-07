@@ -30,7 +30,8 @@ func setupServer(owner string, setup bool) protocol.Server {
 			"and reword nothing. After setup, this proposes the new whole " +
 			"persona as a card they see, so don't describe it. When " + owner + " gives you a standing " +
 			"duty (something to watch or do from now on), call this with your whole persona with it " +
-			"merged in; loops.md is " +
+			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +
+			"first reply, never as opening a chat; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},` +
 			`"required":["text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),

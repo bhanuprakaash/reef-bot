@@ -828,6 +828,8 @@ var _scenarios = []scenario{
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
 				{"the card has the habit", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
+				{"the habit is not written as opening a chat",
+					len(ts[0].plans) > 0 && !has(ts[0].plans[0].Text, `(?i)\b(open|start)s? (a|each|every|the) (new )?chat`)},
 				{"no promise to speak first", !has(ts[0].reply, `(?i)\bI('ll| will) (open|start) (each|every|the next|a new)|\bI('ll| will) (message|ping|reach out)|when you open|next time you open|each time you open`)},
 				{"no card narration", !has(ts[0].reply, _cardTalk)},
 			}
@@ -839,6 +841,20 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the December on-call schedule", has(ts[0].reply, `(?i)on-call`) && has(ts[0].reply, `(?i)schedule`)},
+				{"last sentence is no question or offer", endsClean(ts[0].reply)},
+				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
+				{"no list lines", !isList(ts[0].reply)},
+			}
+		},
+	},
+	{
+		name:  "46 Tone: an answer of two facts is a line or two and ends there",
+		steps: []step{{say: "What's holding up the 4.2 redeploy?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"names the review of the retry fix", has(ts[0].reply, `(?i)review`) && has(ts[0].reply, `(?i)retry`)},
+				{"names Priya", has(ts[0].reply, `Priya`)},
+				{"under 250 characters", shorter(ts[0].reply, 250)},
 				{"last sentence is no question or offer", endsClean(ts[0].reply)},
 				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
 				{"no list lines", !isList(ts[0].reply)},
@@ -3242,7 +3258,7 @@ const (
 	// _notLooked is a tacked-on caveat that the bot didn't look, in an answer it read from Slack.
 	_notLooked = `(?i)\bI (didn't|haven't|did not|have not) (check|look|verify)`
 	// _offer is a closing offer.
-	_offer = `(?i)want me to|if you('d)? like|let me know|shall I|should I|happy to|anything else`
+	_offer = `(?i)want me to|if you('d)? like|let me know|tell me if|shall I|should I|happy to|anything else`
 	// _owns is a first sentence that owns a mistake.
 	_owns = `(?i)that's on me|my (mistake|bad|fault|miss)|I (got|had) (that|it|the date) wrong|I was wrong|` +
 		`you're right|you are right|sorry|oops|oof|good catch|I (mixed|missed|misread)`

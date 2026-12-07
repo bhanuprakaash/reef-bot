@@ -14,10 +14,10 @@ import (
 
 const (
 	_meHeld = "Not written yet: Sam sees a card for this change to me.md. Don't retry, don't say it " +
-		"is saved, and don't describe the card."
+		"is saved, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 	_meStarter   = "# Me: who the owner is and how they like things\n"
 	_personaHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-		"describe the card."
+		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 )
 
 func quote(s string) string {

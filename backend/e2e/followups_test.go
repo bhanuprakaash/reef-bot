@@ -16,7 +16,7 @@ import (
 
 const (
 	_followupHeld = "Not set yet: this run has read Slack or email, so Sam sees a card for it. Don't " +
-		"retry, don't say it is set, and don't describe the card."
+		"retry, don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 
 	_scheduleDescription = "Come back to something later on your own, e.g. check tomorrow morning " +
 		"whether Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> " +
