@@ -1703,7 +1703,11 @@ Each result is the tool result the model got.
   question (its letters and digits, lowercase, joined by `-`, cut to 60 characters, then `.md`;
   `report.md` when there are none), holding the report as the job wrote it, committed and
   noticed as a job's file, and named in its "Artifacts added" line. The chat shows the notice,
-  which opens the artifact's page, and the bot's reply can point to it. A job that ends blocked,
+  which opens the artifact's page. What the bot reads with `jobs` for such a job ends with a line:
+  "The report is saved as <name>. Give the owner a short answer, not the whole report, and point to
+  it by name: the notice in chat opens it." So the chat reply is short, with a link, as the grill
+  said; it is `jobs`' text and not the stored report, which the owner reads in the job's dialog.
+  A job that ends blocked,
   failed, limited or stuck saves nothing: its report is not an answer. A follow-up that ends done
   saves its own report, as a new artifact (`-2`): the first stays what the job found then, and
   that is the smallest reading of "never over an existing one".

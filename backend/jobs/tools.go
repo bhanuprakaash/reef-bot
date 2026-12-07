@@ -399,8 +399,15 @@ func describe(j store.Job) string {
 		lines = append(lines, "push: "+j.Push)
 	}
 	lines = append(lines, "Report to the owner only what this shows; don't claim more than the report and state say.")
+	if m := _saved.FindStringSubmatch(j.Report); j.Kind == KindResearch && m != nil {
+		lines = append(lines, "The report is saved as "+m[1]+". Give the owner a short answer, not the whole report, "+
+			"and point to it by name: the notice in chat opens it.")
+	}
 	return strings.Join(lines, "\n")
 }
+
+// _saved finds the line of a research report that names the artifact it was saved as.
+var _saved = regexp.MustCompile(`(?m)^Artifacts added: (.+)\.$`)
 
 // Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
 // jobs that still hold a worktree, so it can follow them up. "" when there are none.

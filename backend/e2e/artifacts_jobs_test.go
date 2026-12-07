@@ -129,8 +129,13 @@ func TestJobsArtifacts(t *testing.T) {
 		}
 		want := _findings + "\n\nArtifacts added: " + name + "."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), want)
-		if shown := c.shown(t, id, 3); !strings.Contains(shown, "report:\n"+want) {
+		shown := c.shown(t, id, 3)
+		if !strings.Contains(shown, "report:\n"+want) {
 			t.Errorf("jobs showed %q, want the report with its artifact", shown)
+		}
+		if tail := "\nThe report is saved as " + name + ". Give the owner a short answer, not the whole report, " +
+			"and point to it by name: the notice in chat opens it."; !strings.HasSuffix(shown, tail) {
+			t.Errorf("jobs showed %q, want it to end with %q", shown, tail)
 		}
 	})
 
