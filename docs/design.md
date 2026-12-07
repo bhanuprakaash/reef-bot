@@ -1577,7 +1577,8 @@ Each result is the tool result the model got.
 - **The folder is a git repo of its own, one commit per change, never pushed, no remote.** Why: the
   history of a file, with old versions that open, without a version store of our own. Every commit
   uses a fixed identity (`Reef <reef@localhost>`) and none of the owner's git settings, hooks or
-  signing. Its message says who made the file: `bot: Added <name>` or `bot: Updated <name>`; a job's
+  signing, and every git call has `GIT_LITERAL_PATHSPECS=1`, so a file name is never read as a
+  pattern (`[j]ob.md` would match `job.md` and give it the wrong history). Its message says who made the file: `bot: Added <name>` or `bot: Updated <name>`; a job's
   is `job <id>: Added <name>`, and a file is "made by a job" when its first commit says so.
   The repo is made when the folder is first made, which is when a run builds `<known>`: so an
   existing bot gets it on its next run, and one that never runs has no folder. Replaces making it at
@@ -1650,7 +1651,8 @@ Each result is the tool result the model got.
   the bot did, as for memory.
 - **Reading an artifact a job made is an outside read:** the `PostToolUse` hook on a `Read` of a file
   whose first commit is a job's sets the session's outside-read flag, as a Slack read does, since
-  its content may come from the web. A bot's own artifacts set nothing.
+  its content may come from the web. A bot's own artifacts set nothing. It fails closed: when git
+  can't say, or the file has no commit, the file counts as a job's. Replaces counting it as the bot's.
 - **A job adds new artifacts and never changes one.** A code or explore job is told, in its first
   message and in every follow-up and restart message, "Files for the owner (charts, pages, reports,
   spreadsheets) go in <folder>; each becomes an artifact the owner can open." When its session

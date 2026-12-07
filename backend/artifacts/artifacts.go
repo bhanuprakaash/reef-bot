@@ -227,23 +227,27 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		_ = os.Remove(filepath.Join(dir, name))
 		return "", fmt.Errorf("add artifact: %w", err)
 	}
-	if _, err := a.git(dir, "add", "--", name); err != nil {
-		return "", err
+	_, err = a.git(dir, "add", "--", name)
+	if err == nil {
+		_, err = a.git(dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name)
 	}
-	if _, err := a.git(dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name); err != nil {
+	if err != nil { // no file without its commit: the next Add of the name starts clean
+		_, _ = a.git(dir, "rm", "-q", "--cached", "--ignore-unmatch", "--", name)
+		_ = os.Remove(filepath.Join(dir, name))
 		return "", err
 	}
 	return name, nil
 }
 
-// MadeByJob is whether path is an artifact of the bot's whose first commit was a job's.
+// MadeByJob is whether path is an artifact of the bot's whose first commit was a job's. It is true
+// when that can't be told (git fails, the file has no commit): a read then sets the outside-read flag.
 func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 	name, ok := a.target(botID, path)
 	if !ok {
-		return false
+		return true
 	}
 	d, err := a.Detail(botID, name)
-	return err == nil && d.Job != ""
+	return err != nil || d.Job != "" || len(d.History) == 0
 }
 
 // Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a
@@ -415,12 +419,13 @@ func (a *Artifacts) ensure(dir string) error {
 }
 
 // git runs git in dir as Reef, with no hooks, no signing and none of the owner's git settings, and
-// returns its output.
+// every path read as written, not as a pattern, and returns its output.
 func (a *Artifacts) git(dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Reef",
 		"-c", "user.email=reef@localhost", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
 		"-c", "core.fsmonitor=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_LITERAL_PATHSPECS=1")
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
