@@ -206,7 +206,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	case r.ctx == nil || r.ctx.Err() != nil:
 		return fail("Reef is quitting; try again in a moment.")
 	}
-	j, err = r.st.ResumeJob(ctx, bot, id, _most)
+	j, err = r.st.ResumeJob(ctx, bot, id, _most, words)
 	switch {
 	case errors.Is(err, store.ErrBusy):
 		return fail(fmt.Sprintf("%d jobs are already running; try again when one ends.", _most))

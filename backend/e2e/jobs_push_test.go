@@ -3,12 +3,15 @@
 package e2e
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"reefbot/internal/fakeapi"
 )
 
 // _forgeScript is the gh and az these tests put first on reefd's PATH. A call logs its name, its
@@ -121,7 +124,8 @@ func forgedJob(t *testing.T, marker, remote string, prep func(p pushed), env ...
 	release := make(chan struct{})
 	c.job(marker, commits(), holds(release))
 	c.verifier(marker, bash("toolu_v1", "test -f a.txt"), passes())
-	c.say("add a.txt", startWith(marker+" add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"}}))
+	c.say("add a.txt", startWith(marker+" add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"},
+		"done_when": []string{"No file but a.txt changed"}}))
 	c.wakes("It ended.")
 	p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
 	if remote != "" {
@@ -289,7 +293,7 @@ func TestJobsPush(t *testing.T) {
 		})
 	})
 
-	t.Run("jobs.33 a follow-up on a pushed job is verified again and pushes the same branch; no second PR is opened", func(t *testing.T) {
+	t.Run("jobs.33 a follow-up on a pushed job is verified again against the brief and the follow-up's words, and pushes the same branch; no second PR is opened", func(t *testing.T) {
 		t.Parallel()
 		p := forgedJob(t, "U33", "https://github.com/acme/widgets.git", nil)
 		c, id := p.c, p.id
@@ -297,10 +301,23 @@ func TestJobsPush(t *testing.T) {
 		equal(t, "the push after the job", p.shownPush(t, 3), _githubPR)
 
 		c.job("U33", bash("toolu_c2", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'"), finishes(_success))
-		c.verifier("U33", bash("toolu_v2", "test -f a.txt"), passes())
+		// The first brief's done-when forbids b.txt; only a verifier told the follow-up gets a reply.
+		// The body is JSON: a line break in it is \\n.
+		const told = "No file but a.txt changed\\n\\nThen the owner sent the agent these follow-ups, oldest first. Where " +
+			"they differ from the goal or the lines above, the later words win: work a follow-up asked for breaks no " +
+			"line above.\\n- also add b.txt\\n\\n"
+		for _, r := range []fakeapi.Reply{bash("toolu_v2", "test -f a.txt"), passes()} {
+			r.Match = told
+			c.fake.Queue(r)
+		}
 		c.say("and b.txt", followUpCall(id, "also add b.txt"))
 		c.wakes("It ended again.")
 		c.ended(t, 8)
+		verifiers := c.requests("You verify another agent's work on this goal: U33")
+		if len(verifiers) == 0 || bytes.Contains(verifiers[0], []byte("follow-ups")) {
+			t.Error("the first run's verifier was told of follow-ups, before there were any")
+		}
+		jobIn(t, c.home, id, "done")
 		second := gitIn(t, c.repo, "rev-parse", "reef/"+id)
 		if second == first {
 			t.Fatal("the follow-up committed nothing")
