@@ -24,7 +24,10 @@ export function SharedFileDialog({ name, onClose }: { name: string; onClose: () 
     try {
       await setSharedFile({ name, text, hash: data?.hash ?? "" });
     } catch (e) {
-      if (e instanceof RequestError && e.status === 409) setChanged(true);
+      if (e instanceof RequestError && e.status === 409) {
+        setChanged(true);
+        throw new RequestError(`${name} changed since you opened it`, 409);
+      }
       throw e;
     }
     await queryClient.invalidateQueries({ queryKey: sharedKey });

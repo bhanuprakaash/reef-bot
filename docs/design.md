@@ -2031,7 +2031,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   its connection. Try again."; any other 4xx "Reef couldn't do that. Try again.", since its text is
   Go's ("invalid request: …", "no such card"). A form the owner can fix says what to change
   instead: Settings › Reef agent "Checks the work needs a different model than Does the work.", the
-  routine dialog "It needs a name, an instruction and a schedule.", and the skill dialog the rule
+  routine dialog "It needs a name, an instruction and a schedule.", the shared-memory editor "me.md
+  changed since you opened it" when a bot wrote the file since (a 409; Reload shows its text,
+  `settings.13`), and the skill dialog the rule
   the skill broke, the one server text shown, as `skills.Refusal` is written for the owner (`skills.21`).
   Every other screen shows a failed request's sentence, never `String(err)` or server text (owner's
   choice, 2026-12-08, over keeping every 4xx's server reason). The updater's own errors (Settings ›
