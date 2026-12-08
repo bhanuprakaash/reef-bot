@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Runs the tests a change touches: the change since the merge-base with origin/main, plus
+# uncommitted and untracked files. A file under a folder with a behaviours.md selects that file's
+# id prefixes; a test file selects the ids it claims; shared code, or a file no feature owns, selects
+# everything. CI runs every suite on each PR, so a miss here is caught there.
+# Usage: scripts/affected [--list | --quick]
+#   --list   print what would run, run nothing
+#   --quick  the Stop hook's subset: untagged tests only (no ui, jobs or sandbox)
+# IDS="chat.3 panel" adds ids or prefixes by hand (an issue's acceptance lines).
+# BASE=<ref> compares against that ref instead of the merge-base.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-}
+
+shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
+ignored='(^docs/|^\.github/|^GLOSSARY\.md$|^REVIEW\.md$|^CLAUDE\.md$|^\.claude/|\.gitignore$|^README)'
+
+base=${BASE:-$(git merge-base HEAD origin/main)}
+files=$({
+	git diff --name-only "$base"
+	git ls-files --others --exclude-standard
+} | sort -u)
+
+all=
+ids=${IDS:-}
+pkgs=
+for f in $files; do
+	if [[ $f =~ $ignored ]]; then continue; fi
+	if [[ $f == *_test.go || $f == *.spec.ts ]] && [ -f "$f" ]; then
+		claimed=$(grep -ohE "[\"'\`][a-z]+\.[0-9]+ " "$f" | cut -c2- | tr -d ' ' | sort -u | tr '\n' ' ' || true)
+		if [ -n "$claimed" ]; then
+			ids="$ids $claimed"
+			[[ $f == backend/* && $f != backend/e2e/* ]] && pkgs="$pkgs ./$(dirname "${f#backend/}")"
+			continue
+		fi
+	fi
+	if [[ $f =~ $shared ]]; then
+		all="$f"
+		break
+	fi
+	d=$(dirname "$f")
+	while [ "$d" != . ] && [ ! -f "$d/behaviours.md" ]; do d=$(dirname "$d"); done
+	if [ "$d" = . ]; then
+		all="$f"
+		break
+	fi
+	ids="$ids $(sed -nE 's/^- `([a-z]+)\.[0-9]+`.*/\1/p' "$d/behaviours.md" | sort -u | tr '\n' ' ')"
+	[[ $f == backend/*.go ]] && pkgs="$pkgs ./$(dirname "${f#backend/}")"
+done
+
+ids=$(tr ' ' '\n' <<<"$ids" | sed '/^$/d' | sort -u | tr '\n' ' ')
+pkgs=$(tr ' ' '\n' <<<"$pkgs" | sed '/^$/d' | sort -u | tr '\n' ' ')
+
+if [ -n "$all" ]; then
+	echo "affected: everything ($all is shared or owned by no feature)"
+	[ "$mode" = --list ] && exit 0
+	if [ "$mode" = --quick ]; then exec make -s test; fi
+	exec make -s test e2e-jobs e2e-sandbox e2e-ui
+fi
+if [ -z "$ids" ] && [ -z "$pkgs" ]; then
+	echo "affected: no tests"
+	exit 0
+fi
+
+# An id is a subtest's name start (Go writes its spaces as _); a prefix ends at its dot.
+re=$(for i in $ids; do
+	if [[ $i == *.* ]]; then printf '%s($|_)|' "${i//./\\.}"; else printf '%s\\.|' "$i"; fi
+done)
+re="^(${re%|})"
+
+# Only the top-level tests that hold a selected id run: one that holds none still runs its own setup.
+# Each id a test claims, after the last func line above it; TestUI holds the Playwright titles.
+tops=$({
+	awk 'match($0, /^func [A-Za-z0-9_]+\(/) { fn = substr($0, 6, RLENGTH - 6) }
+		match($0, /"[a-z]+\.[0-9]+ /) { print fn, substr($0, RSTART + 1, RLENGTH - 2) }' backend/e2e/*_test.go
+	grep -ohE "^test\(\"[a-z]+\.[0-9]+ " e2e/*.spec.ts | sed -E 's/^test\("(.*) $/TestUI \1/'
+} | while read -r fn id; do
+	if [[ ${id/%/_} =~ $re ]]; then echo "$fn"; fi
+done | sort -u)
+if grep -qv '^Test' <<<"$tops"; then
+	run="/$re" # an id claimed outside a Test func: every top-level test, filtered by subtest
+elif [ -n "$tops" ]; then
+	run="^($(tr '\n' '|' <<<"$tops" | sed 's/|$//'))\$/$re"
+else
+	run=
+fi
+echo "affected: ids ${ids:-none}; packages ${pkgs:-none}"
+[ "$mode" = --list ] && echo "go test -run '$run'" && exit 0
+
+engine=$PWD/engine/dist/reef-engine
+make -s engine/dist/reef-engine
+[ -n "$pkgs" ] && REEF_ENGINE=$engine scripts/gotest affected-unit -count=1 ${pkgs}
+[ -z "$run" ] && echo "affected: no e2e test holds these ids" && exit 0
+if [ "$mode" = --quick ]; then
+	exec env REEF_ENGINE="$engine" scripts/gotest affected -count=1 -run "$run" ./e2e
+fi
+make -s ui e2e/node_modules/.chromium
+exec env REEF_ENGINE="$engine" scripts/gotest affected -tags ui,jobs,sandbox -count=1 -timeout=30m -run "$run" ./e2e

@@ -26,6 +26,8 @@ add a term there when it settles.
   Never skip, retry or weaken a test to get green.
 - `make check` is the gate (also the Stop hook); `make gen` after changing `backend/protocol` or
   `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
+- While working, `make e2e-affected` runs the tests a change touches, in every suite (`docs/design.md`,
+  Verification).
 - `make e2e-jobs` runs the jobs tests that `make check` leaves out (build tag `jobs`), `make e2e-sandbox`
   the sandbox probes, `make e2e-ui` the Playwright flows: run them before each PR.
 - `make eval` runs only the scenarios a change touches (`RUN=…`); which ones: `docs/design.md`,
