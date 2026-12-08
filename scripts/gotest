@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs one Go test suite in backend/ the way every suite runs: one heavy suite at a time on this
+# machine, through gotestsum, with its records kept in .test-results/<suite>/<time>/ (the last 20).
+# Usage: scripts/gotest <suite> <go test args...>
+set -uo pipefail
+cd "$(dirname "$0")/.."
+suite=$1
+shift
+
+# mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
+lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
+said=
+until mkdir "$lock" 2>/dev/null; do
+	read -r pid name <"$lock/owner" 2>/dev/null
+	if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
+		rm -rf "$lock"
+		continue
+	fi
+	[ -z "$said" ] && echo "$suite: waiting for $name (pid $pid) to finish" && said=1
+	sleep 2
+done
+echo "$$ $suite" >"$lock/owner"
+trap 'rm -rf "$lock"' EXIT
+
+root=.test-results/$suite
+dir=$root/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$dir"
+ln -sfn "$(basename "$dir")" "$root/latest"
+ls -1d "$root"/2* | sort -r | tail -n +21 | xargs rm -rf
+
+start=$(date +%s)
+(cd backend && REEF_TEST_RESULTS=$PWD/../$dir go tool gotestsum --format pkgname \
+	--jsonfile "../$dir/go.json" --junitfile "../$dir/junit.xml" -- "$@")
+s=$?
+echo "$suite: $(($(date +%s) - start)) s, records in $dir"
+exit $s
