@@ -564,7 +564,7 @@ func TestUI(t *testing.T) {
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 			cmd.Dir = "../../e2e"
 			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
-				"REEF_HOOK="+hook.URL)
+				"REEF_HOOK="+hook.URL, "REEF_ZONE="+_zone)
 			// Playwright empties its output folder as it starts and walks e2e/ for specs, so each flow
 			// has its own folder outside e2e/; a bare go test keeps no records.
 			pw := t.TempDir()

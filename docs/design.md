@@ -2404,6 +2404,15 @@ where the code and the design differ, the code changes (slice 11, #107).
   inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
   folder, and the probe fails without that. A flaky test is fixed, deleted with a reason, or quarantined
   (below); never skipped, and never retried to get green.
+- **The e2e tests run the bot in a midday zone:** reefd gets `TZ` set to the zone, from a list with one
+  per hour and no summer time, where it is nearest noon when the tests start (`middayZone` in
+  `backend/e2e/timers_test.go`). Tests read the zone from `_zone` and write the bot's times with
+  `prompt.Stamp`, never a literal zone. Playwright gets it in `REEF_ZONE`. The zones are real names,
+  not `Etc/GMT±N`, because the profile's zone list (`Intl.supportedValuesOf`) leaves those out.
+  Why: a new local date starts a new session, so a test that spans the bot's midnight breaks. With a
+  fixed `Asia/Tokyo`, `sessions.3` and `slack.6` failed in CI at 15:02 UTC, and the rerun passed, so
+  the gate called them flaky (#250, #251). Noon leaves about 12 hours. Replaces a fixed
+  `TZ=Asia/Tokyo`.
 - **Every Go suite runs through `scripts/gotest`:** `make test` (as `check`), `e2e-ui`, `e2e-jobs` and
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees

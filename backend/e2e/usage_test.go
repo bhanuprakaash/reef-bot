@@ -28,12 +28,8 @@ func TestUsage(t *testing.T) {
 		r := start(t, home, fakeapi.New(t))
 		reef := r.bot
 		coder := r.create(t, "Coder")
-		tokyo, err := time.LoadLocation("Asia/Tokyo") // reefd's TZ in these tests
-		if err != nil {
-			t.Fatal(err)
-		}
-		now := time.Now().In(tokyo)
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, tokyo)
+		now := time.Now().In(zone())
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, zone())
 		day := func(ago int) int64 { return today.AddDate(0, 0, -ago).UnixMilli() }
 		db := openDB(t, home)
 		for _, run := range []struct {
