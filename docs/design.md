@@ -2270,7 +2270,14 @@ where the code and the design differ, the code changes (slice 11, #107).
   - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
-    browser has seen what it checks, not after a fixed sleep.
+    browser has seen what it checks, not after a fixed sleep. Flows run in parallel, at most half
+    the cores at once, each with its own home, fakes and Chromium; the data a flow starts with is
+    its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to
+    `.test-results/ui/<id>`, outside `e2e/`: Playwright empties its output folder as it starts and
+    walks `e2e/` for specs, so a sibling's folder there vanished mid-walk. Why: one flow at a time
+    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
+    about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
+    in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
 - **The prompt diff proves the prompt is the mock-up's:** `backend/prompt/testdata/mockup-request.json`
   is the mock-up's model request for one owner, persona and message, captured once against a local
   recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
