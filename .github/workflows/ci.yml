@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
 
+# The diagnosis rerun in scripts/gotest opens `flaky` issues with gh.
+permissions:
+  contents: read
+  issues: write
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -56,6 +61,8 @@ jobs:
         if: matrix.suite == 'e2e-ui'
         run: make node_modules && cd e2e && bun x playwright install-deps chromium
       - run: make ${{ matrix.suite }}
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
