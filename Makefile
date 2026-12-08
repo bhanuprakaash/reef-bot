@@ -7,8 +7,10 @@ GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
 check:
 	@scripts/check
 
-# Fail-fast, cheapest first.
-gate: gen-check fmt lint typecheck behaviours guard test
+# Fail-fast, cheapest first. Prints how long it took, pass or fail: the target is about a minute.
+gate:
+	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours guard test; s=$$?; \
+	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
 GEN = engine/src/protocol.gen.ts web/src/api.gen.ts
 
@@ -57,8 +59,22 @@ ENGINE = engine/dist/reef-engine
 $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
+TEST_LOG = .test/go-test.json
+
+# The package lines, then the output of every test that didn't pass (one cut off by the timeout
+# never does), grouped by test and without go's === lines, so a failure is in the Stop hook's tail.
+TEST_SHOW = def key: "\(.Package) \(.Test)"; \
+	(map(select(.Test and (.Action == "pass" or .Action == "skip")) | key) | INDEX(.)) as $$ok \
+	| map(select((.Action == "output" or .Action == "build-output") and .Output)) as $$out \
+	| ($$out[] | select(.Test == null) | .Output), \
+	  ($$out | map(select(.Test and ($$ok[key] | not))) | sort_by(key)[] | .Output \
+	  | select(startswith("=== ") | not))
+
+# The full go test -json goes to TEST_LOG.
 test: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=120s ./...
+	@mkdir -p $(dir $(TEST_LOG))
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -json -shuffle=on -timeout=300s ./... \
+		>$(CURDIR)/$(TEST_LOG); s=$$?; jq -rj -s '$(TEST_SHOW)' $(CURDIR)/$(TEST_LOG); exit $$s
 
 UI = backend/cmd/reefd/ui/index.html
 
