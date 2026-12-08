@@ -2339,8 +2339,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
   -shuffle=on` (unit and Go end-to-end). The hard limit is a safety net at about 3–5× normal runtime;
   about a minute stays the target and is measured: `check` prints how long it took on every run, and
-  `make test` keeps the full `go test -json` in `.test/go-test.json` (gitignored, overwritten each
-  run) and shows only the package lines and the tests that didn't pass. Why: across 1,135 recorded
+  `make test` keeps its records (below). Why: across 1,135 recorded
   runs the e2e package took 43 s at the median and up to 121 s on runs that passed, so a 120 s kill
   failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
   tests". The Stop hook keeps its own 120 s timeout (below), so a slow run still fails there. The Go
@@ -2372,6 +2371,26 @@ where the code and the design differ, the code changes (slice 11, #107).
   command, as `security` finds the login keychain only there. The mock-up found that token readable
   inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
   folder, and the probe fails without that. Flaky tests are fixed or deleted with a reason, never skipped or retried.
+- **Every Go suite runs through `scripts/gotest`:** `make test` (as `check`), `e2e-ui`, `e2e-jobs` and
+  `e2e-sandbox`. It does three things the same way for each:
+  - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
+    share it, since macOS has no `flock`. A suite that finds the lock held says which suite holds it
+    and waits; a lock whose process is gone is taken over.
+  - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
+    hook's tail.
+  - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
+    are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` each flow's Playwright
+    `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
+    (`bun x playwright show-trace` opens one).
+
+  Limits are a safety net at 3–5× normal runtime: `e2e-ui` 30m (until its flows run in parallel,
+  #208), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. No reruns: a failed run stays
+  red. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
+  suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
+  failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
+  14 ad-hoc ones. No Playwright HTML report: one per flow adds up to hundreds of MB per run, and
+  the trace holds what it shows. Replaces running suites side by side, `.test/go-test.json`, and
+  `e2e-ui` with no limit.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds

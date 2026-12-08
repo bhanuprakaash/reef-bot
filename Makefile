@@ -59,22 +59,9 @@ ENGINE = engine/dist/reef-engine
 $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
-TEST_LOG = .test/go-test.json
-
-# The package lines, then the output of every test that didn't pass (one cut off by the timeout
-# never does), grouped by test and without go's === lines, so a failure is in the Stop hook's tail.
-TEST_SHOW = def key: "\(.Package) \(.Test)"; \
-	(map(select(.Test and (.Action == "pass" or .Action == "skip")) | key) | INDEX(.)) as $$ok \
-	| map(select((.Action == "output" or .Action == "build-output") and .Output)) as $$out \
-	| ($$out[] | select(.Test == null) | .Output), \
-	  ($$out | map(select(.Test and ($$ok[key] | not))) | sort_by(key)[] | .Output \
-	  | select(startswith("=== ") | not))
-
-# The full go test -json goes to TEST_LOG.
+# scripts/gotest: one heavy suite at a time, gotestsum's output, records in .test-results/check/.
 test: $(ENGINE)
-	@mkdir -p $(dir $(TEST_LOG))
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -json -shuffle=on -timeout=300s ./... \
-		>$(CURDIR)/$(TEST_LOG); s=$$?; jq -rj -s '$(TEST_SHOW)' $(CURDIR)/$(TEST_LOG); exit $$s
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest check -shuffle=on -timeout=300s ./...
 
 UI = backend/cmd/reefd/ui/index.html
 
@@ -109,14 +96,14 @@ $(CHROMIUM): node_modules e2e/package.json
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags ui -count=1 -run TestUI ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=30m -run TestUI ./e2e
 
 e2e-sandbox: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags sandbox -count=1 -run TestSandbox ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-sandbox -tags sandbox -count=1 -timeout=2m -run TestSandbox ./e2e
 
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags jobs -count=1 -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=5m -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')

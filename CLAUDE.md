@@ -39,6 +39,8 @@ add a term there when it settles.
   owner's `claude` login: the fake's `Env()` gives `claude` a dummy key and blocks off-host calls.
 - Tests fail, never skip, when `claude` or the engine binary is missing. `make test` builds the
   engine and sets `REEF_ENGINE`.
+- Read a run's records in `.test-results/<suite>/latest/` (`go.json`, Playwright traces); don't pipe
+  test output through `grep`, `tail` or `head`.
 - To prove a process is gone, scope the check to this test (a unique path in its command line)
   and first show the check finds it while it runs.
 
