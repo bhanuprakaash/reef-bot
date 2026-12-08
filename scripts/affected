@@ -6,7 +6,8 @@
 # every suite on each PR, so a miss here is caught there.
 # Usage: scripts/affected [--list | --quick]
 #   --list   print what would run, run nothing
-#   --quick  the Stop hook's subset: untagged tests only (no ui, jobs or sandbox)
+#   --quick  the Stop hook's subset: untagged tests only (no ui, jobs or sandbox), each run limited
+#            to 240 s, so it reports inside the hook's 300 s
 # IDS="chat.3 panel" adds ids or prefixes by hand (an issue's acceptance lines).
 # BASE=<ref> compares against that ref instead of the merge-base.
 set -euo pipefail
@@ -55,7 +56,7 @@ pkgs=$(tr ' ' '\n' <<<"$pkgs" | sed '/^$/d' | sort -u | tr '\n' ' ')
 if [ -n "$all" ]; then
 	echo "affected: everything ($all is shared or owned by no feature)"
 	[ "$mode" = --list ] && exit 0
-	if [ "$mode" = --quick ]; then exec make -s test; fi
+	if [ "$mode" = --quick ]; then exec make -s test TEST_TIMEOUT=240s; fi
 	exec make -s test e2e-jobs e2e-sandbox e2e-ui
 fi
 if [ -z "$ids" ] && [ -z "$pkgs" ]; then
@@ -93,7 +94,7 @@ make -s engine/dist/reef-engine
 [ -n "$pkgs" ] && REEF_ENGINE=$engine scripts/gotest affected-unit -count=1 ${pkgs}
 [ -z "$run" ] && echo "affected: no e2e test holds these ids" && exit 0
 if [ "$mode" = --quick ]; then
-	exec env REEF_ENGINE="$engine" scripts/gotest affected -count=1 -run "$run" ./e2e
+	exec env REEF_ENGINE="$engine" scripts/gotest affected -count=1 -timeout=240s -run "$run" ./e2e
 fi
 make -s ui e2e/node_modules/.chromium
 exec env REEF_ENGINE="$engine" scripts/gotest affected -tags ui,jobs,sandbox -count=1 -timeout=30m -run "$run" ./e2e
