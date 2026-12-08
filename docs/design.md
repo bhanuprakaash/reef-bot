@@ -2000,9 +2000,10 @@ where the code and the design differ, the code changes (slice 11, #107).
   turns a failed request into a sentence: a 401 "Reef restarted. Reopen it from the app." (the tab
   outlived the token, or was opened outside the app); any 5xx "Something went wrong in Reef. Try
   again." (its text is an internal error, such as a database or path); no answer at all "Reef lost
-  its connection. Try again."; a 4xx keeps the server's own sentence, written for the owner (the
-  verifier model refusal, a 409's "changed"), or "Reef couldn't do that. Try again." when it has
-  none. Every screen shows that sentence, never `String(err)`. A page opened with no session (no
+  its connection. Try again."; a 4xx keeps the server's reason as it is (the verifier model
+  refusal, "no such card"), or "Reef couldn't do that. Try again." when it has none. Every screen
+  shows a failed request's sentence, never `String(err)`. The updater's own errors (Settings ›
+  General › Version) aren't requests and stay as they were. A page opened with no session (no
   `reef_session` cookie, as in a private window) says "Open Reef from the app" and how, and its
   requests aren't retried. Why (owner, Mac test 2026-12-08): a send on a restarted Reef showed
   `Error: POST /api/bots/2/messages: 401`, and an artifact page in a private window was blank.

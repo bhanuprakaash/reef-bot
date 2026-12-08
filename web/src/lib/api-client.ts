@@ -40,8 +40,8 @@ export class RequestError extends Error {
 // The owner never sees a method, path or status code. A 401 means this page has no session: Reef
 // restarted with a new token, or the page was opened outside the app. A 5xx's text is Reef's own
 // internal error. A 4xx keeps the server's sentence, written for the owner.
-export const noSession = "Reef restarted. Reopen it from the app.";
-export const brokeInside = "Something went wrong in Reef. Try again.";
+const noSession = "Reef restarted. Reopen it from the app.";
+const brokeInside = "Something went wrong in Reef. Try again.";
 const lostConnection = "Reef lost its connection. Try again.";
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {

@@ -300,7 +300,13 @@ function Card({
   const r = card.routine;
   const sk = card.skill;
   const job = card.job;
-  const wait = asked ? (card.kind === CardSend ? "Sending…" : "Saving…") : "";
+  const wait = asked
+    ? card.kind === CardSend || job?.job
+      ? "Sending…"
+      : job
+        ? "Starting…"
+        : "Saving…"
+    : "";
   const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "");
 
   const icon = job ? (
