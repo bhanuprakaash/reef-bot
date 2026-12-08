@@ -2402,12 +2402,15 @@ where the code and the design differ, the code changes (slice 11, #107).
   the keychain probe touches the owner's real keychain; it runs with the real `HOME` for that one
   command, as `security` finds the login keychain only there. The mock-up found that token readable
   inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
-  folder, and the probe fails without that. Flaky tests are fixed or deleted with a reason, never skipped or retried.
+  folder, and the probe fails without that. A flaky test is fixed, deleted with a reason, or quarantined
+  (below); never skipped, and never retried to get green.
 - **Every Go suite runs through `scripts/gotest`:** `make test` (as `check`), `e2e-ui`, `e2e-jobs` and
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
     share it, since macOS has no `flock`. A suite that finds the lock held says which suite holds it
-    and waits; a lock whose process is gone is taken over.
+    and waits; a lock whose process is gone is taken over. The Stop hook (`make hook`) doesn't wait: it
+    skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
+    run made every turn end minutes late, or at the hook's 300 s limit.
   - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
     hook's tail.
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
@@ -2416,13 +2419,39 @@ where the code and the design differ, the code changes (slice 11, #107).
     (`bun x playwright show-trace` opens one).
 
   Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
-  about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. No reruns: a failed run stays
-  red. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
+  about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
+  the one rerun below only diagnoses. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
   suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
   failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
   14 ad-hoc ones. No Playwright HTML report: one per flow adds up to hundreds of MB per run, and
   the trace holds what it shows. Replaces running suites side by side, `.test/go-test.json`, and
   `e2e-ui` with no limit.
+- **Flaky tests: a diagnosis rerun, a quarantine list, one gate script.** After each suite,
+  `scripts/gotest` runs `scripts/testgate`, so CI and the Mac judge a run the same way:
+  - **The gate** reads the run's `go.json` and judges only failed tests with no failed subtest (a
+    parent fails with its child). Red unless `go test` passed or each such failure is quarantined
+    (by package and test, an entry's subtests with it, so `make hook` and `make e2e-affected` honour
+    the same entries). Also red: a package that failed outside any test (build, timeout,
+    `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
+    an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
+    spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
+    name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
+    `$GITHUB_STEP_SUMMARY` when set.
+  - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
+    change (up to 3; more means a real break). If the rerun passes, `gh` opens a `flaky` issue with
+    the failed run's output and the `uptime` load as that run ended, or comments on the open one for
+    that test. The verdict is fixed before the rerun, so it never turns a run green.
+  - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
+    (`check`, `e2e-ui`, `e2e-jobs` or `e2e-sandbox`) is the one `make stress` runs it in. A
+    quarantined test still runs and is reported; its failure alone doesn't fail the gate. Entries
+    change only through a PR the owner approves, and each expires on its date.
+  - **Weekly, `make stress`** runs each entry 20 times through its suite's target (`REEF_STRESS=1`
+    in `scripts/gotest`) and says per entry what the PR is: remove the entry (20 of 20 passed), or
+    fix the test or the code. Until CI (#211) runs it on a schedule, it runs by hand each Monday.
+
+  Why: the audit found 46 flaky failures, all caught only by an agent rerunning by hand, and none
+  recorded. A silent retry hides them; a rerun that only diagnoses records them without making a red
+  run green. Replaces "Flaky tests are fixed or deleted with a reason, never skipped or retried".
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds

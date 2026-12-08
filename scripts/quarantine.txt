@@ -1,0 +1,4 @@
+# Quarantined tests: each still runs and is reported, but its failure alone doesn't fail the gate.
+# Change only through a PR the owner approves. An entry past its date fails every suite's gate.
+# <suite> <package> <test> <#issue> <expires YYYY-MM-DD>, e.g.
+# e2e-ui ./e2e TestUI/panel.1 #142 2027-01-15
