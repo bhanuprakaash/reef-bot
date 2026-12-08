@@ -1,0 +1,57 @@
+# Every suite on each PR (#211, docs/design.md Verification). Linux runs what is OS-neutral; one
+# macOS runner runs what needs Seatbelt and the login keychain. Records from .test-results/ are
+# kept 14 days.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # First runs list the gaps on each OS (#211); this goes when the suites are green there.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, suite: check }
+          - { os: ubuntu-latest, suite: e2e-ui }
+          - { os: macos-latest, suite: e2e-jobs }
+          - { os: macos-latest, suite: e2e-sandbox }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: claude CLI (the tests script it through the fake API; no key)
+        run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
+      - name: git identity for the jobs tests
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - name: Chromium's system libraries
+        if: matrix.suite == 'e2e-ui'
+        run: make node_modules && cd e2e && bun x playwright install-deps chromium
+      - run: make ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.suite }}-${{ matrix.os }}
+          path: .test-results/
+          retention-days: 14
+          if-no-files-found: ignore
