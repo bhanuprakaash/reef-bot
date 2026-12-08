@@ -1,0 +1,193 @@
+//go:build ui
+
+package e2e
+
+import (
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"reefbot/internal/fakeslack"
+)
+
+// uiFixture is the data a UI flow finds besides its bot's replies.
+type uiFixture struct {
+	// seed runs once reefd has started, before the app opens.
+	seed func(t *testing.T, r *reefd)
+	// hook runs when the flow fetches REEF_HOOK?state=…, with the state it names. slack is nil
+	// unless the flow is in withSlack.
+	hook func(t *testing.T, r *reefd, slack *fakeslack.Server, state string)
+}
+
+// uiFixtures are the flows' fixtures, by id.
+func uiFixtures() map[string]uiFixture {
+	exec := func(t *testing.T, r *reefd, q string, args ...any) {
+		t.Helper()
+		if _, err := openDB(t, r.home).Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// chat gives the bot pairs owner messages, each with a reply: a chat taller than the screen;
+	// more than 40 is more than a snapshot holds.
+	chat := func(pairs int) func(*testing.T, *reefd) {
+		return func(t *testing.T, r *reefd) { seedChat(t, r.home, r.bot, pairs) }
+	}
+	// spent is a run of the seeded bot today that cost 0.42.
+	spent := func(t *testing.T, r *reefd) {
+		now := time.Now().UnixMilli()
+		exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
+			VALUES (?, ?, ?, 'chat', ?)`, r.bot, now, now, 0.42)
+	}
+	// memory puts these files in the seeded bot's memory folder.
+	memory := func(files map[string]string) func(*testing.T, *reefd) {
+		return func(t *testing.T, r *reefd) {
+			for name, body := range files {
+				writeFile(t, filepath.Join(r.home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
+			}
+		}
+	}
+	loops := map[string]string{
+		"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
+		"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
+	}
+	// me is me.md with one line under its head.
+	me := func(t *testing.T, r *reefd, line string) {
+		writeFile(t, filepath.Join(r.home, "memory", "me.md"), _meHead+"- "+line+"\n")
+	}
+	// stacked has me.md with the line a stacked flow's second change replaces.
+	stacked := func(t *testing.T, r *reefd) { me(t, r, "Reviews PRs at 9") }
+	running := func(t *testing.T, r *reefd) {
+		now := time.Now().UnixMilli()
+		exec(t, r, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+			base, created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore',
+			'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
+	}
+	return map[string]uiFixture{
+		"chat.36":  {seed: chat(30)},
+		"chat.49":  {seed: chat(30)},
+		"chat.37":  {seed: chat(30)},
+		"chat.38":  {seed: chat(30)},
+		"chat.39":  {seed: chat(50)},
+		"chat.40":  {seed: chat(50)},
+		"chat.42":  {seed: chat(50)},
+		"chat.46":  {seed: chat(50)},
+		"chat.47":  {seed: chat(50)},
+		"cards.21": {seed: stacked},
+		"cards.22": {seed: stacked},
+		"cards.24": {seed: stacked},
+		"cards.23": {
+			seed: stacked,
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) { me(t, r, "Reviews PRs at noon") },
+		},
+		"chat.41": {seed: func(t *testing.T, r *reefd) {
+			chat(50)(t, r)
+			// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a
+			// setup question after the reply to m16, which m17 answers.
+			for _, q := range []string{
+				`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+					SELECT run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`,
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'ended', 'Sam Lee', 'Hi Sam', 'done', created_at + 500, created_at + 600
+					FROM events WHERE source_id = 'm15'`,
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
+					FROM events WHERE source_id = 'm15'`,
+				`INSERT INTO questions (run_id, question, options, n, total, created_at)
+					SELECT run_id, 'Which tool?', '["a","b"]', 1, 2, created_at + 500 FROM events WHERE source_id = 'm16'`,
+			} {
+				exec(t, r, q)
+			}
+		}},
+		"cards.25": {seed: func(t *testing.T, r *reefd) {
+			chat(50)(t, r)
+			// Two me.md changes waiting after m15 and two after m16, past the snapshot's window.
+			for _, after := range []string{"m15", "m16"} {
+				for _, line := range []string{"Likes oat milk", "Prefers tea"} {
+					exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text,
+						state, created_at, updated_at) SELECT bot_id, run_id, id, 'memory', ?, ?, 'pending',
+						created_at + 500, created_at + 500 FROM events WHERE source_id = ?`, after+line, line, after)
+				}
+			}
+		}},
+		"jobs.62": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			// After m1: a pending follow-up to research job jabc125, and one the owner sent.
+			for _, q := range []string{
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices', '{"job":"jabc125","events":[]}',
+					'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
+					'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
+			} {
+				exec(t, r, q)
+			}
+		}},
+		"avatar.3": {seed: func(t *testing.T, r *reefd) {
+			exec(t, r, `UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
+		}},
+		"chat.34": {seed: func(t *testing.T, r *reefd) {
+			// A routine 10 minutes past its slot, a third of its interval: it fires at once, late.
+			now := time.Now().UnixMilli()
+			exec(t, r, `INSERT INTO timers (bot_id, kind, name, prompt, schedule, next_run_at,
+				created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
+				r.bot, now-10*60*1000, now, now)
+		}},
+		"motion.3":    {seed: running},
+		"settings.23": {seed: running},
+		"usage.1":     {seed: spent},
+		"usage.6": {seed: func(t *testing.T, r *reefd) {
+			spent(t, r)
+			// A job of the seeded bot today: its session cost 2.00, its verifier 0.50.
+			now := time.Now().UnixMilli()
+			exec(t, r, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+				base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
+				VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
+				r.bot, now, now, now, now)
+		}},
+		"profile.7": {seed: memory(loops)},
+		"memory.26": {seed: memory(loops)},
+		"memory.25": {seed: memory(map[string]string{
+			"loops.md":           loops["loops.md"],
+			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
+			"progress/dm-sam.md": "# Draft DM to Sam Kumar\n\nHi Sam, the on-call swap is on for Monday.\n",
+			"done/2026-10.md":    "# Done in 2026-10\n\n- 2026-10-04 Booked the offsite\n",
+		})},
+		// The connector starts signed out; state=signed-in signs it in again, and any other fetch
+		// takes it down, so Check again finds it gone.
+		"settings.17": {hook: func(t *testing.T, _ *reefd, slack *fakeslack.Server, state string) {
+			if state == "signed-in" {
+				slack.SignIn(t)
+			} else {
+				slack.Stop()
+			}
+		}},
+		// Scout asks its first question with no owner message before it: a reply that asked, stored
+		// like any other.
+		"setup.17": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			db := openDB(t, r.home)
+			now := time.Now().UnixMilli()
+			res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)
+				SELECT id, ?1, ?1 FROM bots WHERE name = 'Scout'`, now)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			run, _ := res.LastInsertId()
+			for _, q := range []string{
+				`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+					SELECT bot_id, id, '', '', '{}', ?2 FROM runs WHERE id = ?1`,
+				`INSERT INTO questions (run_id, question, options, n, total, created_at)
+					VALUES (?1, 'What do you write most?', '["Emails","Slack replies","Docs"]', 1, 3, ?2)`,
+			} {
+				if _, err := db.Exec(q, run, now); err != nil {
+					t.Error(err)
+				}
+			}
+		}},
+		"settings.13": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			me(t, r, "A bot wrote this")
+		}},
+	}
+}

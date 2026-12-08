@@ -17,6 +17,7 @@ test.use({ viewport: { width: 1280, height: 1200 } });
 
 const reefUrl = process.env.REEF_URL ?? "";
 const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
+const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
 const api = (path: string) => new URL(path, reefUrl).href;
 const crab = { name: "The Reef agent's crab" };
 const sameModel = "Checks the work needs a different model than Does the work.";
@@ -232,11 +233,12 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await job.getByRole("button", { name: "Reef", exact: true }).click();
 
   // Running: the step it is on, and Stop.
+  await answering(22); // each running job is held in its report call, so stopping it leaves no reply unasked
   await section("Now")
     .getByRole("button", { name: /^Open job Job A/ })
     .click();
   await expect(job.getByText("Running", { exact: true })).toHaveCSS("color", colours.running);
-  await expect(job.locator(".font-mono")).toHaveText(/^Bash /);
+  await expect(job.getByText(/^Bash /)).toBeVisible();
   await expect(job.getByRole("button", { name: "Stop job" })).toBeVisible();
   await crabStill();
   await noPush();

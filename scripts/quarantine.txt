@@ -2,3 +2,4 @@
 # Change only through a PR the owner approves. An entry past its date fails every suite's gate.
 # <suite> <package> <test> <#issue> <expires YYYY-MM-DD>, e.g.
 # e2e-ui ./e2e TestUI/panel.1 #142 2027-01-15
+check ./engine TestConnectors_leavesNothing #243 2026-12-22

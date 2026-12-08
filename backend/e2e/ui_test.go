@@ -41,7 +41,8 @@ import (
 // GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // REEF_HOOK, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
-// in the seeded bot's folder.
+// in the seeded bot's folder. A flow in uiFixtures (ui_fixtures_test.go) has
+// the data and hook its fixture names. Flows run in parallel.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
 	// click's send run says.
@@ -128,7 +129,6 @@ func TestUI(t *testing.T) {
 		}
 		return append(out, fakeapi.Reply{Text: "Three changes are waiting."})
 	}
-	stacked := map[string]bool{"cards.21": true, "cards.22": true, "cards.23": true, "cards.24": true}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
@@ -179,32 +179,12 @@ func TestUI(t *testing.T) {
 		"github.1":  signedInToGitHub,
 		"github.10": func(*testing.T, string, *fakegithub.Server) {},
 	}
-	// A flow in seeded finds these files in the seeded bot's memory folder when the app opens.
-	seeded := map[string]map[string]string{
-		"profile.7": {
-			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
-			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
-		},
-		"memory.26": {
-			"loops.md": "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
-			"done.md":  "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n",
-		},
-		"memory.25": {
-			"loops.md":           "# Loops: open promises and people waiting\n\n- 2026-12-01 Sam Kumar waits on the on-call swap\n",
-			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
-			"progress/dm-sam.md": "# Draft DM to Sam Kumar\n\nHi Sam, the on-call swap is on for Monday.\n",
-			"done/2026-10.md":    "# Done in 2026-10\n\n- 2026-10-04 Booked the offsite\n",
-		},
-	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
 		"firstrun.3": true, "firstrun.4": true, "firstrun.5": true}
 	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "firstrun.5": "missing", "claude.1": "working",
 		"claude.2": "old", "claude.3": "missing", "claude.9": "old", "claude.10": "working"}
-	// A flow in costs finds the seeded bot with a run that cost this much today.
-	costs := map[string]float64{"usage.1": 0.42, "usage.6": 0.42}
-	// A flow in jobCosts also finds a job of the seeded bot today: its session cost 2.00, its verifier 0.50.
-	jobCosts := map[string]bool{"usage.6": true}
+	fixtures := uiFixtures()
 	flows := []struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
@@ -480,12 +460,28 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
 	}
-	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
-	// a chat taller than the screen; chat.39 to chat.42 need more than the 40 messages a snapshot holds.
-	chatPairs := map[string]int{"chat.36": 30, "chat.49": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
-		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50, "jobs.62": 1}
+	// Each flow runs its own reefd and Chromium, so at most half the cores' worth run at once. A
+	// flow that starts jobs takes two slots: its jobs, verifiers and wakes each start a claude, and a
+	// job's end must reach the chat within one wait. The lock makes taking two slots one step.
+	slots := make(chan struct{}, max(2, runtime.NumCPU()/2))
+	var taking sync.Mutex
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
+			t.Parallel()
+			n := 1
+			if jobsFlows()[f.id].jobs != nil {
+				n = 2
+			}
+			taking.Lock()
+			for range n {
+				slots <- struct{}{}
+			}
+			taking.Unlock()
+			t.Cleanup(func() {
+				for range n {
+					<-slots
+				}
+			})
 			release := make(chan struct{})
 			var once sync.Once
 			rel := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -527,105 +523,9 @@ func TestUI(t *testing.T) {
 				env[f.id] = append(env[f.id], ghEnv...)
 			}
 			r := start(t, home, fake, env[f.id]...)
-			if usd, ok := costs[f.id]; ok {
-				now := time.Now().UnixMilli()
-				_, err := openDB(t, home).Exec(`INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
-					VALUES (?, ?, ?, 'chat', ?)`, r.bot, now, now, usd)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if pairs, ok := chatPairs[f.id]; ok {
-				seedChat(t, home, r.bot, pairs)
-			}
-			if f.id == "chat.41" {
-				// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a
-				// setup question after the reply to m16, which m17 answers.
-				for _, q := range []string{
-					`INSERT INTO notices (run_id, after_event, tool, file, created_at)
-						SELECT run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`,
-					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
-						SELECT bot_id, run_id, id, 'send', 'ended', 'Sam Lee', 'Hi Sam', 'done', created_at + 500, created_at + 600
-						FROM events WHERE source_id = 'm15'`,
-					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
-						SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
-						FROM events WHERE source_id = 'm15'`,
-					`INSERT INTO questions (run_id, question, options, n, total, created_at)
-						SELECT run_id, 'Which tool?', '["a","b"]', 1, 2, created_at + 500 FROM events WHERE source_id = 'm16'`,
-				} {
-					if _, err := openDB(t, home).Exec(q); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			if f.id == "cards.25" {
-				// Two me.md changes waiting after m15 and two after m16, past the snapshot's window.
-				for _, after := range []string{"m15", "m16"} {
-					for _, line := range []string{"Likes oat milk", "Prefers tea"} {
-						_, err := openDB(t, home).Exec(`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text,
-							state, created_at, updated_at) SELECT bot_id, run_id, id, 'memory', ?, ?, 'pending',
-							created_at + 500, created_at + 500 FROM events WHERE source_id = ?`, after+line, line, after)
-						if err != nil {
-							t.Fatal(err)
-						}
-					}
-				}
-			}
-			if f.id == "jobs.62" {
-				// After m1: a pending follow-up to research job jabc125, and one the owner sent.
-				for _, q := range []string{
-					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-						SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices', '{"job":"jabc125","events":[]}',
-						'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
-					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-						SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
-						'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
-				} {
-					if _, err := openDB(t, home).Exec(q); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			if f.id == "avatar.3" {
-				_, err := openDB(t, home).Exec(`UPDATE settings SET value = 'kraken' WHERE key = 'owner_avatar'`)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if f.id == "chat.34" {
-				// A routine 10 minutes past its slot, a third of its interval: it fires at once, late.
-				now := time.Now().UnixMilli()
-				_, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, schedule, next_run_at,
-					created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
-					r.bot, now-10*60*1000, now, now)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if f.id == "motion.3" || f.id == "settings.23" {
-				now := time.Now().UnixMilli()
-				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
-					base, created_at, updated_at, last_event_at) VALUES ('jabc124', ?, 'k1', 'explore',
-					'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if jobCosts[f.id] {
-				now := time.Now().UnixMilli()
-				_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
-					base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
-					VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
-					r.bot, now, now, now, now)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			for name, body := range seeded[f.id] {
-				writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", filepath.FromSlash(name)), body)
-			}
-			if stacked[f.id] {
-				writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at 9\n")
+			fx := fixtures[f.id]
+			if fx.seed != nil {
+				fx.seed(t, r)
 			}
 			if slackOn {
 				r.connect(t, `["slack"]`)
@@ -645,43 +545,8 @@ func TestUI(t *testing.T) {
 				if fc != nil {
 					fc.to(t, req.URL.Query().Get("state"))
 				}
-				if f.id == "settings.17" {
-					// The connector starts signed out; state=signed-in signs it in again, and any other
-					// fetch takes it down, so Check again finds it gone.
-					if req.URL.Query().Get("state") == "signed-in" {
-						slack.SignIn(t)
-					} else {
-						slack.Stop()
-					}
-				}
-				if f.id == "setup.17" {
-					// Scout asks its first question with no owner message before it: a reply that
-					// asked, stored like any other.
-					db := openDB(t, home)
-					now := time.Now().UnixMilli()
-					res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)
-						SELECT id, ?1, ?1 FROM bots WHERE name = 'Scout'`, now)
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					run, _ := res.LastInsertId()
-					for _, q := range []string{
-						`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
-							SELECT bot_id, id, '', '', '{}', ?2 FROM runs WHERE id = ?1`,
-						`INSERT INTO questions (run_id, question, options, n, total, created_at)
-							VALUES (?1, 'What do you write most?', '["Emails","Slack replies","Docs"]', 1, 3, ?2)`,
-					} {
-						if _, err := db.Exec(q, run, now); err != nil {
-							t.Error(err)
-						}
-					}
-				}
-				if f.id == "settings.13" {
-					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- A bot wrote this\n")
-				}
-				if f.id == "cards.23" {
-					writeFile(t, filepath.Join(home, "memory", "me.md"), _meHead+"- Reviews PRs at noon\n")
+				if fx.hook != nil {
+					fx.hook(t, r, slack, req.URL.Query().Get("state"))
 				}
 			}))
 			t.Cleanup(hook.Close)
@@ -700,9 +565,13 @@ func TestUI(t *testing.T) {
 			cmd.Dir = "../../e2e"
 			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
 				"REEF_HOOK="+hook.URL)
+			// Playwright empties its output folder as it starts and walks e2e/ for specs, so each flow
+			// has its own folder outside e2e/; a bare go test keeps no records.
+			pw := t.TempDir()
 			if res := os.Getenv("REEF_TEST_RESULTS"); res != "" {
-				cmd.Env = append(cmd.Env, "REEF_PW_DIR="+filepath.Join(res, "playwright", f.id))
+				pw = filepath.Join(res, "playwright", f.id)
 			}
+			cmd.Env = append(cmd.Env, "REEF_PW_DIR="+pw)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)
