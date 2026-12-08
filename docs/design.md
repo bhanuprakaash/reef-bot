@@ -2328,7 +2328,8 @@ where the code and the design differ, the code changes (slice 11, #107).
   - Shared code, or a file no feature owns, selects every suite: `store`, `protocol`, `api`, `engine`,
     `internal`, `server`, `cmd`, `prompt`, `web/src` outside a feature module, the e2e config, the
     Makefile and `scripts/`.
-  - Docs select nothing.
+  - Docs, and `.md` or `.html` files at the repo root (notes, guides), select nothing. Why: an
+    untracked guide at the root made the Stop hook run every test on every turn.
 
   It runs that package's unit tests, then `go test -run '^(TestA|TestB)$/^(id prefixes)'` over
   `./e2e` with tags `ui,jobs,sandbox`. `TestUI` names each flow's subtest by its id, so the same
