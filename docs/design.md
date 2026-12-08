@@ -1961,6 +1961,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     bottom. A bot reply, card or notice scrolls into view only when the chat was within 80 px of the
     bottom; scrolled up to read, it stays put. Why: the chat opened at its top and never moved, so
     the owner scrolled for every reply. Replaces a chat that never scrolled itself.
+  - **A round button goes to the newest message:** scrolled more than 80 px up from the bottom, a
+    30 px round button with a down arrow (`#262626`, a `#2a2a2a` border) shows centred just above
+    the composer; a click jumps to the bottom, with no smooth scroll, and at the bottom it hides. Why
+    (owner, Mac test 2026-12-08): scrolled up, getting back to a new reply meant a long scroll. New:
+    nothing showed before, and the board has none; its look is the composer's round buttons.
   - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
     italics, inline code, links, bullet and numbered lists, code fences, quotes and rules (`---`,
     `***`, `___` on its own line: a thin muted line, 4 px above and below). Headings, tables and raw

@@ -336,6 +336,30 @@ test("chat.37 sending scrolls to the owner's new message, also when scrolled up"
   await expect(bot(page, "Got it.")).toBeVisible();
 });
 
+test("chat.49 scrolled up, a button above the composer goes to the newest message and hides at the bottom", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 760, height: 700 });
+  await open(page);
+  await atBottom(page);
+  const down = page.getByRole("button", { name: "Go to the newest message" });
+  await expect(down).toBeHidden();
+
+  await scrollUp(page, 200);
+  await expect(down).toBeVisible();
+  const [button, composer] = [
+    await down.boundingBox(),
+    await page.getByRole("textbox", { name: "Message" }).boundingBox(),
+  ];
+  expect(button && composer && button.y + button.height <= composer.y).toBe(true);
+  await page.screenshot({ path: "test-results/chat-scroll-down.png" });
+
+  await down.click();
+  await atBottom(page);
+  await expect(bot(page, "Answer 030")).toBeInViewport();
+  await expect(down).toBeHidden();
+});
+
 test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {

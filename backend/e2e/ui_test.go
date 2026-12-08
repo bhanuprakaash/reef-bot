@@ -327,6 +327,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
 		}},
 		{"chat.36", nil},
+		{"chat.49", nil},
 		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
@@ -478,7 +479,7 @@ func TestUI(t *testing.T) {
 	}
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
 	// a chat taller than the screen; chat.39 to chat.42 need more than the 40 messages a snapshot holds.
-	chatPairs := map[string]int{"chat.36": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
+	chatPairs := map[string]int{"chat.36": 30, "chat.49": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
 		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50, "jobs.62": 1}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
