@@ -206,12 +206,12 @@ func TestTidyTimer(t *testing.T) {
 	t.Run("memory.15 each bot has a system tidy timer at 03:00 in its zone, new bots at create and bots from before when reefd starts, and a zone change moves it", func(t *testing.T) {
 		next, schedule := tidySlot(t, b.home, b.r.bot)
 		if after := time.Now(); schedule != "daily 03:00" ||
-			!slices.Contains([]int64{nextThree("Asia/Tokyo", before), nextThree("Asia/Tokyo", after)}, next) {
-			t.Errorf("the bot's system timer is %q next at %d, want daily 03:00 in Asia/Tokyo, at %d", schedule, next, nextThree("Asia/Tokyo", after))
+			!slices.Contains([]int64{nextThree(_zone, before), nextThree(_zone, after)}, next) {
+			t.Errorf("the bot's system timer is %q next at %d, want daily 03:00 in %s, at %d", schedule, next, _zone, nextThree(_zone, after))
 		}
 
 		second := b.r.create(t, "Second")
-		if next, schedule := tidySlot(t, b.home, second); schedule != "daily 03:00" || next != nextThree("Asia/Tokyo", time.Now()) {
+		if next, schedule := tidySlot(t, b.home, second); schedule != "daily 03:00" || next != nextThree(_zone, time.Now()) {
 			t.Errorf("a new bot's system timer is %q next at %d, want daily 03:00", schedule, next)
 		}
 
@@ -254,7 +254,7 @@ func TestTidyCodePass(t *testing.T) {
 	t.Parallel()
 	b := newTidyBot(t)
 	b.sleep(t)
-	day := func(n int) string { return time.Now().In(tokyo()).AddDate(0, 0, -n).Format(time.DateOnly) }
+	day := func(n int) string { return time.Now().In(zone()).AddDate(0, 0, -n).Format(time.DateOnly) }
 	me := _meHead + "- Sam wants times in IST.\n- Sam wants times in IST.\n- Sam reviews PRs in the morning.\n"
 	writeFile(t, b.shared("me.md"), me)
 	writeFile(t, b.shared("people.md"), _peopleHead+"- 2026-11-01: Ravi Kumar: payments.\n"+
@@ -389,7 +389,7 @@ func TestTidyModelPass(t *testing.T) {
 	b := newTidyBot(t)
 	b.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 	b.sleep(t)
-	day := func(n int) string { return time.Now().In(tokyo()).AddDate(0, 0, -n).Format(time.DateOnly) }
+	day := func(n int) string { return time.Now().In(zone()).AddDate(0, 0, -n).Format(time.DateOnly) }
 	const (
 		before = "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n"
 		after  = "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"

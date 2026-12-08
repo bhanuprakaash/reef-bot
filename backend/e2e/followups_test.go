@@ -54,9 +54,9 @@ var _listCall = call{"mcp__timers__list_timers", `{}`}
 // inDays is 09:00 in the bot's zone that many days ahead: the time as the model writes it, and as
 // the tools say it back.
 func inDays(days int) (at time.Time, written, stamp string) {
-	now := time.Now().In(tokyo())
-	at = time.Date(now.Year(), now.Month(), now.Day()+days, 9, 0, 0, 0, tokyo())
-	return at, at.Format("2006-01-02 15:04"), at.Format("Mon, Jan 2, 2006, 15:04") + " GMT+9 (Asia/Tokyo)"
+	now := time.Now().In(zone())
+	at = time.Date(now.Year(), now.Month(), now.Day()+days, 9, 0, 0, 0, zone())
+	return at, at.Format("2006-01-02 15:04"), botTime(at)
 }
 
 // followups are the bot's follow-ups in the chat snapshot, soonest first.
@@ -83,14 +83,14 @@ func TestFollowups(t *testing.T) {
 			if f1.Name != "check-ravi" || f1.Prompt != "Did Ravi reply?" || f1.Next == nil || *f1.Next != at.UnixMilli() {
 				t.Fatalf("follow-ups %+v, want check-ravi at %s", snap.Timers, at)
 			}
-			next := time.UnixMilli(*morning.Next).In(tokyo()).Format("Mon, Jan 2, 2006, 15:04")
+			next := botTime(time.UnixMilli(*morning.Next))
 			got := d.results(t)
 			equal(t, "scheduled", got[0], fmt.Sprintf("set f%d for %s", f1.ID, stamp))
 			equal(t, "listed", got[1], fmt.Sprintf(
-				"- r%d (routine, weekdays 08:30) Morning brief, next %s GMT+9 (Asia/Tokyo): Read #eng since the last brief.\n"+
+				"- r%d (routine, weekdays 08:30) Morning brief, next %s: Read #eng since the last brief.\n"+
 					"- f%d (follow-up) check-ravi, next %s: Did Ravi reply?", morning.ID, next, f1.ID, stamp))
 			equal(t, "an unreadable time", got[2], `can't read "tomorrow morning": use YYYY-MM-DD HH:MM`)
-			if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's \w{3}, \w{3} \d{1,2}, \d{4}, \d{2}:\d{2} GMT\+9 \(Asia/Tokyo\)$`).
+			if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's \w{3}, \w{3} \d{1,2}, \d{4}, \d{2}:\d{2}` + regexp.QuoteMeta(zoneTail()) + `$`).
 				MatchString(got[3]) {
 				t.Errorf("a time that passed: %q", got[3])
 			}

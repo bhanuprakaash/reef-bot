@@ -21,19 +21,15 @@ const (
 	_marksOpen  = "\n<bookmarks>\nRead each source from its time; what came before was covered by an " +
 		"earlier run:\n"
 	_marksClose = "\n</bookmarks>"
-	// _markLine and _otherLine are the lines <bookmarks> gives for _mark and _other, in Tokyo.
-	_markLine = "- slack: since 2026-12-03T23:30Z (Fri, Dec 4, 2026, 08:30 GMT+9 (Asia/Tokyo)). " +
-		"To search it from then, give slack_search_public after \"1796340600\", or put after:2026-12-02 " +
-		"in the query; a Unix time in the query finds nothing, and search takes keywords, with no OR."
-	_otherLine = "- slack: since 2026-12-02T03:15Z (Wed, Dec 2, 2026, 12:15 GMT+9 (Asia/Tokyo)). " +
-		"To search it from then, give slack_search_public after \"1796181300\", or put after:2026-12-01 " +
-		"in the query; a Unix time in the query finds nothing, and search takes keywords, with no OR."
-	_day = 24 * time.Hour
+	_day        = 24 * time.Hour
 )
 
 var (
 	_mark  = time.Date(2026, 12, 3, 23, 30, 0, 0, time.UTC)
 	_other = time.Date(2026, 12, 2, 3, 15, 0, 0, time.UTC)
+	// _markLine and _otherLine are the lines <bookmarks> gives for _mark and _other.
+	_markLine  = markLine(_mark.UnixMilli())
+	_otherLine = markLine(_other.UnixMilli())
 )
 
 // diary is a shelf whose routine runs a test counts, to run one and wait for it to end.
@@ -151,11 +147,11 @@ func lastStartOf(t *testing.T, home string, timer int64) int64 {
 		WHERE e.source = 'timer' AND e.source_id LIKE ?`, strconv.FormatInt(timer, 10)+":%")
 }
 
-// markLine is the line <bookmarks> gives for a bookmark at ms, in Tokyo.
+// markLine is the line <bookmarks> gives for a bookmark at ms.
 func markLine(ms int64) string {
 	at := time.UnixMilli(ms)
 	return "- slack: since " + at.UTC().Format("2006-01-02T15:04") + "Z (" +
-		at.In(tokyo()).Format("Mon, Jan 2, 2006, 15:04") + " GMT+9 (Asia/Tokyo)). " +
+		botTime(at) + "). " +
 		"To search it from then, give slack_search_public after \"" + strconv.FormatInt(at.Unix(), 10) +
 		"\", or put after:" + at.UTC().AddDate(0, 0, -1).Format(time.DateOnly) + " in the query; a Unix time " +
 		"in the query finds nothing, and search takes keywords, with no OR."
