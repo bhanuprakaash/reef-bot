@@ -1171,7 +1171,7 @@ func TestJobsMore(t *testing.T) {
 		}
 		card := snap.Cards[0]
 		if card.Kind != api.CardJob || card.State != api.CardPending || card.Text != "K37 fix" ||
-			card.Job == nil || *card.Job != (api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo}) {
+			card.Job == nil || *card.Job != (api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo, Kind: "code"}) {
 			t.Errorf("the card %+v", card)
 		}
 		if ids := jobIDs(t, c.home); !slices.Equal(ids, []string{looking}) {
