@@ -36,5 +36,6 @@ jobs:
         with:
           name: stress
           path: .test-results/
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore

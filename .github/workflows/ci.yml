@@ -56,5 +56,6 @@ jobs:
         with:
           name: ${{ matrix.suite }}
           path: .test-results/
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore
