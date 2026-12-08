@@ -3,7 +3,9 @@
 # machine, through gotestsum, with its records kept in .test-results/<suite>/<time>/ (the last 20).
 # scripts/testgate judges the run. A failed test that isn't quarantined is rerun once, with no change,
 # to diagnose it; if it passes then, it gets a `flaky` issue. The run stays red either way.
-# REEF_NO_WAIT=1 (the Stop hook's `make hook`) skips the run instead of waiting for the lock.
+# REEF_HOOK=1 (the Stop hook's `make hook`): skips the run instead of waiting for the lock, posts
+# nothing to GitHub, and a run whose every failure passed its rerun exits 0 with a warning (it stays
+# red for check and CI, which file the flaky issue).
 # REEF_STRESS=1 runs instead each test scripts/quarantine.txt quarantines for this suite, 20 times.
 # Usage: scripts/gotest <suite> <go test args...>
 set -uo pipefail
@@ -23,7 +25,7 @@ until mkdir "$lock" 2>/dev/null; do
 		rm -rf "$lock"
 		continue
 	fi
-	if [ -n "${REEF_NO_WAIT:-}" ]; then
+	if [ -n "${REEF_HOOK:-}" ]; then
 		echo "$suite: skipped, $name (pid $pid) holds the lock; CI runs these tests"
 		exit 0
 	fi
@@ -104,7 +106,7 @@ g=$?
 if [ "$(wc -l <"$dir/failed.tsv")" -gt 3 ]; then
 	echo "$suite: more than 3 tests failed, so none is rerun to diagnose it"
 else
-	n=0
+	n=0 passed=0
 	while IFS=$'\t' read -r pkg t; do
 		n=$((n + 1))
 		echo "$suite: rerunning $t once, with no change, to diagnose it; this run stays red"
@@ -112,10 +114,22 @@ else
 		if jq -se --arg p "$pkg" --arg t "$t" 'any(.[]; .Package == $p and .Test == $t and .Action == "pass")' \
 			"$dir/rerun/$n/go.json" >/dev/null 2>&1; then
 			echo "$suite: $t passed on the rerun: it is flaky"
-			flaky "$pkg" "$t" "$load"
+			passed=$((passed + 1))
+			if [ -n "${REEF_HOOK:-}" ]; then
+				echo "$suite: not filing a flaky issue from the Stop hook; make check and CI file it"
+			else
+				flaky "$pkg" "$t" "$load"
+			fi
 		else
 			echo "$suite: $t failed again on the rerun (records in $dir/rerun/$n)"
 		fi
 	done <"$dir/failed.tsv"
+	# The hook blocks a turn only on what the agent can fix in it: a failure that passed its rerun can't
+	# be fixed there. Any other red (a panic, an expired entry, a test that didn't finish) still blocks.
+	if [ -n "${REEF_HOOK:-}" ] && [ "$g" -ne 0 ] && [ "$n" -gt 0 ] && [ "$passed" -eq "$n" ] &&
+		! grep -qE '^  (scripts/quarantine|no go test|package failed|panicked|did not finish|go test exited)' "$dir/gate.txt"; then
+		echo "$suite: every failure passed its rerun: flaky, so the Stop hook doesn't block on it"
+		exit 0
+	fi
 fi
 exit $g
