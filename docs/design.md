@@ -2399,7 +2399,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
     share it, since macOS has no `flock`. A suite that finds the lock held says which suite holds it
-    and waits; a lock whose process is gone is taken over.
+    and waits; a lock whose process is gone is taken over. The Stop hook (`make hook`) doesn't wait: it
+    skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
+    run made every turn end minutes late, or at the hook's 300 s limit.
   - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
     hook's tail.
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
