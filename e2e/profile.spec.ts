@@ -649,7 +649,7 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
   await page.screenshot({ path: "test-results/profile-connections.png" });
 
   // The search narrows the cards.
-  await panel.getByRole("textbox", { name: "Search connections" }).fill("gmail");
+  await panel.getByRole("textbox", { name: "Search connections" }).fill("calendar");
   await expect(panel.getByRole("region")).toHaveCount(0);
 });
 

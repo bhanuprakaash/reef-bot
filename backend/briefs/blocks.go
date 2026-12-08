@@ -18,9 +18,9 @@ var (
 )
 
 // Bookmarks is the <bookmarks> block of a routine run's first message, with its leading newline:
-// each source's time to read from, in the bot's zone as well as UTC. A source with no bookmark reads
-// from FirstWindow before the run's start. Slack's line says how to search from its time. "" when it
-// has no sources.
+// each source's time to read from, in the bot's zone as well as UTC. A source with no bookmark
+// reads from FirstWindow before the run's start. Slack's and Gmail's lines say how to search from
+// their time. "" when it has no sources.
 func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, zone string) string {
 	if len(sources) == 0 {
 		return ""
@@ -34,12 +34,16 @@ func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, 
 		}
 		line := "- " + source + ": since " + since.UTC().Format("2006-01-02T15:04") + "Z (" +
 			prompt.Stamp(since, loc) + ")"
-		if source == "slack" {
+		switch source {
+		case "slack":
 			// The connector's search finds nothing for after:<Unix time> in its query, and has no OR.
 			line += ". To search it from then, give slack_search_public after \"" +
 				strconv.FormatInt(since.Unix(), 10) + "\", or put after:" +
 				since.UTC().AddDate(0, 0, -1).Format(time.DateOnly) + " in the query; a Unix time in the " +
 				"query finds nothing, and search takes keywords, with no OR."
+		case "gmail":
+			line += ". To search it from then, give search_threads the query after:" +
+				strconv.FormatInt(since.Unix(), 10) + "; Gmail's search takes a Unix time there."
 		}
 		lines = append(lines, line)
 	}

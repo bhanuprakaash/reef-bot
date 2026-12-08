@@ -37,7 +37,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Stacked card:** two or more pending `me.md` cards after one message, shown as one card that steps
   through them ("1 of 3"); each change is still its own card.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
-- **Outside read:** a session reading through any connection (Slack, GitHub; later email): after it,
+- **Outside read:** a session reading through any connection (Slack, GitHub, Gmail): after it,
   actions the bot could take alone wait for a card.
 - **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in the side panel or by a
   routine card. Its Active switch is its pause.
@@ -53,7 +53,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Bookmark:** where a routine last read a source up to.
 - **Ledger:** what a bot's briefs reported, and what is still open.
 - **Connection:** a source a bot can read, turned on per bot in its profile. **Borrowed** from Claude
-  (Slack: Claude's own connector), or **provided** by Reef (GitHub; Gmail next): Reef signs the owner
+  (Slack: Claude's own connector), or **provided** by Reef (GitHub, Gmail): Reef signs the owner
   in, keeps the token and gives a run the provider's own MCP server with a short list of read tools.
 - **Group:** some of a connection's tools, turned on per bot: for GitHub, Code, Pull requests, Issues
   and CI.

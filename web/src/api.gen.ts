@@ -36,9 +36,9 @@ generated from it.
 	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and replaces the seeded
 	                               bot with the catch-up bot, Slack on; 400 Error on a blank name,
 	                               409 Error once the name is set
-	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
-	                               then as last probed, failed with its Error when claude can't be
-	                               asked; GitHub as it stands
+	GET  /api/connections          []Connection, Slack, GitHub then Gmail: Slack probed on the first
+	                               call, then as last probed, failed with its Error when claude
+	                               can't be asked; the others as they stand
 	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
 	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
 	                               with its Code and URL, and on a Mac opens the URL in the owner's
@@ -46,6 +46,16 @@ generated from it.
 	                               approves, and a sign-in already running is replaced
 	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
 	                               when signed out
+	POST /api/connections/gmail/sign-in  starts Google's browser sign-in -> 200 Connection,
+	                               signing-in with its URL, Google's sign-in page; Google sends the
+	                               browser back to GET /oauth/google on reefd's own address; a
+	                               sign-in already open is replaced; 500 Error when the build has no
+	                               Google client
+	DELETE /api/connections/gmail  deletes Gmail's token; bots keep their switch -> 204, also
+	                               when signed out
+	GET  /oauth/google             where Google sends the browser back with code and state: a plain
+	                               page that says Gmail is connected, or why it is not. Not under
+	                               /api: the browser has no cookie then, so its state is the check
 	GET  /api/coding               CodingSettings: the job model and the verifier model
 	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
 	                               in the lists or the same model for both
@@ -181,7 +191,7 @@ export interface Bot {
   running: boolean;
   lastActivity: number /* int64 */; // unix ms of the latest chat line, else of creation
   /**
-   * Connections are the connections the bot may use: "slack", "github" and GitHub's groups
+   * Connections are the connections the bot may use: "slack", "gmail", "github" and GitHub's groups
    * "github:code", "github:pulls", "github:issues", "github:ci". A new bot has none.
    */
   connections: string[];
@@ -738,22 +748,33 @@ export interface AnswerCard {
 }
 /**
  * Connection is one of the owner's connections as Reef sees it. Slack is borrowed: Claude Code's
- * own Slack connector. GitHub is provided: Reef signs the owner in and keeps the token.
+ * own Slack connector. GitHub and Gmail are provided: Reef signs the owner in and keeps the token.
  */
 export interface Connection {
-  name: string; // "slack" or "github"
+  name: string; // "slack", "github" or "gmail"
   /**
-   * Status is "connected"; "needs-auth" (Slack: sign in again in Claude Code, /mcp; GitHub: the
-   * sign-in was lost, sign in again); "failed"; "signing-in" (GitHub: the owner is entering the
-   * code); or "missing" (Slack: Claude Code has no such connector; GitHub: signed out).
+   * Status is "connected"; "needs-auth" (Slack: sign in again in Claude Code, /mcp; GitHub and
+   * Gmail: the sign-in was lost, sign in again); "failed"; "signing-in" (the owner is entering
+   * GitHub's code, or signing in at Google); "missing" (Slack: Claude Code has no such connector;
+   * GitHub and Gmail: signed out); or "unavailable" (Gmail: this build has no Google client).
    */
   status: string;
-  login?: string; // GitHub: who is signed in, once they have been
-  code?: string; // GitHub: the code to enter while signing in
-  url?: string; // GitHub: where to enter it while signing in
   /**
-   * Error is why GitHub's latest sign-in failed, or why its token couldn't be read; why Slack
-   * couldn't be probed.
+   * Login is who is signed in, once they have been: GitHub's login, Gmail's email address.
+   */
+  login?: string;
+  code?: string; // GitHub: the code to enter while signing in
+  /**
+   * URL is where to go while signing in: GitHub's page for the code, Google's sign-in page.
+   */
+  url?: string;
+  /**
+   * Expires is when Gmail's sign-in ends, as RFC 3339, when Google said (test mode: 7 days).
+   */
+  expires?: string;
+  /**
+   * Error is why the latest sign-in failed, or why the token couldn't be read; why Slack couldn't
+   * be probed.
    */
   error?: string;
 }
@@ -777,6 +798,10 @@ export const ConnectionMissing = "missing";
  * Connection statuses.
  */
 export const ConnectionSigningIn = "signing-in";
+/**
+ * Connection statuses.
+ */
+export const ConnectionUnavailable = "unavailable";
 /**
  * Home is where Reef keeps its data.
  */

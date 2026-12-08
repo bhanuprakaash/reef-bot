@@ -36,6 +36,9 @@ export function stamp(ms: number) {
   return Date.now() - ms < 7 * 864e5 ? weekday.format(ms) : monthDay.format(ms);
 }
 
+// expiry is when a sign-in ends as a connection's card says it: "Sign-in expires Dec 14".
+export const expiry = (rfc3339: string) => `Sign-in expires ${monthDay.format(new Date(rfc3339))}`;
+
 // nextSlot is the first time after now that the zone's clock reads hour:minute, on the given days
 // (0 is Sunday) when asked.
 export function nextSlot(hour: number, minute: number, days: number[] | undefined, zone: string) {

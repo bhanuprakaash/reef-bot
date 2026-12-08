@@ -681,6 +681,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 		"TZ=Asia/Tokyo",
 		"REEF_TOKEN=" + token,
 		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
+		"REEF_GOOGLE_CLIENT_ID=", // no Google client, whatever the build has, unless a test gives one
 	}, env...)
 	cmd.Stderr = testWriter{t}
 	stdin, err := cmd.StdinPipe()

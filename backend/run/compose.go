@@ -37,6 +37,7 @@ type toolset struct {
 	github      []string                   // the GitHub tools the model may use
 	signedOut   []string                   // connections that are on but have no usable sign-in
 	githubToken string                     // the token the run's GitHub server got
+	gmailToken  string                     // the token the run's Gmail server got
 	staged      *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads       *briefs.Reads              // what the run read of its sources; nil in a chat run
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
@@ -73,6 +74,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
 	t.github, t.signedOut, t.githubToken = conn.GitHub, conn.SignedOut, conn.GitHubToken
+	t.gmailToken = conn.GmailToken
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -129,11 +131,12 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 }
 
 // _connectorTools matches the tools of every connection in a hook: each is an outside read.
-const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + ")__"
+const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + "|" +
+	connections.Gmail + ")__"
 
-// gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
-// the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
-// and every set_routine, our other tools allowed, anything else denied.
+// gate answers canUseTool: Slack's, GitHub's and Gmail's tools as the connections package says
+// (github is the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of
+// the persona and every set_routine, our other tools allowed, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -433,15 +436,21 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if slices.Contains(res.Down, connections.GitHub) && wk.conn.GitHubRejected(ctx, t.githubToken) {
 			signIn = append(signIn, connections.GitHub)
 		}
+		if slices.Contains(res.Down, connections.Gmail) &&
+			wk.conn.GmailRejected(ctx, t.gmailToken) {
+			signIn = append(signIn, connections.Gmail)
+		}
 		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
 	}
-	// A connector that is on but missing never reaches the init message, so the run counts it down.
+	// A source that is on but missing never reaches the init message, so the run counts it down.
 	down := res.Down
-	if _, ok := t.mcp[connections.Slack]; !ok && slices.Contains(c.Connections, connections.Slack) {
-		down = append(down, connections.Slack)
+	for _, s := range briefs.Sources(c.Connections) {
+		if _, ok := t.mcp[s]; !ok {
+			down = append(down, s)
+		}
 	}
 	failed, half, read := t.reads.Outcome(down)
 	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
@@ -667,13 +676,15 @@ func routineError(err error) error {
 }
 
 // lost are the connections whose server the run's init reported without a sign-in: needing it, or
-// for GitHub not connected, as claude reports a rejected token when the server's config holds the
-// Authorization header, since it then doesn't ask for OAuth. A GitHub server can also be down for
-// another reason; the session lacks its tools either way.
+// for GitHub and Gmail not connected, as claude reports a rejected token when the server's config
+// holds the Authorization header, since it then doesn't ask for OAuth. A server can also be down
+// for another reason; the session lacks its tools either way.
 func lost(res engine.Result) []string {
 	names := slices.Clone(res.NeedsAuth)
-	if slices.Contains(res.Down, connections.GitHub) {
-		names = append(names, connections.GitHub)
+	for _, n := range []string{connections.GitHub, connections.Gmail} {
+		if slices.Contains(res.Down, n) {
+			names = append(names, n)
+		}
 	}
 	return names
 }
@@ -702,7 +713,8 @@ func sessionHash(hash string, lost []string) string {
 }
 
 // Connections are the owner's connections as last probed; the first call probes. When claude can't
-// be asked, Slack is failed with the reason and GitHub, which doesn't need claude, is as it stands.
+// be asked, Slack is failed with the reason and GitHub and Gmail, which don't need claude, are as
+// they stand.
 func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
 	why := wk.claude.Blocked(ctx) // the probe starts claude too
 	if why == "" {
@@ -776,10 +788,10 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 }
 
 // known is the blocks that join memory's in <known>, each with its leading newline: for a bot with
-// Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
-// pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
-// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
-// still hold a worktree.
+// Slack, how to link a message, for a bot with GitHub on and some groups off, which, then the
+// bot's pending cards, then its routines and follow-ups, then its skills, but for those a timer
+// run's timer names, which its message holds in full, then for a bot whose Coding isn't off its
+// jobs that still hold a worktree.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {

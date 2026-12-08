@@ -117,6 +117,14 @@ export async function signOutGitHub(): Promise<void> {
   await request("DELETE", "/api/connections/github");
 }
 
+export async function signInGmail(): Promise<Connection> {
+  return (await request("POST", "/api/connections/gmail/sign-in")).json();
+}
+
+export async function signOutGmail(): Promise<void> {
+  await request("DELETE", "/api/connections/gmail");
+}
+
 export async function createBot(req: CreateBot): Promise<Bot> {
   return (await request("POST", "/api/bots", req)).json();
 }

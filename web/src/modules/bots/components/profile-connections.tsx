@@ -7,14 +7,16 @@ import {
   ConnectionMissing,
   ConnectionNeedsAuth,
   ConnectionSigningIn,
+  ConnectionUnavailable,
 } from "@/api.gen";
 import { ConnectionCard } from "@/components/connection-card";
 import { Icon } from "@/components/icons";
-import { GitHubLogo, SlackLogo } from "@/components/logos";
+import { GitHubLogo, GmailLogo, SlackLogo } from "@/components/logos";
 import { connectionsKey } from "@/components/slack-status";
 import { Switch } from "@/components/switch";
 import { TextField } from "@/components/text-field";
 import { getConnections, updateBot } from "@/lib/api-client";
+import { expiry } from "@/utils/time";
 
 const link = "underline underline-offset-3 hover:text-white";
 
@@ -28,6 +30,12 @@ const githubStates: Record<string, { words: string; tone: string }> = {
   [ConnectionMissing]: { words: "Not signed in", tone: "text-muted" },
   [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label" },
   [ConnectionFailed]: { words: "Couldn't check GitHub", tone: "text-del" },
+};
+const gmailStates: Record<string, { words: string; tone: string }> = {
+  [ConnectionMissing]: { words: "Not signed in", tone: "text-muted" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label" },
+  [ConnectionFailed]: { words: "Couldn't check Gmail", tone: "text-del" },
+  [ConnectionUnavailable]: { words: "Not set up in this build", tone: "text-muted" },
 };
 
 // GitHub's groups of tools, by the name a bot keeps them under ("github:code").
@@ -58,6 +66,8 @@ export function ProfileConnections({
   const github = data?.find((c) => c.name === "github");
   const githubState = github && githubStates[github.status];
   const githubOn = bot.connections.includes("github");
+  const gmail = data?.find((c) => c.name === "gmail");
+  const gmailState = gmail && gmailStates[gmail.status];
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
   const withoutGitHub = bot.connections.filter((c) => c !== "github" && !c.startsWith("github:"));
@@ -178,6 +188,38 @@ export function ProfileConnections({
                 ))}
               </ul>
             )}
+          </ConnectionCard>
+        )}
+        {gmail && "gmail".includes(wanted) && (
+          <ConnectionCard
+            name="Gmail"
+            logo={<GmailLogo size={22} />}
+            reads="Email: search and read"
+            from="Provided by Reef"
+          >
+            {gmail.status === ConnectionNeedsAuth ? (
+              <button
+                type="button"
+                className={`${link} text-[12.5px] text-warn`}
+                onClick={() => onSettings("Connections")}
+              >
+                Sign in again
+              </button>
+            ) : gmail.status === ConnectionConnected ? (
+              gmail.expires && (
+                <span className="text-[12.5px] whitespace-nowrap text-label">
+                  {expiry(gmail.expires)}
+                </span>
+              )
+            ) : gmailState ? (
+              <span className={`text-[12.5px] ${gmailState.tone}`}>{gmailState.words}</span>
+            ) : null}
+            <Switch
+              aria-label="Gmail"
+              checked={bot.connections.includes("gmail")}
+              disabled={gmail.status !== ConnectionConnected && !bot.connections.includes("gmail")}
+              onChange={(next) => toggle("gmail", next)}
+            />
           </ConnectionCard>
         )}
       </div>

@@ -261,6 +261,8 @@ func app(ui fs.FS) http.Handler {
 //	a request other than GET or HEAD whose Origin host differs from Host -> 403
 //	GET /?token=T: constant-time compare; match -> cookie _cookie=T (HttpOnly, SameSite=Strict,
 //	  Path=/), 302 /; mismatch -> 401, no cookie
+//	GET /oauth/google: no cookie, as Google's redirect is a cross-site navigation; the sign-in's
+//	  state is its check
 //	/api/*: cookie must equal token, else 401
 //	anything else: ui
 func guard(token string, port int, api, ui http.Handler) http.Handler {
@@ -291,6 +293,10 @@ func guard(token string, port int, api, ui http.Handler) http.Handler {
 				Name: _cookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 			})
 			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/oauth/google" {
+			api.ServeHTTP(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {

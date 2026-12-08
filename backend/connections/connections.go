@@ -1,7 +1,7 @@
 // Package connections finds the connectors in the owner's Claude Code and says what a bot with one
 // turned on gets: its MCP server, which of its tools the model may use, and its status sentences.
 // Slack is borrowed: Claude Code's own Slack connector, which keeps its sign-in. GitHub is provided:
-// Reef signs the owner in and keeps the token (github.go).
+// Reef signs the owner in and keeps the token (github.go). Gmail is provided too (gmail.go).
 package connections
 
 import (
@@ -28,6 +28,7 @@ const Slack = "slack"
 const (
 	_signedOut       = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
 	_githubSignedOut = "GitHub's sign-in expired: sign in again in Settings › Connections."
+	_gmailSignedOut  = "Gmail's sign-in expired: sign in again in Settings › Connections."
 )
 
 var (
@@ -78,6 +79,10 @@ type Connections struct {
 	signInError string     // why the latest sign-in failed
 	closed      bool
 	wg          sync.WaitGroup // the sign-in's goroutine
+
+	gmMu      sync.Mutex    // held while Gmail's sign-in changes, so a token refreshes one at a time
+	gmSigning *googleSignIn // the browser sign-in in progress, nil when none
+	gmError   string        // why the latest sign-in failed
 }
 
 // found is the Slack connector as last probed.
@@ -104,12 +109,10 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
-// SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
-// it stands.
+// SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub
+// and Gmail as they stand.
 func (c *Connections) SlackFailed(why string) []api.Connection {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
+	return append([]api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}}, c.provided()...)
 }
 
 // Refresh probes again, after the owner signed in in Claude Code.
@@ -122,10 +125,10 @@ func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
-// Valid is true for a connection name Reef knows: Slack, GitHub or one of GitHub's groups
+// Valid is true for a connection name Reef knows: Slack, Gmail, GitHub or one of GitHub's groups
 // ("github:code").
 func Valid(name string) bool {
-	if name == Slack || name == GitHub {
+	if name == Slack || name == Gmail || name == GitHub {
 		return true
 	}
 	id, ok := strings.CutPrefix(name, GitHub+":")
@@ -143,14 +146,16 @@ type Run struct {
 	GitHub []string
 	// GitHubToken is the token the run's GitHub server got, "" when it has none.
 	GitHubToken string
+	// GmailToken is the token the run's Gmail server got, "" when it has none.
+	GmailToken string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
-	// server for them: "github".
+	// server for them: "github", "gmail".
 	SignedOut []string
 }
 
 // ForRun returns what a run of a bot with these connections turned on adds. A connection whose
 // connector Claude Code doesn't have adds nothing; one whose sign-in expired is added, and the run
-// reports it. GitHub is added from its groups among names, with the token.
+// reports it. GitHub is added from its groups among names, with the token; Gmail with its token.
 func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
 	var run Run
 	if slices.Contains(names, Slack) {
@@ -160,6 +165,9 @@ func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
 	}
 	if slices.Contains(names, GitHub) {
 		c.addGitHub(ctx, names, &run)
+	}
+	if slices.Contains(names, Gmail) {
+		c.addGmail(ctx, &run)
 	}
 	return run, nil
 }
@@ -179,9 +187,9 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) error {
 	return nil
 }
 
-// Gate answers a canUseTool for a Slack or GitHub tool: a Slack read is allowed, any other Slack
-// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has.
-// ok is false for a tool that is neither's.
+// Gate answers a canUseTool for a Slack, GitHub or Gmail tool: a Slack read is allowed, any other
+// Slack tool is denied, a GitHub tool is allowed when it is in github, the tools the run's bot has,
+// and a Gmail read is allowed and any other Gmail tool denied. ok is false for any other tool.
 func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseToolResult, ok bool) {
 	switch {
 	case strings.HasPrefix(p.ToolName, "mcp__slack__"):
@@ -191,6 +199,10 @@ func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseTool
 	case strings.HasPrefix(p.ToolName, "mcp__github__"):
 		if !slices.Contains(github, p.ToolName) {
 			return protocol.CanUseToolResult{Behavior: "deny", Message: "That GitHub tool is off for this bot."}, true
+		}
+	case strings.HasPrefix(p.ToolName, _gmailPrefix):
+		if !slices.Contains(_gmailReads, p.ToolName) {
+			return protocol.CanUseToolResult{Behavior: "deny", Message: "Gmail is read-only here."}, true
 		}
 	default:
 		return protocol.CanUseToolResult{}, false
@@ -223,6 +235,9 @@ func Sentence(tool string, input json.RawMessage, names map[string]string) (line
 	server, name, _ := strings.Cut(tool, ".")
 	if server == GitHub {
 		return githubSentence(name, input), true
+	}
+	if server == Gmail {
+		return gmailSentence(name, input), true
 	}
 	if server != Slack {
 		return "", false
@@ -261,13 +276,25 @@ func SignIn(lost []string) string {
 	if slices.Contains(lost, GitHub) {
 		lines = append(lines, _githubSignedOut)
 	}
+	if slices.Contains(lost, Gmail) {
+		lines = append(lines, _gmailSignedOut)
+	}
 	return strings.Join(lines, "\n\n")
 }
 
 func (c *Connections) list() []api.Connection {
+	return append([]api.Connection{{Name: Slack, Status: c.slack.status}}, c.provided()...)
+}
+
+// provided is GitHub and Gmail as they stand, each read under its own lock so a wait on one never
+// holds up the other.
+func (c *Connections) provided() []api.Connection {
 	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: c.slack.status}, c.github()}
+	gh := c.github()
+	c.ghMu.Unlock()
+	c.gmMu.Lock()
+	defer c.gmMu.Unlock()
+	return []api.Connection{gh, c.gmail()}
 }
 
 // probe asks claude for the owner's connectors; mu is held. A failed probe changes nothing.

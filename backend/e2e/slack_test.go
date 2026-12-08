@@ -90,7 +90,7 @@ func TestSlack(t *testing.T) {
 		if got := slackTools(toolNames(t, fake.Requests()[0])); len(got) != 0 {
 			t.Fatalf("a bot without Slack has %v", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}, {Name: "github", Status: "missing"}}) {
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}, {Name: "github", Status: "missing"}, {Name: "gmail", Status: "unavailable"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 
@@ -249,7 +249,7 @@ func TestSlack(t *testing.T) {
 		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
 		talk := newTalk(t, r, fake)
 
-		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}, {Name: "github", Status: "missing"}}) {
+		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}, {Name: "github", Status: "missing"}, {Name: "gmail", Status: "unavailable"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 		talk.say(t)
@@ -396,7 +396,7 @@ func TestSlack(t *testing.T) {
 		if got := got(); !slices.Equal(got, []string{"slack"}) {
 			t.Fatalf("after turning on, twice named: %v", got)
 		}
-		if res := r.patch(t, r.bot, `{"connections":["gmail"]}`); res.StatusCode != http.StatusBadRequest {
+		if res := r.patch(t, r.bot, `{"connections":["calendar"]}`); res.StatusCode != http.StatusBadRequest {
 			t.Fatalf("an unknown connection: %d, want 400", res.StatusCode)
 		}
 		if res := r.patch(t, r.bot, `{"name":"Renamed"}`); res.StatusCode != http.StatusOK {
@@ -409,7 +409,7 @@ func TestSlack(t *testing.T) {
 		if got := got(); got == nil || len(got) != 0 {
 			t.Fatalf("after turning off: %#v, want []", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}, {Name: "gmail", Status: "unavailable"}}) {
 			t.Fatalf("with no connector: %+v", got)
 		}
 	})
