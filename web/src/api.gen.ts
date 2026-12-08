@@ -720,16 +720,19 @@ export interface Card {
    */
   skill?: SkillChange;
   /**
-   * Job is a job card's repo; Text is the job's goal.
+   * Job is a job card's job; Text is the job's goal, or a follow-up's words.
    */
   job?: JobChange;
 }
 /**
- * JobChange is the job a job card starts: the repo it works in, by name and path.
+ * JobChange is the job a job card starts or continues.
  */
 export interface JobChange {
-  repo: string;
+  repo: string; // the repo it works in, by name and path; "" for research
   path: string;
+  kind: string; // code, explore or research
+  job?: string; // the research job a follow-up card continues
+  started?: string; // the job a done start card started
 }
 /**
  * CodingSettings are the models the coding agent runs on: they must differ.

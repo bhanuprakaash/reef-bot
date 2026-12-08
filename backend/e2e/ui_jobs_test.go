@@ -28,10 +28,11 @@ type jobsFlow struct {
 // closed. wake is what the bot says when the job ends: "" when it never ends. A job with step makes
 // one Bash call before it reports, so it has a step to show while it is held. A queued job is one the
 // flow expects never to start: the bot starts it and says "On it", and nothing more is queued for it.
+// A job with read is started after the bot reads Slack, so it waits as a card for Start.
 type uiJob struct {
-	repo, goal, wake string
-	hold             <-chan struct{}
-	step, queued     bool
+	repo, goal, wake   string
+	hold               <-chan struct{}
+	step, queued, read bool
 }
 
 // jobsFlows are the flows that start jobs, by id.
@@ -43,6 +44,11 @@ func jobsFlows() map[string]jobsFlow {
 	}
 	return map[string]jobsFlow{
 		"jobs.57": {jobs: one("Your retry fix is **done**.")},
+		"jobs.63": {jobs: one("Your retry fix is **done**.")},
+		"jobs.61": {jobs: func(chan struct{}) []uiJob {
+			return []uiJob{{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done.",
+				read: true}}
+		}},
 		// Two jobs end one after another; the third works until the owner stops it.
 		"panel.3": {
 			jobs: func(chan struct{}) []uiJob {
@@ -197,6 +203,11 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 		}
 		start := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_job%d", i), Name: "mcp__jobs__start",
 			Input: toolInput(map[string]any{"goal": j.goal, "repo": dir, "kind": "code"})}
+		if j.read {
+			read := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_read%d", i), Name: "mcp__slack__slack_read_channel",
+				Input: `{"channel_id":"eng"}`}
+			fake.Queue(fakeapi.Reply{Match: _bot, Tool: &read})
+		}
 		fake.Queue(
 			fakeapi.Reply{Match: _bot, Tool: &start},
 			fakeapi.Reply{Match: _bot, Text: "On it: " + j.goal + "."},

@@ -8,6 +8,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `look.1` The shared components draw from `index.css`'s tokens: a button is filled `#262626` with radius 8 and no border; a text field is 40 px high with radius 8; a switch is 34×20; a bubble and a dialog have radius 16, the dialog on `#161616`.
 - `look.2` No web source uses `rounded-[`, `transition-all` or `transition: all`, and `rounded-full` is only on chips, tags, avatars and dots.
 - `look.3` Every icon comes from the shared set, at stroke 1.75: `web/src` has no other `<svg>` but the creatures, the logos, the crab and the avatars.
+- `look.4` Every page has a favicon: a `link[rel=icon]` that loads with 200, the same bytes as the desktop app's `32x32.png`.
 
 ## Motion
 

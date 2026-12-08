@@ -136,6 +136,15 @@ func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json
 	return fmt.Sprintf("job %s is %s%s", j.ID, j.State, in), true
 }
 
+// StartedID is the id of the job a Click's result names, "" for any other text.
+func StartedID(result string) string {
+	var id string
+	if _, err := fmt.Sscanf(result, "job %s is", &id); err != nil {
+		return ""
+	}
+	return id
+}
+
 func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 	if err != nil {
 		return r.failed("start the job", err)

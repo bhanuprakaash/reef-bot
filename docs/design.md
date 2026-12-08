@@ -1400,12 +1400,15 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   the status line carries the colour. There is no push card: Reef pushes a verified job itself, so
   the design's old Push / See diff card is gone.
 - **A job's badge in the chat reads "<Kind> N · state"** (Code, Explore or Research; N is the job's id) and looks like the brief
-  badge: a chip centred above the reply, in the crab's clay, with the crab as its icon in the chip's
-  text colour. It opens the job in the side panel. Why the id, not a number: jobs have no other
-  number.
+  badge: a chip centred in the chat column above the reply, in the bot's own colour, with the crab
+  as its icon in the chip's text colour. It opens the job in the side panel. Why the id, not a
+  number: jobs have no other number. Why the bot's colour (owner, Mac test 2026-12-08): the colour is
+  how the owner tells bots apart, and a clay chip made every bot's job look like one bot's. Replaces
+  the chip in the crab's clay, which also sat at the left of the column.
 - **The crab is the Reef agent's mark:** clay `#d97757`, drawn in the creatures' 64-unit style,
   in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Reef agent, small
-  before a job's title in the side panel, and the badge's icon. It uses `currentColor`, so one
+  before a job's title in the side panel and a job card's, and the badge's icon (there in the bot's
+  colour, as the badge is). It uses `currentColor`, so one
   drawing serves every size and colour.
 - **Settings › Reef agent** sets the job model and the verifier model (a segmented control each,
   saved at once; the server refuses the same model for both and the control stays at what is
@@ -1907,7 +1910,7 @@ where the code and the design differ, the code changes (slice 11, #107).
     field) doesn't. Why: the owner expected it; a native dialog closes only on Escape.
 - **Colour:** every accent on a bot's screens is that bot's exact colour, never a lighter or nearby
   tone and never the generic running blue: the thinking dots, the Now dot, routine icons, the brief
-  badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
+  badge, the job badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
   and file icons are neutral `#9b9b9b` everywhere. Why: the colour is how the owner tells bots
   apart; files must not compete with it.
 - **Motion is subtle and the same everywhere.** Three tokens: state 120ms ease (colours,
@@ -1994,12 +1997,24 @@ where the code and the design differ, the code changes (slice 11, #107).
   <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set:
   <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>",
   "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack",
-  "Not done — …" (the time is `Card.ended`). An unsure memory or persona card says what to check ("May have been saved —
-  check me.md"). A stale card's Redraft sends "Redraft it." as the owner's message; the outcome
+  "Not done — …" (the time is `Card.ended`), and for a job card "Started <Kind> N" or, for a
+  follow-up, "Sent to Research N". An unsure memory or persona card says what to check ("May have been saved —
+  check me.md"; a job card "May have started — check the side panel"). The line sits centred in
+  the chat column, as the badges do (owner, Mac test 2026-12-08): it is all that is left of the
+  card, a quiet mark between messages, not a message from either side. Replaces the line at the
+  left of the column, where the card had been. A stale card's Redraft sends "Redraft it." as the owner's message; the outcome
   already reaches the bot with it. Only a click ends a card (#43); replying in chat doesn't. Replaces
   the mock-up's bare "Sent", "Saved" and "Replaced" under a card that kept its text. Why: the line
   is all that's left of the card, so it says what happened and to whom, and done cards stop
   crowding the chat.
+  - **A job card** (`start` after an outside read) is titled by its kind ("Code job", "Research
+    job"; an explore start is never a card), with the crab in clay as its icon, the repo (name and
+    path) when it has one, the goal, and Start and Discard. A follow-up card to a research job is
+    titled "Follow-up to Research N", with Send and Discard. No Edit: the click starts the brief as
+    the bot gave it, so an edit would be dropped. The API's `JobChange` carries the kind, the job a
+    follow-up continues and the job a done card started, so the page never reads the model-facing
+    result text. Replaces a job card with an empty primary button, the persona card's "Job and
+    voice" title and its user icon (#176), and the board's "wants to start a coding job" line.
 - **Side panel**, docked on the right, 320 px on the ground, one scroll and no tabs: the open bot's
   creature (76 px), its name, and Profile and Routine pills (Routine makes a new routine); then
   **Now** (the running job: a pulsing dot in the bot's colour, its title, its current step in mono,

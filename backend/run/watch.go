@@ -292,7 +292,10 @@ func apiCard(c store.Card) api.Card {
 		card.Skill = &ch
 	case api.CardJob:
 		in := cards.JobOf(c)
-		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path}
+		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path, Kind: cards.JobKind(c), Job: in.Job}
+		if in.Job == "" && c.State == api.CardDone {
+			card.Job.Started = jobs.StartedID(c.Result)
+		}
 	}
 	return card
 }

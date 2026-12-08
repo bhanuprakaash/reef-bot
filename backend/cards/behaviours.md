@@ -28,3 +28,4 @@ lives with the evals, not here.
 - `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest. While it works, the buttons of the change on screen are disabled.
 - `cards.24` Discard all discards every stacked change, each showing "Discarded".
 - `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.
+- `cards.26` Every ended card's line ("Saved to me.md", "Discarded" and the rest of `cards.19`) sits centred in the chat column.

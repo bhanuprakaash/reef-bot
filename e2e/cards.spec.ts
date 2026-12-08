@@ -146,6 +146,26 @@ test("cards.20 a persona card highlights what it adds to the persona", async ({ 
   await expect(persona.locator("mark").filter({ hasText: "You keep Sam" })).toHaveCount(0);
 });
 
+test("cards.26 an ended card's line sits centred in the chat column", async ({ page }) => {
+  await open(page);
+  await ask(page);
+  await card(page).getByRole("button", { name: "Discard" }).click();
+  const line = page.locator('[data-card][data-state="discarded"]');
+  await expect(line).toHaveText("Discarded");
+  const middle = async (selector: string) => {
+    const box = await page.locator(selector).first().boundingBox();
+    return box ? box.x + box.width / 2 : Number.NaN;
+  };
+  const words = await line.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return box.x + box.width / 2;
+  });
+  expect(Math.abs(words - (await middle('[role="log"] > div')))).toBeLessThan(1);
+  const width = (await line.boundingBox())?.width ?? 0;
+  expect(width).toBeLessThan(300);
+  await page.screenshot({ path: "test-results/cards-ended-centred.png" });
+});
+
 // cards.21 to cards.24 share one model script: three me.md changes (add "Likes oat milk", replace
 // "Reviews PRs at 9" with "Reviews PRs at 10", add "Prefers tea"), then a text reply. me.md starts
 // with the line "Reviews PRs at 9". cards.23 has REEF_HOOK rewrite me.md so that line is gone.
