@@ -2418,24 +2418,25 @@ where the code and the design differ, the code changes (slice 11, #107).
 - **Flaky tests: a diagnosis rerun, a quarantine list, one gate script.** After each suite,
   `scripts/gotest` runs `scripts/testgate`, so CI and the Mac judge a run the same way:
   - **The gate** reads the run's `go.json` and judges only failed tests with no failed subtest (a
-    parent fails with its child). Red unless `go test` passed or each such failure is quarantined (by
-    package and test, so `make hook` and `make e2e-affected` honour the same entries). Also red: a
-    package that failed outside any test (build, timeout, `TestMain`), a panic (later tests never
-    ran), a test that never finished, a missing record, and an expired or malformed entry. It reads
-    each Playwright `report.json` only to name the failed spec and its error: the flow's Go subtest
-    (`TestUI/<id>`) already fails with it, so that is the name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
+    parent fails with its child). Red unless `go test` passed or each such failure is quarantined
+    (by package and test, an entry's subtests with it, so `make hook` and `make e2e-affected` honour
+    the same entries). Also red: a package that failed outside any test (build, timeout,
+    `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
+    an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
+    spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
+    name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
     `$GITHUB_STEP_SUMMARY` when set.
   - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
     change (up to 3; more means a real break). If the rerun passes, `gh` opens a `flaky` issue with
-    the failed run's output and the `uptime` load at the failure, or comments on the open one for that
-    test. The verdict is fixed before the rerun, so it never turns a run green.
-  - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite is
-    the one `make stress` runs it in. A quarantined test still runs and is reported; its failure
-    alone doesn't fail the gate. Entries change only through a PR the owner approves, and each
-    expires on its date.
+    the failed run's output and the `uptime` load as that run ended, or comments on the open one for
+    that test. The verdict is fixed before the rerun, so it never turns a run green.
+  - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
+    (`check`, `e2e-ui`, `e2e-jobs` or `e2e-sandbox`) is the one `make stress` runs it in. A
+    quarantined test still runs and is reported; its failure alone doesn't fail the gate. Entries
+    change only through a PR the owner approves, and each expires on its date.
   - **Weekly, `make stress`** runs each entry 20 times through its suite's target (`REEF_STRESS=1`
-    in `scripts/gotest`) and says per entry what the PR is: remove the entry (20 of 20 passed), or fix
-    the test or the code. Until CI (#211) runs it on a schedule, it runs by hand each Monday.
+    in `scripts/gotest`) and says per entry what the PR is: remove the entry (20 of 20 passed), or
+    fix the test or the code. Until CI (#211) runs it on a schedule, it runs by hand each Monday.
 
   Why: the audit found 46 flaky failures, all caught only by an agent rerunning by hand, and none
   recorded. A silent retry hides them; a rerun that only diagnoses records them without making a red

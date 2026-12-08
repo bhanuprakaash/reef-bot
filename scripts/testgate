@@ -17,11 +17,16 @@ while IFS= read -r line; do
 	n=$((n + 1))
 	case $line in '' | '#'*) continue ;; esac
 	read -r s p t i e extra <<<"$line"
-	if [ -n "${extra:-}" ] || [[ ! ${i:-} =~ ^#[0-9]+$ ]] || [[ ! ${e:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [[ $p != .* ]]; then
-		red+=("scripts/quarantine.txt:$n is not \`<suite> <./package> <test> <#issue> <YYYY-MM-DD>\`: $line")
+	real=$(date -j -f %Y-%m-%d "${e:-x}" +%Y-%m-%d 2>/dev/null || date -d "${e:-x}" +%Y-%m-%d 2>/dev/null)
+	if [ -n "${extra:-}" ] || [[ ! $s =~ ^(check|e2e-ui|e2e-jobs|e2e-sandbox)$ ]] || [[ $p != .* ]] || [[ $p == *... ]] ||
+		[[ ! ${i:-} =~ ^#[0-9]+$ ]] || [ "$real" != "${e:-}" ]; then
+		red+=("scripts/quarantine.txt:$n is not \`<check|e2e-ui|e2e-jobs|e2e-sandbox> <./package> <test> <#issue> <YYYY-MM-DD>\`: $line")
 		continue
 	fi
-	[[ $e < $today ]] && red+=("scripts/quarantine.txt:$n expired on $e: $t ($i). Fix it, or renew it in a PR the owner approves")
+	if [[ $e < $today ]]; then
+		red+=("scripts/quarantine.txt:$n expired on $e: $t ($i). Fix it, or renew it in a PR the owner approves")
+		continue
+	fi
 	q+=("$module${p#.}"$'\t'"$t"$'\t'"$i"$'\t'"$e")
 done <scripts/quarantine.txt
 
