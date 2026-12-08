@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs stress app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -113,6 +113,12 @@ e2e-sandbox: $(ENGINE)
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
 	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=5m -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
+
+# Weekly: each test in scripts/quarantine.txt, 20 times, through its suite's target. Each entry then
+# ends in a PR: fix the test, fix the code, or remove the entry.
+stress:
+	@for s in $$(awk '!/^#/ && NF {print $$1}' scripts/quarantine.txt | sort -u); do \
+		REEF_STRESS=1 $(MAKE) $$(if [ $$s = check ]; then echo test; else echo $$s; fi) || st=1; done; exit $${st:-0}
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')

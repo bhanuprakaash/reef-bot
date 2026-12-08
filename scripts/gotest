@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Runs one Go test suite in backend/ the way every suite runs: one heavy suite at a time on this
 # machine, through gotestsum, with its records kept in .test-results/<suite>/<time>/ (the last 20).
+# scripts/testgate judges the run. A failed test that isn't quarantined is rerun once, with no change,
+# to diagnose it; if it passes then, it gets a `flaky` issue. The run stays red either way.
+# REEF_STRESS=1 runs instead each test scripts/quarantine.txt quarantines for this suite, 20 times.
 # Usage: scripts/gotest <suite> <go test args...>
 set -uo pipefail
 cd "$(dirname "$0")/.."
 suite=$1
 shift
+flags=()
+for a in "$@"; do case $a in ./*) ;; *) flags+=("$a") ;; esac; done
+module=$(awk '/^module /{print $2; exit}' backend/go.mod)
 
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
@@ -28,9 +34,83 @@ mkdir -p "$dir"
 ln -sfn "$(basename "$dir")" "$root/latest"
 ls -1d "$root"/2* | sort -r | tail -n +21 | xargs rm -rf
 
+# run <record dir> <go test args...>
+run() {
+	local d=$1
+	shift
+	mkdir -p "$d"
+	(cd backend && REEF_TEST_RESULTS=$PWD/../$d go tool gotestsum --format pkgname \
+		--jsonfile "../$d/go.json" --junitfile "../$d/junit.xml" -- "$@")
+}
+
+# only <test>: a -run pattern for that test alone, each level anchored and escaped.
+only() {
+	local re= part parts
+	IFS=/ read -ra parts <<<"$1"
+	for part in "${parts[@]}"; do
+		re+="${re:+/}^$(sed 's/[][\.*^$(){}?+|]/\\&/g' <<<"$part")\$"
+	done
+	echo "$re"
+}
+
+if [ -n "${REEF_STRESS:-}" ]; then
+	s=0 n=0
+	while read -r qs p t i _; do
+		[ "$qs" = "$suite" ] || continue
+		n=$((n + 1))
+		run "$dir/stress/$n" ${flags[@]+"${flags[@]}"} -count=20 -timeout=60m -run "$(only "$t")" "$p" </dev/null
+		ok=$(jq -s --arg t "$t" '[.[] | select(.Test == $t and .Action == "pass")] | length' "$dir/stress/$n/go.json")
+		if [ "$ok" -eq 20 ]; then
+			echo "$suite stress: $p $t ($i) passed 20 of 20: open a PR that removes its entry"
+		else
+			echo "$suite stress: $p $t ($i) passed $ok of 20: open a PR that fixes the test or the code"
+			s=1
+		fi
+	done <scripts/quarantine.txt
+	[ "$n" -eq 0 ] && echo "$suite stress: no quarantined tests"
+	exit $s
+fi
+
+# flaky <package> <test> <load>: opens a `flaky` issue for it, or comments on the open one.
+flaky() {
+	local title="flaky: ${1#"$module"/} $2" out dirty= body num
+	out=$(jq -js --arg p "$1" --arg t "$2" '.[] | select(.Package == $p and .Test == $t and .Action == "output") | .Output' \
+		"$dir/go.json" | tail -n 300 | tail -c 50000)
+	[ -n "$(git status --porcelain)" ] && dirty=" with uncommitted changes"
+	body=$(printf 'Failed in `%s`, then passed on one rerun with no edit (`scripts/gotest`).\n\nCommit: %s%s\nLoad at the failure: `%s`\nRecords: `%s`\n\nOutput of the failed run:\n\n```\n%s\n```\n' \
+		"$suite" "$(git rev-parse --short HEAD)" "$dirty" "$3" "$dir" "$out")
+	gh label create flaky --color d93f0b --description "Failed, then passed on a rerun with no edit" >/dev/null 2>&1 </dev/null
+	num=$(gh issue list --label flaky --state open --search "in:title $title" --json number,title </dev/null |
+		jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -1)
+	if [ -n "$num" ]; then
+		gh issue comment "$num" --body "$body" </dev/null
+	else
+		gh issue create --title "$title" --label flaky --body "$body" </dev/null
+	fi || echo "$suite: could not file the flaky issue for $2; file it by hand from $dir"
+}
+
 start=$(date +%s)
-(cd backend && REEF_TEST_RESULTS=$PWD/../$dir go tool gotestsum --format pkgname \
-	--jsonfile "../$dir/go.json" --junitfile "../$dir/junit.xml" -- "$@")
+run "$dir" "$@"
 s=$?
+load=$(uptime)
 echo "$suite: $(($(date +%s) - start)) s, records in $dir"
-exit $s
+scripts/testgate "$suite" "$dir" "$s"
+g=$?
+if [ "$(wc -l <"$dir/failed.tsv")" -gt 3 ]; then
+	echo "$suite: more than 3 tests failed, so none is rerun to diagnose it"
+else
+	n=0
+	while IFS=$'\t' read -r pkg t; do
+		n=$((n + 1))
+		echo "$suite: rerunning $t once, with no change, to diagnose it; this run stays red"
+		run "$dir/rerun/$n" ${flags[@]+"${flags[@]}"} -count=1 -run "$(only "$t")" "$pkg" </dev/null >"$dir/rerun-$n.log" 2>&1
+		if jq -se --arg p "$pkg" --arg t "$t" 'any(.[]; .Package == $p and .Test == $t and .Action == "pass")' \
+			"$dir/rerun/$n/go.json" >/dev/null 2>&1; then
+			echo "$suite: $t passed on the rerun: it is flaky"
+			flaky "$pkg" "$t" "$load"
+		else
+			echo "$suite: $t failed again on the rerun (records in $dir/rerun/$n)"
+		fi
+	done <"$dir/failed.tsv"
+fi
+exit $g
