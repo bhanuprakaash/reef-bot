@@ -115,7 +115,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
-    for each follow-up), cost, last activity, report, error, the verifier's columns, `remote` (the push
+    for each follow-up), `follow_ups` (the owner's words of each follow-up, oldest first, a JSON
+    array; migration 025), cost, last activity, report, error, the verifier's columns, `remote` (the push
     URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its
     times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
     models the Reef agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
@@ -1194,6 +1195,16 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
      no verdict heading, or a session that errors, is `blocked`. A verifier model equal to the job
      model is `blocked` with "Not verified: the verifier model is the same as the job model (…); …"
      and no session (Settings refuses equal models, but rows can still be equal).
+     **A follow-up's verifier is also told every follow-up's words up to its run**, oldest first,
+     after `done_when`: "Where they differ from the goal or the lines above, the later words win:
+     work a follow-up asked for breaks no line above." The words are stored in `jobs.follow_ups` in
+     the transaction that counts the run, and each run reads the earlier ones from there; the brief
+     stays as the bot sent it. A first run's prompt is unchanged. Why: the verifier was told
+     only the first brief, so a follow-up that did more than its goal allowed failed (Mac,
+     2026-12-08: "add a docstring to add()", done when "no other code changed"; the follow-up "add
+     sub()" was done right and failed on that line, #173). Replaces the verifier checking the first
+     brief alone. `check` and `paths_forbidden` still come from the first brief only: a follow-up
+     can't add a check or lift a forbidden path.
   3. *The state.* Only `pass` is `done`. Anything else is `failed` with `check "x" exited 1; check
      "y" never ran; verifier verdict fail`, so `blocked` is a verdict, never a job state. The
      verdict, the checks, the verifier's summary and its cost are stored with the end, in the
@@ -1291,7 +1302,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   outlive it (a `gh` that is opening the PR holds it until `gh` returns), and a second session
   started beside it, once the old one ended, took the new one's place in the runner's table, so the
   owner couldn't stop it. Why a follow-up, not a new job, for more work on the same repo and topic:
-  the session already knows it.
+  the session already knows it. It holds when the new work goes beyond the first goal (the
+  docstring job's "now add sub()"), since the verifier checks the follow-up's words (above, "A
+  success report is verified"); the follow-up commits on the same `reef/<id>` and updates the same
+  draft PR. Kept after #173, which asked whether that work should be a new start.
   `start`'s text says so too: a further question or change on a repo a job already worked on, even
   from a new angle, goes to that job with `follow_up` unless its worktree is gone. Why: `follow_up`'s
   text alone wasn't enough; in 1 of 3 real-model runs, "check the history for the reason" after an

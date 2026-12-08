@@ -176,7 +176,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 	}()
 
-	spec, err := r.spec(j, Brief{}, verifier, verifierPrompt(b, sha), "")
+	spec, err := r.spec(j, Brief{}, verifier, verifierPrompt(b, j.FollowUps, sha), "")
 	if err == nil { // the repo's .git holds the checkout's HEAD and the branches: commit and branch would write there
 		spec.Sandbox, err = r.sandbox(j.Repo + "/.git")
 	}
@@ -254,13 +254,16 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	return v
 }
 
-// verifierPrompt is what the verifier is told: the checks first, then the lines to judge.
-func verifierPrompt(b Brief, sha string) string {
+// verifierPrompt is what the verifier is told: the checks first, then the lines to judge, then the
+// owner's follow-ups, which win over them.
+func verifierPrompt(b Brief, followUps []string, sha string) string {
 	return paragraphs(
 		"You verify another agent's work on this goal: "+b.Goal,
 		fmt.Sprintf("You are in a checkout of its commit %s. Never edit a file and never commit.", sha[:min(12, len(sha))]),
 		bullets("First run every one of these commands exactly as written, each in its own Bash call, before anything else:", b.Check),
 		bullets("Then check that each of these lines is true:", b.DoneWhen),
+		bullets("Then the owner sent the agent these follow-ups, oldest first. Where they differ from the goal or "+
+			"the lines above, the later words win: work a follow-up asked for breaks no line above.", followUps),
 		"End your final message with ## Verdict, then on its own line pass, fail or blocked (blocked when you "+
 			"couldn't run or see what you needed), then what you ran and saw.",
 	)

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -36,7 +37,7 @@ var (
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
 	run_no, usd + verifier_usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
-	COALESCE(pr, ''), created_at, last_event_at, COALESCE(ended_at, 0),
+	COALESCE(pr, ''), follow_ups, created_at, last_event_at, COALESCE(ended_at, 0),
 	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
 		AND (q.created_at, q.rowid) < (jobs.created_at, jobs.rowid)) ELSE 0 END`
 
@@ -59,9 +60,10 @@ type Job struct {
 	Verdict      string
 	Checks       string // JSON
 	Verifier     string
-	Remote       string // the push URL taken at start; "" for an explore job or a repo with no origin
-	Push         string // how the push went: the PR's URL, or why there is none
-	PR           string // the PR's URL once one is open, kept across runs
+	Remote       string   // the push URL taken at start; "" for an explore job or a repo with no origin
+	Push         string   // how the push went: the PR's URL, or why there is none
+	PR           string   // the PR's URL once one is open, kept across runs
+	FollowUps    []string // the owner's words of each follow-up, oldest first
 	Created      time.Time
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
@@ -175,8 +177,9 @@ func (s *Store) StartQueued(ctx context.Context, most int) ([]Job, error) {
 	return started, err
 }
 
-// ResumeJob starts the job's next run: ErrBusy when it is queued or running or when most jobs run.
-func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int) (Job, error) {
+// ResumeJob starts the job's next run with the owner's words: ErrBusy when it is queued or running or
+// when most jobs run.
+func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, words string) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		found, err := jobs(ctx, tx, "WHERE bot_id = ? AND id = ?", bot, id)
@@ -192,10 +195,13 @@ func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int) (
 		if j.State == JobQueued || j.State == JobRunning || running >= most {
 			return ErrBusy
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET run_no = run_no + 1 WHERE id = ?", id); err != nil {
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET run_no = run_no + 1,
+			follow_ups = json_insert(follow_ups, '$[#]', ?) WHERE id = ?`, words, id)
+		if err != nil {
 			return fmt.Errorf("count job run: %w", err)
 		}
 		j.RunNo++
+		j.FollowUps = append(j.FollowUps, words)
 		return markRunning(ctx, tx, id)
 	})
 	return j, err
@@ -344,11 +350,15 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 	for rows.Next() {
 		var j Job
 		var created, beat, ended int64
+		var follow string
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Remote, &j.Push, &j.PR, &created, &beat, &ended, &j.Ahead)
+			&j.Remote, &j.Push, &j.PR, &follow, &created, &beat, &ended, &j.Ahead)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
+		}
+		if err := json.Unmarshal([]byte(follow), &j.FollowUps); err != nil {
+			return nil, fmt.Errorf("read job %s's follow-ups: %w", j.ID, err)
 		}
 		j.Created, j.LastEvent = time.UnixMilli(created), time.UnixMilli(beat)
 		if ended != 0 {
