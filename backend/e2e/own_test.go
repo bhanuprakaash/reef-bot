@@ -40,11 +40,8 @@ func (d *deck) results(t *testing.T) []string {
 	return toolResults(t, reqs[len(reqs)-1])
 }
 
-// meDay is the day a line a card writes is dated: today in the bot's zone, which is this Mac's.
-func meDay() string {
-	zone, _ := time.LoadLocation("Asia/Tokyo")
-	return time.Now().In(zone).Format(time.DateOnly)
-}
+// meDay is the day a line a card writes is dated: today in the bot's zone.
+func meDay() string { return time.Now().In(zone()).Format(time.DateOnly) }
 
 func TestOwnCards(t *testing.T) {
 	t.Parallel()

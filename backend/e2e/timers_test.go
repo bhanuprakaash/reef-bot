@@ -16,6 +16,7 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
+	"reefbot/prompt"
 )
 
 const (
@@ -247,21 +248,73 @@ func wantBrief(t *testing.T, m api.Message, from time.Time, text string, want ap
 	}
 }
 
-// tokyo is the bot's zone in these tests: reefd runs with TZ=Asia/Tokyo.
-func tokyo() *time.Location {
-	loc, err := time.LoadLocation("Asia/Tokyo")
+// _zone is the bot's zone in these tests (reefd runs with TZ set to it): of these zones, one per
+// hour with no summer time and all in the browser's list, the one nearest noon when the tests start.
+// No test then crosses the bot's midnight, where a new date starts a new session; a fixed
+// Asia/Tokyo did, at 15:00 UTC (#250, #251).
+var _zone = middayZone(time.Now())
+
+func middayZone(now time.Time) string {
+	best, gap := "", 24*time.Hour
+	for _, name := range []string{"Pacific/Kiritimati", "Pacific/Tongatapu", "Pacific/Tarawa",
+		"Pacific/Noumea", "Australia/Brisbane", "Asia/Tokyo", "Asia/Shanghai", "Asia/Bangkok", "Asia/Dhaka",
+		"Asia/Karachi", "Asia/Dubai", "Europe/Istanbul", "Africa/Johannesburg", "Africa/Lagos",
+		"Africa/Abidjan", "Atlantic/Cape_Verde", "America/Noronha", "America/Sao_Paulo",
+		"America/Santo_Domingo", "America/Panama", "America/Guatemala", "America/Phoenix",
+		"Pacific/Pitcairn", "Pacific/Gambier", "Pacific/Honolulu", "Pacific/Niue"} {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			panic(err)
+		}
+		local := now.In(loc)
+		noon := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, loc)
+		if d := local.Sub(noon).Abs(); d < gap {
+			best, gap = name, d
+		}
+	}
+	return best
+}
+
+func TestMiddayZone(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for at := start; at.Before(start.Add(24 * time.Hour)); at = at.Add(10 * time.Minute) {
+		loc, err := time.LoadLocation(middayZone(at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := at.In(loc)
+		noon := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, loc)
+		if d := local.Sub(noon).Abs(); d > 30*time.Minute {
+			t.Errorf("at %s UTC it is %s in %s, %s from noon", at.Format("15:04"), local.Format("15:04"), loc, d)
+		}
+	}
+}
+
+// zone is _zone, loaded.
+func zone() *time.Location {
+	loc, err := time.LoadLocation(_zone)
 	if err != nil {
 		panic(err)
 	}
 	return loc
 }
 
+// botTime is at as the bot reads times: "Mon, Jan 2, 2006, 15:04 GMT+9 (Asia/Tokyo)".
+func botTime(at time.Time) string { return prompt.Stamp(at, zone()) }
+
+// zoneTail is what botTime writes after the clock time: " GMT+9 (Asia/Tokyo)".
+func zoneTail() string {
+	now := time.Now()
+	return strings.TrimPrefix(botTime(now), now.In(zone()).Format("Mon, Jan 2, 2006, 15:04"))
+}
+
 // dailyAt is the schedule `daily HH:MM` whose slot is at, in the bot's zone.
-func dailyAt(at time.Time) string { return "daily " + at.In(tokyo()).Format("15:04") }
+func dailyAt(at time.Time) string { return "daily " + at.In(zone()).Format("15:04") }
 
 // lateLine is the line a brief that fired late, at ran (unix ms), for the slot at starts with.
 func lateLine(slot time.Time, ran int64) string {
-	slot, fired := slot.In(tokyo()), time.UnixMilli(ran).In(tokyo())
+	slot, fired := slot.In(zone()), time.UnixMilli(ran).In(zone())
 	return fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
 		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
 }
@@ -968,7 +1021,7 @@ func TestWork(t *testing.T) {
 			t.Errorf("prompt changed %+v", tm)
 		}
 		decode(t, s.r.patchTimer(t, poll.ID, `{"schedule":"daily 07:45"}`), &tm)
-		next := time.Date(now.Year(), now.Month(), now.Day(), 7, 45, 0, 0, tokyo())
+		next := time.Date(now.Year(), now.Month(), now.Day(), 7, 45, 0, 0, zone())
 		if !next.After(time.Now()) {
 			next = next.AddDate(0, 0, 1)
 		}

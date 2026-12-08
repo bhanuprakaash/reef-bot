@@ -484,7 +484,7 @@ test("bots.20 the time zone defaults to this Mac's, saves at once, and survives 
   const profile = await toProfile(page, "Reef");
 
   const zone = profile.getByRole("combobox", { name: "Time zone" });
-  await expect(zone).toHaveValue("Asia/Tokyo");
+  await expect(zone).toHaveValue(process.env.REEF_ZONE ?? "");
   await zone.selectOption("Pacific/Auckland");
   await expect
     .poll(async () => (await (await page.request.get(api("/api/bots"))).json())[0].timezone)

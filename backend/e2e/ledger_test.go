@@ -33,7 +33,7 @@ func TestLedger(t *testing.T) {
 			"SELECT id || '|' || summary || '|' || status FROM ledger WHERE bot_id = %d ORDER BY id", d.r.bot))
 	}
 	day := func(s string) int64 {
-		at, err := time.Parse(time.DateOnly, s)
+		at, err := time.ParseInLocation(time.DateOnly, s, zone()) // a day in the bot's zone, as the ledger shows it
 		if err != nil {
 			t.Fatal(err)
 		}

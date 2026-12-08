@@ -29,9 +29,9 @@ func setRoutine(name, schedule, prompt, more string) call {
 
 // slot is the first slot after now at hour:minute in the bot's zone, as unix ms.
 func slot(weekdaysOnly bool, hour, minute int) *int64 {
-	now := time.Now().In(tokyo())
+	now := time.Now().In(zone())
 	for day := 0; ; day++ {
-		at := time.Date(now.Year(), now.Month(), now.Day()+day, hour, minute, 0, 0, tokyo())
+		at := time.Date(now.Year(), now.Month(), now.Day()+day, hour, minute, 0, 0, zone())
 		weekend := at.Weekday() == time.Saturday || at.Weekday() == time.Sunday
 		if at.After(now) && (!weekdaysOnly || !weekend) {
 			ms := at.UnixMilli()
@@ -42,9 +42,9 @@ func slot(weekdaysOnly bool, hour, minute int) *int64 {
 
 // weeklySlot is the first slot after now on this weekday at hour:minute in the bot's zone, as unix ms.
 func weeklySlot(day time.Weekday, hour, minute int) *int64 {
-	now := time.Now().In(tokyo())
+	now := time.Now().In(zone())
 	for i := 0; ; i++ {
-		at := time.Date(now.Year(), now.Month(), now.Day()+i, hour, minute, 0, 0, tokyo())
+		at := time.Date(now.Year(), now.Month(), now.Day()+i, hour, minute, 0, 0, zone())
 		if at.After(now) && at.Weekday() == day {
 			ms := at.UnixMilli()
 			return &ms
