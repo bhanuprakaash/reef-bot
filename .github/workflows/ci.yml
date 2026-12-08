@@ -48,7 +48,8 @@ jobs:
       - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
         if: matrix.suite == 'e2e-sandbox'
         run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
-      - run: make ${{ matrix.suite }}
+      # The e2e package ran past 300 s on the 3-core runner (#211, run 3).
+      - run: make ${{ matrix.suite }} TEST_TIMEOUT=600s
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4

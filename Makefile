@@ -68,9 +68,12 @@ ENGINE = engine/dist/reef-engine
 $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
+# The safety net on this Mac; CI's 3-core runner is slower and passes its own (ci.yml).
+TEST_TIMEOUT = 300s
+
 # scripts/gotest: one heavy suite at a time, gotestsum's output, records in .test-results/check/.
 test: $(ENGINE)
-	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest check -shuffle=on -timeout=300s ./...
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest check -shuffle=on -timeout=$(TEST_TIMEOUT) ./...
 
 UI = backend/cmd/reefd/ui/index.html
 
