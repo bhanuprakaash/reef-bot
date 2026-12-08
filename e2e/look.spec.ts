@@ -134,6 +134,29 @@ test("look.2 no source uses rounded-[…] or transition-all, and rounded-full on
   expect(found).toEqual(round);
 });
 
+test("look.4 every page has a favicon, the desktop app's own icon, served with 200", async ({
+  page,
+  browser,
+}) => {
+  await open(page);
+  const icon = readFileSync(join(src, "..", "..", "desktop", "src-tauri", "icons", "32x32.png"));
+  const bots: { id: number }[] = await (await page.request.get(api("/api/bots"))).json();
+  const origin = new URL(reefUrl).origin;
+  const fresh = await browser.newContext();
+  for (const [p, path] of [
+    [page, `/bots/${bots[0].id}`],
+    [page, `/bots/${bots[0].id}/profile`],
+    [await fresh.newPage(), "/"],
+  ] as const) {
+    await p.goto(origin + path);
+    const href = await p.locator('link[rel="icon"]').getAttribute("href");
+    const res = await p.request.get(new URL(href ?? "", origin).href);
+    expect(res.status(), path).toBe(200);
+    expect(Buffer.compare(await res.body(), icon), path).toBe(0);
+  }
+  await fresh.close();
+});
+
 test("look.3 every icon comes from the shared set at stroke 1.75; only creatures, logos, the crab and avatars draw their own svg", () => {
   const own = [
     "components/avatar.tsx",
