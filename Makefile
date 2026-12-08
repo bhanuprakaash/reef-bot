@@ -1,4 +1,4 @@
-.PHONY: check gate gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -11,6 +11,15 @@ check:
 gate:
 	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours guard test; s=$$?; \
 	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
+
+# The Stop hook's fast subset (scripts/check --hook): the cheap stages, then the untagged tests the
+# change touches (scripts/affected --quick).
+hook: gen-check fmt lint typecheck behaviours guard
+	@scripts/affected --quick
+
+# Before a PR: every suite's tests the change touches, all tags but eval (scripts/affected).
+e2e-affected:
+	@scripts/affected
 
 GEN = engine/src/protocol.gen.ts web/src/api.gen.ts
 

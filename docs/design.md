@@ -2328,6 +2328,27 @@ where the code and the design differ, the code changes (slice 11, #107).
   how the repo retries a charge" pass when it starts a job and writes no artifact itself; the
   dashboard's reply also says a job started. Why only the start: a job's files reach the artifacts
   folder in a later slice, so the hand-off is what can be checked now.
+- **Run the tests a change touches, picked from the diff:** `make e2e-affected` (`scripts/affected`)
+  compares the branch with its merge-base on `origin/main`, plus uncommitted and untracked files.
+  - A file under a folder with a `behaviours.md` selects that file's id prefixes.
+  - A test file selects the ids it claims.
+  - `IDS=` adds ids by hand, such as an issue's acceptance lines.
+  - Shared code, or a file no feature owns, selects every suite: `store`, `protocol`, `api`, `engine`,
+    `internal`, `server`, `cmd`, `prompt`, `web/src` outside a feature module, the e2e config, the
+    Makefile and `scripts/`.
+  - Docs, and `.md` or `.html` files at the repo root (notes, guides), select nothing. Why: an
+    untracked guide at the root made the Stop hook run every test on every turn.
+
+  It runs that package's unit tests, then `go test -run '^(TestA|TestB)$/^(id prefixes)'` over
+  `./e2e` with tags `ui,jobs,sandbox`. `TestUI` names each flow's subtest by its id, so the same
+  filter picks the Playwright flows. Only the top-level tests that hold a selected id run, because
+  one that holds none still runs its own setup: a `briefs` change first ran 61 top-level tests,
+  48 of them for nothing, and with the top-level filter it ran 13. `make hook` is the Stop hook's
+  subset: the cheap stages, then `scripts/affected --quick`, with untagged tests only.
+
+  Why from the diff, when evals are picked by hand: CI runs every suite on each PR (#211), so a
+  miss here is caught there; evals have no such net and cost tokens. Until CI runs, every suite
+  still runs before each PR. Replaces running whole suites while working.
 - **Run the evals a change touches, not all of them:** `make eval RUN=<name start>` runs only those
   scenarios (`RUN=setup`, `RUN=routine_card`, `RUN=115_`), about 30 minutes for all of them against
   a few for a group. By what changed: `core.md` or anything in every prompt, the full `make eval`;
