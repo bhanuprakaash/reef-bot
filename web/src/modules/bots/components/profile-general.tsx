@@ -5,6 +5,7 @@ import { type Bot, CodingCode, CodingExplore, CodingOff, type UpdateBot } from "
 import { Button, dangerButton, dangerSolidButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Segmented } from "@/components/segmented";
+import { Switch } from "@/components/switch";
 import { TextArea } from "@/components/text-field";
 import { deleteBot, updateBot } from "@/lib/api-client";
 import { efforts, ModelMenu } from "@/modules/bots/components/brain-card";
@@ -201,8 +202,8 @@ function Delete({ bot, pending, onDelete }: { bot: Bot; pending: boolean; onDele
   );
 }
 
-// ProfileGeneral: the persona, then Model, Effort, Time zone and Coding in one label column, then
-// Delete. Every change is one PATCH, with no Save button.
+// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web in one label column,
+// then Delete. Every change is one PATCH, with no Save button.
 export function ProfileGeneral({ bot }: { bot: Bot }) {
   const navigate = useNavigate();
   const update = useMutation({ mutationFn: (req: UpdateBot) => updateBot(bot.id, req) });
@@ -244,6 +245,12 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
       <p className="-mt-1 ml-30 text-[12.5px] text-hint">{allows[bot.coding]}</p>
       <p className="mt-1 ml-30 text-[12.5px] text-hint">
         Models and repos are in Settings › Reef coding agent.
+      </p>
+      <Row label="Web">
+        <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />
+      </Row>
+      <p className="-mt-1 ml-30 text-[12.5px] text-hint">
+        Search the web in its runs. Results count as outside reads.
       </p>
       <Delete bot={bot} pending={remove.isPending} onDelete={() => remove.mutate()} />
       {error && (

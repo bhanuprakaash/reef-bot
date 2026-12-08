@@ -191,6 +191,10 @@ export interface Bot {
    */
   coding: string;
   /**
+   * Web is whether the bot may search the web in its runs. A new bot has it off.
+   */
+  web: boolean;
+  /**
    * LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
    * the sidebar marks the bot unread when it is newer than the owner last opened its chat.
    */
@@ -228,6 +232,10 @@ export interface UpdateBot {
    * Coding is CodingOff, CodingExplore or CodingCode; it applies from the bot's next run.
    */
   coding?: string;
+  /**
+   * Web turns web search on or off; it applies from the bot's next run.
+   */
+  web?: boolean;
 }
 /**
  * Coding choices of a bot.

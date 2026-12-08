@@ -84,6 +84,7 @@ type Bot struct {
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
 	Coding       string    // what it may do with coding jobs: "off", "explore" or "code"
+	Web          bool      // it may search the web
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
 	LastBrief time.Time
@@ -113,6 +114,7 @@ type BotPatch struct {
 	// Connections replaces the bot's connections.
 	Connections *[]string
 	Coding      *string
+	Web         *bool
 }
 
 // Event is an event a run took. Text is the owner's message, or for a card event the line that
@@ -147,6 +149,8 @@ type Claim struct {
 	Connections []string
 	// Coding is what the bot may do with coding jobs.
 	Coding string
+	// Web is whether the bot may search the web.
+	Web bool
 }
 
 // Meta is what a committed run cost.
@@ -580,11 +584,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
 			timezone = COALESCE(?, timezone), connections = COALESCE(?, connections),
-			coding = COALESCE(?, coding),
+			coding = COALESCE(?, coding), web = COALESCE(?, web),
 			pinned_at = CASE ? WHEN 1 THEN COALESCE(pinned_at, ?) WHEN 0 THEN NULL ELSE pinned_at END
 			WHERE id = ?`,
 			p.Name, p.Persona, p.Model, p.Effort, p.Look, p.Colour, p.Timezone, connections, p.Coding,
-			p.Pinned, nowMs(), id)
+			p.Web, p.Pinned, nowMs(), id)
 		if err != nil {
 			return fmt.Errorf("update bot: %w", err)
 		}
@@ -770,9 +774,9 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		}
 		c.Events = events
 		var connections string
-		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections, coding,
+		err = tx.QueryRowContext(ctx, `SELECT persona, model, effort, timezone, connections, coding, web,
 			COALESCE((SELECT value FROM settings WHERE key = 'owner_name'), '') FROM bots WHERE id = ?`,
-			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Coding, &c.Owner)
+			botID).Scan(&c.Persona, &c.Model, &c.Effort, &c.Timezone, &connections, &c.Coding, &c.Web, &c.Owner)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
@@ -1228,7 +1232,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL AND r.kind = 'chat'),
 		       COALESCE(l.at, b.created_at), b.connections,
-		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding
+		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`, id, id)
@@ -1243,7 +1247,7 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var activity int64
 		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding, &b.Web)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}

@@ -34,6 +34,7 @@ type toolset struct {
 	servers     []protocol.Server          // ours, served in the engine
 	mcp         map[string]json.RawMessage // connectors claude connects to itself
 	disallowed  []string                   // tools hidden from the model
+	builtin     []string                   // the built-in tools the model gets
 	github      []string                   // the GitHub tools the model may use
 	signedOut   []string                   // connections that are on but have no usable sign-in
 	githubToken string                     // the token the run's GitHub server got
@@ -79,11 +80,15 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if c.Coding != api.CodingOff {
 		t.servers = append(t.servers, jobs.Servers(c.Coding)...)
 	}
+	if c.Web {
+		t.builtin = []string{_webSearch}
+	}
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
 		Connections []string          `json:"connections"`
 		GitHub      []string          `json:"github,omitempty"`
-	}{t.servers, slices.Sorted(maps.Keys(t.mcp)), t.github})
+		Builtin     []string          `json:"builtin,omitempty"`
+	}{t.servers, slices.Sorted(maps.Keys(t.mcp)), t.github, t.builtin})
 	if err != nil {
 		return toolset{}, fmt.Errorf("describe tools: %w", err)
 	}
@@ -91,20 +96,21 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is the run's flag that its session has
-// read through a connection: the hook sets it and the gate reads it, one after the other, as the
-// engine reads its messages, and the run reads it once the engine is done. names are the channels
-// the run's Slack results named, by id: the hook adds to it and the status sentences read it, on
-// the same goroutine.
+// read through a connection or searched the web: the hook sets it and the gate reads it, one after
+// the other, as the engine reads its messages, and the run reads it once the engine is done. names
+// are the channels the run's Slack results named, by id: the hook adds to it and the status
+// sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *bool, names map[string]string) engine.Spec {
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
-		Gate:     wk.gate(ctx, b, c, t.servers, t.github, outside),
+		Tools:    t.builtin,
+		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside),
 		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
 		Hooks: []protocol.HookMatcher{
-			{Event: "PostToolUse", Matcher: _connectorTools},
-			{Event: "PostToolUseFailure", Matcher: _connectorTools},
+			{Event: "PostToolUse", Matcher: _outsideReads},
+			{Event: "PostToolUseFailure", Matcher: _outsideReads},
 		},
 		Hook: func(p protocol.HookParams) protocol.HookResult {
 			if t.reads != nil {
@@ -128,17 +134,27 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	}
 }
 
-// _connectorTools matches the tools of every connection in a hook: each is an outside read.
-const _connectorTools = "^mcp__(" + connections.Slack + "|" + connections.GitHub + ")__"
+// _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
+// through the address it opens.
+const _webSearch = "WebSearch"
+
+// _outsideReads matches the tools of every connection, and WebSearch, in a hook: each is an
+// outside read.
+const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
+	_webSearch + "$)"
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
-// and every set_routine, our other tools allowed, anything else denied.
+// and every set_routine, our other tools and the run's built-in tools (builtin) allowed, anything
+// else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	github []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	github, builtin []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
+		}
+		if slices.Contains(builtin, p.ToolName) {
+			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
 			b.changed()
@@ -577,7 +593,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	outside := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, &outside),
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {
@@ -762,6 +778,13 @@ var _sentences = map[string]string{
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
 // one is "Working…".
 func sentence(tool string, input json.RawMessage, names map[string]string) string {
+	if tool == _webSearch {
+		var in struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(input, &in)
+		return `Searching the web for "` + in.Query + `"…`
+	}
 	if line, ok := connections.Sentence(tool, input, names); ok {
 		return line
 	}

@@ -528,7 +528,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known string
-	outside := false // the session has read through a connection
+	outside := false // the session has read through a connection or searched the web
 	names := map[string]string{}
 	events, err := wk.said(c)
 	var tools toolset

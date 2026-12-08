@@ -136,6 +136,8 @@ type Bot struct {
 	// Coding is what the bot may do with coding jobs: CodingOff (no job tools), CodingExplore or
 	// CodingCode (explore and code jobs). A new bot has CodingOff.
 	Coding string `json:"coding"`
+	// Web is whether the bot may search the web in its runs. A new bot has it off.
+	Web bool `json:"web"`
 	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
 	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
 	LastBrief int64 `json:"lastBrief"`
@@ -166,6 +168,8 @@ type UpdateBot struct {
 	Connections *[]string `json:"connections,omitempty"`
 	// Coding is CodingOff, CodingExplore or CodingCode; it applies from the bot's next run.
 	Coding *string `json:"coding,omitempty"`
+	// Web turns web search on or off; it applies from the bot's next run.
+	Web *bool `json:"web,omitempty"`
 }
 
 // Coding choices of a bot.
