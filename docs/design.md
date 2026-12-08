@@ -2443,6 +2443,19 @@ where the code and the design differ, the code changes (slice 11, #107).
   Why: the audit found 46 flaky failures, all caught only by an agent rerunning by hand, and none
   recorded. A silent retry hides them; a rerun that only diagnoses records them without making a red
   run green. Replaces "Flaky tests are fixed or deleted with a reason, never skipped or retried".
+- **CI runs every suite on each PR, on macOS** (`.github/workflows/ci.yml`): `check`, `e2e-ui`,
+  `e2e-jobs` and `e2e-sandbox` as four jobs on `macos-latest`, each uploading its `.test-results/` for
+  14 days. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
+  `make stress` weekly. The `claude` CLI is pinned, and the tests reach the fake API only. The
+  sandbox job plants a dummy `gh:github.com` keychain item, so the keychain probe has something to
+  find outside the sandbox. Jobs are allowed to fail until all four are green; then CI becomes the
+  required check, and the merge gate.
+  - Why macOS only: jobs need Seatbelt and the login keychain, and the app is a Mac app. On a hosted
+    Ubuntu runner, `claude`'s Linux sandbox can't create its nested user namespace ("caller must
+    provide CAP_SYS_ADMIN"), so every job failed there (#211). Replaces Linux for the OS-neutral
+    suites.
+  - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
+    `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
   `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
   pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds
