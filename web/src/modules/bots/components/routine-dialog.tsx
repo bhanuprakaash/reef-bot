@@ -14,7 +14,7 @@ import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
-import { createRoutine, deleteTimer, runRoutine, updateRoutine } from "@/lib/api-client";
+import { createRoutine, deleteTimer, refused, runRoutine, updateRoutine } from "@/lib/api-client";
 import { nextSlot, when } from "@/utils/time";
 
 const repeats = [
@@ -299,7 +299,9 @@ export function RoutineDialog({
         </div>
         {error && (
           <p role="alert" className="flex-none px-5 pb-3 text-[12.5px] text-del">
-            {error.message}
+            {refused(save.error)
+              ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
+              : error.message}
           </p>
         )}
         {timer && confirming ? (

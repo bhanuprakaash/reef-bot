@@ -365,7 +365,7 @@ test("chat.50 a failed send shows a plain sentence, never a method, path or stat
 }) => {
   await open(page);
   const problem = page.getByRole("alert");
-  const raw = /POST|GET|\/api\/|\b(401|500|502)\b|Error:/;
+  const raw = /POST|GET|\/api\/|\b(400|401|500|502)\b|Error:|invalid request/;
   const said = async (words: string) => {
     await expect(problem).toHaveText(words);
     await expect(problem).not.toHaveText(raw);
@@ -382,6 +382,12 @@ test("chat.50 a failed send shows a plain sentence, never a method, path or stat
   );
   await send(page, "hello");
   await said("Something went wrong in Reef. Try again.");
+  await page.unroute("**/api/bots/*/messages");
+  await page.route("**/api/bots/*/messages", (route) =>
+    route.fulfill({ status: 400, json: { error: "invalid request: body: json: unexpected EOF" } }),
+  );
+  await send(page, "hello");
+  await said("Reef couldn't do that. Try again.");
   await page.unroute("**/api/bots/*/messages");
   await page.route("**/api/bots/*/messages", (route) => route.abort());
   await send(page, "hello");

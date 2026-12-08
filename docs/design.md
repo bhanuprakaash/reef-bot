@@ -1412,7 +1412,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   drawing serves every size and colour.
 - **Settings › Reef agent** sets the job model and the verifier model (a segmented control each,
   saved at once; the server refuses the same model for both and the control stays at what is
-  saved, with the server's words under it) and lists the repos, one line each with a plain folder
+  saved, with "Checks the work needs a different model than Does the work." under it) and lists the repos, one line each with a plain folder
   icon, the name and the path, Remove in its menu. Replaces a branch icon in a colour from a hash
   of the repo's name: colour on a bot's screens belongs to bots.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
@@ -2000,9 +2000,13 @@ where the code and the design differ, the code changes (slice 11, #107).
   turns a failed request into a sentence: a 401 "Reef restarted. Reopen it from the app." (the tab
   outlived the token, or was opened outside the app); any 5xx "Something went wrong in Reef. Try
   again." (its text is an internal error, such as a database or path); no answer at all "Reef lost
-  its connection. Try again."; a 4xx keeps the server's reason as it is (the verifier model
-  refusal, "no such card"), or "Reef couldn't do that. Try again." when it has none. Every screen
-  shows a failed request's sentence, never `String(err)`. The updater's own errors (Settings ›
+  its connection. Try again."; any other 4xx "Reef couldn't do that. Try again.", since its text is
+  Go's ("invalid request: …", "no such card"). A form the owner can fix says what to change
+  instead: Settings › Reef agent "Checks the work needs a different model than Does the work.", the
+  routine dialog "It needs a name, an instruction and a schedule.", and the skill dialog the rule
+  the skill broke, the one server text shown, as `skills.Refusal` is written for the owner (`skills.21`).
+  Every other screen shows a failed request's sentence, never `String(err)` or server text (owner's
+  choice, 2026-12-08, over keeping every 4xx's server reason). The updater's own errors (Settings ›
   General › Version) aren't requests and stay as they were. A page opened with no session (no
   `reef_session` cookie, as in a private window) says "Open Reef from the app" and how, and its
   requests aren't retried. Why (owner, Mac test 2026-12-08): a send on a restarted Reef showed

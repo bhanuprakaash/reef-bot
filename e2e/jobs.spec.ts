@@ -19,7 +19,7 @@ const reefUrl = process.env.REEF_URL ?? "";
 const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
 const api = (path: string) => new URL(path, reefUrl).href;
 const crab = { name: "The Reef agent's crab" };
-const sameModel = "invalid request: the verifier must run on a different model than the job";
+const sameModel = "Checks the work needs a different model than Does the work.";
 
 async function open(page: Page) {
   await page.goto(reefUrl);
