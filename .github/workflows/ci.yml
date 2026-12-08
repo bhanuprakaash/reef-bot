@@ -44,6 +44,14 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
       - name: git identity for the jobs tests
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - name: claude's job sandbox on Linux (bubblewrap, socat, unprivileged user namespaces)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
+        if: matrix.suite == 'e2e-sandbox'
+        run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
       - name: Chromium's system libraries
         if: matrix.suite == 'e2e-ui'
         run: make node_modules && cd e2e && bun x playwright install-deps chromium
