@@ -66,14 +66,31 @@ fi
 re=$(for i in $ids; do
 	if [[ $i == *.* ]]; then printf '%s($|_)|' "${i//./\\.}"; else printf '%s\\.|' "$i"; fi
 done)
-run="/^(${re%|})"
+re="^(${re%|})"
+
+# Only the top-level tests that hold a selected id run: one that holds none still runs its own setup.
+# Each id a test claims, after the last func line above it; TestUI holds the Playwright titles.
+tops=$({
+	awk 'match($0, /^func [A-Za-z0-9_]+\(/) { fn = substr($0, 6, RLENGTH - 6) }
+		match($0, /"[a-z]+\.[0-9]+ /) { print fn, substr($0, RSTART + 1, RLENGTH - 2) }' backend/e2e/*_test.go
+	grep -ohE "^test\(\"[a-z]+\.[0-9]+ " e2e/*.spec.ts | sed -E 's/^test\("(.*) $/TestUI \1/'
+} | while read -r fn id; do
+	if [[ ${id/%/_} =~ $re ]]; then echo "$fn"; fi
+done | sort -u)
+if grep -qv '^Test' <<<"$tops"; then
+	run="/$re" # an id claimed outside a Test func: every top-level test, filtered by subtest
+elif [ -n "$tops" ]; then
+	run="^($(tr '\n' '|' <<<"$tops" | sed 's/|$//'))\$/$re"
+else
+	run=
+fi
 echo "affected: ids ${ids:-none}; packages ${pkgs:-none}"
 [ "$mode" = --list ] && echo "go test -run '$run'" && exit 0
 
 engine=$PWD/engine/dist/reef-engine
 make -s engine/dist/reef-engine
 [ -n "$pkgs" ] && REEF_ENGINE=$engine scripts/gotest affected-unit -count=1 ${pkgs}
-[ -z "$ids" ] && exit 0
+[ -z "$run" ] && echo "affected: no e2e test holds these ids" && exit 0
 if [ "$mode" = --quick ]; then
 	exec env REEF_ENGINE="$engine" scripts/gotest affected -count=1 -run "$run" ./e2e
 fi
