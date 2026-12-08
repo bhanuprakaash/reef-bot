@@ -1198,8 +1198,8 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
      **A follow-up's verifier is also told every follow-up's words up to its run**, oldest first,
      after `done_when`: "Where they differ from the goal or the lines above, the later words win:
      work a follow-up asked for breaks no line above." The words are stored in `jobs.follow_ups` in
-     the transaction that counts the run, so a run a restart resumes is verified against them too;
-     the brief stays as the bot sent it. A first run's prompt is unchanged. Why: the verifier was told
+     the transaction that counts the run, and each run reads the earlier ones from there; the brief
+     stays as the bot sent it. A first run's prompt is unchanged. Why: the verifier was told
      only the first brief, so a follow-up that did more than its goal allowed failed (Mac,
      2026-12-08: "add a docstring to add()", done when "no other code changed"; the follow-up "add
      sub()" was done right and failed on that line, #173). Replaces the verifier checking the first
@@ -1305,8 +1305,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   the session already knows it. It holds when the new work goes beyond the first goal (the
   docstring job's "now add sub()"), since the verifier checks the follow-up's words (above, "A
   success report is verified"); the follow-up commits on the same `reef/<id>` and updates the same
-  draft PR. Kept after #173, which asked whether that work should be a new start. Open: the owner
-  saying "start a new job" for such work still gets a follow-up, as the bot reads `start`'s text.
+  draft PR. Kept after #173, which asked whether that work should be a new start.
   `start`'s text says so too: a further question or change on a repo a job already worked on, even
   from a new angle, goes to that job with `follow_up` unless its worktree is gone. Why: `follow_up`'s
   text alone wasn't enough; in 1 of 3 real-model runs, "check the history for the reason" after an

@@ -314,7 +314,10 @@ func TestJobsPush(t *testing.T) {
 		c.wakes("It ended again.")
 		c.ended(t, 8)
 		verifiers := c.requests("You verify another agent's work on this goal: U33")
-		if len(verifiers) == 0 || bytes.Contains(verifiers[0], []byte("follow-ups")) {
+		if len(verifiers) == 0 {
+			t.Fatal("no verifier called the model")
+		}
+		if bytes.Contains(verifiers[0], []byte("follow-ups")) {
 			t.Error("the first run's verifier was told of follow-ups, before there were any")
 		}
 		jobIn(t, c.home, id, "done")
@@ -329,6 +332,18 @@ func TestJobsPush(t *testing.T) {
 			t.Errorf("gh was called %d times, want 1: one PR, which the push updates:\n%s", n, calls(p.forge))
 		}
 		equal(t, "the push jobs shows", p.shownPush(t, 8), _githubPR)
+
+		// The first follow-up's words now come from the job's row: only a verifier told both, oldest
+		// first, gets a reply.
+		c.job("U33", bash("toolu_c3", "echo c > c.txt && git add c.txt && git commit -qm 'Add c.txt'"), finishes(_success))
+		for _, r := range []fakeapi.Reply{bash("toolu_v3", "test -f a.txt"), passes()} {
+			r.Match = "\\n- also add b.txt\\n- now c.txt too\\n\\n"
+			c.fake.Queue(r)
+		}
+		c.say("and c.txt", followUpCall(id, "now c.txt too"))
+		c.wakes("It ended a third time.")
+		c.ended(t, 13)
+		jobIn(t, c.home, id, "done")
 	})
 
 	t.Run("jobs.48 a stopped job's follow-up is refused until its old session has ended", func(t *testing.T) {
