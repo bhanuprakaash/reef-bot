@@ -115,7 +115,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - **Jobs and repos are rows.** `repos` is `id`, `name` (the folder's name), `path` (unique) and
     `created_at`. `jobs` is the job's id (`j` and six hex digits), bot, `start_key`, kind, brief (the
     bot's JSON), repo path, state, claude session id, branch, base commit, `run_no` (1, and one more
-    for each follow-up), cost, last activity, report, error, the verifier's columns, `remote` (the push
+    for each follow-up), `follow_ups` (the owner's words of each follow-up, oldest first, a JSON
+    array; migration 025), cost, last activity, report, error, the verifier's columns, `remote` (the push
     URL taken at start) and the push's (`push`, how it went, and `pr`, the PR's URL), and its
     times; `ended_at` is when it last stopped working and is NULL while it works or waits. The
     models the Reef agent runs on are `settings` rows. `outbox.jobs` is the JSON of the badges a
@@ -517,8 +518,9 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     the card, approving or waiting: a word like "Got it." is enough for it."; a held job's result
     keeps "don't describe the card", since its reply says the job waits). The model goes on and replies in the same run; the chat is not blocked. Every held
     card's result is this shape, with its own verb (sent, set, saved, written, removed, started);
-    where the run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
-    say the same in a sentence. Why: the old results named the button and the waiting state ("a card
+    where the card exists only because of an outside read it names what the session read first, as
+    the fact the card exists for (below). The tool descriptions say the same in a sentence, as "outside
+    content". Why: the old results named the button and the waiting state ("a card
     is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
     them: "I've sent a card… it only applies once you click Set" on most card replies, which read
     like an agent narrating. Only the facts that prevent a false claim stay: not done yet, don't
@@ -584,6 +586,19 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
     read outside and then failed or was stopped records no
     flag, which is safe: a run that didn't commit is never resumed.
+  - **The session records what it read, and a held card's result names it** (#174): the hook adds
+    the source (Slack, GitHub, a research job's report, a file a job made, a web search) to the
+    session's set, kept in that order and carried on resume like the flag, stored as a JSON array in
+    `runs.reads` (migration 025) beside `runs.outside`. The result says "this run has read Slack",
+    "this run has searched the web", "this session has read Slack and GitHub", "this run has read a
+    research job's report and searched the web". No session from before the column resumes: the
+    changed tool texts change every bot's system hash, so each starts one new session. The tool descriptions say "After you
+    have read outside content", fixed text the same whatever was read, so a prompt cache survives a
+    read. Why: every held result said "read Slack or email" whatever the run read, so after a web
+    search the bot told the owner it had read Slack or email (Mac, 2026-12-08). The card itself shows
+    no reason: the owner learns why from the bot's reply, which follows the result. Email is not a
+    source yet: no Gmail connection exists. Replaces "read Slack or email" in every held result and
+    tool description.
 - **Memory saves show as a notice** in the chat (and persona saves, from setup); the reply doesn't
   mention them. Each save is a
   stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
@@ -1120,7 +1135,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   are refused and the path asked for; a path that isn't a repo's top folder is refused. The
   `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
   repo; Settings › Reef agent lists the repos, each with Remove (a job keeps its own path). A
-  `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
+  `start` of a code job after an outside read is a card. Replaces the mock-up's `coding.json`
   repos: the owner never edits a list, and the bot learns the known names only when it names a
   wrong one. Also replaces this file's earlier "No repo list", which was an allowlist: the table
   gates nothing, it only names.
@@ -1194,6 +1209,16 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
      no verdict heading, or a session that errors, is `blocked`. A verifier model equal to the job
      model is `blocked` with "Not verified: the verifier model is the same as the job model (…); …"
      and no session (Settings refuses equal models, but rows can still be equal).
+     **A follow-up's verifier is also told every follow-up's words up to its run**, oldest first,
+     after `done_when`: "Where they differ from the goal or the lines above, the later words win:
+     work a follow-up asked for breaks no line above." The words are stored in `jobs.follow_ups` in
+     the transaction that counts the run, and each run reads the earlier ones from there; the brief
+     stays as the bot sent it. A first run's prompt is unchanged. Why: the verifier was told
+     only the first brief, so a follow-up that did more than its goal allowed failed (Mac,
+     2026-12-08: "add a docstring to add()", done when "no other code changed"; the follow-up "add
+     sub()" was done right and failed on that line, #173). Replaces the verifier checking the first
+     brief alone. `check` and `paths_forbidden` still come from the first brief only: a follow-up
+     can't add a check or lift a forbidden path.
   3. *The state.* Only `pass` is `done`. Anything else is `failed` with `check "x" exited 1; check
      "y" never ran; verifier verdict fail`, so `blocked` is a verdict, never a job state. The
      verdict, the checks, the verifier's summary and its cost are stored with the end, in the
@@ -1291,7 +1316,10 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   outlive it (a `gh` that is opening the PR holds it until `gh` returns), and a second session
   started beside it, once the old one ended, took the new one's place in the runner's table, so the
   owner couldn't stop it. Why a follow-up, not a new job, for more work on the same repo and topic:
-  the session already knows it.
+  the session already knows it. It holds when the new work goes beyond the first goal (the
+  docstring job's "now add sub()"), since the verifier checks the follow-up's words (above, "A
+  success report is verified"); the follow-up commits on the same `reef/<id>` and updates the same
+  draft PR. Kept after #173, which asked whether that work should be a new start.
   `start`'s text says so too: a further question or change on a repo a job already worked on, even
   from a new angle, goes to that job with `follow_up` unless its worktree is gone. Why: `follow_up`'s
   text alone wasn't enough; in 1 of 3 real-model runs, "check the history for the reason" after an

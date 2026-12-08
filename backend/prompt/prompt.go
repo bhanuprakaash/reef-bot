@@ -42,8 +42,8 @@ type Plan struct {
 	Date   string  // today in the bot's zone, YYYY-MM-DD
 	Spent  float64 // what the resumed session cost before this run; claude reports its total
 	Seen   map[string]string
-	// Outside is true when the session this run resumes has read Slack: it starts the run's flag.
-	Outside bool
+	// Outside is what the session this run resumes has read from outside: it starts the run's.
+	Outside store.Reads
 }
 
 // Build plans the run that claimed events (the owner's messages, joined, or a timer's text) at now. tools says which

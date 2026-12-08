@@ -306,7 +306,7 @@ func TestSlack(t *testing.T) {
 		r = r.as(r.create(t, "Scout"))
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
-		held := "Not set yet: this run has read Slack or email, so Sam sees a card for it. Don't retry, " +
+		held := "Not set yet: this run has read Slack, so Sam sees a card for it. Don't retry, " +
 			"don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 		states := func() []string {
 			var out []string

@@ -156,7 +156,7 @@ func TestUI(t *testing.T) {
 		},
 		"chat.31":  func(*testing.T, *fakeslack.Server) {},
 		"jobs.61":  func(*testing.T, *fakeslack.Server) {},
-		"cards.26": func(*testing.T, *fakeslack.Server) {},
+		"cards.27": func(*testing.T, *fakeslack.Server) {},
 		"motion.6": func(*testing.T, *fakeslack.Server) {},
 		"chat.34":  func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
@@ -277,7 +277,7 @@ func TestUI(t *testing.T) {
 		{"bots.28", nil},
 		{"bots.30", nil},
 		{"chat.31", proposal()},
-		{"cards.26", proposal()},
+		{"cards.27", proposal()},
 		{"chat.32", held},
 		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
 			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},

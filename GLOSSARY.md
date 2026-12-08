@@ -46,8 +46,9 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Stacked card:** two or more pending `me.md` cards after one message, shown as one card that steps
   through them ("1 of 3"); each change is still its own card.
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
-- **Outside read:** a session reading through any connection (Slack, GitHub; later email) or searching
-  the web: after it, actions the bot could take alone wait for a card.
+- **Outside read:** a session reading through any connection (Slack, GitHub; later email), searching
+  the web, reading a research job's report or a file a job made: after it, actions the bot could take
+  alone wait for a card. What it read is outside content.
 - **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in the side panel or by a
   routine card. Its Active switch is its pause.
 - **Follow-up:** a one-off run a bot set for itself.
@@ -70,7 +71,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   and CI.
 - **Job:** work a bot hands off with `start`, of one kind: code, explore or research. Claude Code does
   it in its own session; a code job works in a sandbox, in a worktree of its own on `reef/<id>`,
-  and Reef pushes it once the verifier passes it.
+  and Reef pushes it once the verifier passes it. More work sent to a job that isn't running, with
+  `follow_up`, is that job's next run; its words are kept with the job. Not a timer's follow-up.
 - **Crab:** the agent's mark, in clay (on a job badge, in the bot's colour); it stands for a job and its work in the web.
 - **Job badge:** the chip centred over a job-end reply, in the bot's colour, "<Kind> N · state" (Code, Explore or Research), with
   the crab; it opens the job in the side panel.

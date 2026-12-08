@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -111,6 +112,38 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 // _noCardTalk ends a held card's result (a job's excepted: its reply says the job waits).
 const _noCardTalk = "don't mention the card, approving or waiting: a word like \"Got it.\" is " +
 	"enough for it."
+
+// _readNames is what a held card's result calls each source the session read.
+var _readNames = map[string]string{
+	store.ReadSlack: "Slack", store.ReadGitHub: "GitHub", store.ReadResearch: "a research job's report",
+	store.ReadArtifact: "a file a job made",
+}
+
+// readWords is what read names, after "this run has": "read Slack and GitHub", "searched the web",
+// "read Slack and searched the web".
+func readWords(read store.Reads) string {
+	var names, words []string
+	for _, source := range read {
+		if source != store.ReadWeb {
+			names = append(names, _readNames[source])
+		}
+	}
+	if len(names) > 0 {
+		words = append(words, "read "+and(names))
+	}
+	if slices.Contains(read, store.ReadWeb) {
+		words = append(words, "searched the web")
+	}
+	return strings.Join(words, " and ")
+}
+
+// and joins items as a list in a sentence: "a", "a and b", "a, b and c".
+func and(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
 
 // Block is the `<cards>` block of a session's first message, with its leading newline: the pending
 // cards, so the bot doesn't propose them again. "" when there are none.

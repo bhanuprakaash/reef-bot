@@ -146,7 +146,7 @@ test("cards.20 a persona card highlights what it adds to the persona", async ({ 
   await expect(persona.locator("mark").filter({ hasText: "You keep Sam" })).toHaveCount(0);
 });
 
-test("cards.26 an ended card's line sits centred in the chat column", async ({ page }) => {
+test("cards.27 an ended card's line sits centred in the chat column", async ({ page }) => {
   await open(page);
   await ask(page);
   await card(page).getByRole("button", { name: "Discard" }).click();

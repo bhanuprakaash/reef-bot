@@ -169,7 +169,34 @@ type Session struct {
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, as the session last saw it
 	System   string            // the hash of the system prompt its runs sent
-	Outside  bool              // the session has read outside content
+	Outside  Reads             // what the session has read from outside
+}
+
+// The sources of an outside read, in the order Reads keeps them.
+const (
+	ReadSlack    = "slack"
+	ReadGitHub   = "github"
+	ReadResearch = "research" // a research job's report or log, read with jobs
+	ReadArtifact = "artifact" // a file a job made, in the bot's artifacts
+	ReadWeb      = "web"      // a WebSearch
+)
+
+var _readOrder = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb}
+
+// Reads is what a session read from outside: each source once, in _readOrder. Empty when it read
+// nothing from outside.
+type Reads []string
+
+// With is r with source added.
+func (r Reads) With(source string) Reads {
+	if slices.Contains(r, source) {
+		return r
+	}
+	out := append(slices.Clone(r), source)
+	slices.SortFunc(out, func(a, b string) int {
+		return slices.Index(_readOrder, a) - slices.Index(_readOrder, b)
+	})
+	return out
 }
 
 // Last is a bot's last ended run, as the next run reads it. Session.ID is empty when there is none
@@ -822,14 +849,15 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 	if err != nil {
 		return fmt.Errorf("encode files seen: %w", err)
 	}
+	reads, _ := json.Marshal(append(Reads{}, sess.Outside...))
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
-			local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ? WHERE id = ?`,
-			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, sess.Outside,
-			runID)
+			local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ?, reads = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, len(sess.Outside) > 0,
+			string(reads), runID)
 		if err != nil {
 			return fmt.Errorf("record session: %w", err)
 		}
@@ -916,16 +944,16 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var l Last
 	var ended int64
-	var seen string
+	var seen, reads string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
 		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
-		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(outside, 0),
+		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(reads, '[]'),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND kind = 'chat' AND ended_at IS NOT NULL
 		ORDER BY id DESC LIMIT 1`, botID).
 		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.Session.System, &l.Session.Outside, &l.SpentUSD)
+			&l.Session.System, &reads, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
@@ -935,6 +963,9 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	l.EndedAt = time.UnixMilli(ended)
 	if err := json.Unmarshal([]byte(seen), &l.Session.Seen); err != nil {
 		return Last{}, fmt.Errorf("decode files seen: %w", err)
+	}
+	if err := json.Unmarshal([]byte(reads), &l.Session.Outside); err != nil {
+		return Last{}, fmt.Errorf("decode outside reads: %w", err)
 	}
 	return l, nil
 }

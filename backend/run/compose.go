@@ -98,13 +98,13 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	return t, nil
 }
 
-// spec is the engine's spec for the planned run. outside is the run's flag that its session has
-// read through a connection, searched the web or read a research job: the hook sets it and the gate
-// reads it, one after the other, as the engine reads its messages, and the run reads it once the
-// engine is done. names are the channels the run's Slack results named, by id: the hook adds to it
+// spec is the engine's spec for the planned run. outside is what its session has read through a
+// connection, the web, a research job or a job's file: the hook adds to it and the gate reads it,
+// one after the other, as the engine reads its messages, and the run reads it once the engine is
+// done. names are the channels the run's Slack results named, by id: the hook adds to it
 // and the status sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
-	outside *bool, names map[string]string) engine.Spec {
+	outside *store.Reads, names map[string]string) engine.Spec {
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
@@ -141,11 +141,17 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
-			if in.Tool == jobs.ReadTool && !wk.isResearch(ctx, b.id, in.Input.ID) {
-				return protocol.HookResult{}
-			}
-			*outside = true
-			if strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__") {
+			switch {
+			case in.Tool == jobs.ReadTool:
+				if wk.isResearch(ctx, b.id, in.Input.ID) {
+					*outside = outside.With(store.ReadResearch)
+				}
+			case in.Tool == _webSearch:
+				*outside = outside.With(store.ReadWeb)
+			case strings.HasPrefix(in.Tool, "mcp__"+connections.GitHub+"__"):
+				*outside = outside.With(store.ReadGitHub)
+			case strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__"):
+				*outside = outside.With(store.ReadSlack)
 				maps.Copy(names, connections.Names(in.Response))
 				wk.learnHost(ctx, in.Response)
 			}
@@ -194,12 +200,12 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 }
 
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
-// is committed and noticed, and a Read of a file a job made sets the outside-read flag, as its
-// content may come from the web. The notice's tool is Write for a file it added, else Edit.
-func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *bool) {
+// is committed and noticed, and a Read of a file a job made is an outside read, as its content may
+// come from the web. The notice's tool is Write for a file it added, else Edit.
+func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *store.Reads) {
 	if tool == "Read" {
 		if wk.art.MadeByJob(b.id, path) {
-			*outside = true
+			*outside = outside.With(store.ReadArtifact)
 		}
 		return
 	}
@@ -219,7 +225,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 // and every set_routine, our other tools and the run's built-in tools (builtin) allowed, those for
 // artifacts only inside the bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	github, builtin []string, outside *bool) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
@@ -260,7 +266,7 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // every set_routine, and schedule_followup, set_skill, a code or research start and a research
 // follow_up after an outside read. ok is false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
-	outside bool) (res protocol.CanUseToolResult, ok bool) {
+	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
 	var err error
 	switch p.ToolName {
@@ -271,20 +277,20 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case timers.SetRoutine:
 		res, ok, err = wk.routineCard(ctx, b, c, p)
 	case timers.ScheduleFollowup:
-		if outside {
-			res, ok, err = wk.followupCard(ctx, b, c, p)
+		if len(outside) > 0 {
+			res, ok, err = wk.followupCard(ctx, b, c, p, outside)
 		}
 	case skills.SetSkill:
-		if outside {
-			res, ok, err = wk.skillCard(ctx, b, c, p)
+		if len(outside) > 0 {
+			res, ok, err = wk.skillCard(ctx, b, c, p, outside)
 		}
 	case jobs.StartTool:
-		if outside {
-			res, ok, err = wk.jobCard(ctx, c, p)
+		if len(outside) > 0 {
+			res, ok, err = wk.jobCard(ctx, c, p, outside)
 		}
 	case jobs.FollowUpTool:
-		if outside {
-			res, ok, err = wk.followUpCard(ctx, b, c, p)
+		if len(outside) > 0 {
+			res, ok, err = wk.followUpCard(ctx, b, c, p, outside)
 		}
 	}
 	if err != nil {
@@ -328,14 +334,17 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 }
 
 func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, outside bool) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
 	persona, err := wk.store.Persona(ctx, b.id)
 	if err != nil {
 		return deny("could not save your persona"), true, err
 	}
-	setup := strings.TrimSpace(persona) == ""
-	if setup && !outside {
-		return protocol.CanUseToolResult{}, false, nil
+	var read store.Reads // set when the call waits only for what the session read
+	if strings.TrimSpace(persona) == "" {
+		if len(outside) == 0 {
+			return protocol.CanUseToolResult{}, false, nil
+		}
+		read = outside
 	}
 	var in struct {
 		Text string `json:"text"`
@@ -347,7 +356,7 @@ func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
 	if text == "" {
 		return deny("could not save your persona"), true, nil
 	}
-	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, setup)
+	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, read)
 	return res, true, err
 }
 
@@ -366,19 +375,19 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 }
 
 func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	f, why := timers.ParseFollowup(p.Input, c.Timezone, time.Now(), wk.unknownSkills(b.id))
 	if why != "" {
 		return deny(why), true, nil
 	}
 	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner,
 		api.FollowupChange{Name: f.Name, At: f.At.UnixMilli(), Skills: append([]string{}, f.Skills...)},
-		f.Prompt)
+		f.Prompt, read)
 	return res, true, err
 }
 
 func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	sk := skills.Parse(p.Input)
 	if err := skills.Validate(sk); err != nil {
 		return deny(err.Error()), true, nil
@@ -392,14 +401,14 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 	}
 	res, err := cards.ProposeSkill(ctx, wk.store, c.RunID, c.Owner, api.SkillChange{
 		Name: sk.Name, Description: strings.Join(strings.Fields(sk.Description), " "),
-		Text: strings.TrimSpace(sk.Text), Old: old})
+		Text: strings.TrimSpace(sk.Text), Old: old}, read)
 	return res, true, err
 }
 
 // jobCard makes the card of a code or research start, after the same checks the start makes. An
 // explore start, or an input that is no brief, is no card: the call itself answers it.
 func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	brief, err := jobs.ParseBrief(p.Input)
 	if err != nil || brief.Kind == jobs.KindExplore {
 		return protocol.CanUseToolResult{}, false, nil
@@ -413,14 +422,14 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 		return deny(why), true, nil
 	}
 	res, err := cards.ProposeJob(ctx, wk.store, c.RunID, c.Owner, brief.Goal, cards.JobStart{
-		Brief: p.Input, Events: owner, Repo: repo.Name, Path: repo.Path})
+		Brief: p.Input, Events: owner, Repo: repo.Name, Path: repo.Path}, read)
 	return res, true, err
 }
 
 // followUpCard makes the card of a follow_up to a research job. A follow_up to another kind, to no
 // job, or in a run with no owner's message is no card: the call itself answers it.
 func (wk *Worker) followUpCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	var a struct{ ID, Text string }
 	owner := ownerEvents(c)
 	if json.Unmarshal(p.Input, &a) != nil || len(owner) == 0 {
@@ -430,7 +439,7 @@ func (wk *Worker) followUpCard(ctx context.Context, b *bot, c store.Claim,
 	if err != nil || !found || j.Kind != jobs.KindResearch {
 		return protocol.CanUseToolResult{}, false, err
 	}
-	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, a.ID, a.Text, owner)
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, a.ID, a.Text, owner, read)
 	return res, true, err
 }
 
@@ -531,7 +540,7 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 // leaves only what notify_owner was told, with the status lines of its brief. When it told the owner
 // nothing it leaves the failed-read line alone, or nothing at all.
 func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
-	pl prompt.Plan, outside bool, t toolset) error {
+	pl prompt.Plan, outside store.Reads, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
 	if c.Timer == nil {
 		answer, asked, err := wk.store.Answer(ctx, c.RunID)
@@ -686,7 +695,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		return err
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
-	outside := false
+	var outside store.Reads
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),

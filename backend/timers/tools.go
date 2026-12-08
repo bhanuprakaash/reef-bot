@@ -43,7 +43,7 @@ func Servers() []protocol.Server {
 		Name: "schedule_followup",
 		Description: "Come back to something later on your own, e.g. check tomorrow morning whether " +
 			"Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> " +
-			"first so you don't set the same one twice. After you have read Slack or email in this " +
+			"first so you don't set the same one twice. After you have read outside content in this " +
 			`run, it shows the owner a card and returns "not set yet": the follow-up is set only if ` +
 			"they approve it, after your turn. They see the card, so don't describe it. Don't " +
 			"retry, and don't say it is set.",

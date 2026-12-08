@@ -29,10 +29,13 @@ const (
 		"partial, blocked), ## Answer, ## Sources (a URL for each claim in the Answer), ## Not confirmed " +
 		"(what you could not check), ## Notes. If you need the owner's answer to go on, set Status to " +
 		"blocked and put the question under Notes."
-
-	_held = "Not set yet: this run has read Slack or email, so Sam sees a card for it. Don't retry, " +
-		"don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 )
+
+// heldAfter is set_persona's result during setup once the session has read what read says.
+func heldAfter(read string) string {
+	return "Not set yet: this run has " + read + ", so Sam sees a card for it. Don't retry, don't say it is " +
+		"set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+}
 
 // newResearcher is a coder whose bot has Web on and Coding as mode.
 func newResearcher(t *testing.T, mode string) *coder {
@@ -465,7 +468,7 @@ func TestJobsResearch(t *testing.T) {
 			if len(got) != 2 || !strings.Contains(got[0], "report:\n"+_findings) {
 				t.Fatalf("the wake run's results %q, want the report then set_persona's", got)
 			}
-			equal(t, "set_persona after the read", got[1], _held)
+			equal(t, "set_persona after the read", got[1], heldAfter("read a research job's report"))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
@@ -484,11 +487,31 @@ func TestJobsResearch(t *testing.T) {
 			ageLastRun(t, c.home, 2*time.Hour)
 			c.say("show me", jobsCall(map[string]any{"id": id}), setPersona)
 			snap := c.ended(t, 5)
-			equal(t, "set_persona after the read", c.results(t)[1], _held)
+			equal(t, "set_persona after the read", c.results(t)[1], heldAfter("read a research job's report"))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
 			}
+		})
+
+		t.Run("cards.26 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			clearPersona(t, c)
+			c.research("R26", finishes(_findings))
+			c.say("find fares", researchCall("R26 fares", nil))
+			c.wakes("Fares start at 4,100.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			ageLastRun(t, c.home, 2*time.Hour)
+			c.say("open the file", readFileCall(filepath.Join(c.r.artifactsDir(), "r26-fares.md")))
+			c.ended(t, 5)
+			c.fake.Queue(fakeapi.Reply{Match: _searchType, Text: "Fares start at 4,100 rupees."})
+			c.say("and today's?", jobsCall(map[string]any{"id": id}),
+				call{"WebSearch", `{"query":"fares BLR to DEL today"}`}, setPersona)
+			c.ended(t, 7)
+			equal(t, "set_persona after the reads", c.results(t)[2],
+				heldAfter("read a research job's report and a file a job made and searched the web"))
 		})
 
 		t.Run("landed, not read", func(t *testing.T) {
