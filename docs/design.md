@@ -1113,7 +1113,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   brief's `ref`);
   its log, a line per tool call and result, is `~/.reef/jobs/<id>.log`. Its session is the sandbox of
   the checks below on the job model (Settings, default Sonnet), with the owner's Claude Code settings
-  and none of the bot's tools or servers. Why a row and a goroutine, not a run: a job lasts minutes to
+  and no MCP server or plugin connector at all, the bot's or the owner's (below). Why a row and a goroutine, not a run: a job lasts minutes to
   hours, and a bot's one open run per kind would make the bot wait on it.
 - **A retried run gets its job back.** The job's key is a hash of the owner messages the run held
   and the job's kind, repo path and goal (its spaces collapsed); a second `start` with all four
@@ -1311,6 +1311,21 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   our rule, went to auto mode's classifier, which the real model's run would ask. A repo that commits
   its own `.claude/settings.json` can't have a job edit it. Not run on Linux. Replaces trusting the
   worktree's settings.
+- **A job and its verifier load none of the owner's MCP servers or connectors.** Both run with
+  `strictMcpConfig` and no `mcpServers` (`engine.options` sets it for every run, and a job passes no
+  server), so claude ignores the `mcpServers` of the owner's `.claude.json` and the servers of the
+  plugins enabled in the owner's `settings.json`, though `settingSources` still reads `user`. Why: a
+  job reads repo files, and with a research job web pages, that can carry instructions, and a send
+  from a job never goes through a card, so a connector's `slack_send_message` would be one injected
+  line away. Measured 2026-12-07, `claude` 2.1.337 on Linux, the real engine against the fake API,
+  the fake config dir seeded with a connector in `.claude.json` and with a plugin (a directory
+  marketplace in `extraKnownMarketplaces`, enabled in `enabledPlugins`) whose `.mcp.json` names a
+  server: with `strictMcpConfig` off, the job's and the verifier's requests list both servers' tools
+  (`mcp__plugin_slack_slack__…`, `mcp__plugin_notes_notes__…`); with it on, only the built-in tools
+  (`Bash Edit Glob Grep Read Write`, the verifier's without Edit and Write) and no `mcp__plugin_`
+  anywhere in the request (jobs.60). No code changed: the option was already there, and the test
+  keeps it so. Not run: the connectors claude.ai hosts for the owner's login. Replaces the sentence
+  "none of the bot's tools or servers", which held for Reef's servers only.
 - **The owner sees jobs in the side panel, the chat and Settings.** All of a bot's jobs, newest first, ride
   in the chat stream's snapshot (`Snapshot.jobs`: id, goal, kind, repo, state, created, ended), so a
   job that starts, ends or is stopped shows at once with no polling; reefd sends a fresh snapshot

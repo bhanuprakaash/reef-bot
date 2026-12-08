@@ -11,6 +11,7 @@ lives with the evals, not here.
 - `jobs.51` Two starts with different goals in one repo from one message make two jobs, and each card's click starts its own.
 - `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
 - `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
+- `jobs.60` A job's and its verifier's sessions load none of the owner's MCP servers or connectors.
 - `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused with the mock-up's text, and start nothing.
 
 ## Repos
