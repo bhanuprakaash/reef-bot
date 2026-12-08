@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Judges one suite's run from the records scripts/gotest keeps in <dir>: go.json and each Playwright
+# report.json. Red unless go test passed or every failed test is quarantined for this suite in
+# scripts/quarantine.txt; any expired or malformed entry is red too. Writes the failed tests that
+# aren't quarantined to <dir>/failed.tsv, and the verdict to $GITHUB_STEP_SUMMARY when it is set.
+# Usage: scripts/testgate <suite> <dir> <go test exit status>
+set -uo pipefail
+cd "$(dirname "$0")/.."
+suite=$1 dir=$2 status=$3
+module=$(awk '/^module /{print $2; exit}' backend/go.mod)
+today=$(date +%Y-%m-%d)
+red=() notes=() q=()
+
+n=0
+while IFS= read -r line; do
+	n=$((n + 1))
+	case $line in '' | '#'*) continue ;; esac
+	read -r s p t i e extra <<<"$line"
+	if [ -n "${extra:-}" ] || [[ ! ${i:-} =~ ^#[0-9]+$ ]] || [[ ! ${e:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [[ $p != .* ]]; then
+		red+=("scripts/quarantine.txt:$n is not \`<suite> <./package> <test> <#issue> <YYYY-MM-DD>\`: $line")
+		continue
+	fi
+	[[ $e < $today ]] && red+=("scripts/quarantine.txt:$n expired on $e: $t ($i). Fix it, or renew it in a PR the owner approves")
+	[ "$s" = "$suite" ] && q+=("$module${p#.}"$'\t'"$t"$'\t'"$i"$'\t'"$e")
+done <scripts/quarantine.txt
+
+: >"$dir/failed.tsv"
+if [ ! -s "$dir/go.json" ]; then
+	red+=("no go test record in $dir/go.json")
+else
+	# A parent test fails with its child, so only failed tests with no failed subtest are judged.
+	leaves=$(jq -rs '[.[] | select(.Test and .Action == "fail") | {p: .Package, t: .Test}] as $f
+		| $f[] | . as $x | select([$f[] | select(.p == $x.p and (.t | startswith($x.t + "/")))] | length == 0)
+		| "\(.p)\t\(.t)"' "$dir/go.json")
+	while IFS=$'\t' read -r pkg t; do
+		[ -z "$pkg" ] && continue
+		hit=
+		for entry in ${q[@]+"${q[@]}"}; do
+			IFS=$'\t' read -r qp qt qi qe <<<"$entry"
+			if [ "$qp" = "$pkg" ] && { [ "$qt" = "$t" ] || [[ $t == "$qt"/* ]]; }; then
+				hit="$qi, until $qe"
+				break
+			fi
+		done
+		if [ -n "$hit" ]; then
+			notes+=("quarantined, so not failing the gate: ${pkg#"$module"/} $t ($hit)")
+		else
+			printf '%s\t%s\n' "$pkg" "$t" >>"$dir/failed.tsv"
+			red+=("failed: ${pkg#"$module"/} $t")
+		fi
+	done <<<"$leaves"
+	while read -r pkg; do
+		[ -n "$pkg" ] && red+=("package failed outside any test (build, panic, timeout or TestMain): ${pkg#"$module"/}")
+	done <<<"$(jq -rs '([.[] | select(.Test and .Action == "fail") | .Package] | unique) as $t
+		| .[] | select((.Test | not) and .Action == "fail") | .Package as $p | select(any($t[]; . == $p) | not) | $p' "$dir/go.json")"
+	while IFS=$'\t' read -r pkg t; do
+		[ -n "$pkg" ] && red+=("did not finish: ${pkg#"$module"/} $t")
+	done <<<"$(jq -rs '[.[] | select(.Test)] | group_by([.Package, .Test])[]
+		| select(any(.[]; .Action == "pass" or .Action == "fail" or .Action == "skip") | not)
+		| "\(.[0].Package)\t\(.[0].Test)"' "$dir/go.json")"
+	[ "$status" -ne 0 ] && [ -z "$leaves" ] && [ ${#red[@]} -eq 0 ] && red+=("go test exited $status with no failed test")
+	counts=$(jq -rs '[.[] | select(.Test and (.Action == "pass" or .Action == "fail" or .Action == "skip"))]
+		| "\([.[] | select(.Action == "pass")] | length) passed, \([.[] | select(.Action == "fail")] | length) failed, \([.[] | select(.Action == "skip")] | length) skipped"' "$dir/go.json")
+fi
+
+while IFS= read -r f; do
+	[ -z "$f" ] && continue
+	id=$(basename "$(dirname "$f")")
+	while IFS= read -r spec; do
+		[ -n "$spec" ] && notes+=("playwright $id: $spec")
+	done <<<"$(jq -r '.. | objects | select(has("specs")) | .specs[] | select(.ok == false)
+		| "\(.title): \([.tests[].results[].errors[]?.message] | first // "no error message" | split("\n")[0])"' "$f" |
+		sed $'s/\x1b\\[[0-9;]*m//g')"
+done <<<"$(find "$dir/" -name report.json 2>/dev/null)"
+
+verdict=green
+[ ${#red[@]} -gt 0 ] && verdict=red
+{
+	echo "$suite gate: $verdict${counts:+ ($counts tests and subtests)}"
+	for l in ${red[@]+"${red[@]}"} ${notes[@]+"${notes[@]}"}; do echo "  $l"; done
+} | tee "$dir/gate.txt"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+	{
+		echo "### $suite: $verdict"
+		[ -n "${counts:-}" ] && echo "$counts tests and subtests"
+		echo
+		for l in ${red[@]+"${red[@]}"} ${notes[@]+"${notes[@]}"}; do echo "- $l"; done
+		echo
+	} >>"$GITHUB_STEP_SUMMARY"
+fi
+[ "$verdict" = green ]

@@ -24,6 +24,9 @@ add a term there when it settles.
 - Behaviours: each feature's `behaviours.md` lists what its tests must show (format in
   `docs/design.md`, Verification). A test claims an id by its name; `scripts/behaviours` checks.
   Never skip, retry or weaken a test to get green.
+- A failure that passes on a rerun with no edit gets a `flaky` issue with its output and the load;
+  never rerun silently. Quarantine only through a PR to `scripts/quarantine.txt` that the owner
+  approves.
 - `make check` is the gate (also the Stop hook); `make gen` after changing `backend/protocol` or
   `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts` file.
 - While working, `make e2e-affected` runs the tests a change touches, in every suite (`docs/design.md`,

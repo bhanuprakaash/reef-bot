@@ -111,3 +111,5 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   models and repos. Replaces "Reef coding agent".
 - **Island:** the pill centred in the header with the open bot's creature and name; it opens the
   profile.
+- **Quarantine:** a test listed in `scripts/quarantine.txt` with its issue and expiry date. It still
+  runs and is reported, but its failure alone doesn't fail the gate.
