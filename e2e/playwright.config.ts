@@ -1,12 +1,24 @@
 import { defineConfig } from "@playwright/test";
 
+// TestUI sets REEF_PW_DIR per flow, inside the run's .test-results folder.
+const dir = process.env.REEF_PW_DIR ?? "test-results";
+
 export default defineConfig({
   testMatch: "*.spec.ts",
-  outputDir: "test-results/output",
+  outputDir: `${dir}/output`,
   workers: 1,
   retries: 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
-  reporter: "list",
-  use: { browserName: "chromium", video: process.env.PW_VIDEO ? "on" : "off" },
+  reporter: [
+    ["list"],
+    ["json", { outputFile: `${dir}/report.json` }],
+    ["junit", { outputFile: `${dir}/junit.xml` }],
+  ],
+  use: {
+    browserName: "chromium",
+    video: process.env.PW_VIDEO ? "on" : "off",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
 });

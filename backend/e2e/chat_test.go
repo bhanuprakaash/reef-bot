@@ -30,10 +30,19 @@ import (
 var _reefd string
 
 // TestMain builds reefd and fails, never skips, when claude or the engine binary is missing.
+// REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make.
 func TestMain(m *testing.M) {
 	if _, err := exec.LookPath("claude"); err != nil {
 		fmt.Println("e2e: claude is not on PATH")
 		os.Exit(1)
+	}
+	if os.Getenv("REEF_ENGINE") == "" {
+		engine, err := filepath.Abs("../../engine/dist/reef-engine")
+		if err != nil {
+			fmt.Println("e2e:", err)
+			os.Exit(1)
+		}
+		_ = os.Setenv("REEF_ENGINE", engine)
 	}
 	if _, err := os.Stat(os.Getenv("REEF_ENGINE")); err != nil {
 		fmt.Println("e2e: REEF_ENGINE:", err, "(run make test)")

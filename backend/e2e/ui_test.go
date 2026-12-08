@@ -553,6 +553,9 @@ func TestUI(t *testing.T) {
 			cmd.Dir = "../../e2e"
 			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
 				"REEF_HOOK="+hook.URL)
+			if res := os.Getenv("REEF_TEST_RESULTS"); res != "" {
+				cmd.Env = append(cmd.Env, "REEF_PW_DIR="+filepath.Join(res, "playwright", f.id))
+			}
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)

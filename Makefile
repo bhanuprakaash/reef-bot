@@ -7,8 +7,10 @@ GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
 check:
 	@scripts/check
 
-# Fail-fast, cheapest first.
-gate: gen-check fmt lint typecheck behaviours guard test
+# Fail-fast, cheapest first. Prints how long it took, pass or fail: the target is about a minute.
+gate:
+	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours guard test; s=$$?; \
+	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
 GEN = engine/src/protocol.gen.ts web/src/api.gen.ts
 
@@ -57,8 +59,9 @@ ENGINE = engine/dist/reef-engine
 $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
+# scripts/gotest: one heavy suite at a time, gotestsum's output, records in .test-results/check/.
 test: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -shuffle=on -timeout=120s ./...
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest check -shuffle=on -timeout=300s ./...
 
 UI = backend/cmd/reefd/ui/index.html
 
@@ -93,14 +96,14 @@ $(CHROMIUM): node_modules e2e/package.json
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags ui -count=1 -run TestUI ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=30m -run TestUI ./e2e
 
 e2e-sandbox: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags sandbox -count=1 -run TestSandbox ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-sandbox -tags sandbox -count=1 -timeout=2m -run TestSandbox ./e2e
 
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags jobs -count=1 -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=5m -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
 
 # The sidecars are named for the host triple; Tauri strips it in the bundle.
 TRIPLE = $(shell rustc -vV | sed -n 's/^host: //p')
