@@ -4,9 +4,10 @@
 # them and how to report.
 #
 # Hook mode: checks the checkout the session works in (the hook's cwd) with `make hook`, a fast
-# subset. Skips when the tree is unchanged since the last pass; unchanged since a failure, it repeats
-# that failure without running again. On failure exits 2 with the output's tail, which blocks the
-# turn; after 3 failed rounds in a session lets the turn end and says to stop and ask.
+# subset, picking tests from what changed since the last pass there (BASE). Skips when the tree is
+# unchanged since that pass; unchanged since a failure, it repeats that failure without running
+# again. On failure exits 2 with the output's tail, which blocks the turn; after 3 rounds on one tree
+# in a session it lets the turn end, says to stop and ask, and doesn't block on that tree again.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,6 +23,7 @@ if [ -n "$cwd" ]; then
 fi
 git_dir=$(git rev-parse --git-dir)
 stamp="$git_dir/reef-check-pass"
+passed_at="$git_dir/reef-check-pass-head"
 fails="$git_dir/reef-check-fails-$session"
 failed="$git_dir/reef-check-failed"
 
@@ -37,18 +39,28 @@ fi
 
 out="$failed.out"
 if [ "$(cat "$failed" 2>/dev/null)" != "$tree" ]; then
+	head=$(git rev-parse HEAD)
+	base=$(cat "$passed_at" 2>/dev/null)
+	if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
+		export BASE=$base
+	fi
 	if make -s hook >"$out" 2>&1; then
 		echo "$tree" >"$stamp"
+		echo "$head" >"$passed_at"
 		rm -f "$fails" "$failed" "$out"
 		exit 0
 	fi
 	echo "$tree" >"$failed"
 fi
 
-n=$(($(cat "$fails" 2>/dev/null || echo 0) + 1))
-echo "$n" >"$fails"
-if [ "$n" -ge 3 ]; then
-	rm -f "$fails"
+{ read -r ftree n <"$fails"; } 2>/dev/null
+[ "${ftree:-}" = "$tree" ] || n=0
+n=$((n + 1))
+echo "$tree $n" >"$fails"
+if [ "$n" -gt 3 ]; then
+	exit 0
+fi
+if [ "$n" -eq 3 ]; then
 	echo '{"systemMessage":"make check failed 3 times in a row. Stop and ask the owner."}'
 	exit 0
 fi
