@@ -1,6 +1,16 @@
 // stateLabel is a job's state in words: "needs input".
 export const stateLabel = (state: string) => state.replace("_", " ");
 
+const kindLabels: Record<string, string> = {
+  code: "Code",
+  explore: "Explore",
+  research: "Research",
+};
+
+// kindLabel is a job's kind as the badge names it: "Research". A reply stored before jobs had a kind
+// has none: "Job".
+export const kindLabel = (kind: string) => kindLabels[kind] ?? "Job";
+
 // took is how long a job worked, "45 s", "18 min" or "3 h".
 export function took(ms: number) {
   const s = Math.round(ms / 1000);

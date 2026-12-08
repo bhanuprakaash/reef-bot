@@ -116,7 +116,7 @@ export function JobPanel({
         </span>
       </div>
       <p className="mt-2.5 text-[12.5px] text-label">
-        {job.repo} · {job.kind}
+        {[job.repo, job.kind].filter(Boolean).join(" · ")}
         {d?.branch && !waiting && (
           <>
             {" · "}

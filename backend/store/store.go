@@ -83,7 +83,7 @@ type Bot struct {
 	Running      bool      // it has an open chat run; a timer run works unseen
 	LastActivity time.Time // the latest chat line's time, else the bot's creation
 	Connections  []string  // the connections it may use; never nil
-	Coding       string    // what it may do with coding jobs: "off", "explore" or "code"
+	Coding       string    // what it may do with jobs: "off", "explore" or "code"
 	Web          bool      // it may search the web
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
@@ -147,7 +147,7 @@ type Claim struct {
 	Owner    string
 	// Connections are the connections the bot may use.
 	Connections []string
-	// Coding is what the bot may do with coding jobs.
+	// Coding is what the bot may do with jobs.
 	Coding string
 	// Web is whether the bot may search the web.
 	Web bool
@@ -219,6 +219,7 @@ type Message struct {
 type JobBadge struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+	Kind  string `json:"kind"`
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
@@ -260,7 +261,7 @@ type Chat struct {
 	Cards     []Card
 	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer
-	// Jobs are all of the bot's coding jobs, newest first.
+	// Jobs are all of the bot's jobs, newest first.
 	Jobs []Job
 	// Timezone is the bot's, which a brief's times are told in.
 	Timezone string
@@ -832,7 +833,8 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 		_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 			(bot_id, run_id, prompt, reply, meta, created_at, jobs)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?,
-			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state'))
+			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state',
+			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job')))
 			        FROM events WHERE run_id = runs.id AND source = 'job' HAVING count(*) > 0)
 			FROM runs WHERE id = ?`,
 			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)

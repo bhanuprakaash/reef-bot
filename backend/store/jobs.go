@@ -40,13 +40,13 @@ const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, 
 	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
 		AND (q.created_at, q.rowid) < (jobs.created_at, jobs.rowid)) ELSE 0 END`
 
-// Job is a coding job.
+// Job is a job: code, explore or research.
 type Job struct {
 	ID           string
 	Bot          int64
-	Kind         string // "code" or "explore"
+	Kind         string // "code", "explore" or "research"
 	Brief        string // the bot's brief, JSON
-	Repo         string // the repo's path
+	Repo         string // the repo's path; "" for a research job
 	State        string
 	Session      string // the model session, "" until its init message
 	Branch       string
@@ -125,16 +125,18 @@ func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, e
 }
 
 // AddJob stores a queued job, and saves its repo under RepoName unless it is saved already, in one
-// transaction: a job is never stored without the repo it was made in.
+// transaction: a job made in a repo is never stored without it. A research job has none.
 func (s *Store) AddJob(ctx context.Context, n NewJob) error {
 	now := nowMs()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)
-			ON CONFLICT (path) DO NOTHING`, n.RepoName, n.Repo, now)
-		if err != nil {
-			return fmt.Errorf("add repo: %w", err)
+		if n.Repo != "" { // a research job has no repo
+			_, err := tx.ExecContext(ctx, `INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)
+				ON CONFLICT (path) DO NOTHING`, n.RepoName, n.Repo, now)
+			if err != nil {
+				return fmt.Errorf("add repo: %w", err)
+			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
+		_, err := tx.ExecContext(ctx, `INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state,
 			branch, base, remote, created_at, updated_at, last_event_at)
 			VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
 			n.ID, n.Bot, n.Key, n.Kind, n.Brief, n.Repo, n.Branch, n.Base, n.Remote, now, now, now)

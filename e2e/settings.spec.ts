@@ -35,7 +35,7 @@ async function settings(page: Page, section?: string): Promise<Locator> {
   return dialog;
 }
 
-test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef coding agent, Shared memory, Usage", async ({
+test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef agent, Shared memory, Usage", async ({
   page,
 }) => {
   const dialog = await settings(page);
@@ -46,7 +46,7 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   expect(box?.height).toBe(760);
   const nav = dialog.getByRole("navigation", { name: "Settings sections" });
   expect((await nav.boundingBox())?.width).toBe(232);
-  const names = ["General", "Claude", "Connections", "Reef coding agent", "Shared memory", "Usage"];
+  const names = ["General", "Claude", "Connections", "Reef agent", "Shared memory", "Usage"];
   await expect(nav.getByRole("button")).toHaveText(names);
   await expect(nav.getByRole("button").locator("svg")).toHaveCount(names.length);
   await expect(dialog.getByRole("heading", { name: "General", level: 2 })).toBeVisible();
@@ -600,7 +600,7 @@ test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and
       "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay.",
     ),
   ).toBeVisible();
-  for (const tile of ["Today", "Last 7 days", "Coding jobs"]) {
+  for (const tile of ["Today", "Last 7 days", "Jobs"]) {
     await expect(dialog.getByRole("term").filter({ hasText: tile })).toBeVisible();
   }
   await expect(
@@ -612,11 +612,11 @@ test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and
   await shot(page, "usage-plain");
 });
 
-test("usage.6 a bot's row shows its coding jobs' cost under its name", async ({ page }) => {
+test("usage.6 a bot's row shows its jobs' cost under its name", async ({ page }) => {
   const dialog = await settings(page, "Usage");
   const row = dialog.getByRole("list", { name: "Cost per bot" }).getByRole("listitem");
-  await expect(row).toHaveText([/^Reef\s*Coding jobs \$2\.50\s*\$2\.92$/]);
-  await expect(dialog.getByRole("term").filter({ hasText: "Coding jobs" })).toBeVisible();
+  await expect(row).toHaveText([/^Reef\s*Jobs \$2\.50\s*\$2\.92$/]);
+  await expect(dialog.getByRole("term").filter({ hasText: "Jobs" })).toBeVisible();
   await expect(dialog.getByText("$2.50", { exact: true }).first()).toBeVisible();
   await shot(page, "usage");
 });

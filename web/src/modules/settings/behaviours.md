@@ -5,7 +5,7 @@ lives with the evals, not here.
 
 ## Settings
 
-- `settings.1` ~~The sidebar's gear opens Settings with General, Claude, Connections, Coding agent, Shared memory and Usage, in that order. Each opens its page.~~ Retired: the coding agent page is "Reef coding agent" and the dialog is larger, with icons; replaced by `settings.14`.
+- `settings.1` ~~The sidebar's gear opens Settings with General, Claude, Connections, Coding agent, Shared memory and Usage, in that order. Each opens its page.~~ Retired: the coding agent page is "Reef agent" and the dialog is larger, with icons; replaced by `settings.14`.
 - `settings.2` ~~General has "Your name" at the top, then the data folder as read-only text with Show in Finder, then the app version. There is no import, open-at-login or updates row.~~ Retired: General shows the name as text with Edit, and the avatar; replaced by `settings.15`.
 - `settings.3` The name saves 500 ms after typing stops, and at once on blur; no save goes out while the typing goes on. The sidebar shows the new name with no reload, and it survives a reload and a restart.
 - `settings.4` When editing ends (blur), the name the field had when editing began is replaced by the final name, as a whole word, in every bot's persona, in the same transaction as the name. "Sam" → "Alex" changes "Sam" and "Sam's" but not "Samantha" or "SamSam". Memory files are unchanged.
@@ -18,11 +18,11 @@ lives with the evals, not here.
 - `settings.13` An edit of `me.md` or `people.md` is saved against the text it was opened from. When a bot wrote the file since, Save is a 409, writes nothing, and the dialog says the file changed, keeping the owner's text and offering Reload, which shows the file's new text. A refetch while the dialog is open doesn't change the text in the box.
 - `settings.11` A save while typing stores only the name, trimmed, and leaves the personas as they are. Typing "I" and then "Ian" leaves "I mean it" in a persona as it was.
 - `settings.12` Typing "I", a pause, then "an" in the name, and then leaving the field, turns "You help Sam. I mean it." into "You help Ian. I mean it."; closing Settings with the field focused renames the personas too.
-- `settings.14` Settings is a 1040×760 dialog in a 1440×900 window, with a nav of icon and label: General, Claude, Connections, Reef coding agent, Shared memory and Usage, in that order. Each opens its page; "Coding agent" alone appears nowhere.
+- `settings.14` Settings is a 1040×760 dialog in a 1440×900 window, with a nav of icon and label: General, Claude, Connections, Reef agent, Shared memory and Usage, in that order. Each opens its page; "Coding agent" alone appears nowhere.
 - `settings.15` General shows Your name as text beside your avatar, with Edit; then Avatar with its picker; then the data folder in mono with Show in Finder; then the app version. There is no import, open-at-login or updates row.
 - `settings.16` Edit turns the name into a focused field whose saves follow `settings.3`, `settings.4`, `settings.11` and `settings.12`; Enter or leaving the field shows the name as text again.
 - `settings.17` Connections shows a card per connection: Slack with its logo, "Channels, DMs, threads", "Borrowed from Claude" and its state ("Connected", "Sign in again in Claude Code (/mcp)", "Not set up in Claude Code", "Couldn't reach Slack" or "Checking…"); Check again checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
-- `settings.18` Reef coding agent shows the crab and sets Does the work and Checks the work, refusing the same model for both; it lists the repos one line each (name and path), and Remove in a row's menu removes one and the list updates; with none it says "None yet". There are no limits and no safety line.
+- `settings.18` Reef agent shows the crab and sets Does the work and Checks the work, refusing the same model for both; it lists the repos one line each (name and path), and Remove in a row's menu removes one and the list updates; with none it says "None yet". There are no limits and no safety line.
 - `settings.19` In the app, General shows Open at login after the data folder, with "Routines only run while Reef is running." and a switch showing whether the login item is on; flipping it turns the login item on or off, and the switch shows the new state after a reload.
 - `settings.20` In the app, the Version row shows "Reef <version>" and "Up to date · checked <time>" with Check now. A check runs when the app starts and every 24 h; Check now checks again and shows the new time.
 - `settings.21` When a newer version is found, the row shows "Reef <x.y.z> is ready" with Install. Install shows "Downloading…" until the download ends, then the app relaunches.
@@ -40,11 +40,11 @@ lives with the evals, not here.
 ## Usage
 
 - `usage.1` Usage is labelled "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay."
-- `usage.2` A test seeds runs and jobs (a job costs its session plus its verifiers) and sees the literal totals in the Today, Last 7 days and Coding jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
-- `usage.3` Every run counts its cost, kept in a new `usd` column on its `runs` row when it ends: chat, routine, follow-up, tidy and Send runs, failed ones too. A job's `jobs.usd` counts in Coding jobs and under the bot that started it. A deleted bot's cost leaves Usage with it.
+- `usage.2` A test seeds runs and jobs (a job costs its session plus its verifiers) and sees the literal totals in the Today, Last 7 days and Jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
+- `usage.3` Every run counts its cost, kept in a new `usd` column on its `runs` row when it ends: chat, routine, follow-up, tidy and Send runs, failed ones too. A job's `jobs.usd` counts in Jobs and under the bot that started it. A deleted bot's cost leaves Usage with it.
 - `usage.4` There is a bar for each of the last 7 days, oldest first and today last. A day with nothing has an empty bar.
 - `usage.5` Each bot gets a bar and its 7-day total, most first.
-- `usage.6` Each bot's row in Usage shows its coding jobs' cost under its name when it has any.
+- `usage.6` Each bot's row in Usage shows its jobs' cost under its name when it has any.
 
 ## Avatar
 

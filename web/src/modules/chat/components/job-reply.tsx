@@ -3,7 +3,7 @@ import type { JobBadge } from "@/api.gen";
 import { Crab } from "@/components/crab";
 import { badge, botBubble } from "@/modules/chat/components/bubble";
 import { BotText } from "@/modules/chat/components/markdown";
-import { stateLabel } from "@/utils/job";
+import { kindLabel, stateLabel } from "@/utils/job";
 
 // A bot's reply to jobs that ended: a badge per job in the crab's clay, each opening its job in the
 // side panel, then the bubble.
@@ -29,7 +29,7 @@ export function JobReply({
             className={badge}
           >
             <Crab size={14} cut="var(--color-crab-bg)" />
-            Job {j.id} · {stateLabel(j.state)}
+            {kindLabel(j.kind)} {j.id} · {stateLabel(j.state)}
           </button>
         ))}
       </div>

@@ -1,4 +1,4 @@
-// The coding agent's creature, drawn in the creatures' 64-unit box. It is not one of the bots'
+// The Reef agent's creature, drawn in the creatures' 64-unit box. It is not one of the bots'
 // looks: it takes its colour (clay) from the text colour around it, and `cut` is the colour behind
 // it, which the gap in each claw shows.
 export function Crab({ size, cut }: { size: number; cut: string }) {
@@ -8,7 +8,7 @@ export function Crab({ size, cut }: { size: number; cut: string }) {
       height={size}
       viewBox="0 0 64 64"
       role="img"
-      aria-label="The coding agent's crab"
+      aria-label="The Reef agent's crab"
       className="shrink-0"
     >
       <g
@@ -46,7 +46,7 @@ export function Crab({ size, cut }: { size: number; cut: string }) {
   );
 }
 
-// CrabTile is the crab on its dark clay tile, beside Settings › Reef coding agent.
+// CrabTile is the crab on its dark clay tile, beside Settings › Reef agent.
 export function CrabTile() {
   return (
     <span className="flex size-13 flex-none items-center justify-center rounded-xl border border-claude-bg bg-crab-bg text-brand-claude">

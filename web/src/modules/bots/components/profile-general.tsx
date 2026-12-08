@@ -74,7 +74,7 @@ const codings = [
 ];
 
 const allows: Record<string, string> = {
-  [CodingOff]: "This bot can't start jobs. It has no job tools.",
+  [CodingOff]: "This bot can't start code or explore jobs.",
   [CodingExplore]: "It can ask questions about a repo. It changes nothing.",
   [CodingCode]:
     "It can ask questions and hand code changes to a job. A verified job is pushed as a draft PR.",
@@ -244,13 +244,13 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
       </Row>
       <p className="-mt-1 ml-30 text-[12.5px] text-hint">{allows[bot.coding]}</p>
       <p className="mt-1 ml-30 text-[12.5px] text-hint">
-        Models and repos are in Settings › Reef coding agent.
+        Models and repos are in Settings › Reef agent.
       </p>
       <Row label="Web">
         <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />
       </Row>
       <p className="-mt-1 ml-30 text-[12.5px] text-hint">
-        Search the web in its runs. Results count as outside reads.
+        Search the web in its runs and start research jobs. Results count as outside reads.
       </p>
       <Delete bot={bot} pending={remove.isPending} onDelete={() => remove.mutate()} />
       {error && (

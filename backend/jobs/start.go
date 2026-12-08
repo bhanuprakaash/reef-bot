@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -20,14 +21,21 @@ import (
 
 // Job kinds.
 const (
-	KindCode    = "code"
-	KindExplore = "explore"
+	KindCode     = "code"
+	KindExplore  = "explore"
+	KindResearch = "research"
 )
+
+// Access is what a bot may do with jobs: its Coding and whether its Web is on.
+type Access struct {
+	Coding string
+	Web    bool
+}
 
 // Brief is what the bot hands a job, as the start tool's input.
 type Brief struct {
 	Goal           string   `json:"goal"`
-	Repo           string   `json:"repo"` // a known repo's name, or a full path
+	Repo           string   `json:"repo"` // a known repo's name, or a full path; none for research
 	Kind           string   `json:"kind"`
 	Ref            string   `json:"ref,omitempty"`
 	PathsForbidden []string `json:"paths_forbidden,omitempty"`
@@ -49,19 +57,22 @@ func ParseBrief(input json.RawMessage) (Brief, error) {
 		return b, fmt.Errorf("the input is not a brief: %w", err)
 	}
 	switch {
-	case strings.TrimSpace(b.Goal) == "" || strings.TrimSpace(b.Repo) == "":
+	case b.Kind == KindResearch && strings.TrimSpace(b.Goal) == "":
+		return b, fmt.Errorf("goal is required")
+	case b.Kind != KindResearch && (strings.TrimSpace(b.Goal) == "" || strings.TrimSpace(b.Repo) == ""):
 		return b, fmt.Errorf("goal and repo are required")
-	case b.Kind != KindCode && b.Kind != KindExplore:
-		return b, fmt.Errorf("kind must be %s or %s", KindCode, KindExplore)
+	case b.Kind != KindCode && b.Kind != KindExplore && b.Kind != KindResearch:
+		return b, fmt.Errorf("kind must be %s, %s or %s", KindCode, KindExplore, KindResearch)
 	}
 	return b, nil
 }
 
-// Start is the bot's start of a job. mode is the bot's Coding and owner the ids of the owner's
+// Start is the bot's start of a job. access is what the bot may do and owner the ids of the owner's
 // messages the run holds. It returns the job's id at once, the job queued or running; a start the
 // run made already returns that job.
-func (r *Runner) Start(ctx context.Context, bot int64, mode string, owner []int64, b Brief) protocol.CallToolResult {
-	repo, why, err := r.check(ctx, mode, owner, b)
+func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []int64,
+	b Brief) protocol.CallToolResult {
+	repo, why, err := r.check(ctx, access, owner, b)
 	if err != nil || why != "" {
 		return r.refused(why, err)
 	}
@@ -76,6 +87,11 @@ func (r *Runner) Start(ctx context.Context, bot int64, mode string, owner []int6
 	if j.State == store.JobQueued {
 		waiting = fmt.Sprintf(" (%d jobs are already running; it starts when one ends)", _most)
 	}
+	if j.Kind == KindResearch {
+		return text(fmt.Sprintf("Job %s is %s%s. It searches and reads the web and changes nothing. "+
+			"When it ends you are woken: read its report with jobs and answer the owner from it, "+
+			"with its sources.", j.ID, j.State, waiting))
+	}
 	if j.Kind == KindExplore {
 		return text(fmt.Sprintf("Job %s is %s in %s (%s)%s. It only reads the repo and changes nothing. "+
 			"When it ends you are woken: read its report with jobs and answer the owner from it.",
@@ -87,8 +103,8 @@ func (r *Runner) Start(ctx context.Context, bot int64, mode string, owner []int6
 }
 
 // Click is the owner's click on a job card: it starts the job the bot proposed, from the owner's
-// messages the run held, in the repo at path. result says how it went; ok is false when no job came
-// of it. Two clicks on one card make one job.
+// messages the run held, in the repo at path (none for a research job). result says how it went; ok
+// is false when no job came of it. Two clicks on one card make one job.
 func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json.RawMessage,
 	path string) (result string, ok bool) {
 	said := func(why string, err error) (string, bool) {
@@ -102,15 +118,22 @@ func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json
 	if err != nil {
 		return said(err.Error(), nil)
 	}
-	repo, why, err := r.resolve(ctx, path)
-	if err != nil || why != "" {
-		return said(why, err)
+	var repo store.Repo
+	if b.Kind != KindResearch {
+		var why string
+		if repo, why, err = r.resolve(ctx, path); err != nil || why != "" {
+			return said(why, err)
+		}
 	}
 	j, _, why, err := r.begin(ctx, bot, owner, b, repo)
 	if err != nil || why != "" {
 		return said(why, err)
 	}
-	return fmt.Sprintf("job %s is %s in %s", j.ID, j.State, repo.Name), true
+	in := ""
+	if repo.Name != "" {
+		in = " in " + repo.Name
+	}
+	return fmt.Sprintf("job %s is %s%s", j.ID, j.State, in), true
 }
 
 func (r *Runner) refused(why string, err error) protocol.CallToolResult {
@@ -120,8 +143,9 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 	return fail(why)
 }
 
-// begin makes the job of this brief in repo, a code job in a worktree of its own and an explore job
-// in the folder itself, and starts it when a slot is free. fresh is false when the owner's messages, kind,
+// begin makes the job of this brief in repo, a code job in a worktree of its own, an explore job
+// in the folder itself and a research job in none (repo is empty), and starts it when a slot is free.
+// A research brief with no minutes gets 15 and with no dollars $1. fresh is false when the owner's messages, kind,
 // repo and goal made a job already: that is returned and nothing starts. why says what the model is told
 // when it can't be made.
 func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, repo store.Repo) (j store.Job,
@@ -130,22 +154,29 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if j, found, err := r.st.JobByKey(ctx, key); found || err != nil {
 		return j, false, "", err
 	}
-	ref := b.Ref
-	if ref == "" || b.Kind == KindExplore {
-		ref = "HEAD"
+	base := ""
+	if b.Kind != KindResearch {
+		ref := b.Ref
+		if ref == "" || b.Kind == KindExplore {
+			ref = "HEAD"
+		}
+		if strings.HasPrefix(ref, "-") {
+			return j, false, fmt.Sprintf("can't use ref %s in %s: not a ref", ref, repo.Path), nil
+		}
+		base, err = git(ctx, repo.Path, "rev-parse", "--verify", ref+"^{commit}")
+		if err != nil {
+			return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
+		}
 	}
-	if strings.HasPrefix(ref, "-") {
-		return j, false, fmt.Sprintf("can't use ref %s in %s: not a ref", ref, repo.Path), nil
-	}
-	base, err := git(ctx, repo.Path, "rev-parse", "--verify", ref+"^{commit}")
-	if err != nil {
-		return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
+	if b.Kind == KindResearch {
+		limits := cmp.Or(b.Limits, &Limits{})
+		b.Limits = &Limits{Minutes: cmp.Or(limits.Minutes, 15), USD: cmp.Or(limits.USD, 1)}
 	}
 	id, err := newID()
 	if err != nil {
 		return j, false, "", err
 	}
-	branch, dir := "", r.worktree(id) // an explore job has no branch, and its dir is never made
+	branch, dir := "", r.worktree(id) // an explore or research job has no branch, and its dir is never made
 	if b.Kind == KindCode {
 		branch = "reef/" + id
 		if _, err := git(ctx, repo.Path, "worktree", "add", "-b", branch, dir, strings.TrimSpace(base)); err != nil {
@@ -183,16 +214,26 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 
 // Check says why the bot's start can't go, "" when it can, and which repo it names. It saves
 // nothing: a repo named by its path is saved when the job starts.
-func (r *Runner) Check(ctx context.Context, mode string, owner []int64, b Brief) (repo store.Repo, why string, err error) {
-	return r.check(ctx, mode, owner, b)
+func (r *Runner) Check(ctx context.Context, access Access, owner []int64, b Brief) (repo store.Repo,
+	why string, err error) {
+	return r.check(ctx, access, owner, b)
 }
 
-func (r *Runner) check(ctx context.Context, mode string, owner []int64, b Brief) (store.Repo, string, error) {
+func (r *Runner) check(ctx context.Context, access Access, owner []int64, b Brief) (store.Repo, string,
+	error) {
 	switch {
 	case len(owner) == 0:
 		return store.Repo{}, "Can't start a job: this run has no message from the owner. Propose it in " +
 			"your message; if the owner says yes, that message starts the next run and you can do it then.", nil
-	case b.Kind == KindCode && mode != api.CodingCode:
+	case b.Kind == KindResearch && !access.Web:
+		return store.Repo{}, "This bot can't start research jobs: its Web switch is off. Tell the owner " +
+			"they can turn Web on in its Profile.", nil
+	case b.Kind == KindResearch:
+		return store.Repo{}, "", nil
+	case access.Coding == api.CodingOff:
+		return store.Repo{}, "This bot can start research jobs only. Tell the owner it can start explore " +
+			"or code jobs once its Coding is set in its Profile.", nil
+	case b.Kind == KindCode && access.Coding != api.CodingCode:
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil
 	}
@@ -280,6 +321,9 @@ func newID() (string, error) {
 // worktree is the folder of the job's worktree: beside the home, not in it, as the sandbox makes the
 // home unreadable.
 func (r *Runner) worktree(id string) string { return filepath.Join(r.home+"-worktrees", id) }
+
+// scratch is the empty folder a research job works in, in the home's jobs folder.
+func (r *Runner) scratch(id string) string { return filepath.Join(r.home, "jobs", id) }
 
 // holdsWorktree is true while the job's worktree folder is there.
 func (r *Runner) holdsWorktree(id string) bool {

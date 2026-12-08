@@ -635,7 +635,7 @@ func TestJobsMore(t *testing.T) {
 		resumed(t, userTexts(t, reqs[4]), 2, strings.Join(lines, "\n"))
 		var badges []api.JobBadge
 		for _, id := range ids {
-			badges = append(badges, api.JobBadge{ID: id, State: "done"})
+			badges = append(badges, api.JobBadge{ID: id, State: "done", Kind: "code"})
 		}
 		if got := snap.Messages[2].Jobs; !slices.Equal(got, badges) || len(snap.Messages[1].Jobs) != 0 || len(snap.Messages[0].Jobs) != 0 {
 			t.Errorf("badges: %+v on the reply to the ends, %+v on the first reply; want %+v on the first alone",

@@ -342,7 +342,7 @@ func (s *server) setCoding(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, c)
 }
 
-// repos answers with the repos a coding job may work in.
+// repos answers with the repos a job may work in.
 func (s *server) repos(w http.ResponseWriter, r *http.Request) {
 	repos, err := s.wk.Repos(r.Context())
 	if err != nil {
@@ -362,7 +362,7 @@ func (s *server) deleteRepo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// job answers with one of the bot's coding jobs; run.ErrNoJob -> 404.
+// job answers with one of the bot's jobs; run.ErrNoJob -> 404.
 func (s *server) job(w http.ResponseWriter, r *http.Request) {
 	j, err := s.wk.Job(r.Context(), botID(r), r.PathValue("job"))
 	if err != nil {

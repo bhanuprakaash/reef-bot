@@ -38,7 +38,7 @@ import (
 // changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
-// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts coding jobs
+// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // REEF_HOOK, which runs its hook.
 func TestUI(t *testing.T) {

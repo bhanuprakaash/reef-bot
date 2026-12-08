@@ -1,5 +1,6 @@
-// Package jobs runs the coding jobs a bot starts: each is Claude Code in a sandbox, in a git
-// worktree of its own, in an engine of its own. It runs inside reefd and outside the bots' run loop;
+// Package jobs runs the jobs a bot starts: each is Claude Code in an engine of its own. A code job
+// works in a sandbox, in a git worktree of its own; an explore job reads the repo's folder; a research
+// job has an empty folder and no sandbox. It runs inside reefd and outside the bots' run loop;
 // a job's end is an event that wakes its bot. The tools the bot has are tools.go, a job's session
 // is work.go, and the repo it names and the worktree it gets are start.go.
 package jobs
@@ -164,9 +165,9 @@ func (r *Runner) broke(err error) {
 	r.abort(err)
 }
 
-// FollowUp continues a job that isn't running with the owner's words, in its own session. mode is
-// the bot's Coding and owner the ids of the owner's messages the run holds.
-func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []int64, id,
+// FollowUp continues a job that isn't running with the owner's words, in its own session. access is
+// what the bot may do and owner the ids of the owner's messages the run holds.
+func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner []int64, id,
 	words string) protocol.CallToolResult {
 	if len(owner) == 0 {
 		return fail("Can't send this to the job: this run has no message from the owner. Propose it in " +
@@ -186,7 +187,11 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, mode string, owner []i
 		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
 	case r.active[id] != nil:
 		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
-	case j.Kind == KindCode && mode != api.CodingCode:
+	case j.Kind == KindResearch && !access.Web:
+		return fail("This bot can't work on research jobs: its Web switch is off.")
+	case j.Kind != KindResearch && access.Coding == api.CodingOff:
+		return fail("This bot can't work on explore or code jobs: its Coding is off.")
+	case j.Kind == KindCode && access.Coding != api.CodingCode:
 		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
 	case j.Session == "":
 		return fail(fmt.Sprintf("Job %s has no session to continue.", id))

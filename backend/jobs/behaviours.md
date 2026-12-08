@@ -23,7 +23,7 @@ lives with the evals, not here.
 
 ## Who may code
 
-- `jobs.11` A bot with Coding Off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
+- `jobs.11` A bot with Coding Off and Web off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
 - `jobs.59` `start` for a bot with Explore only says in its description that it can start explore jobs only and can't start code jobs or push fixes, and that the owner can set Coding to "Code and explore" in Profile, and its schema offers only kind explore, with no brief fields for code; a Code and explore bot's `start` is the one that describes and offers code jobs.
 - `jobs.12` A change of a bot's Coding applies from its next run.
 
@@ -107,5 +107,5 @@ lives with the evals, not here.
 - `jobs.44` ~~Settings › Coding agent sets the job and verifier models, refusing the same model for both, and lists the repos, each with Remove.~~ Retired: the page is Reef coding agent, repos are one-line rows; replaced by `settings.18`.
 - `jobs.45` Profile's Coding choice saves and changes the bot's tools from its next run.
 - `jobs.46` ~~The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.~~ Retired: the job dialog is gone; replaced by `jobs.58` and `settings.18`.
-- `jobs.57` A job-end run's reply carries a badge "Job N · <state>" with the crab for each job it took; the badge opens that job in the side panel.
+- `jobs.57` A job-end run's reply carries a badge "<Kind> N · <state>" (Code, Explore or Research) with the crab for each job it took; the badge opens that job in the side panel.
 - `jobs.58` A job open in the side panel shows its state: queued (how many ahead), needs your answer (its question), failed (checks and verdict), stuck, stopped, or done (checks, verdict, the draft PR link, and Ran: time, cost, runs); Stop stops a queued or running job. There is no push card anywhere, and the crab never moves.

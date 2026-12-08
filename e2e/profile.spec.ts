@@ -374,9 +374,11 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     panel.getByRole("radiogroup", { name: "Effort" }),
     panel.getByRole("combobox", { name: "Time zone" }),
     panel.getByRole("radiogroup", { name: "Coding" }),
-    panel.getByText("This bot can't start jobs. It has no job tools."),
+    panel.getByText("This bot can't start code or explore jobs."),
     panel.getByRole("switch", { name: "Web" }),
-    panel.getByText("Search the web in its runs. Results count as outside reads."),
+    panel.getByText(
+      "Search the web in its runs and start research jobs. Results count as outside reads.",
+    ),
   ];
   const lefts = await Promise.all(
     [...controls, ...["Model", "Effort", "Time zone", "Coding", "Web"].map(label)].map(
@@ -394,9 +396,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     await expect(label(name)).toHaveCSS("font-size", "13.5px");
     await expect(label(name)).toHaveCSS("color", "rgb(155, 155, 155)");
   }
-  await expect(
-    panel.getByText("Models and repos are in Settings › Reef coding agent."),
-  ).toBeVisible();
+  await expect(panel.getByText("Models and repos are in Settings › Reef agent.")).toBeVisible();
 
   // Delete: below a hairline, in the delete red.
   const del = panel.getByRole("button", { name: "Delete Reef" });
@@ -485,7 +485,7 @@ test("profile.6 Skills lists the skills with the routines that use each; + New s
     expect(res.status()).toBe(201);
   };
   await make("status-update", described);
-  await make("delegate-code", "When to start a coding job, and the brief.");
+  await make("delegate-code", "When to start a job, and the brief.");
   const routine = await page.request.post(api(`/api/bots/${id}/timers`), {
     data: {
       name: "Morning brief",
@@ -515,7 +515,7 @@ test("profile.6 Skills lists the skills with the routines that use each; + New s
     "Used by Morning brief",
   );
   await expect(panel.getByRole("button", { name: /^delegate-code/ })).toContainText(
-    "When to start a coding job, and the brief.",
+    "When to start a job, and the brief.",
   );
   await expect(panel.locator("svg").first()).toHaveCSS("color", "rgb(155, 155, 155)");
 

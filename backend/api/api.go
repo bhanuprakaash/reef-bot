@@ -44,9 +44,9 @@
 //	GET  /api/coding               CodingSettings: the job model and the verifier model
 //	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
 //	                               in the lists or the same model for both
-//	GET  /api/repos                []Repo: the repos a coding job may work in
+//	GET  /api/repos                []Repo: the repos a job may work in
 //	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
-//	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's coding jobs; 404
+//	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 //	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 //	                               already ended; 404
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
@@ -133,10 +133,11 @@ type Bot struct {
 	// Connections are the connections the bot may use: "slack", "github" and GitHub's groups
 	// "github:code", "github:pulls", "github:issues", "github:ci". A new bot has none.
 	Connections []string `json:"connections"`
-	// Coding is what the bot may do with coding jobs: CodingOff (no job tools), CodingExplore or
+	// Coding is what the bot may do with jobs: CodingOff (no code or explore jobs), CodingExplore or
 	// CodingCode (explore and code jobs). A new bot has CodingOff.
 	Coding string `json:"coding"`
-	// Web is whether the bot may search the web in its runs. A new bot has it off.
+	// Web is whether the bot may search the web in its runs and start research jobs. A new bot has
+	// it off.
 	Web bool `json:"web"`
 	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
 	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
@@ -174,7 +175,7 @@ type UpdateBot struct {
 
 // Coding choices of a bot.
 const (
-	CodingOff     = "off"     // no job tools
+	CodingOff     = "off"     // no code or explore jobs
 	CodingExplore = "explore" // may start explore jobs only
 	CodingCode    = "code"    // may start code and explore jobs
 )
@@ -233,7 +234,7 @@ type Message struct {
 	// Brief is set on a bot message a routine or follow-up run left: its badge, status lines or
 	// error box. Text is "" when it couldn't run.
 	Brief *Brief `json:"brief,omitempty"`
-	// Jobs are the jobs a bot message took when they ended: its badges, "Job N · <state>", each
+	// Jobs are the jobs a bot message took when they ended: its badges, "<Kind> N · <state>", each
 	// opening the job. The bot's reply to a job end has them; an owner message has none.
 	Jobs []JobBadge `json:"jobs,omitempty"`
 }
@@ -243,6 +244,7 @@ type Message struct {
 type JobBadge struct {
 	ID    string `json:"id"` // the job's id, "j" and six hex digits
 	State string `json:"state"`
+	Kind  string `json:"kind"` // "code", "explore" or "research"
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -359,7 +361,7 @@ type SharedFile struct {
 }
 
 // Snapshot is the chat's whole state: the last 40 messages, oldest first, the notices and cards
-// after them, the run in progress, the bot's routines, follow-ups and coding jobs for Work, and its
+// after them, the run in progress, the bot's routines, follow-ups and jobs for Work, and its
 // skills and own memory files for the Memory tab.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
@@ -370,7 +372,7 @@ type Snapshot struct {
 	Running   *Running   `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer `json:"timers"`
-	// Jobs are all of the bot's coding jobs, newest first. Why all: a row is small, and a job
+	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
 	// starting, ending or stopping then shows in Work and View all with no second request.
 	Jobs   []Job        `json:"jobs"`
 	Skills []Skill      `json:"skills"`
@@ -387,17 +389,18 @@ type History struct {
 	Cards     []Card     `json:"cards"`
 }
 
-// Job is a coding job as Work lists it.
+// Job is a job as Work lists it.
 type Job struct {
 	ID      string `json:"id"` // "j" and six hex digits
 	Goal    string `json:"goal"`
-	Kind    string `json:"kind"`    // "code" or "explore"
-	Repo    string `json:"repo"`    // the repo's folder name
+	Kind    string `json:"kind"`    // "code", "explore" or "research"
+	Repo    string `json:"repo"`    // the repo's folder name; "" for a research job
 	State   string `json:"state"`   // one of the Job states
 	Created int64  `json:"created"` // unix ms
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
-	// Step is the latest tool call of a running job, as the job's session made it; "" before its first.
+	// Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or
+	// `Reading <url>`. "" before its first.
 	Step string `json:"step"`
 	// Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
 	Ahead int `json:"ahead"`
@@ -497,7 +500,7 @@ type CodingSettings struct {
 	VerifierModel string `json:"verifierModel"` // the model a verifier runs on
 }
 
-// Repo is a repo a coding job may work in. Settings lists them, each with Remove.
+// Repo is a repo a job may work in. Settings lists them, each with Remove.
 type Repo struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"` // the folder's name
@@ -616,7 +619,7 @@ type SharedMemory struct {
 type Usage struct {
 	Today float64    `json:"today"`
 	Week  float64    `json:"week"`
-	Jobs  float64    `json:"jobs"` // the coding jobs' part of Week
+	Jobs  float64    `json:"jobs"` // the jobs' part of Week
 	Days  []UsageDay `json:"days"` // 7, oldest first, today last
 	Bots  []UsageBot `json:"bots"` // each bot with a cost in the last 7 days, most first
 }
@@ -641,7 +644,7 @@ type UsageBot struct {
 	Look   string  `json:"look"`
 	Colour string  `json:"colour"`
 	USD    float64 `json:"usd"`
-	Jobs   float64 `json:"jobs"` // the coding jobs' part of USD
+	Jobs   float64 `json:"jobs"` // the jobs' part of USD
 }
 
 // Running is the chat run in progress; a timer run is never shown. Its reply shows only once
