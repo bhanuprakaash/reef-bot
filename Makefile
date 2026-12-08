@@ -105,7 +105,7 @@ $(CHROMIUM): node_modules e2e/package.json
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
-	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=30m -run TestUI ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=10m -run TestUI ./e2e
 
 e2e-sandbox: $(ENGINE)
 	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-sandbox -tags sandbox -count=1 -timeout=2m -run TestSandbox ./e2e

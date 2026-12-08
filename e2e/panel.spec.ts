@@ -223,6 +223,7 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
     "Nothing scheduled. Ask Reef in the chat to remind you of something.",
   );
 
+  await answering(16); // each running job is held in its report call, so stopping it leaves no reply unasked
   const stops = section(page, "Now").getByRole("button", { name: /^Stop job/ });
   for (let n = 3; n > 0; n--) {
     await expect(stops).toHaveCount(n);

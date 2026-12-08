@@ -2272,7 +2272,16 @@ where the code and the design differ, the code changes (slice 11, #107).
   - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
-    browser has seen what it checks, not after a fixed sleep.
+    browser has seen what it checks, not after a fixed sleep. Flows run in parallel, at most half
+    the cores at once (a flow that starts jobs counts twice: its jobs, verifiers and wakes each
+    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium; the data a flow starts with is
+    its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to its own
+    folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
+    `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
+    sibling's folder there vanished mid-walk. Why: one flow at a time
+    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
+    about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
+    in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
 - **The prompt diff proves the prompt is the mock-up's:** `backend/prompt/testdata/mockup-request.json`
   is the mock-up's model request for one owner, persona and message, captured once against a local
   recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
@@ -2409,8 +2418,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
     (`bun x playwright show-trace` opens one).
 
-  Limits are a safety net at 3–5× normal runtime: `e2e-ui` 30m (until its flows run in parallel,
-  #208), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
+  Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
+  about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
   the one rerun below only diagnoses. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
   suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
   failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
