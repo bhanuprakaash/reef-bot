@@ -1901,9 +1901,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     or a secondary button. Buttons are filled (radius 8, height 30, 13px): primary `#ececec`,
     secondary `#262626`, ghost. Why: structure is felt, not seen; outlines everywhere made the
     screens busy.
-  - **The favicon is the desktop app's icon:** `web/index.html` links
-    `desktop/src-tauri/icons/32x32.png` itself, and Vite copies it into the build, so the browser
-    tab and the app can't drift apart. Why (#178): a browser tab on Reef showed the generic globe.
+  - **The favicon is the desktop app's icon:** `web/index.html` links `/favicon.png`, which a Vite
+    plugin serves (`make dev`) and emits (the build) from `desktop/src-tauri/icons/32x32.png`
+    itself, so the browser tab and the app can't drift apart. Why (#178): a browser tab on Reef showed the generic globe.
     Replaces no favicon at all; there is no copy of the icon under `web/`.
   - **One icon set** (`components/icons.tsx`): a 24 grid, stroke 1.75, round caps and joins. Only
     creatures, logos, the crab and avatars draw their own SVG.
