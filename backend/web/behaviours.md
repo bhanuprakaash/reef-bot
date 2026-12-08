@@ -7,7 +7,7 @@ lives with the evals, not here.
 - `web.2` Turning Web on or off starts a new session on the next run.
 - `web.3` After a session's WebSearch, `set_persona` and `me.md` changes are cards.
 - `web.4` Each search shows `Searching the web for "x"…`.
-- `web.5` `start` with kind research needs no repo and is refused for a bot with Web off; after an outside read it is a card.
+- `web.5` `start` with kind research needs no repo and is refused for a bot with Web off; after an outside read it, and a `follow_up` to a research job, is a card.
 - `web.6` A research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends.
 - `web.7` A research job with no limits in its brief stops at 15 minutes or $1.
 - `web.8` A research job's first message asks for the report headings; its report comes back as the job-end reply, and follow_up continues its session.

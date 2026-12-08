@@ -133,7 +133,7 @@ func clearPersona(t *testing.T, c *coder) {
 func TestJobsResearch(t *testing.T) {
 	t.Parallel()
 
-	t.Run("web.5 start with kind research needs no repo and is refused for a bot with Web off; after an outside read it is a card", func(t *testing.T) {
+	t.Run("web.5 start with kind research needs no repo and is refused for a bot with Web off; after an outside read it, and a follow_up to a research job, is a card", func(t *testing.T) {
 		t.Parallel()
 
 		t.Run("Web off", func(t *testing.T) {
@@ -240,6 +240,48 @@ func TestJobsResearch(t *testing.T) {
 			}
 			jobIn(t, c.home, id, "done")
 			c.ended(t, 3)
+		})
+
+		t.Run("follow_up card", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			c.research("R5fc", finishes(_findings))
+			c.say("find fares", researchCall("R5fc fares BLR to DEL", nil))
+			c.wakes("Fares start at 4,100.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "done")
+
+			c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_web_5fc", Name: "WebSearch",
+				Input: `{"query":"fares BLR to DEL Tuesday"}`}}, fakeapi.Reply{Match: _searchType, Text: "Tuesday fares vary."})
+			c.say("and Tuesday?", followUpCall(id, "Check Tuesday too."))
+			snap := c.ended(t, 5)
+			if got := c.results(t); len(got) != 2 || !strings.HasPrefix(got[1], "Not sent yet") {
+				t.Errorf("follow_up answered %q, want a held card", got)
+			}
+			var run int
+			db := openDB(t, c.home)
+			if err := db.QueryRow("SELECT run_no FROM jobs WHERE id = ?", id).Scan(&run); err != nil || run != 1 {
+				t.Errorf("run %d (%v) before the click, want 1", run, err)
+			}
+			card := snap.Cards[len(snap.Cards)-1]
+			if card.Kind != api.CardJob || card.State != api.CardPending || card.Text != "Check Tuesday too." {
+				t.Fatalf("card %+v, want a pending job card with the follow-up's words", card)
+			}
+
+			c.research("R5fc", finishes(strings.Replace(_findings, "4,100", "3,900", 1)))
+			c.wakes("Tuesday is cheaper.")
+			res := request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, card.ID), `{"accept":true}`)
+			var done api.Card
+			decode(t, res, &done)
+			if want := "Job " + id + " is running again (run 2)"; !strings.HasPrefix(done.Result, want) {
+				t.Errorf("the card ended %q, want it to begin %q", done.Result, want)
+			}
+			jobIn(t, c.home, id, "done")
+			if err := db.QueryRow("SELECT run_no FROM jobs WHERE id = ?", id).Scan(&run); err != nil || run != 2 {
+				t.Errorf("run %d (%v) after the click, want 2", run, err)
+			}
+			c.ended(t, 6)
 		})
 	})
 
@@ -376,7 +418,10 @@ func TestJobsResearch(t *testing.T) {
 
 		c.research("R8", finishes(strings.Replace(_findings, "4,100", "3,900", 1)))
 		c.say("and Tuesday?", followUpCall(id, "Check Tuesday too."))
+		held := c.ended(t, 7) // reading the report was an outside read, so the follow-up is a card
 		c.wakes("Tuesday is cheaper.")
+		request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot,
+			held.Cards[0].ID), `{"accept":true}`).Body.Close()
 		c.ended(t, 8)
 		jobIn(t, c.home, id, "done")
 		reqs := c.requests("Question: R8")

@@ -1449,6 +1449,9 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
     addresses, which go off the Mac, so a goal written from a Slack message or a search result
     could carry what the owner never agreed to share. Replaces research jobs being treated like
     explore jobs.
+  - **A `follow_up` to a research job after an outside read is a card too** ("Not sent yet"); the
+    owner's Start sends it. Why: its words leave the Mac as search queries, as a start's goal does
+    (owner, 2026-12-08, after a Mac test sent one with no card). Replaces follow_up never being a card.
   - **Its session holds no files and no connection:** tools `WebSearch` and `WebFetch` only
     (`Spec.Tools`), both allowed by a rule in `settings` with `permissionMode` `default` and
     `permissionPrompts` none, so nothing asks and nothing else can run; `settingSources` is empty,

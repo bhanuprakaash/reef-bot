@@ -196,8 +196,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 
 // ownCard turns a call that would change what is the owner's own into a card, and answers it: a
 // remember or edit_memory on me.md, set_persona once the persona is set or after an outside read,
-// every set_routine, and schedule_followup, set_skill and a code or research start after an outside
-// read. ok is false for any other call.
+// every set_routine, and schedule_followup, set_skill, a code or research start and a research
+// follow_up after an outside read. ok is false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside bool) (res protocol.CanUseToolResult, ok bool) {
 	ctx = context.WithoutCancel(ctx)
@@ -220,6 +220,10 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case jobs.StartTool:
 		if outside {
 			res, ok, err = wk.jobCard(ctx, c, p)
+		}
+	case jobs.FollowUpTool:
+		if outside {
+			res, ok, err = wk.followUpCard(ctx, b, c, p)
 		}
 	}
 	if err != nil {
@@ -349,6 +353,23 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	}
 	res, err := cards.ProposeJob(ctx, wk.store, c.RunID, c.Owner, brief.Goal, cards.JobStart{
 		Brief: p.Input, Events: owner, Repo: repo.Name, Path: repo.Path})
+	return res, true, err
+}
+
+// followUpCard makes the card of a follow_up to a research job. A follow_up to another kind, to no
+// job, or in a run with no owner's message is no card: the call itself answers it.
+func (wk *Worker) followUpCard(ctx context.Context, b *bot, c store.Claim,
+	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	var a struct{ ID, Text string }
+	owner := ownerEvents(c)
+	if json.Unmarshal(p.Input, &a) != nil || len(owner) == 0 {
+		return protocol.CanUseToolResult{}, false, nil
+	}
+	j, found, err := wk.store.Job(ctx, b.id, a.ID)
+	if err != nil || !found || j.Kind != jobs.KindResearch {
+		return protocol.CanUseToolResult{}, false, err
+	}
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, a.ID, a.Text, owner)
 	return res, true, err
 }
 
@@ -1009,11 +1030,35 @@ func (wk *Worker) applyJob(ctx context.Context, botID int64, c store.Card) cards
 		return cards.Outcome{State: api.CardFailed, Result: why}
 	}
 	in := cards.JobOf(c)
+	if in.Job != "" {
+		return wk.applyFollowUp(ctx, botID, c, in)
+	}
 	result, ok := wk.jobs.Click(ctx, botID, in.Events, in.Brief, in.Path)
 	if !ok {
 		return cards.Outcome{State: api.CardFailed, Result: result}
 	}
 	return cards.Outcome{State: api.CardDone, Result: result}
+}
+
+// applyFollowUp sends the follow-up the owner approved to its research job, with the bot's Coding and
+// Web as they are now.
+func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, in cards.JobStart) cards.Outcome {
+	bots, err := wk.store.Bots(ctx)
+	i := slices.IndexFunc(bots, func(b store.Bot) bool { return b.ID == botID })
+	if err != nil || i < 0 {
+		wk.log.Warn("follow-up not sent", "bot", botID, "err", err)
+		return cards.Outcome{State: api.CardFailed, Result: "the follow-up could not be sent"}
+	}
+	res := wk.jobs.FollowUp(ctx, botID, jobs.Access{Coding: bots[i].Coding, Web: bots[i].Web}, in.Events,
+		in.Job, c.Text)
+	var said string
+	if len(res.Content) > 0 {
+		said = res.Content[0].Text
+	}
+	if res.IsError {
+		return cards.Outcome{State: api.CardFailed, Result: said}
+	}
+	return cards.Outcome{State: api.CardDone, Result: said}
 }
 
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was

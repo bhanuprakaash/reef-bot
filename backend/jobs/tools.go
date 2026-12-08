@@ -21,12 +21,13 @@ import (
 	"reefbot/store"
 )
 
-// Server is the in-process server of the job tools, StartTool the tool the gate treats apart (after
-// an outside read it makes a card) and ReadTool the one that reads a job.
+// Server is the in-process server of the job tools, StartTool and FollowUpTool the tools the gate
+// treats apart (after an outside read they make a card) and ReadTool the one that reads a job.
 const (
-	Server    = "jobs"
-	StartTool = "mcp__jobs__start"
-	ReadTool  = "mcp__jobs__jobs"
+	Server       = "jobs"
+	StartTool    = "mcp__jobs__start"
+	FollowUpTool = "mcp__jobs__follow_up"
+	ReadTool     = "mcp__jobs__jobs"
 )
 
 const (
@@ -59,7 +60,7 @@ const _researchPart = " A research job (kind research) answers a question from t
 	"fact, which you search yourself. done_when (what the answer must cover) and limits are optional; " +
 	"limits default to 15 minutes and $1. After you have read Slack, email or the web in this run, a " +
 	"research job's start shows the owner a card too. A further question on a topic a research job " +
-	"already answered goes to that job with follow_up."
+	"already answered goes to that job with follow_up, which after such a read shows the owner a card too."
 
 // _researchProps are the brief fields a research job takes besides goal.
 const _researchProps = `"done_when":{"description":"what the answer must cover","type":"array",` +
