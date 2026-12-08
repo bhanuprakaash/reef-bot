@@ -40,7 +40,8 @@ import (
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
 // GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
-// REEF_HOOK, which runs its hook.
+// REEF_HOOK, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
+// in the seeded bot's folder.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
 	// click's send run says.
@@ -462,6 +463,9 @@ func TestUI(t *testing.T) {
 		{"jobs.57", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
+		{"art.7", nil},
+		{"art.8", nil},
+		{"art.9", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
@@ -601,6 +605,7 @@ func TestUI(t *testing.T) {
 			if slackOn {
 				r.connect(t, `["slack"]`)
 			}
+			fake.Queue(seedArtifacts(t, r, f.id)...)
 			if f.replies != nil {
 				fake.Queue(f.replies(release)...)
 			}
@@ -679,6 +684,9 @@ func TestUI(t *testing.T) {
 			}
 			if githubOn {
 				checkGitHub(t, home, gh)
+			}
+			if f.id == "art.8" {
+				equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+filepath.Join(r.artifactsDir(), "job-hunt.md")+"\n")
 			}
 			if jf.after != nil {
 				jf.after(t, r, fake)

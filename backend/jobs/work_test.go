@@ -1,0 +1,114 @@
+package jobs
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"testing"
+
+	"reefbot/artifacts"
+	"reefbot/engine"
+	"reefbot/store"
+)
+
+func TestReportName(t *testing.T) {
+	for question, want := range map[string]string{
+		"Fares from BLR to DEL?": "fares-from-blr-to-del.md",
+		"What are the cheapest flights from Bengaluru to Delhi in March, and which airline is best?": "what-are-the-cheapest-flights-from-bengaluru-to-delhi-in-mar.md",
+		"???": "report.md",
+	} {
+		if got := reportName(question); got != want {
+			t.Errorf("reportName(%q) = %q, want %q", question, got, want)
+		}
+	}
+}
+
+func keeper(t *testing.T) (*Runner, *artifacts.Artifacts) {
+	t.Helper()
+	home := t.TempDir()
+	art := artifacts.New(home)
+	return New(nil, engine.Config{}, home, art, 0, func(context.Context) string { return "" },
+		slog.New(slog.DiscardHandler)), art
+}
+
+func names(t *testing.T, art *artifacts.Artifacts) []string {
+	t.Helper()
+	list, err := art.List(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, a := range list {
+		out = append(out, a.Name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestKeep_moveEachFileOnce(t *testing.T) {
+	t.Parallel()
+	r, art := keeper(t)
+	j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+	from := r.files(j.ID)
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	for path, body := range map[string]string{
+		outside:                          "secret\n",
+		filepath.Join(from, "chart.csv"): "a,b\n",
+		filepath.Join(from, ".hidden"):   "x\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(from, "link.csv")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(from, "hard.csv")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(from, "pipe.csv"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+	if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+		t.Errorf("artifacts %v, want %v", end.Artifacts, want)
+	}
+	if want := "Done.\n\nArtifacts added: chart.csv.\nNot saved: hard.csv."; end.Report != want {
+		t.Errorf("report %q, want %q", end.Report, want)
+	}
+	if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
+		t.Error("chart.csv is still in the folder once it is an artifact")
+	}
+
+	// The session ends again after a crash that came before the job's end was stored.
+	end = r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+	if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+		t.Errorf("artifacts after the second end %v, want %v", end.Artifacts, want)
+	}
+	if got, want := names(t, art), []string{"chart.csv"}; !slices.Equal(got, want) {
+		t.Errorf("the bot's artifacts %v, want %v", got, want)
+	}
+}
+
+func TestKeep_researchReportOnce(t *testing.T) {
+	t.Parallel()
+	r, art := keeper(t)
+	j := store.Job{ID: "j2", Bot: 1, Kind: KindResearch, Brief: `{"goal":"Fares to Delhi?"}`}
+
+	for range 2 {
+		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "## Answer\n4,100."})
+		if want := []string{"fares-to-delhi.md"}; !slices.Equal(end.Artifacts, want) {
+			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
+		}
+	}
+	if got, want := names(t, art), []string{"fares-to-delhi.md"}; !slices.Equal(got, want) {
+		t.Errorf("the bot's artifacts %v, want %v", got, want)
+	}
+}

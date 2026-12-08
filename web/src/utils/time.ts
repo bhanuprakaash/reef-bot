@@ -26,6 +26,18 @@ export function when(ms: number, zone: string) {
   return `${date(p) === date(parts(Date.now(), zone)) ? "today" : p.weekday} ${hhmm(p)}`;
 }
 
+// past is a moment that has gone, as a page says it in the zone: "today 10:14" or "Nov 3 10:14".
+export function past(ms: number, zone: string) {
+  const p = parts(ms, zone);
+  const day =
+    date(p) === date(parts(Date.now(), zone))
+      ? "today"
+      : new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric" }).format(
+          ms,
+        );
+  return `${day} ${hhmm(p)}`;
+}
+
 const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

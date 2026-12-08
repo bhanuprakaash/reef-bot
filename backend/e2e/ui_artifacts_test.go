@@ -1,0 +1,76 @@
+//go:build ui
+
+package e2e
+
+import (
+	"path/filepath"
+	"testing"
+
+	"reefbot/artifacts"
+	"reefbot/internal/fakeapi"
+)
+
+// artifactEdit is one change of an artifact: the file's whole text after it, committed as the bot's.
+type artifactEdit struct{ name, text string }
+
+// seededArtifacts are the artifacts the seeded bot has when a flow's app opens, changed in order.
+var seededArtifacts = map[string][]artifactEdit{
+	"art.7": {
+		{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"},
+		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
+		{"dashboard.html", "<h1>Offers</h1>\n"},
+		{"logo.svg", `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>`},
+	},
+	"art.8": {
+		{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"},
+		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| Acme | interview |\n"},
+	},
+	"art.9": {{"dashboard.html", sealedPage}},
+}
+
+// sealedPage is a page that scripts what it can reach, and a tall one: it writes each outcome into
+// its own list, for the flow to read.
+const sealedPage = `<!doctype html>
+<html><head><title>Offers</title><script src="/artifact-libs/chart.umd.js"></script></head>
+<body style="margin:0">
+<h1>Offers dashboard</h1>
+<ul id="out"></ul>
+<div style="height:3000px"></div>
+<p id="end">The end</p>
+<script>
+const note = (k, v) => out.insertAdjacentHTML("beforeend", "<li>" + k + ": " + v + "</li>");
+note("chart", typeof Chart);
+note("origin", location.origin);
+try { document.cookie; note("cookie", "read"); } catch (e) { note("cookie", e.name); }
+try { parent.document; note("parent", "read"); } catch (e) { note("parent", e.name); }
+const violated = new Set();
+document.addEventListener("securitypolicyviolation", (e) => violated.add(e.effectiveDirective));
+fetch("/api/bots").then(() => note("fetch", "reached"), () => note("fetch", "blocked")).then(() => {
+  const img = new Image();
+  const done = (what) => { note("image", what); setTimeout(() => note("policy", [...violated].sort().join(" ")), 100); };
+  img.onload = () => done("loaded");
+  img.onerror = () => done("blocked");
+  img.src = new URL("/favicon.ico", document.baseURI);
+});
+</script>
+</body></html>
+`
+
+// seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
+// flow's model script: art.7's bot writes report.md when the owner asks.
+func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
+	t.Helper()
+	store := artifacts.New(r.home)
+	for _, e := range seededArtifacts[id] {
+		path := filepath.Join(r.artifactsDir(), e.name)
+		writeFile(t, path, e.text)
+		if _, err := store.Commit(r.bot, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id != "art.7" {
+		return nil
+	}
+	c := writeFileCall(filepath.Join(r.artifactsDir(), "report.md"), "# Report\n\nFares are up.\n")
+	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Written."}}
+}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/artifacts"
 	"reefbot/run"
 	"reefbot/store"
 )
@@ -69,6 +70,10 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("POST /api/bots/{bot}/skills", s.createSkill)
 	mux.HandleFunc("PUT /api/bots/{bot}/skills/{name}", s.updateSkill)
 	mux.HandleFunc("DELETE /api/bots/{bot}/skills/{name}", s.deleteSkill)
+	mux.HandleFunc("GET /api/bots/{bot}/artifacts", s.artifacts)
+	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}", s.artifact)
+	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}/content", s.artifactContent)
+	mux.HandleFunc("POST /api/bots/{bot}/artifacts/{name}/show", s.showArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("GET /api/bots/{bot}/messages", s.history)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
@@ -522,6 +527,58 @@ func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// artifacts answers with the bot's artifacts, newest change first; run.ErrNoBot -> 404.
+func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
+	list, err := s.wk.Artifacts(botID(r))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// artifact answers with one artifact and its changes; run.ErrNoBot or run.ErrNoArtifact -> 404.
+func (s *server) artifact(w http.ResponseWriter, r *http.Request) {
+	d, err := s.wk.Artifact(botID(r), r.PathValue("name"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// artifactContent answers with the artifact's bytes, or the query's version of them, as its kind's
+// Content-Type. A page or an SVG opened on its own is sandboxed, so it never runs as Reef's origin;
+// run.ErrNoBot or run.ErrNoArtifact -> 404.
+func (s *server) artifactContent(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	body, err := s.wk.ArtifactContent(botID(r), name, r.URL.Query().Get("version"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", artifacts.ContentType(name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if kind := artifacts.Kind(name); kind == "html" || kind == "svg" {
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
+	_, _ = w.Write(body)
+}
+
+// showArtifact selects the artifact's file in Finder -> 204; run.ErrNoBot or run.ErrNoArtifact -> 404.
+func (s *server) showArtifact(w http.ResponseWriter, r *http.Request) {
+	d, err := s.wk.Artifact(botID(r), r.PathValue("name"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if out, err := exec.CommandContext(r.Context(), "open", "-R", d.Path).CombinedOutput(); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("open %s: %w: %s", d.Path, err, out))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // stop decodes api.StopRequest -> 204, also when the run already ended.
 func (s *server) stop(w http.ResponseWriter, r *http.Request) {
 	var req api.StopRequest
@@ -589,14 +646,15 @@ func timerID(r *http.Request) int64 {
 }
 
 // fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer,
-// run.ErrNoSkill, run.ErrNoRepo, run.ErrNoJob and run.ErrNoFile a 404, run.ErrOwnerSet a 409, anything else a 500.
+// run.ErrNoSkill, run.ErrNoRepo, run.ErrNoJob, run.ErrNoArtifact and run.ErrNoFile a 404, run.ErrOwnerSet a
+// 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err)
 	case errors.Is(err, run.ErrNoBot), errors.Is(err, run.ErrNoCard), errors.Is(err, run.ErrNoTimer),
 		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob),
-		errors.Is(err, run.ErrNoFile):
+		errors.Is(err, run.ErrNoArtifact), errors.Is(err, run.ErrNoFile):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, run.ErrOwnerSet), errors.Is(err, run.ErrChanged):
 		writeError(w, http.StatusConflict, err)

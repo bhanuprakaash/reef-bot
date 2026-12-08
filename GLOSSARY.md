@@ -11,10 +11,19 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Only the open bot's creature moves.
 - **Memory:** what a bot keeps between runs, as files the owner can read and edit. `me.md` and
   `people.md` are shared by every bot; the rest is the bot's own.
+- **Artifact:** a file a bot made for the owner (a table, a write-up, a page), kept in the bot's own
+  `artifacts/` folder with a history of its changes. Not memory: memory is what a bot keeps for
+  itself, an artifact is what it makes for the owner. A job adds new ones (files it leaves for the
+  owner, a research report) and never changes one.
+- **Artifact page:** an artifact open as a page beside the sidebar (`/bots/:id/artifacts/:name`), at the
+  app's height, with its kind, times, History and Show in Finder; its content scrolls inside. An HTML
+  artifact runs in it in a sealed frame.
 - **Progress item:** unfinished work a bot saves (a draft, a half-done task) so a later session can
   pick it up; one file in the bot's `progress/` folder.
-- **Notice:** the quiet line a memory, progress, persona or skill save leaves in the chat, after the owner
-  message its run answered. Stored, so a reload keeps it.
+- **Notice:** the quiet line a memory, progress, persona or skill save, or an artifact added or
+  updated, leaves in the chat, after the owner message its run answered, or for a job's file after
+  the message that tells the bot the job ended. An artifact's opens its page. Stored, so a reload
+  keeps it.
 - **Setup:** a bot's chat while its persona is empty: it asks what its job is and saves the owner's
   words as its persona.
 - **Setup question:** one question a bot in setup asks with `ask`, shown in the chat with numbered
@@ -92,7 +101,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   Stop.
 - **Up next:** the side panel's queued jobs and follow-ups.
 - **Profile:** a bot's page beside the sidebar (`/bots/:id/profile`): cover, creature, name, and the
-  tabs General, Connections, Memory and Skills.
+  tabs General, Connections, Memory, Skills and Artifacts.
 - **Cover:** the band at the top of a profile, computed from the bot's colour; nothing stored.
 - **Avatar:** the owner's picture, one of 12 Reef objects, picked at random at first start and
   changed in Settings › General. Never an animal, so the owner never looks like a bot.

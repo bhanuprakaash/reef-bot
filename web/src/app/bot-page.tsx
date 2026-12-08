@@ -80,6 +80,7 @@ function BotView({
           bot={bot}
           timers={chat.timers}
           jobs={chat.jobs}
+          artifacts={chat.artifacts}
           job={job}
           all={all}
           onJob={setJob}

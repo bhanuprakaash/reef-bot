@@ -8,6 +8,7 @@ import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { getOwner } from "@/lib/api-client";
 import { useUpdate } from "@/lib/updater";
+import { ArtifactPage } from "@/modules/artifacts/components/artifact-page";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
 import { Sidebar } from "@/modules/bots/components/sidebar";
 import { useBots } from "@/modules/bots/hooks/use-bots";
@@ -24,6 +25,7 @@ export function Layout() {
   const [settings, setSettings] = useState<string>();
   const [panel, setPanel] = useState(false);
   const profile = useMatch("/bots/:botId/profile");
+  const artifact = useMatch("/bots/:botId/artifacts/:name");
   if (!owner) return null;
   if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
@@ -69,6 +71,12 @@ export function Layout() {
             {bot &&
               (profile ? (
                 <ProfilePage key={bot.id} bot={bot} onSettings={setSettings} />
+              ) : artifact?.params.name ? (
+                <ArtifactPage
+                  key={`${bot.id}/${artifact.params.name}`}
+                  bot={bot}
+                  name={artifact.params.name}
+                />
               ) : (
                 <BotPage bot={bot} panel={panel} setPanel={setPanel} />
               ))}

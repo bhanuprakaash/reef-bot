@@ -1,4 +1,5 @@
 import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { Link } from "react-router";
 import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
@@ -12,6 +13,7 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import type { ChatState } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
+import { artifactPath } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
@@ -21,12 +23,13 @@ const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
-// for the persona, the file for a memory file; a progress item opens nothing.
+// for the persona, the file for a memory file, the page of an artifact; a progress item opens
+// nothing.
 function noticeOf(
   n: Notice,
   bot: string,
   files: MemoryFile[],
-): { words: string; icon: IconName; open?: "skill" | "persona" | "file" } {
+): { words: string; icon: IconName; open?: "skill" | "persona" | "file" | "artifact" } {
   if (n.file.startsWith("skill "))
     return { words: `Saved skill ${n.file.slice(6)}`, icon: "book", open: "skill" };
   if (n.file === "persona")
@@ -36,6 +39,14 @@ function noticeOf(
     return {
       words: `${n.tool === "drop_progress" ? "Removed" : "Saved"} progress: ${about}`,
       icon: "file",
+    };
+  }
+  if (n.file.startsWith("artifacts/")) {
+    const name = n.file.slice("artifacts/".length);
+    return {
+      words: `${n.tool === "Edit" ? "Updated" : "Added"} ${name}`,
+      icon: "file",
+      open: "artifact",
     };
   }
   return { words: `Updated ${n.file}`, icon: "file", open: "file" };
@@ -129,7 +140,16 @@ export function Chat({
         const words = count > 1 ? `${said.words} ×${count}` : said.words;
         return (
           <Live key={n.id} on={live(n.id)}>
-            {said.open ? (
+            {said.open === "artifact" ? (
+              <Link
+                data-notice
+                to={artifactPath(botId, n.file.slice("artifacts/".length))}
+                className={`${notice} hover:bg-tilebg hover:text-ink`}
+              >
+                <Icon name={said.icon} size={13} />
+                {words}
+              </Link>
+            ) : said.open ? (
               <button
                 type="button"
                 data-notice

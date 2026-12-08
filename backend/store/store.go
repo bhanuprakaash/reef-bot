@@ -618,12 +618,15 @@ func (s *Store) DeleteBot(ctx context.Context, id int64) error {
 }
 
 func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
-	for _, table := range []string{"notices", "questions"} {
-		_, err := tx.ExecContext(ctx,
-			"DELETE FROM "+table+" WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-		if err != nil {
-			return fmt.Errorf("delete bot's %s: %w", table, err)
-		}
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)", id)
+	if err != nil {
+		return fmt.Errorf("delete bot's notices: %w", err)
+	}
+	_, err = tx.ExecContext(ctx,
+		"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+	if err != nil {
+		return fmt.Errorf("delete bot's questions: %w", err)
 	}
 	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
@@ -1194,8 +1197,8 @@ func timezone(ctx context.Context, tx *sql.Tx, botID int64) (string, error) {
 // off no longer holds its events.
 func notices(ctx context.Context, tx *sql.Tx, botID, since, until int64) ([]Notice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.tool, n.created_at
-		FROM notices n JOIN runs r ON r.id = n.run_id JOIN events e ON e.id = n.after_event
-		WHERE r.bot_id = ? AND n.created_at >= ? AND n.created_at < ? ORDER BY n.id`, botID, since, until)
+		FROM notices n JOIN events e ON e.id = n.after_event
+		WHERE e.bot_id = ? AND n.created_at >= ? AND n.created_at < ? ORDER BY n.id`, botID, since, until)
 	if err != nil {
 		return nil, fmt.Errorf("list notices: %w", err)
 	}

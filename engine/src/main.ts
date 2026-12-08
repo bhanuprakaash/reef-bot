@@ -3,6 +3,7 @@
 import {
   type HookCallbackMatcher,
   type HookEvent,
+  type HookJSONOutput,
   type McpSdkServerConfigWithInstance,
   type Options,
   type PermissionResult,
@@ -23,7 +24,6 @@ import {
   type ConnectorsResult,
   type HookMatcher,
   type HookParams,
-  type HookResult,
   type Message,
   MethodCallTool,
   MethodCanUseTool,
@@ -191,7 +191,7 @@ function hooks(ms: HookMatcher[]): Options["hooks"] {
             matcher: m.matcher,
             input,
             toolUseID,
-          } satisfies HookParams)) as HookResult,
+          } satisfies HookParams)) as HookJSONOutput,
       ],
     });
   }

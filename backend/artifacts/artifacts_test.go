@@ -1,0 +1,138 @@
+package artifacts
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMadeByJob(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	a := New(home)
+	if err := a.Ensure(1); err != nil {
+		t.Fatal(err)
+	}
+	dir := a.Dir(1)
+	write(t, filepath.Join(dir, "job-hunt.md"), "bot\n")
+	write(t, filepath.Join(dir, "[j]ob-hunt.md"), "job\n")
+	write(t, filepath.Join(dir, "loose.md"), "never committed\n")
+	// A file the way a build before names were made safe could have left it: a pattern for a name.
+	for _, c := range [][]string{
+		{"add", "--", "job-hunt.md"}, {"commit", "-q", "-m", "bot: Added job-hunt.md", "--", "job-hunt.md"},
+		{"add", "--", "[j]ob-hunt.md"}, {"commit", "-q", "-m", "job 7: Added [j]ob-hunt.md", "--", "[j]ob-hunt.md"},
+	} {
+		if _, err := a.git(dir, c...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name string
+		give string
+		want bool
+	}{
+		{"made by the bot", "job-hunt.md", false},
+		{"made by a job, its name a pattern for the bot's", "[j]ob-hunt.md", true},
+		{"never committed", "loose.md", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := a.MadeByJob(1, filepath.Join(dir, tt.give)); got != tt.want {
+				t.Errorf("MadeByJob(%q) = %v, want %v", tt.give, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("git fails", func(t *testing.T) {
+		write(t, filepath.Join(dir, ".git", "HEAD"), "garbage\n")
+		if !a.MadeByJob(1, filepath.Join(dir, "job-hunt.md")) {
+			t.Error("MadeByJob = false when git fails, want true")
+		}
+	})
+}
+
+func TestList_keptUntilTheNextChange(t *testing.T) {
+	a := New(t.TempDir())
+	if _, err := a.Add(1, "7", "a.md", strings.NewReader("a\n")); err != nil {
+		t.Fatal(err)
+	}
+	list := func() string {
+		got, err := a.List(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, art := range got {
+			names = append(names, art.Name)
+		}
+		return strings.Join(names, ",")
+	}
+	if got := list(); got != "a.md" {
+		t.Fatalf("List = %q, want a.md", got)
+	}
+
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", "") // a List that asks git now fails
+	if got := list(); got != "a.md" {
+		t.Errorf("List without git = %q, want a.md from the kept history", got)
+	}
+	t.Setenv("PATH", path)
+	if _, err := a.Add(1, "8", "b.md", strings.NewReader("b\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); got != "b.md,a.md" {
+		t.Errorf("List after an Add = %q, want b.md,a.md", got)
+	}
+}
+
+func TestAdd_over25MB(t *testing.T) {
+	t.Parallel()
+	a := New(t.TempDir())
+	dir := a.Dir(1)
+
+	if _, err := a.Add(1, "7", "big.bin", io.LimitReader(zeros{}, MaxFile+1)); !errors.Is(err, ErrTooBig) {
+		t.Errorf("Add of one byte over: %v, want ErrTooBig", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "big.bin")); err == nil {
+		t.Error("big.bin was left")
+	}
+	if got, err := a.Add(1, "7", "fits.bin", io.LimitReader(zeros{}, MaxFile)); err != nil || got != "fits.bin" {
+		t.Errorf("Add of exactly 25 MB = %q, %v", got, err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { return len(p), nil }
+
+func TestAdd_failedCommitLeavesNoFile(t *testing.T) {
+	t.Parallel()
+	a := New(t.TempDir())
+	if err := a.Ensure(1); err != nil {
+		t.Fatal(err)
+	}
+	dir := a.Dir(1)
+	write(t, filepath.Join(dir, ".git", "index.lock"), "") // git can't add while it exists
+
+	if _, err := a.Add(1, "7", "report.md", strings.NewReader("x\n")); err == nil {
+		t.Fatal("Add succeeded with git unable to add")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "report.md")); err == nil {
+		t.Error("report.md was left without a commit")
+	}
+	if out, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
+		t.Errorf("git status %q, %v: want nothing", out, err)
+	}
+}

@@ -200,21 +200,21 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
     .toContain("rgb(93, 39, 65)");
 });
 
-test("profile.3 the tabs are General, Connections, Memory and Skills, 38 px with one underline under the active tab; there is no Lately, thinking status or Open chat", async ({
+test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts, 38 px with one underline under the active tab; there is no Lately, thinking status or Open chat", async ({
   page,
 }) => {
   await open(page);
   await toProfile(page);
   const bar = page.getByRole("tablist", { name: "Profile sections" });
   const tabs = bar.getByRole("tab");
-  await expect(tabs).toHaveText(["General", "Connections", "Memory", "Skills"]);
+  await expect(tabs).toHaveText(["General", "Connections", "Memory", "Skills", "Artifacts"]);
   await expect(bar).toHaveCSS("border-bottom-color", "rgb(34, 34, 34)");
   await expect(bar).toHaveCSS("border-bottom-width", "1px");
   const underline = page.locator("[data-underline]");
   await expect(underline).toHaveCount(1);
   await expect(underline).toHaveCSS("background-color", "rgb(236, 236, 236)");
 
-  for (const name of ["General", "Connections", "Memory", "Skills"]) {
+  for (const name of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
     const tab = bar.getByRole("tab", { name });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");

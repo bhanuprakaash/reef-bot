@@ -428,7 +428,7 @@ func TestMemory(t *testing.T) {
 		if res.StatusCode != http.StatusNoContent {
 			t.Fatalf("delete: %d", res.StatusCode)
 		}
-		moved, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-*", id)))
+		moved, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-*Z", id)))
 		if len(moved) != 1 {
 			t.Fatalf("deleted folders %v", moved)
 		}

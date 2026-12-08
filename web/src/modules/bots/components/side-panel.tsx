@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import {
+  type Artifact,
   type Bot,
   type Job,
   JobQueued,
@@ -16,8 +17,9 @@ import { deleteTimer, stopJob } from "@/lib/api-client";
 import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { JobPanel } from "@/modules/bots/components/job-panel";
 import { JobTag } from "@/modules/bots/components/job-state";
+import { artifactPath, artifactsTab, kindIcon } from "@/utils/artifact";
 import { describeSchedule } from "@/utils/schedule";
-import { stamp, when } from "@/utils/time";
+import { past, stamp, when } from "@/utils/time";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
@@ -209,6 +211,7 @@ export function SidePanel({
   bot,
   timers,
   jobs,
+  artifacts,
   job,
   all,
   onJob,
@@ -219,6 +222,7 @@ export function SidePanel({
   bot: Bot;
   timers: Timer[];
   jobs: Job[];
+  artifacts: Artifact[];
   job?: string;
   all: boolean;
   onJob: (id?: string) => void;
@@ -369,6 +373,35 @@ export function SidePanel({
               </p>
             )}
           </Section>
+          {artifacts.length > 0 && (
+            <Section
+              title="Artifacts"
+              action={
+                <Link
+                  to={artifactsTab(bot.id)}
+                  className={`motion-state rounded text-[12.5px] text-muted hover:text-ink ${focus}`}
+                >
+                  View all
+                </Link>
+              }
+            >
+              <div className="-mx-2.5 flex flex-col">
+                {artifacts.slice(0, 3).map((a) => (
+                  <Link
+                    key={a.name}
+                    to={artifactPath(bot.id, a.name)}
+                    className={`${row} ${focus}`}
+                  >
+                    <RowIcon name={kindIcon(a.kind)} className="text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                    <span className="flex-none text-xs text-label">
+                      {past(a.updated, bot.timezone)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </Section>
+          )}
         </>
       )}
     </aside>

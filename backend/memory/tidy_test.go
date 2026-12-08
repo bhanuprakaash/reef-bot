@@ -283,10 +283,12 @@ func TestClearDeleted(t *testing.T) {
 		dir := func(name string) string { return filepath.Join(home, "deleted", name) }
 		gone := []string{
 			"3-20261101T100000Z", "3-20261101T100000Z-skills", "3-20261101T100000Z-skills-2",
+			"3-20261101T100000Z-artifacts", "3-20261101T100000Z-artifacts-2",
 			"4-20261101T100000Z-2", "8-20261105T115959Z",
 		}
 		stays := []string{
-			"5-20261110T100000Z", "5-20261110T100000Z-skills", "6-20261105T120000Z", "9-20261201T100000Z",
+			"5-20261110T100000Z", "5-20261110T100000Z-skills", "5-20261110T100000Z-artifacts", "6-20261105T120000Z",
+			"9-20261201T100000Z",
 			"notes", "7-20269999T000000Z", "9-20250101T000000Z.bak",
 		}
 		for _, name := range append(slices.Clone(gone), stays...) {

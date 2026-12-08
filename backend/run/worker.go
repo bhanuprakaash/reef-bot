@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/artifacts"
 	"reefbot/cards"
 	"reefbot/claude"
 	"reefbot/connections"
@@ -49,6 +50,8 @@ var (
 	ErrNoRepo = store.ErrNoRepo
 	// ErrNoJob is returned for a job id that is not the bot's.
 	ErrNoJob = jobs.ErrNoJob
+	// ErrNoArtifact is returned for an artifact, or a version of one, that the bot doesn't have.
+	ErrNoArtifact = artifacts.ErrNoArtifact
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = store.ErrOwnerSet
 
@@ -87,6 +90,7 @@ type Worker struct {
 	limit  time.Duration // how long a timer run may work
 	memory *memory.Memory
 	skills *skills.Skills
+	art    *artifacts.Artifacts
 	jobs   *jobs.Runner
 	conn   *connections.Connections
 	claude *claude.Checker
@@ -130,8 +134,8 @@ type bot struct {
 // waits, then fails. A timer run still working after limit is ended. home is where GitHub's
 // sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
-	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, jr *jobs.Runner,
-	ck *claude.Checker, log *slog.Logger) (*Worker, error) {
+	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
+	jr *jobs.Runner, ck *claude.Checker, log *slog.Logger) (*Worker, error) {
 	if err := cards.Recover(ctx, st); err != nil {
 		return nil, err
 	}
@@ -140,7 +144,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		return nil, err
 	}
 	wk := &Worker{
-		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, jobs: jr,
+		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, art: art, jobs: jr,
 		conn: connections.New(eng, home, log), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		listSubs: map[chan struct{}]struct{}{},
@@ -286,9 +290,9 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// stops its jobs and removes their worktrees, moves its memory and skills aside, then removes
-// it and its messages. The runs it stopped put their events back to pending, so a delete that fails
-// leaves the bot working again.
+// stops its jobs and removes their worktrees, moves its memory, skills and artifacts aside, then
+// removes it and its messages. The runs it stopped put their events back to pending, so a delete
+// that fails leaves the bot working again.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {
@@ -301,6 +305,9 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	}
 	if err == nil {
 		err = wk.skills.Retire(id, time.Now())
+	}
+	if err == nil {
+		err = wk.art.Retire(id, time.Now())
 	}
 	if err == nil {
 		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
@@ -350,6 +357,9 @@ func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error)
 		}
 		if err := wk.skills.Retire(h.id, time.Now()); err != nil {
 			wk.log.Warn("retire seeded bot's skills", "bot", h.id, "err", err)
+		}
+		if err := wk.art.Retire(h.id, time.Now()); err != nil {
+			wk.log.Warn("retire seeded bot's artifacts", "bot", h.id, "err", err)
 		}
 	}
 	if err := wk.ensureTidy(ctx, b.ID); err != nil {

@@ -87,6 +87,8 @@ type JobEnd struct {
 	Push     string
 	PR       string
 	USD      float64
+	// Artifacts are the names of the artifacts the job's end added to its bot's, each a notice.
+	Artifacts []string
 }
 
 // Repo is a repo a job may work in.
@@ -310,6 +312,14 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 			       json_object('job', id, 'state', state, 'text', ?), ? FROM jobs WHERE id = ?`, wake, now, id)
 		if err != nil {
 			return fmt.Errorf("tell the bot of job: %w", err)
+		}
+		for _, name := range end.Artifacts {
+			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT e.id, 'job', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
+				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
+			if err != nil {
+				return fmt.Errorf("notice job's artifact: %w", err)
+			}
 		}
 		return nil
 	})

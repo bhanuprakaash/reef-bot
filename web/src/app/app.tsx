@@ -7,7 +7,11 @@ const router = createBrowserRouter([
   {
     path: "/",
     Component: Layout,
-    children: [{ path: "bots/:botId" }, { path: "bots/:botId/profile" }],
+    children: [
+      { path: "bots/:botId" },
+      { path: "bots/:botId/profile" },
+      { path: "bots/:botId/artifacts/:name" },
+    ],
   },
 ]);
 

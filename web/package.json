@@ -10,10 +10,12 @@
     "@tauri-apps/plugin-autostart": "2.7.0",
     "@tauri-apps/plugin-process": "2.4.0",
     "@tauri-apps/plugin-updater": "2.14.1",
+    "chart.js": "4.6.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "react-router": "8.5.1",
+    "remark-gfm": "4.0.1",
     "tailwindcss": "4.3.4"
   },
   "devDependencies": {
