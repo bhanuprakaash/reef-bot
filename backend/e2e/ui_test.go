@@ -460,13 +460,28 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
 	}
-	// Each flow runs its own reefd and Chromium, so at most half the cores' worth run at once.
-	slots := make(chan struct{}, max(1, runtime.NumCPU()/2))
+	// Each flow runs its own reefd and Chromium, so at most half the cores' worth run at once. A
+	// flow that starts jobs takes two slots: its jobs, verifiers and wakes each start a claude, and a
+	// job's end must reach the chat within one wait. The lock makes taking two slots one step.
+	slots := make(chan struct{}, max(2, runtime.NumCPU()/2))
+	var taking sync.Mutex
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			t.Parallel()
-			slots <- struct{}{}
-			t.Cleanup(func() { <-slots })
+			n := 1
+			if jobsFlows()[f.id].jobs != nil {
+				n = 2
+			}
+			taking.Lock()
+			for range n {
+				slots <- struct{}{}
+			}
+			taking.Unlock()
+			t.Cleanup(func() {
+				for range n {
+					<-slots
+				}
+			})
 			release := make(chan struct{})
 			var once sync.Once
 			rel := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

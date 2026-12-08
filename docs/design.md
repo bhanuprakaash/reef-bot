@@ -2273,7 +2273,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
     browser has seen what it checks, not after a fixed sleep. Flows run in parallel, at most half
-    the cores at once, each with its own home, fakes and Chromium; the data a flow starts with is
+    the cores at once (a flow that starts jobs counts twice: its jobs, verifiers and wakes each
+    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium; the data a flow starts with is
     its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to its own
     folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
     `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
