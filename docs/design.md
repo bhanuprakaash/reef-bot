@@ -2457,8 +2457,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   14 days. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
   `make stress` weekly. The `claude` CLI is pinned, and the tests reach the fake API only. The
   sandbox job plants a dummy `gh:github.com` keychain item, so the keychain probe has something to
-  find outside the sandbox. Jobs are allowed to fail until all four are green; then CI becomes the
-  required check, and the merge gate.
+  find outside the sandbox. All four are the required check on
+  `main`: the merge gate. The 3-core runner is slower than this Mac (`check`'s e2e package 376 s,
+  e2e-jobs 233 s, e2e-ui 476 s), so CI passes its own limits at 3-5x those.
   - Why macOS only: jobs need Seatbelt and the login keychain, and the app is a Mac app. On a hosted
     Ubuntu runner, `claude`'s Linux sandbox can't create its nested user namespace ("caller must
     provide CAP_SYS_ADMIN"), so every job failed there (#211). Replaces Linux for the OS-neutral

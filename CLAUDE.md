@@ -32,7 +32,8 @@ add a term there when it settles.
 - While working, `make e2e-affected` runs the tests a change touches, in every suite (`docs/design.md`,
   Verification).
 - `make e2e-jobs` runs the jobs tests that `make check` leaves out (build tag `jobs`), `make e2e-sandbox`
-  the sandbox probes, `make e2e-ui` the Playwright flows: run them before each PR.
+  the sandbox probes, `make e2e-ui` the Playwright flows. CI runs all four on every PR and is the merge
+  gate; locally, `make e2e-affected` runs what a change touches.
 - `make eval` runs only the scenarios a change touches (`RUN=…`); which ones: `docs/design.md`,
   Verification, "Run the evals a change touches".
 
@@ -51,8 +52,7 @@ add a term there when it settles.
 
 ## Definition of done
 
-- `make check` passes; for a UI change `make e2e-ui` passes too; for a change to jobs or their sandbox
-  `make e2e-jobs` and `make e2e-sandbox` pass too.
+- `make check` and `make e2e-affected` pass locally; CI is green on the PR.
 - Every acceptance line of the issue is proved by running the real thing and ticked in the issue
   (`gh issue edit <n> --body`). A line you couldn't prove stays unticked with a short note; a line
   only the owner can check goes under "Only you can check" with exact steps.

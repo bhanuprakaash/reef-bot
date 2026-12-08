@@ -70,8 +70,12 @@ ENGINE = engine/dist/reef-engine
 $(ENGINE): node_modules $(shell find engine/src -type f) engine/package.json
 	cd engine && bun build --compile src/main.ts --outfile dist/reef-engine
 
-# The safety net on this Mac; CI's 3-core runner is slower and passes its own (ci.yml).
+# Safety nets at 3-5x each suite's time on this Mac; CI's 3-core runner is slower and passes its
+# own (ci.yml).
 TEST_TIMEOUT = 300s
+UI_TIMEOUT = 10m
+JOBS_TIMEOUT = 5m
+SANDBOX_TIMEOUT = 2m
 
 # scripts/gotest: one heavy suite at a time, gotestsum's output, records in .test-results/check/.
 test: $(ENGINE)
@@ -110,14 +114,14 @@ $(CHROMIUM): node_modules e2e/package.json
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)
-	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=10m -run TestUI ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-ui -tags ui -count=1 -timeout=$(UI_TIMEOUT) -run TestUI ./e2e
 
 e2e-sandbox: $(ENGINE)
-	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-sandbox -tags sandbox -count=1 -timeout=2m -run TestSandbox ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-sandbox -tags sandbox -count=1 -timeout=$(SANDBOX_TIMEOUT) -run TestSandbox ./e2e
 
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
-	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=5m -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
+	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=$(JOBS_TIMEOUT) -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
 
 # Weekly: each test in scripts/quarantine.txt, 20 times, through its suite's target. Each entry then
 # ends in a PR: fix the test, fix the code, or remove the entry.
