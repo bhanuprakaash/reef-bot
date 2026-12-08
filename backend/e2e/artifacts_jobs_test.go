@@ -111,7 +111,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
-	t.Run("art.5 a research job's report is saved as an artifact named for its question, and the job-end reply links it", func(t *testing.T) {
+	t.Run("art.5 a research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it", func(t *testing.T) {
 		t.Parallel()
 		c := newResearcher(t, api.CodingOff)
 		c.research("A5", finishes(_findings))
@@ -137,6 +137,16 @@ func TestJobsArtifacts(t *testing.T) {
 			"and point to it by name: the notice in chat opens it."; !strings.HasSuffix(shown, tail) {
 			t.Errorf("jobs showed %q, want it to end with %q", shown, tail)
 		}
+
+		partial := strings.Replace(_findings, "success", "partial", 1)
+		p := newResearcher(t, api.CodingOff)
+		p.research("A5p", finishes(partial))
+		p.say("find fares", researchCall("A5p fares?", nil))
+		p.wakes("Only part of it.")
+		p.ended(t, 3)
+		pid := p.soleJob(t)
+		equal(t, "the partial report", jobIn(t, p.home, pid, "failed"), partial+"\n\nArtifacts added: a5p-fares.md.")
+		equal(t, "the partial artifact", readFile(t, filepath.Join(p.r.artifactsDir(), "a5p-fares.md")), partial)
 	})
 
 	t.Run("art.6 reading an artifact a job made sets the outside-read flag; reading one the bot made does not", func(t *testing.T) {

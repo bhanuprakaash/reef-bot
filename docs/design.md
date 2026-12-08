@@ -1699,7 +1699,7 @@ Each result is the tool result the model got.
   report and not the wake line: the wake line is fixed text that holds nothing a job wrote, and a
   file name comes from a job that read a repo or the web; the report is where the bot already
   reads what a job wrote. Replaces nothing.
-- **A research job's report is saved as an artifact when the job ends done:** named for its
+- **A research job's report is saved as an artifact when the job ends done or partial:** named for its
   question (its letters and digits, lowercase, joined by `-`, cut to 60 characters, then `.md`;
   `report.md` when there are none), holding the report as the job wrote it, committed and
   noticed as a job's file, and named in its "Artifacts added" line. The chat shows the notice,
@@ -1707,8 +1707,11 @@ Each result is the tool result the model got.
   "The report is saved as <name>. Give the owner a short answer, not the whole report, and point to
   it by name: the notice in chat opens it." So the chat reply is short, with a link, as the grill
   said; it is `jobs`' text and not the stored report, which the owner reads in the job's dialog.
-  A job that ends blocked,
-  failed, limited or stuck saves nothing: its report is not an answer. A follow-up that ends done
+  A partial report (Status partial; the job shows failed) is saved too. Why: on the real web
+  many reports are partial (pages time out or refuse fetches), and an unsaved one is lost; the badge
+  still says failed (owner, 2026-12-08, after a Mac test lost one). Replaces saving only done ones.
+  A job that ends blocked, or fails on an error, a limit or stuck, saves nothing: its report is not
+  an answer. A follow-up that ends done or partial
   saves its own report, as a new artifact (`-2`): the first stays what the job found then, and
   that is the smallest reading of "never over an existing one".
 - **A job's notices are stored with its end,** in the transaction that stores the end and its

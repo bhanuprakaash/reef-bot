@@ -347,12 +347,18 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	r.finish(write, j, end)
 }
 
+// answered is whether a job's end holds the report it wrote: done, or failed on its own word
+// (partial), not on an error, a missing report or a limit.
+func answered(end store.JobEnd) bool {
+	return end.State == store.JobDone || end.State == store.JobFailed && end.Error == ""
+}
+
 // _kept is the file in a job's folder that lists, a name a line, the artifacts already made from it.
 const _kept = ".kept"
 
 // keep makes new artifacts of what the job made for the owner, moving each regular file directly in
 // its folder (a dotfile is skipped), a research job's report being one that it writes there first
-// when the job is done. An existing artifact is never changed. The names added are end.Artifacts,
+// when the job answered (see answered). An existing artifact is never changed. The names added are end.Artifacts,
 // those of a session that was cut off before it ended included, and the report gains a line for
 // them and for each file left out, which is what the bot tells the owner from.
 func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
@@ -363,7 +369,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	if b, err := os.ReadFile(filepath.Join(from, _kept)); err == nil {
 		end.Artifacts = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
-	if name := reportName(goal(j)); j.Kind == KindResearch && end.State == store.JobDone && len(end.Artifacts) == 0 {
+	if name := reportName(goal(j)); j.Kind == KindResearch && answered(end) && len(end.Artifacts) == 0 {
 		err := os.MkdirAll(from, 0o700)
 		if err == nil {
 			err = os.WriteFile(filepath.Join(from, name), []byte(end.Report), 0o600)
