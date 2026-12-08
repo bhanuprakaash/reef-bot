@@ -31,7 +31,7 @@ const (
 		"your message; if the owner says yes, that message starts the next run and you can do it then."
 	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the rest.\n"
 	_restarted = "The server restarted while you were working. Continue where you left off. " + _reportRule
-	_jobHeld   = "Not started yet: this run has read Slack or email, so Sam sees a card for it. Don't retry, " +
+	_jobHeld   = "Not started yet: this run has read Slack, so Sam sees a card for it. Don't retry, " +
 		"don't say it started, and don't describe the card."
 	_exploreRule = "You can't change anything: the folder is read only. Answer from what you read. End your " +
 		"final message with a report under exactly these headings: ## Status (one of: success, partial, " +

@@ -161,7 +161,7 @@ func Servers(access Access) []protocol.Server {
 			"already worked on, even from a new angle, goes to that job with follow_up, not a new start, " +
 			"unless its worktree is gone. It works only in " +
 			"a run that holds a message from the owner; in any other run, propose the job in your " +
-			"message and the owner's yes starts it next run. After you have read Slack or email in this " +
+			"message and the owner's yes starts it next run. After you have read outside content in this " +
 			"run, a code job's start shows the owner a card and returns \"not started yet\": the job " +
 			"starts only if they approve it after your turn, and they see the card, so don't describe it. " +
 			"Don't retry, and don't say it started. An explore job's start never shows a card. " +
