@@ -40,7 +40,7 @@ run() {
 	shift
 	mkdir -p "$d"
 	(cd backend && REEF_TEST_RESULTS=$PWD/../$d go tool gotestsum --format pkgname \
-		--jsonfile "../$d/go.json" --junitfile "../$d/junit.xml" -- "$@") </dev/null
+		--jsonfile "../$d/go.json" --junitfile "../$d/junit.xml" -- "$@")
 }
 
 # only <test>: a -run pattern for that test alone, each level anchored and escaped.
@@ -58,7 +58,7 @@ if [ -n "${REEF_STRESS:-}" ]; then
 	while read -r qs p t i _; do
 		[ "$qs" = "$suite" ] || continue
 		n=$((n + 1))
-		run "$dir/stress/$n" ${flags[@]+"${flags[@]}"} -count=20 -timeout=60m -run "$(only "$t")" "$p"
+		run "$dir/stress/$n" ${flags[@]+"${flags[@]}"} -count=20 -timeout=60m -run "$(only "$t")" "$p" </dev/null
 		ok=$(jq -s --arg t "$t" '[.[] | select(.Test == $t and .Action == "pass")] | length' "$dir/stress/$n/go.json")
 		if [ "$ok" -eq 20 ]; then
 			echo "$suite stress: $p $t ($i) passed 20 of 20: open a PR that removes its entry"
@@ -103,7 +103,7 @@ else
 	while IFS=$'\t' read -r pkg t; do
 		n=$((n + 1))
 		echo "$suite: rerunning $t once, with no change, to diagnose it; this run stays red"
-		run "$dir/rerun/$n" ${flags[@]+"${flags[@]}"} -count=1 -run "$(only "$t")" "$pkg" >"$dir/rerun-$n.log" 2>&1
+		run "$dir/rerun/$n" ${flags[@]+"${flags[@]}"} -count=1 -run "$(only "$t")" "$pkg" </dev/null >"$dir/rerun-$n.log" 2>&1
 		if jq -se --arg p "$pkg" --arg t "$t" 'any(.[]; .Package == $p and .Test == $t and .Action == "pass")' \
 			"$dir/rerun/$n/go.json" >/dev/null 2>&1; then
 			echo "$suite: $t passed on the rerun: it is flaky"

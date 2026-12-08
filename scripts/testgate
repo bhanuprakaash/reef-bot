@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Judges one suite's run from the records scripts/gotest keeps in <dir>: go.json and each Playwright
-# report.json. Red unless go test passed or every failed test is quarantined for this suite in
-# scripts/quarantine.txt; any expired or malformed entry is red too. Writes the failed tests that
+# report.json. Red unless go test passed or every failed test is quarantined in
+# scripts/quarantine.txt (by package and test, whatever the suite); a panic, or any expired or
+# malformed entry, is red too. Writes the failed tests that
 # aren't quarantined to <dir>/failed.tsv, and the verdict to $GITHUB_STEP_SUMMARY when it is set.
 # Usage: scripts/testgate <suite> <dir> <go test exit status>
 set -uo pipefail
@@ -21,7 +22,7 @@ while IFS= read -r line; do
 		continue
 	fi
 	[[ $e < $today ]] && red+=("scripts/quarantine.txt:$n expired on $e: $t ($i). Fix it, or renew it in a PR the owner approves")
-	[ "$s" = "$suite" ] && q+=("$module${p#.}"$'\t'"$t"$'\t'"$i"$'\t'"$e")
+	q+=("$module${p#.}"$'\t'"$t"$'\t'"$i"$'\t'"$e")
 done <scripts/quarantine.txt
 
 : >"$dir/failed.tsv"
@@ -53,6 +54,9 @@ else
 		[ -n "$pkg" ] && red+=("package failed outside any test (build, panic, timeout or TestMain): ${pkg#"$module"/}")
 	done <<<"$(jq -rs '([.[] | select(.Test and .Action == "fail") | .Package] | unique) as $t
 		| .[] | select((.Test | not) and .Action == "fail") | .Package as $p | select(any($t[]; . == $p) | not) | $p' "$dir/go.json")"
+	while read -r pkg; do
+		[ -n "$pkg" ] && red+=("panicked, so later tests may not have run: ${pkg#"$module"/}")
+	done <<<"$(jq -rs '[.[] | select(.Action == "output" and (.Output | startswith("panic: "))) | .Package] | unique[]' "$dir/go.json")"
 	while IFS=$'\t' read -r pkg t; do
 		[ -n "$pkg" ] && red+=("did not finish: ${pkg#"$module"/} $t")
 	done <<<"$(jq -rs '[.[] | select(.Test)] | group_by([.Package, .Test])[]
