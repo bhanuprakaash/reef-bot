@@ -116,10 +116,10 @@ const _noCardTalk = "don't mention the card, approving or waiting: a word like \
 // _readNames is what a held card's result calls each source the session read.
 var _readNames = map[string]string{
 	store.ReadSlack: "Slack", store.ReadGitHub: "GitHub", store.ReadResearch: "a research job's report",
-	store.ReadArtifact: "a file a job made", store.ReadUnknown: "outside content",
+	store.ReadArtifact: "a file a job made",
 }
 
-// readWords is what read names, after "this run has": "read GitHub and Slack", "searched the web",
+// readWords is what read names, after "this run has": "read Slack and GitHub", "searched the web",
 // "read Slack and searched the web".
 func readWords(read store.Reads) string {
 	var names, words []string

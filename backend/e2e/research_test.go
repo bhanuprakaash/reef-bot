@@ -494,7 +494,7 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
-		t.Run("cards.26 a held card names every source the session read, also read in an earlier run of it", func(t *testing.T) {
+		t.Run("cards.26 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)
@@ -504,13 +504,14 @@ func TestJobsResearch(t *testing.T) {
 			c.ended(t, 3)
 			id := c.soleJob(t)
 			ageLastRun(t, c.home, 2*time.Hour)
-			c.say("show me", jobsCall(map[string]any{"id": id}))
+			c.say("open the file", readFileCall(filepath.Join(c.r.artifactsDir(), "r26-fares.md")))
 			c.ended(t, 5)
 			c.fake.Queue(fakeapi.Reply{Match: _searchType, Text: "Fares start at 4,100 rupees."})
-			c.say("and today's?", call{"WebSearch", `{"query":"fares BLR to DEL today"}`}, setPersona)
+			c.say("and today's?", jobsCall(map[string]any{"id": id}),
+				call{"WebSearch", `{"query":"fares BLR to DEL today"}`}, setPersona)
 			c.ended(t, 7)
-			equal(t, "set_persona after both reads", c.results(t)[1],
-				heldAfter("read a research job's report and searched the web"))
+			equal(t, "set_persona after the reads", c.results(t)[2],
+				heldAfter("read a research job's report and a file a job made and searched the web"))
 		})
 
 		t.Run("landed, not read", func(t *testing.T) {

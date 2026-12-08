@@ -179,10 +179,9 @@ const (
 	ReadResearch = "research" // a research job's report or log, read with jobs
 	ReadArtifact = "artifact" // a file a job made, in the bot's artifacts
 	ReadWeb      = "web"      // a WebSearch
-	ReadUnknown  = "outside"  // a session flagged before its sources were stored
 )
 
-var _readOrder = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb, ReadUnknown}
+var _readOrder = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb}
 
 // Reads is what a session read from outside: each source once, in _readOrder. Empty when it read
 // nothing from outside.
@@ -946,16 +945,15 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var l Last
 	var ended int64
 	var seen, reads string
-	var outside bool
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
 		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
-		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(outside, 0), COALESCE(reads, '[]'),
+		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(reads, '[]'),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND kind = 'chat' AND ended_at IS NOT NULL
 		ORDER BY id DESC LIMIT 1`, botID).
 		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.Session.System, &outside, &reads, &l.SpentUSD)
+			&l.Session.System, &reads, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
@@ -968,9 +966,6 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	}
 	if err := json.Unmarshal([]byte(reads), &l.Session.Outside); err != nil {
 		return Last{}, fmt.Errorf("decode outside reads: %w", err)
-	}
-	if outside && len(l.Session.Outside) == 0 {
-		l.Session.Outside = Reads{ReadUnknown}
 	}
 	return l, nil
 }

@@ -48,8 +48,7 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
 - **Send run:** the narrow Haiku run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading through any connection (Slack, GitHub; later email), searching
   the web, reading a research job's report or a file a job made: after it, actions the bot could take
-  alone wait for a card, and the card's held result names what was read. Tool texts call what it
-  read "outside content".
+  alone wait for a card. What it read is outside content.
 - **Routine:** a run on the owner's schedule ("weekdays 8:30"), made in the side panel or by a
   routine card. Its Active switch is its pause.
 - **Follow-up:** a one-off run a bot set for itself.

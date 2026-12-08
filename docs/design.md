@@ -590,8 +590,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     session's set, kept in that order and carried on resume like the flag, stored as a JSON array in
     `runs.reads` (migration 025) beside `runs.outside`. The result says "this run has read Slack",
     "this run has searched the web", "this session has read Slack and GitHub", "this run has read a
-    research job's report and searched the web". A session flagged before the column has no
-    sources and reads "this run has read outside content". The tool descriptions say "After you
+    research job's report and searched the web". No session from before the column resumes: the
+    changed tool texts change every bot's system hash, so each starts one new session. The tool descriptions say "After you
     have read outside content", fixed text the same whatever was read, so a prompt cache survives a
     read. Why: every held result said "read Slack or email" whatever the run read, so after a web
     search the bot told the owner it had read Slack or email (Mac, 2026-12-08). The card itself shows
