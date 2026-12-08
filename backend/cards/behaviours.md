@@ -29,3 +29,4 @@ lives with the evals, not here.
 - `cards.24` Discard all discards every stacked change, each showing "Discarded".
 - `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.
 - `cards.26` A held card's result names what the session read, in this order: Slack, GitHub, a research job's report, a file a job made, a web search ("this run has read Slack and searched the web"); a source read in an earlier run of the session counts.
+- `cards.27` Every ended card's line ("Saved to me.md", "Discarded" and the rest of `cards.19`) sits centred in the chat column.

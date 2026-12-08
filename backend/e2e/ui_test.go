@@ -155,6 +155,8 @@ func TestUI(t *testing.T) {
 			}
 		},
 		"chat.31":  func(*testing.T, *fakeslack.Server) {},
+		"jobs.61":  func(*testing.T, *fakeslack.Server) {},
+		"cards.27": func(*testing.T, *fakeslack.Server) {},
 		"motion.6": func(*testing.T, *fakeslack.Server) {},
 		"chat.34":  func(*testing.T, *fakeslack.Server) {},
 		"cards.11": func(t *testing.T, slack *fakeslack.Server) {
@@ -275,6 +277,7 @@ func TestUI(t *testing.T) {
 		{"bots.28", nil},
 		{"bots.30", nil},
 		{"chat.31", proposal()},
+		{"cards.27", proposal()},
 		{"chat.32", held},
 		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
 			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},
@@ -324,6 +327,9 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}
 		}},
 		{"chat.36", nil},
+		{"chat.49", nil},
+		{"chat.50", nil},
+		{"chat.51", nil},
 		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
@@ -405,6 +411,7 @@ func TestUI(t *testing.T) {
 		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
 		{"look.2", nil},
 		{"look.3", nil},
+		{"look.4", nil},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
@@ -461,6 +468,9 @@ func TestUI(t *testing.T) {
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"jobs.57", nil},
+		{"jobs.61", nil},
+		{"jobs.62", nil},
+		{"jobs.63", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
 		{"art.7", nil},
@@ -472,8 +482,8 @@ func TestUI(t *testing.T) {
 	}
 	// chatPairs is how many owner messages, each with a bot reply, a flow's bot has when it starts:
 	// a chat taller than the screen; chat.39 to chat.42 need more than the 40 messages a snapshot holds.
-	chatPairs := map[string]int{"chat.36": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
-		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50}
+	chatPairs := map[string]int{"chat.36": 30, "chat.49": 30, "chat.37": 30, "chat.38": 30, "chat.39": 50, "chat.40": 50,
+		"chat.41": 50, "chat.42": 50, "chat.46": 50, "chat.47": 50, "cards.25": 50, "jobs.62": 1}
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			release := make(chan struct{})
@@ -558,6 +568,21 @@ func TestUI(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
+					}
+				}
+			}
+			if f.id == "jobs.62" {
+				// After m1: a pending follow-up to research job jabc125, and one the owner sent.
+				for _, q := range []string{
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices', '{"job":"jabc125","events":[]}',
+						'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
+					`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+						SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
+						'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
+				} {
+					if _, err := openDB(t, home).Exec(q); err != nil {
+						t.Fatal(err)
 					}
 				}
 			}

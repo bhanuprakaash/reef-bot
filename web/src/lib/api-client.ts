@@ -29,26 +29,53 @@ import type {
   Usage,
 } from "@/api.gen";
 
+// RequestError's message is what the owner may see. reason is the server's own text for a 4xx, shown
+// only where the server wrote it for the owner (a skill's rule).
 export class RequestError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  reason: string;
+  constructor(message: string, status: number, reason = "") {
     super(message);
     this.status = status;
+    this.reason = reason;
   }
 }
 
+// The owner never sees a method, path or status code. A 401 means this page has no session: Reef
+// restarted with a new token, or the page was opened outside the app. A 5xx's text is Reef's own
+// internal error, and a 4xx's is Go's ("invalid request: …", "no such card"): neither is shown.
+const noSession = "Reef restarted. Reopen it from the app.";
+const brokeInside = "Something went wrong in Reef. Try again.";
+const lostConnection = "Reef lost its connection. Try again.";
+
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
-  const res = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new RequestError(lostConnection, 0);
+  }
+  if (res.status === 401) throw new RequestError(noSession, 401);
+  if (res.status >= 500) throw new RequestError(brokeInside, res.status);
   if (!res.ok) {
     const err: ApiError | null = await res.json().catch(() => null);
-    throw new RequestError(err?.error ?? `${method} ${path}: ${res.status}`, res.status);
+    throw new RequestError("Reef couldn't do that. Try again.", res.status, err?.error ?? "");
   }
   return res;
 }
+
+// refused says the server turned the request down as the owner's to fix (a 4xx other than 401), so
+// a form can say what to change.
+export const refused = (err: unknown): boolean =>
+  err instanceof RequestError && err.status >= 400 && err.status < 500 && err.status !== 401;
+
+// said is what a failed request tells the owner; an error from anywhere else is not shown as is.
+export const said = (err: unknown): string =>
+  err instanceof RequestError ? err.message : brokeInside;
 
 export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();

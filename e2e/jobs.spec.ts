@@ -19,7 +19,7 @@ const reefUrl = process.env.REEF_URL ?? "";
 const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
 const api = (path: string) => new URL(path, reefUrl).href;
 const crab = { name: "The Reef agent's crab" };
-const sameModel = "invalid request: the verifier must run on a different model than the job";
+const sameModel = "Checks the work needs a different model than Does the work.";
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -90,6 +90,71 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   await expect(detail.getByText("Fix the payments retry backoff")).toBeVisible();
   await expect(detail.getByRole("img", crab)).toBeVisible();
   await page.screenshot({ path: "test-results/jobs-badge.png" });
+});
+
+// centre is the middle of what loc names, across the page.
+async function centre(loc: Locator): Promise<number> {
+  const box = await loc.boundingBox();
+  return box ? box.x + box.width / 2 : Number.NaN;
+}
+const column = (page: Page) => page.getByRole("log", { name: "Messages" }).locator("> div");
+
+test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in the bot's own colour", async ({
+  page,
+}) => {
+  await open(page);
+  await allowCoding(page);
+  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
+
+  const badge = bot(page, "Your retry fix is done.").getByRole("button", {
+    name: /^Open job j[0-9a-f]{6}$/,
+  });
+  expect(Math.abs((await centre(badge)) - (await centre(column(page))))).toBeLessThan(1);
+  const [colour, own] = await badge.evaluate((el) => [
+    getComputedStyle(el).color,
+    getComputedStyle(el).getPropertyValue("--bot").trim(),
+  ]);
+  const hex = (rgb: string) =>
+    `#${(rgb.match(/\d+/g) ?? []).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
+  expect(hex(colour)).toBe(own.toLowerCase());
+  expect(colour).not.toBe("rgb(217, 119, 87)");
+  await page.screenshot({ path: "test-results/jobs-badge-centred.png" });
+});
+
+test("jobs.61 a job card names its kind with the crab and Start, and Start starts the job", async ({
+  page,
+}) => {
+  await open(page);
+  await allowCoding(page);
+  await send(page, "Please do this: Fix the payments retry backoff");
+  const card = page.locator("article[data-card]");
+  await expect(card).toContainText("Fix the payments retry backoff");
+  await expect(card.getByText("Code job", { exact: true })).toBeVisible();
+  await expect(card.getByRole("img", crab)).toBeVisible();
+  await expect(card.getByRole("button")).toHaveText(["Start", "Discard"]);
+  await page.screenshot({ path: "test-results/jobs-card.png" });
+
+  await card.getByRole("button", { name: "Start" }).click();
+  await expect(bot(page, "The retry fix is done.")).toBeVisible();
+  const ended = page.locator('[data-card][data-state="done"]');
+  await expect(ended).toHaveText(/^Started Code j[0-9a-f]{6}$/);
+  const id = (await ended.textContent())?.match(/j[0-9a-f]{6}/)?.[0];
+  await expect(
+    bot(page, "The retry fix is done.").getByRole("button", { name: `Open job ${id}` }),
+  ).toBeVisible();
+});
+
+test("jobs.62 a follow-up card says it continues its research job, with Send", async ({ page }) => {
+  await open(page);
+  const pending = page.locator('article[data-card][data-state="pending"]');
+  await expect(pending.getByText("Follow-up to Research jabc125", { exact: true })).toBeVisible();
+  await expect(pending.getByRole("img", crab)).toBeVisible();
+  await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
+  await expect(page.locator('[data-card][data-state="done"]')).toHaveText(
+    "Sent to Research jabc125",
+  );
+  await pending.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator('[data-card][data-state="discarded"]')).toHaveText("Discarded");
 });
 
 const colours = {

@@ -63,8 +63,8 @@ func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, 
 	})
 }
 
-// jobKind is the kind of the job a job card starts or continues.
-func jobKind(c store.Card) string {
+// JobKind is the kind of the job a job card starts or continues.
+func JobKind(c store.Card) string {
 	if JobOf(c).Job != "" {
 		return jobs.KindResearch
 	}
@@ -77,7 +77,7 @@ func jobKind(c store.Card) string {
 
 // describedJob is how a job card stands, for a card that is no longer pending.
 func describedJob(owner string, c store.Card) string {
-	what := fmt.Sprintf(`the %s job "%s"`, jobKind(c), clip(c.Text, 60))
+	what := fmt.Sprintf(`the %s job "%s"`, JobKind(c), clip(c.Text, 60))
 	if id := JobOf(c).Job; id != "" {
 		what = fmt.Sprintf(`the follow-up "%s" to research job %s`, clip(c.Text, 60), id)
 	}
@@ -101,7 +101,7 @@ func whatJob(c store.Card) string {
 	if id := JobOf(c).Job; id != "" {
 		return "send research job " + id + " this follow-up:"
 	}
-	if jobKind(c) == jobs.KindResearch {
+	if JobKind(c) == jobs.KindResearch {
 		return "start a research job, its goal:"
 	}
 	return fmt.Sprintf("start a code job in %s, its goal:", JobOf(c).Path)

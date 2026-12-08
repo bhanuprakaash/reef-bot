@@ -526,14 +526,17 @@ type Card struct {
 	Followup *FollowupChange `json:"followup,omitempty"`
 	// Skill is a skill card's change; Text is the skill's text, which Edit first edits.
 	Skill *SkillChange `json:"skill,omitempty"`
-	// Job is a job card's repo; Text is the job's goal.
+	// Job is a job card's job; Text is the job's goal, or a follow-up's words.
 	Job *JobChange `json:"job,omitempty"`
 }
 
-// JobChange is the job a job card starts: the repo it works in, by name and path.
+// JobChange is the job a job card starts or continues.
 type JobChange struct {
-	Repo string `json:"repo"`
-	Path string `json:"path"`
+	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research
+	Path    string `json:"path"`
+	Kind    string `json:"kind"`              // code, explore or research
+	Job     string `json:"job,omitempty"`     // the research job a follow-up card continues
+	Started string `json:"started,omitempty"` // the job a done start card started
 }
 
 // CodingSettings are the models the coding agent runs on: they must differ.

@@ -1,6 +1,7 @@
-import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
+import { roundButton } from "@/components/button";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
@@ -185,6 +186,8 @@ export function Chat({
   );
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
+  // away says the owner has scrolled up from the bottom, which shows the button that goes back.
+  const [away, setAway] = useState(false);
   const lastOwner = useRef<string>(undefined);
   const lastFirst = useRef<string>(undefined);
   const anchor = useRef<{ node: Element; top: number }>(undefined);
@@ -248,6 +251,7 @@ export function Chat({
         onScroll={(e) => {
           const el = e.currentTarget;
           near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+          setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
@@ -317,7 +321,20 @@ export function Chat({
           )}
         </div>
       </div>
-      <div className={`${column} flex-none pb-5`}>
+      <div className={`${column} relative flex-none pb-5`}>
+        {away && (
+          <button
+            type="button"
+            aria-label="Go to the newest message"
+            onClick={() => {
+              const el = log.current;
+              if (el) el.scrollTop = el.scrollHeight;
+            }}
+            className={`${roundButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-composer-line bg-button text-ink shadow-lg hover:bg-segment`}
+          >
+            <Icon name="arrowDown" size={15} />
+          </button>
+        )}
         <Composer
           botId={botId}
           botName={botName}

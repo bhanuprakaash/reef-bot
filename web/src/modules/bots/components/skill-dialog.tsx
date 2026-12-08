@@ -6,7 +6,7 @@ import { colourOf, colourVars } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { TextArea, TextField } from "@/components/text-field";
-import { createSkill, deleteSkill, updateSkill } from "@/lib/api-client";
+import { createSkill, deleteSkill, RequestError, refused, updateSkill } from "@/lib/api-client";
 
 const limit = 8000;
 
@@ -171,7 +171,9 @@ export function SkillDialog({
           </Labelled>
           {error && (
             <p role="alert" className="text-sm text-danger">
-              {error.message}
+              {save.error instanceof RequestError && refused(save.error)
+                ? save.error.reason || error.message
+                : error.message}
             </p>
           )}
         </div>

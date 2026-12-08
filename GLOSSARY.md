@@ -73,8 +73,8 @@ changed term goes here when it settles; how things work goes in `docs/design.md`
   it in its own session; a code job works in a sandbox, in a worktree of its own on `reef/<id>`,
   and Reef pushes it once the verifier passes it. More work sent to a job that isn't running, with
   `follow_up`, is that job's next run; its words are kept with the job. Not a timer's follow-up.
-- **Crab:** the agent's mark, in clay; it stands for a job and its work in the web.
-- **Job badge:** the chip over a job-end reply, "<Kind> N · state" (Code, Explore or Research), with
+- **Crab:** the agent's mark, in clay (on a job badge, in the bot's colour); it stands for a job and its work in the web.
+- **Job badge:** the chip centred over a job-end reply, in the bot's colour, "<Kind> N · state" (Code, Explore or Research), with
   the crab; it opens the job in the side panel.
 - **Repo:** a git repo a job may work in, saved by the full path the owner gave and named for its
   folder.

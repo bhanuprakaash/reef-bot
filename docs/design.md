@@ -1428,16 +1428,19 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   the status line carries the colour. There is no push card: Reef pushes a verified job itself, so
   the design's old Push / See diff card is gone.
 - **A job's badge in the chat reads "<Kind> N · state"** (Code, Explore or Research; N is the job's id) and looks like the brief
-  badge: a chip centred above the reply, in the crab's clay, with the crab as its icon in the chip's
-  text colour. It opens the job in the side panel. Why the id, not a number: jobs have no other
-  number.
+  badge: a chip centred in the chat column above the reply, in the bot's own colour, with the crab
+  as its icon in the chip's text colour. It opens the job in the side panel. Why the id, not a
+  number: jobs have no other number. Why the bot's colour (owner, Mac test 2026-12-08): the colour is
+  how the owner tells bots apart, and a clay chip made every bot's job look like one bot's. Replaces
+  the chip in the crab's clay, which also sat at the left of the column.
 - **The crab is the Reef agent's mark:** clay `#d97757`, drawn in the creatures' 64-unit style,
   in `web/src/components/crab.tsx`. It is large (a rounded tile) in Settings › Reef agent, small
-  before a job's title in the side panel, and the badge's icon. It uses `currentColor`, so one
+  before a job's title in the side panel and a job card's, and the badge's icon (there in the bot's
+  colour, as the badge is). It uses `currentColor`, so one
   drawing serves every size and colour.
 - **Settings › Reef agent** sets the job model and the verifier model (a segmented control each,
   saved at once; the server refuses the same model for both and the control stays at what is
-  saved, with the server's words under it) and lists the repos, one line each with a plain folder
+  saved, with "Checks the work needs a different model than Does the work." under it) and lists the repos, one line each with a plain folder
   icon, the name and the path, Remove in its menu. Replaces a branch icon in a colour from a hash
   of the repo's name: colour on a bot's screens belongs to bots.
 - **Questions about a repo go to an explore job**: read-only, no verifier, no push. Follow-ups resume
@@ -1926,6 +1929,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     or a secondary button. Buttons are filled (radius 8, height 30, 13px): primary `#ececec`,
     secondary `#262626`, ghost. Why: structure is felt, not seen; outlines everywhere made the
     screens busy.
+  - **The favicon is the desktop app's icon:** `web/index.html` links `/favicon.png`, which a Vite
+    plugin serves (`make dev`) and emits (the build) from `desktop/src-tauri/icons/32x32.png`
+    itself, so the browser tab and the app can't drift apart. Why (#178): a browser tab on Reef showed the generic globe.
+    Replaces no favicon at all; there is no copy of the icon under `web/`.
   - **One icon set** (`components/icons.tsx`): a 24 grid, stroke 1.75, round caps and joins. Only
     creatures, logos, the crab and avatars draw their own SVG.
   - **Dialogs** share `Modal`: radius 16, `#161616`, border `#262626`, the shadow `0 24px 80px
@@ -1935,7 +1942,7 @@ where the code and the design differ, the code changes (slice 11, #107).
     field) doesn't. Why: the owner expected it; a native dialog closes only on Escape.
 - **Colour:** every accent on a bot's screens is that bot's exact colour, never a lighter or nearby
   tone and never the generic running blue: the thinking dots, the Now dot, routine icons, the brief
-  badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
+  badge, the job badge, skill chips, the setup question's progress and picked option, the profile cover. Memory
   and file icons are neutral `#9b9b9b` everywhere. Why: the colour is how the owner tells bots
   apart; files must not compete with it.
 - **Motion is subtle and the same everywhere.** Three tokens: state 120ms ease (colours,
@@ -1986,6 +1993,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     bottom. A bot reply, card or notice scrolls into view only when the chat was within 80 px of the
     bottom; scrolled up to read, it stays put. Why: the chat opened at its top and never moved, so
     the owner scrolled for every reply. Replaces a chat that never scrolled itself.
+  - **A round button goes to the newest message:** scrolled more than 80 px up from the bottom, a
+    30 px round button with a down arrow (`#262626`, a `#2a2a2a` border) shows centred just above
+    the composer; a click jumps to the bottom, with no smooth scroll, and at the bottom it hides. Why
+    (owner, Mac test 2026-12-08): scrolled up, getting back to a new reply meant a long scroll. New:
+    nothing showed before, and the board has none; its look is the composer's round buttons.
   - **A bot's text draws its formatting** in the chat bubble, a brief and a job reply: bold,
     italics, inline code, links, bullet and numbered lists, code fences, quotes and rules (`---`,
     `***`, `___` on its own line: a thin muted line, 4 px above and below). Headings, tables and raw
@@ -2012,6 +2024,22 @@ where the code and the design differ, the code changes (slice 11, #107).
   message, the box cleared and given back on an error, and a plain error line. No attachments: a
   message has no images yet. Why: the owner wanted atoll's composer; one input line with text
   buttons was hard to write in. Replaces that line.
+- **The owner never sees a method, path, status code or Reef's internal error.** The API client
+  turns a failed request into a sentence: a 401 "Reef restarted. Reopen it from the app." (the tab
+  outlived the token, or was opened outside the app); any 5xx "Something went wrong in Reef. Try
+  again." (its text is an internal error, such as a database or path); no answer at all "Reef lost
+  its connection. Try again."; any other 4xx "Reef couldn't do that. Try again.", since its text is
+  Go's ("invalid request: …", "no such card"). A form the owner can fix says what to change
+  instead: Settings › Reef agent "Checks the work needs a different model than Does the work.", the
+  routine dialog "It needs a name, an instruction and a schedule.", and the skill dialog the rule
+  the skill broke, the one server text shown, as `skills.Refusal` is written for the owner (`skills.21`).
+  Every other screen shows a failed request's sentence, never `String(err)` or server text (owner's
+  choice, 2026-12-08, over keeping every 4xx's server reason). The updater's own errors (Settings ›
+  General › Version) aren't requests and stay as they were. A page opened with no session (no
+  `reef_session` cookie, as in a private window) says "Open Reef from the app" and how, and its
+  requests aren't retried. Why (owner, Mac test 2026-12-08): a send on a restarted Reef showed
+  `Error: POST /api/bots/2/messages: 401`, and an artifact page in a private window was blank.
+  Replaces `<method> <path>: <status>` and a 5xx's server text shown as is.
 - **Cards** are rounded groups in the chat, after the owner message whose run proposed them: what the
   bot wants (a send card names Slack with its logo, and who it goes to, "in a thread" for a reply),
   the text, and filled buttons Send, Approve or Set (primary), Edit and Discard. Edit turns the text
@@ -2022,12 +2050,24 @@ where the code and the design differ, the code changes (slice 11, #107).
   <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set:
   <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>",
   "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack",
-  "Not done — …" (the time is `Card.ended`). An unsure memory or persona card says what to check ("May have been saved —
-  check me.md"). A stale card's Redraft sends "Redraft it." as the owner's message; the outcome
+  "Not done — …" (the time is `Card.ended`), and for a job card "Started <Kind> N" or, for a
+  follow-up, "Sent to Research N". An unsure memory or persona card says what to check ("May have been saved —
+  check me.md"; a job card "May have started — check the side panel"). The line sits centred in
+  the chat column, as the badges do (owner, Mac test 2026-12-08): it is all that is left of the
+  card, a quiet mark between messages, not a message from either side. Replaces the line at the
+  left of the column, where the card had been. A stale card's Redraft sends "Redraft it." as the owner's message; the outcome
   already reaches the bot with it. Only a click ends a card (#43); replying in chat doesn't. Replaces
   the mock-up's bare "Sent", "Saved" and "Replaced" under a card that kept its text. Why: the line
   is all that's left of the card, so it says what happened and to whom, and done cards stop
   crowding the chat.
+  - **A job card** (`start` after an outside read) is titled by its kind ("Code job", "Research
+    job"; an explore start is never a card), with the crab in clay as its icon, the repo (name and
+    path) when it has one, the goal, and Start and Discard. A follow-up card to a research job is
+    titled "Follow-up to Research N", with Send and Discard. No Edit: the click starts the brief as
+    the bot gave it, so an edit would be dropped. The API's `JobChange` carries the kind, the job a
+    follow-up continues and the job a done card started, so the page never reads the model-facing
+    result text. Replaces a job card with an empty primary button, the persona card's "Job and
+    voice" title and its user icon (#176), and the board's "wants to start a coding job" line.
 - **Side panel**, docked on the right, 320 px on the ground, one scroll and no tabs: the open bot's
   creature (76 px), its name, and Profile and Routine pills (Routine makes a new routine); then
   **Now** (the running job: a pulsing dot in the bot's colour, its title, its current step in mono,

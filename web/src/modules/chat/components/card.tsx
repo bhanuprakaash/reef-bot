@@ -7,6 +7,7 @@ import {
   CardDone,
   CardFailed,
   CardFollowup,
+  CardJob,
   CardMemory,
   CardPending,
   CardPersona,
@@ -17,12 +18,14 @@ import {
   CardUnsure,
 } from "@/api.gen";
 import { ghostButton, primaryButton, secondaryButton } from "@/components/button";
+import { Crab } from "@/components/crab";
 import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard, sendMessage } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
+import { kindLabel } from "@/utils/job";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { clock, when } from "@/utils/time";
@@ -35,6 +38,7 @@ const accept = {
   routine: "Set it",
   followup: "Set",
   skill: "Save it",
+  job: "Start",
 };
 type Tone = "ok" | "closed" | "look" | "bad";
 const tones: Record<Tone, { icon: IconName; text: string }> = {
@@ -61,6 +65,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       }
       if (card.followup) return ok(`Follow-up set: ${when(card.followup.at, zone)}`);
       const lead = edited ? "Edited and " : "";
+      const job = card.job;
+      if (job?.job) return ok(`Sent to ${kindLabel(job.kind)} ${job.job}`);
+      if (job) return ok(`Started ${kindLabel(job.kind)} ${job.started ?? ""}`.trim());
       switch (card.kind) {
         case CardSend:
           return ok(
@@ -92,7 +99,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
                 ? "May have been set — check the persona"
                 : card.kind === CardSkill
                   ? "May have been saved — check the skill"
-                  : "May have been set — check the side panel",
+                  : card.kind === CardJob
+                    ? "May have started — check the side panel"
+                    : "May have been set — check the side panel",
       };
     case CardFailed:
       return { tone: "bad", words: `Not done — ${card.result}` };
@@ -290,10 +299,21 @@ function Card({
   const endedAtMount = useRef(ended !== undefined).current;
   const r = card.routine;
   const sk = card.skill;
-  const wait = asked ? (card.kind === CardSend ? "Sending…" : "Saving…") : "";
+  const job = card.job;
+  const wait = asked
+    ? card.kind === CardSend || job?.job
+      ? "Sending…"
+      : job
+        ? "Starting…"
+        : "Saving…"
+    : "";
   const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "");
 
-  const icon = timer ? (
+  const icon = job ? (
+    <span className="text-brand-claude">
+      <Crab size={16} cut="var(--color-card)" />
+    </span>
+  ) : timer ? (
     <Icon name={card.followup ? "timer" : "clock"} className="text-(--bot)" />
   ) : sk ? (
     <Icon name="book" className="text-muted" />
@@ -304,7 +324,13 @@ function Card({
   ) : (
     <Icon name="user" className="text-muted" />
   );
-  const title = r ? (
+  const title = job ? (
+    job.job ? (
+      `Follow-up to ${kindLabel(job.kind)} ${job.job}`
+    ) : (
+      `${kindLabel(job.kind)} job`
+    )
+  ) : r ? (
     r.remove ? (
       "Remove routine"
     ) : !r.old ? (
@@ -348,7 +374,7 @@ function Card({
       <div
         data-card
         data-state={card.state}
-        className={`flex min-h-9 w-110 max-w-full items-center gap-2 self-start px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+        className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
       >
         <Icon name={tones[ended.tone].icon} size={14} />
         <span className="min-w-0">{ended.words}</span>
@@ -407,6 +433,11 @@ function Card({
           </>
         ) : (
           <>
+            {job?.repo && (
+              <Line label="Repo" first>
+                {job.repo} · <span className="font-mono">{job.path}</span>
+              </Line>
+            )}
             {editing ? (
               editor
             ) : card.kind === CardPersona ? (
@@ -414,7 +445,7 @@ function Card({
                 <Added text={shown} old={card.old ?? ""} />
               </p>
             ) : (
-              <p className={body}>{shown}</p>
+              <p className={`${body} ${job?.repo ? "border-t border-tile" : ""}`}>{shown}</p>
             )}
             {card.kind === CardMemory && card.old && (
               <p className="border-t border-tile px-3 py-2 text-[12.5px] text-label">
@@ -479,7 +510,7 @@ function Card({
             disabled={busy || asked || edit?.trim() === ""}
             onClick={() => answer.mutate({ accept: true, text: edit })}
           >
-            {wait || accept[card.kind as keyof typeof accept]}
+            {wait || (job?.job ? "Send" : accept[card.kind as keyof typeof accept])}
           </button>
           {!asked &&
             (editing ? (
@@ -493,7 +524,7 @@ function Card({
               </button>
             ) : (
               <>
-                {card.kind !== CardFollowup && !r?.remove && (
+                {card.kind !== CardFollowup && !job && !r?.remove && (
                   <button
                     type="button"
                     className={secondaryButton}

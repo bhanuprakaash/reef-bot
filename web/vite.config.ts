@@ -36,8 +36,24 @@ const artifactLibs = (): Plugin => ({
   },
 });
 
+// The favicon is the desktop app's own icon, served at /favicon.png from its one file, in the build
+// and in make dev, so the two never drift apart.
+const icon = new URL("../desktop/src-tauri/icons/32x32.png", import.meta.url);
+const favicon = (): Plugin => ({
+  name: "favicon",
+  configureServer(server) {
+    server.middlewares.use("/favicon.png", (_req, res) => {
+      res.setHeader("Content-Type", "image/png");
+      res.end(readFileSync(icon));
+    });
+  },
+  generateBundle() {
+    this.emitFile({ type: "asset", fileName: "favicon.png", source: readFileSync(icon) });
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), artifactLibs()],
+  plugins: [react(), tailwindcss(), artifactLibs(), favicon()],
   // Settings › General shows the app's version: make release's, else the desktop app's config's.
   define: { __REEF_VERSION__: JSON.stringify(process.env.REEF_VERSION ?? app.version) },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },

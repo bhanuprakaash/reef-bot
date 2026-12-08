@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "re
 import { roundButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { TextArea } from "@/components/text-field";
-import { sendMessage, stopRun } from "@/lib/api-client";
+import { said, sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 
 const accent = "motion-state bg-accent text-accent-ink hover:bg-white";
@@ -82,7 +82,7 @@ export function Composer({
       await sendMessage(botId, { id: crypto.randomUUID(), text: body });
     } catch (err) {
       giveBack?.();
-      setProblem(String(err));
+      setProblem(said(err));
     } finally {
       setSending(false);
     }
@@ -92,7 +92,7 @@ export function Composer({
     try {
       await stopRun(botId, { runId });
     } catch (err) {
-      setProblem(String(err));
+      setProblem(said(err));
     }
   }
 

@@ -5,7 +5,7 @@ import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
 import { MoreMenu } from "@/components/more-menu";
 import { Segmented } from "@/components/segmented";
-import { deleteRepo, getCoding, getRepos, setCoding } from "@/lib/api-client";
+import { deleteRepo, getCoding, getRepos, refused, setCoding } from "@/lib/api-client";
 import { Page, rows, Section, sub } from "@/modules/settings/components/page";
 
 const modelRows: { key: keyof CodingSettings; label: string; title: string; about: string }[] = [
@@ -65,7 +65,9 @@ export function CodingAgent() {
         </div>
         {save.error && (
           <p role="alert" className="mt-0.5 text-[12.5px] text-del">
-            {save.error.message}
+            {refused(save.error)
+              ? "Checks the work needs a different model than Does the work."
+              : save.error.message}
           </p>
         )}
       </Section>

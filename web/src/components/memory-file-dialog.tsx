@@ -4,6 +4,7 @@ import { primaryButton, secondaryButton } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { said } from "@/lib/api-client";
 
 const mono = "font-mono text-[13px] leading-[1.7] whitespace-pre-wrap";
 const hint = "min-w-0 truncate text-[12.5px] text-label";
@@ -96,7 +97,7 @@ function Editor({
       await onSave(text);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(said(e));
       setSaving(false);
     }
   }

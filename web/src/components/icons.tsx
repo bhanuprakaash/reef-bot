@@ -39,6 +39,7 @@ const paths = {
   chevronDown: "M6 9l6 6 6-6",
   arrowRight: "M5 12h14M13 6l6 6-6 6",
   arrowUp: "M12 19V5M6 11l6-6 6 6",
+  arrowDown: "M12 5v14M6 13l6 6 6-6",
   pin: "M9 4h6l-.8 5.2L17 12.5V14H7v-1.5l2.8-3.3zM12 14v6",
 } as const;
 

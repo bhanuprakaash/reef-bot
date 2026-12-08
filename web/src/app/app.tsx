@@ -1,8 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { Layout } from "@/app/layout";
+import { RequestError } from "@/lib/api-client";
 
-const queryClient = new QueryClient();
+// A request with no session fails again until the owner reopens Reef, so it isn't retried.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, err) => !(err instanceof RequestError && err.status === 401) && count < 3,
+    },
+  },
+});
 const router = createBrowserRouter([
   {
     path: "/",
