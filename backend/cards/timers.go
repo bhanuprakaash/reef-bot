@@ -61,7 +61,7 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 // ProposeFollowup turns the bot's follow-up, set after an outside read, into a card and answers
 // the call: nothing is scheduled until the owner sets it.
 func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner string,
-	f api.FollowupChange, prompt string) (protocol.CanUseToolResult, error) {
+	f api.FollowupChange, prompt string, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(f)
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardFollowup, Text: prompt, Input: input,
@@ -69,7 +69,7 @@ func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner stri
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
-		held: "Not set yet: this run has read Slack or email, so " + owner + " sees a card for it. " +
+		held: "Not set yet: this run has " + readWords(read) + ", so " + owner + " sees a card for it. " +
 			"Don't retry, don't say it is set, and " + _noCardTalk,
 	})
 }

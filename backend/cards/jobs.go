@@ -35,7 +35,7 @@ func JobOf(c store.Card) JobStart {
 // ProposeJob turns the bot's start of a code or research job, made after an outside read, into a card and
 // answers the call: no job starts until the owner clicks Start. goal is the brief's goal.
 func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal string,
-	start JobStart) (protocol.CanUseToolResult, error) {
+	start JobStart, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(start)
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardJob, Channel: start.Repo, Text: goal, Input: input,
@@ -43,7 +43,7 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	}, refusals{
 		declined: owner + " already declined this job; don't propose it again.",
 		waiting:  "This job is already waiting for " + owner + "'s answer.",
-		held: "Not started yet: this run has read Slack or email, so " + owner + " sees a card for " +
+		held: "Not started yet: this run has " + readWords(read) + ", so " + owner + " sees a card for " +
 			"it. Don't retry, don't say it started, and don't describe the card.",
 	})
 }
@@ -51,14 +51,14 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 // ProposeJobFollowUp turns the bot's follow_up of research job id, made after an outside read, into a
 // card: words leave the Mac as search queries, as a research start's goal does.
 func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, id, words string,
-	events []int64) (protocol.CanUseToolResult, error) {
+	events []int64, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(JobStart{Job: id, Events: events})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardJob, Text: words, Input: input, Key: sameKey(api.CardJob, id, words),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
-		held: "Not sent yet: this run has read Slack or email, so " + owner + " sees a card for " +
+		held: "Not sent yet: this run has " + readWords(read) + ", so " + owner + " sees a card for " +
 			"it. Don't retry, don't say it was sent, and don't describe the card.",
 	})
 }

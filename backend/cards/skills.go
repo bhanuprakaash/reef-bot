@@ -30,7 +30,7 @@ func SkillOf(c store.Card) api.SkillChange {
 // answers the call: nothing is written until the owner saves it. A newer card for the same skill
 // replaces the older pending one.
 func ProposeSkill(ctx context.Context, st *store.Store, run int64, owner string,
-	ch api.SkillChange) (protocol.CanUseToolResult, error) {
+	ch api.SkillChange, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(skillInput{Name: ch.Name, Description: ch.Description, Old: ch.Old})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardSkill, Channel: ch.Name, Text: ch.Text, Input: input,
@@ -39,7 +39,7 @@ func ProposeSkill(ctx context.Context, st *store.Store, run int64, owner string,
 	}, refusals{
 		declined: owner + " already declined this skill; don't propose it again.",
 		waiting:  "This skill is already waiting for " + owner + "'s answer.",
-		held: "Not saved yet: this session has read Slack or email, so " + owner + " sees a card for " +
+		held: "Not saved yet: this session has " + readWords(read) + ", so " + owner + " sees a card for " +
 			"it. Don't retry, don't say it is saved, and " + _noCardTalk,
 	})
 }

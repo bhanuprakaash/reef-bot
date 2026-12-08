@@ -517,8 +517,9 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     the card, approving or waiting: a word like "Got it." is enough for it."; a held job's result
     keeps "don't describe the card", since its reply says the job waits). The model goes on and replies in the same run; the chat is not blocked. Every held
     card's result is this shape, with its own verb (sent, set, saved, written, removed, started);
-    where the run read Slack or email it says so first, as the fact the card exists for. The tool descriptions
-    say the same in a sentence. Why: the old results named the button and the waiting state ("a card
+    where the card exists only because of an outside read it names what the session read first, as
+    the fact the card exists for (below). The tool descriptions say the same in a sentence, as "outside
+    content". Why: the old results named the button and the waiting state ("a card
     is waiting for {owner}'s answer, and it goes out when they click Send"), and the model relayed
     them: "I've sent a card… it only applies once you click Set" on most card replies, which read
     like an agent narrating. Only the facts that prevent a false claim stay: not done yet, don't
@@ -584,6 +585,19 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     session act on Slack text read a run earlier, and the flag only Slack's reads set. A run that
     read outside and then failed or was stopped records no
     flag, which is safe: a run that didn't commit is never resumed.
+  - **The session records what it read, and a held card's result names it** (#174): the hook adds
+    the source (Slack, GitHub, a research job's report, a file a job made, a web search) to the
+    session's set, kept in that order and carried on resume like the flag, stored as a JSON array in
+    `runs.reads` (migration 025) beside `runs.outside`. The result says "this run has read Slack",
+    "this run has searched the web", "this session has read Slack and GitHub", "this run has read a
+    research job's report and searched the web". A session flagged before the column has no
+    sources and reads "this run has read outside content". The tool descriptions say "After you
+    have read outside content", fixed text the same whatever was read, so a prompt cache survives a
+    read. Why: every held result said "read Slack or email" whatever the run read, so after a web
+    search the bot told the owner it had read Slack or email (Mac, 2026-12-08). The card itself shows
+    no reason: the owner learns why from the bot's reply, which follows the result. Email is not a
+    source yet: no Gmail connection exists. Replaces "read Slack or email" in every held result and
+    tool description.
 - **Memory saves show as a notice** in the chat (and persona saves, from setup); the reply doesn't
   mention them. Each save is a
   stored row (`notices`: run, tool, file, time, and `after_event`, the newest event its run took),
@@ -1120,7 +1134,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   are refused and the path asked for; a path that isn't a repo's top folder is refused. The
   `start` description is fixed text, the same whatever is saved, so a prompt cache survives a new
   repo; Settings › Reef agent lists the repos, each with Remove (a job keeps its own path). A
-  `start` of a code job after reading Slack or email is a card. Replaces the mock-up's `coding.json`
+  `start` of a code job after an outside read is a card. Replaces the mock-up's `coding.json`
   repos: the owner never edits a list, and the bot learns the known names only when it names a
   wrong one. Also replaces this file's earlier "No repo list", which was an allowlist: the table
   gates nothing, it only names.

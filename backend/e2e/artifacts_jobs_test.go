@@ -164,7 +164,7 @@ func TestJobsArtifacts(t *testing.T) {
 			ageLastRun(t, c.home, 2*time.Hour)
 			c.say("show me", readFileCall(filepath.Join(c.r.artifactsDir(), "a6-fares.md")), setPersona)
 			snap := c.ended(t, 5)
-			equal(t, "set_persona after the read", c.results(t)[1], _held)
+			equal(t, "set_persona after the read", c.results(t)[1], heldAfter("read a file a job made"))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)

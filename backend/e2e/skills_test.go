@@ -24,7 +24,7 @@ const (
 	_statusDesc = "Writes Sam's weekly status update. Use when asked for a status or weekly update."
 	_statusText = "Three bullets: Done, Next, Blocked.\n\nExample:\n- Done: reviewed the retention change."
 	_standupSay = "Writes Sam's standup note. Use when asked for a standup."
-	_skillHeld  = "Not saved yet: this session has read Slack or email, so Sam sees a card for it. " +
+	_skillHeld  = "Not saved yet: this session has read Slack, so Sam sees a card for it. " +
 		"Don't retry, don't say it is saved, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 
 	_readSkillWords = "Read one of the owner's skills listed in <skills>: its SKILL.md, or with `file` " +
@@ -40,7 +40,7 @@ const (
 		"already told you everything, draft straight away. Then show the draft and end your turn: " +
 		"call this only in a later turn, after they agree to that draft. Give the whole skill each call; an existing name (<skills> lists them) " +
 		"changes that skill. Write the text as short steps for yourself, with an example. After you " +
-		"have read Slack or email in this session, it shows Sam a card and returns \"not saved yet\": " +
+		"have read outside content in this session, it shows Sam a card and returns \"not saved yet\": " +
 		"the skill is saved only if they approve it, after your turn. They see the card, so don't " +
 		"describe it. Don't retry, and don't say it is saved. Otherwise it returns \"Saved.\": the " +
 		"skill is saved and there is no card, so say it is saved."
