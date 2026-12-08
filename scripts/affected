@@ -2,7 +2,8 @@
 # Runs the tests a change touches: the change since the merge-base with origin/main, plus
 # uncommitted and untracked files. A file under a folder with a behaviours.md selects that file's
 # id prefixes; a test file selects the ids it claims; shared code, or a file no feature owns, selects
-# everything. CI runs every suite on each PR, so a miss here is caught there.
+# everything; docs, and .md or .html files at the root (notes, guides), select nothing. CI runs
+# every suite on each PR, so a miss here is caught there.
 # Usage: scripts/affected [--list | --quick]
 #   --list   print what would run, run nothing
 #   --quick  the Stop hook's subset: untagged tests only (no ui, jobs or sandbox)
@@ -13,7 +14,7 @@ cd "$(dirname "$0")/.."
 mode=${1:-}
 
 shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
-ignored='(^docs/|^\.github/|^GLOSSARY\.md$|^REVIEW\.md$|^CLAUDE\.md$|^\.claude/|\.gitignore$|^README)'
+ignored='(^docs/|^\.github/|^\.claude/|\.gitignore$|^[^/]+\.(md|html)$)'
 
 base=${BASE:-$(git merge-base HEAD origin/main)}
 files=$({
