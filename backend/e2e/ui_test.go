@@ -543,19 +543,20 @@ func TestUI(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ",
-				// Playwright empties its output folder as it starts and walks e2e/ for specs, so each flow
-				// has its own folder, outside e2e/.
-				"--output", filepath.Join("..", ".test-results", "ui", f.id))
+			cmd := exec.CommandContext(ctx, "bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ")
 			// A hung run is killed; its browsers exit when it does.
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 			cmd.Dir = "../../e2e"
 			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
 				"REEF_HOOK="+hook.URL)
+			// Playwright empties its output folder as it starts and walks e2e/ for specs, so each flow
+			// has its own folder outside e2e/; a bare go test keeps no records.
+			pw := t.TempDir()
 			if res := os.Getenv("REEF_TEST_RESULTS"); res != "" {
-				cmd.Env = append(cmd.Env, "REEF_PW_DIR="+filepath.Join(res, "playwright", f.id))
+				pw = filepath.Join(res, "playwright", f.id)
 			}
+			cmd.Env = append(cmd.Env, "REEF_PW_DIR="+pw)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)

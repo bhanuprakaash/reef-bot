@@ -2274,9 +2274,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
     browser has seen what it checks, not after a fixed sleep. Flows run in parallel, at most half
     the cores at once, each with its own home, fakes and Chromium; the data a flow starts with is
-    its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to
-    `.test-results/ui/<id>`, outside `e2e/`: Playwright empties its output folder as it starts and
-    walks `e2e/` for specs, so a sibling's folder there vanished mid-walk. Why: one flow at a time
+    its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to its own
+    folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
+    `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
+    sibling's folder there vanished mid-walk. Why: one flow at a time
     grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
     about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
     in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
