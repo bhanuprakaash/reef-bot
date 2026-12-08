@@ -2335,9 +2335,17 @@ where the code and the design differ, the code changes (slice 11, #107).
   - A test claims an id by its name (`t.Run("chat.3 …")`, a Playwright title); several may claim one.
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
     or a retired number is reused. Model judgement stays out; it lives with the evals.
-- **`check`, about a minute, with a 120 s timeout on the tests,** fail-fast, cheapest first: generated
+- **`check`, about a minute, with a 300 s timeout on the tests,** fail-fast, cheapest first: generated
   types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
-  -shuffle=on` (unit and Go end-to-end). Why not "under 60 s": the e2e package took 63 s on `main` on
+  -shuffle=on` (unit and Go end-to-end). The hard limit is a safety net at about 3–5× normal runtime;
+  about a minute stays the target and is measured: `check` prints how long it took on every run, and
+  `make test` keeps the full `go test -json` in `.test/go-test.json` (gitignored, overwritten each
+  run) and shows only the package lines and the tests that didn't pass. Why: across 1,135 recorded
+  runs the e2e package took 43 s at the median and up to 121 s on runs that passed, so a 120 s kill
+  failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
+  tests". The Stop hook keeps its own 120 s timeout (below), so a slow run still fails there. The Go
+  end-to-end `TestMain` defaults `REEF_ENGINE` to `engine/dist/reef-engine` when it is unset, so `go
+  test ./e2e` runs without `make`; it still fails when that binary is missing. Why not "under 60 s": the e2e package took 63 s on `main` on
   the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
   the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
   CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps five subtests in `check`, one per path a
