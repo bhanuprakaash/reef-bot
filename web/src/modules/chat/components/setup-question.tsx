@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ghostButton, primaryButton } from "@/components/button";
 import { Icon } from "@/components/icons";
-import { sendMessage } from "@/lib/api-client";
+import { said, sendMessage } from "@/lib/api-client";
 import type { SetupState } from "@/modules/chat/hooks/use-setup-questions";
 
 const skip = "Skip";
@@ -99,7 +99,7 @@ function Open({
       await sendMessage(botId, { id, text });
       onSent(id, text);
     } catch (err) {
-      setProblem(String(err));
+      setProblem(said(err));
     } finally {
       setSending(false);
     }

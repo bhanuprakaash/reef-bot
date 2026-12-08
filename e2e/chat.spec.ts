@@ -360,6 +360,53 @@ test("chat.49 scrolled up, a button above the composer goes to the newest messag
   await expect(down).toBeHidden();
 });
 
+test("chat.50 a failed send shows a plain sentence, never a method, path or status code", async ({
+  page,
+}) => {
+  await open(page);
+  const problem = page.getByRole("alert");
+  const raw = /POST|GET|\/api\/|\b(401|500|502)\b|Error:/;
+  const said = async (words: string) => {
+    await expect(problem).toHaveText(words);
+    await expect(problem).not.toHaveText(raw);
+  };
+
+  await page.route("**/api/bots/*/messages", (route) =>
+    route.fulfill({ status: 500, json: { error: "database is locked: /Users/sam/.reef/reef.db" } }),
+  );
+  await send(page, "hello");
+  await said("Something went wrong in Reef. Try again.");
+  await page.unroute("**/api/bots/*/messages");
+  await page.route("**/api/bots/*/messages", (route) =>
+    route.fulfill({ status: 502, body: "Bad Gateway" }),
+  );
+  await send(page, "hello");
+  await said("Something went wrong in Reef. Try again.");
+  await page.unroute("**/api/bots/*/messages");
+  await page.route("**/api/bots/*/messages", (route) => route.abort());
+  await send(page, "hello");
+  await said("Reef lost its connection. Try again.");
+  await page.unroute("**/api/bots/*/messages");
+
+  await page.context().clearCookies();
+  await send(page, "hello");
+  await said("Reef restarted. Reopen it from the app.");
+  await page.screenshot({ path: "test-results/chat-error-401.png" });
+});
+
+test("chat.51 a page opened with no session says how to get in", async ({ browser }) => {
+  const origin = new URL(reefUrl).origin;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  for (const path of ["/", "/bots/1/artifacts/report.md"]) {
+    await page.goto(origin + path);
+    await expect(page.getByRole("heading", { name: "Open Reef from the app" })).toBeVisible();
+    await expect(page.getByText("Open the Reef app on this Mac")).toBeVisible();
+  }
+  await page.screenshot({ path: "test-results/chat-no-session.png" });
+  await context.close();
+});
+
 test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {
@@ -578,7 +625,9 @@ test("chat.46 a failed load of older messages says so, and the next scroll to th
   await expect(messages(page)).toHaveCount(40);
   await scrollUp(page);
   const alert = log(page).getByRole("alert");
-  await expect(alert).toHaveText("Couldn't load older messages: the history is down");
+  await expect(alert).toHaveText(
+    "Couldn't load older messages: Something went wrong in Reef. Try again.",
+  );
   await expect(messages(page)).toHaveCount(40);
 
   down = false;
@@ -610,7 +659,7 @@ test("chat.47 a failed load in a chat that doesn't fill the window is not tried 
   await page.setViewportSize({ width: 1280, height: tall });
   await open(page);
   await expect(log(page).getByRole("alert")).toHaveText(
-    "Couldn't load older messages: the history is down",
+    "Couldn't load older messages: Something went wrong in Reef. Try again.",
   );
   await expect(page.waitForRequest(/messages\?before=/, { timeout: 1500 })).rejects.toThrow(
     "Timeout",

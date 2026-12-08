@@ -6,7 +6,7 @@ import { ProfilePage } from "@/app/profile-page";
 import { Button } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
-import { getOwner } from "@/lib/api-client";
+import { getOwner, RequestError } from "@/lib/api-client";
 import { useUpdate } from "@/lib/updater";
 import { ArtifactPage } from "@/modules/artifacts/components/artifact-page";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
@@ -17,7 +17,7 @@ import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 
 export function Layout() {
   const bots = useBots();
-  const { data: owner } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
+  const { data: owner, error } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   useUpdate();
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
@@ -26,6 +26,7 @@ export function Layout() {
   const [panel, setPanel] = useState(false);
   const profile = useMatch("/bots/:botId/profile");
   const artifact = useMatch("/bots/:botId/artifacts/:name");
+  if (error instanceof RequestError && error.status === 401 && !owner) return <NoSession />;
   if (!owner) return null;
   if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
@@ -86,5 +87,18 @@ export function Layout() {
       {creating && <NewBotModal bots={bots} onClose={() => setCreating(false)} />}
       {settings && <SettingsDialog page={settings} onClose={() => setSettings(undefined)} />}
     </div>
+  );
+}
+
+// NoSession is a page opened without Reef's session cookie, as in a private window: it says how to
+// get in instead of staying blank.
+function NoSession() {
+  return (
+    <main className="flex h-screen flex-col items-center justify-center gap-2 px-4 pb-14 text-center">
+      <h1 className="text-base font-medium">Open Reef from the app</h1>
+      <p className="max-w-90 text-[13px] text-label">
+        This page has no Reef session. Open the Reef app on this Mac, then open the page from there.
+      </p>
+    </main>
   );
 }

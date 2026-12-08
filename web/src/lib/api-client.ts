@@ -37,18 +37,36 @@ export class RequestError extends Error {
   }
 }
 
+// The owner never sees a method, path or status code. A 401 means this page has no session: Reef
+// restarted with a new token, or the page was opened outside the app. A 5xx's text is Reef's own
+// internal error. A 4xx keeps the server's sentence, written for the owner.
+export const noSession = "Reef restarted. Reopen it from the app.";
+export const brokeInside = "Something went wrong in Reef. Try again.";
+const lostConnection = "Reef lost its connection. Try again.";
+
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
-  const res = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new RequestError(lostConnection, 0);
+  }
+  if (res.status === 401) throw new RequestError(noSession, 401);
+  if (res.status >= 500) throw new RequestError(brokeInside, res.status);
   if (!res.ok) {
     const err: ApiError | null = await res.json().catch(() => null);
-    throw new RequestError(err?.error ?? `${method} ${path}: ${res.status}`, res.status);
+    throw new RequestError(err?.error ?? "Reef couldn't do that. Try again.", res.status);
   }
   return res;
 }
+
+// said is what a failed request tells the owner; an error from anywhere else is not shown as is.
+export const said = (err: unknown): string =>
+  err instanceof RequestError ? err.message : brokeInside;
 
 export async function getOwner(): Promise<Owner> {
   return (await request("GET", "/api/owner")).json();
