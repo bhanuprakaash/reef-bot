@@ -2466,11 +2466,25 @@ where the code and the design differ, the code changes (slice 11, #107).
   - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
     `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
-  `scripts/check` (which `make check` also runs). Skips when the tree is unchanged since the last
-  pass (a hash stamped in `.git/`); on failure exits 2 with the output's tail; after 3 failed rounds
-  in a session lets the turn end and says to stop and ask. Timeout 120 s. Replaces a hook kept in the
-  owner's `~/.claude`. Why: it travels with the code to every clone and worktree; the guard and
-  reviewer cover the risk of a branch weakening its own judge.
+  `scripts/check` (which `make check` also runs). It checks the checkout the session works in (the
+  hook's `cwd`) with `make hook`: the cheap stages, with Biome errors only, then the untagged tests the
+  change touches (`scripts/affected --quick`). Timeout 300 s; the tests get 240 s of it, so they report
+  instead of being killed.
+  - **What it tests:** what changed since the hook last passed in that checkout (the commit is stamped
+    in `.git/` and passed as `BASE`), not the whole branch. It skips when the tree is unchanged since
+    that pass. Why: a branch that touched the Makefile ran every test at the end of every turn.
+  - **A failure** exits 2 with the output's tail, which blocks the turn. An unchanged tree repeats its
+    saved failure without running again. After 3 rounds on one tree in a session, the turn ends with
+    "stop and ask", and that tree no longer blocks that session. Why: a saved failure blocked every
+    later turn, even one that only answered a question.
+  - **Flakes:** a failure that passes its one rerun is a warning in the hook, not a block, and the hook
+    posts nothing to GitHub. `make check` and CI stay red on it and file the `flaky` issue. Why: an
+    agent can't fix a flake within its turn, and every hook run commented on an issue.
+  - **The guard** fetches `origin main` first, so it doesn't judge against a stale `main`.
+
+  Replaces a hook kept in the owner's `~/.claude`, the 120 s timeout, picking tests from the whole
+  branch, and blocking on a saved failure forever. Why in the repo: it travels with the code to every
+  clone and worktree; the guard and reviewer cover the risk of a branch weakening its own judge.
   - `permissions.deny` blocks edits to `.claude/settings.json` and `scripts/check`. It stops the Edit and
     Write tools only, not a shell command; the guard and the reviewer catch the rest.
   - `scripts/guard`, run from `main` (`git show origin/main:scripts/guard | sh`), fails when the

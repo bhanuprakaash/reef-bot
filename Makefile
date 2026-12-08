@@ -12,10 +12,11 @@ gate:
 	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours guard test; s=$$?; \
 	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
-# The Stop hook's fast subset (scripts/check --hook): the cheap stages, then the untagged tests the
-# change touches (scripts/affected --quick); it skips them when another suite holds the lock.
+# The Stop hook's fast subset (scripts/check --hook): the cheap stages (Biome errors only), then the
+# untagged tests the change touches (scripts/affected --quick, REEF_HOOK in scripts/gotest).
+hook: BIOME_FLAGS = --diagnostic-level=error
 hook: gen-check fmt lint typecheck behaviours guard
-	@REEF_NO_WAIT=1 scripts/affected --quick
+	@REEF_HOOK=1 scripts/affected --quick
 
 # Before a PR: every suite's tests the change touches, all tags but eval (scripts/affected).
 e2e-affected:
@@ -39,7 +40,7 @@ node_modules: package.json bun.lock $(wildcard */package.json)
 
 fmt: node_modules
 	@files=$$($(GOFMT) -l backend); [ -z "$$files" ] || { echo "not gofmt-ed: $$files"; exit 1; }
-	$(BIN)/biome format .
+	$(BIN)/biome format $(BIOME_FLAGS) .
 
 format: node_modules
 	$(GOFMT) -w backend
@@ -47,7 +48,7 @@ format: node_modules
 
 lint: node_modules
 	cd backend && go vet ./... && go tool golangci-lint run ./...
-	$(BIN)/biome lint .
+	$(BIN)/biome lint $(BIOME_FLAGS) .
 
 typecheck: node_modules
 	cd engine && ../$(BIN)/tsc -p .
@@ -59,6 +60,7 @@ behaviours:
 
 # The guard runs from main, so a branch can't weaken it.
 guard:
+	@git fetch -q origin main 2>/dev/null || true
 	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
