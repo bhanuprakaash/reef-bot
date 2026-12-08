@@ -2393,8 +2393,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
     (`bun x playwright show-trace` opens one).
 
-  Limits are a safety net at 3–5× normal runtime: `e2e-ui` 30m (until its flows run in parallel,
-  #208), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. No reruns: a failed run stays
+  Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
+  about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. No reruns: a failed run stays
   red. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
   suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
   failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
