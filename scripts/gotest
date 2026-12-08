@@ -3,6 +3,7 @@
 # machine, through gotestsum, with its records kept in .test-results/<suite>/<time>/ (the last 20).
 # scripts/testgate judges the run. A failed test that isn't quarantined is rerun once, with no change,
 # to diagnose it; if it passes then, it gets a `flaky` issue. The run stays red either way.
+# REEF_NO_WAIT=1 (the Stop hook's `make hook`) skips the run instead of waiting for the lock.
 # REEF_STRESS=1 runs instead each test scripts/quarantine.txt quarantines for this suite, 20 times.
 # Usage: scripts/gotest <suite> <go test args...>
 set -uo pipefail
@@ -21,6 +22,10 @@ until mkdir "$lock" 2>/dev/null; do
 	if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
 		rm -rf "$lock"
 		continue
+	fi
+	if [ -n "${REEF_NO_WAIT:-}" ]; then
+		echo "$suite: skipped, $name (pid $pid) holds the lock; CI runs these tests"
+		exit 0
 	fi
 	[ -z "$said" ] && echo "$suite: waiting for $name (pid $pid) to finish" && said=1
 	sleep 2

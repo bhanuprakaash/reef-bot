@@ -13,9 +13,9 @@ gate:
 	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
 # The Stop hook's fast subset (scripts/check --hook): the cheap stages, then the untagged tests the
-# change touches (scripts/affected --quick).
+# change touches (scripts/affected --quick); it skips them when another suite holds the lock.
 hook: gen-check fmt lint typecheck behaviours guard
-	@scripts/affected --quick
+	@REEF_NO_WAIT=1 scripts/affected --quick
 
 # Before a PR: every suite's tests the change touches, all tags but eval (scripts/affected).
 e2e-affected:
