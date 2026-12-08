@@ -90,10 +90,17 @@ flaky() {
 	num=$(gh issue list --label flaky --state open --search "in:title $title" --json number,title </dev/null |
 		jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -1)
 	if [ -n "$num" ]; then
-		gh issue comment "$num" --body "$body" </dev/null
+		filed=$(gh issue comment "$num" --body "$body" </dev/null)
 	else
-		gh issue create --title "$title" --label flaky --body "$body" </dev/null
-	fi || echo "$suite: could not file the flaky issue for $2; file it by hand from $dir"
+		filed=$(gh issue create --title "$title" --label flaky --body "$body" </dev/null)
+	fi || { filed=; echo "$suite: could not file the flaky issue for $2; file it by hand from $dir"; }
+	[ -n "$filed" ] && echo "$filed"
+}
+
+# summary <line>: a line under the run's verdict on the CI run's summary page, when there is one.
+summary() {
+	[ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >>"$GITHUB_STEP_SUMMARY"
+	return 0
 }
 
 start=$(date +%s)
@@ -105,6 +112,7 @@ scripts/testgate "$suite" "$dir" "$s"
 g=$?
 if [ "$(wc -l <"$dir/failed.tsv")" -gt 3 ]; then
 	echo "$suite: more than 3 tests failed, so none is rerun to diagnose it"
+	summary "**Not rerun:** more than 3 tests failed, so likely a real break. Fix it."
 else
 	n=0 passed=0
 	while IFS=$'\t' read -r pkg t; do
@@ -118,10 +126,13 @@ else
 			if [ -n "${REEF_HOOK:-}" ]; then
 				echo "$suite: not filing a flaky issue from the Stop hook; make check and CI file it"
 			else
+				filed=
 				flaky "$pkg" "$t" "$load"
+				summary "- **Flaky:** \`$t\` failed, then passed its rerun (${filed:-no issue filed}). Re-run failed jobs."
 			fi
 		else
 			echo "$suite: $t failed again on the rerun (records in $dir/rerun/$n)"
+			summary "- **Real failure:** \`$t\` failed again on its rerun. Fix it."
 		fi
 	done <"$dir/failed.tsv"
 	# The hook blocks a turn only on what the agent can fix in it: a failure that passed its rerun can't
