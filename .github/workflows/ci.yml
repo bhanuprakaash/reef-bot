@@ -1,0 +1,61 @@
+# Every suite on each PR (#211, docs/design.md Verification), all on macOS: jobs need Seatbelt and
+# the login keychain, and a hosted Linux runner can't start claude's Linux sandbox (#211). Records
+# from .test-results/ are kept 14 days.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The diagnosis rerun in scripts/gotest opens `flaky` issues with gh.
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [check, e2e-ui, e2e-jobs, e2e-sandbox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: claude CLI (the tests script it through the fake API; no key)
+        run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
+      - name: git identity for the jobs tests
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
+        if: matrix.suite == 'e2e-sandbox'
+        run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
+      # 3-5x each suite's time on the 3-core runner (#211, run 4): check's e2e package 376 s,
+      # e2e-jobs 233 s, e2e-ui 476 s.
+      - run: make ${{ matrix.suite }} TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.suite }}
+          path: .test-results/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: ignore

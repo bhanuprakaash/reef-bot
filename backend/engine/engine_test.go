@@ -206,7 +206,8 @@ func TestRun_ladder(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			child := filepath.Join(dir, "child")
-			if err := os.Symlink("/bin/sleep", child); err != nil {
+			// A script, not a link to sleep: a multi-call coreutils (Ubuntu's) refuses to run as "child".
+			if err := os.WriteFile(child, []byte("#!/bin/sh\nsleep \"$@\"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, "engine")
