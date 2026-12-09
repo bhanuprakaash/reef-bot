@@ -38,6 +38,6 @@ lives with the evals, not here.
 ## Ledger
 
 - `briefs.17` `notify_owner`'s items are written to the bot's ledger at commit; a failed run writes none.
-- `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused with the mock-up's text; ids must match `^(slack|gmail):\S+$`.
+- `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused ("no open item <id>: use an id from <ledger>"); ids must match `^(slack|gmail):\S+$`.
 - `briefs.19` A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.
 - `briefs.20` An item reported again keeps its first-reported date and updates its last-reported date.

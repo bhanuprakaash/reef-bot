@@ -13,7 +13,7 @@ import (
 	"reefbot/internal/fakeslack"
 )
 
-// _notifySchema is notify_owner's input schema as the mock-up's SDK generated it, key order kept.
+// _notifySchema is notify_owner's input schema, key order kept.
 const _notifySchema = `{"type":"object","properties":{"text":{"type":"string"},"items":{"type":"array",` +
 	`"items":{"type":"object","properties":{"id":{"type":"string","pattern":"^(slack|gmail):\\S+$",` +
 	`"description":"the item's ` + "`id`" + ` from the tool result or <ledger>, e.g. ` +
@@ -24,7 +24,7 @@ const _notifySchema = `{"type":"object","properties":{"text":{"type":"string"},"
 	`still waiting, resolved once it's done or answered. Empty if the text reports no such thing."}},` +
 	`"required":["text","items"],"$schema":"http://json-schema.org/draft-07/schema#"}`
 
-// _notifyWords is notify_owner's description as the mock-up writes it, with the owner Sam.
+// _notifyWords is notify_owner's description, with the owner Sam.
 const _notifyWords = "Tell Sam something from a routine or follow-up run: the brief itself, or what changed. " +
 	"The whole message goes here; nothing else from this run reaches them. Before telling an item in " +
 	"<ledger> again, check it's still open: its source since the item (its id says where), and done.md, " +
@@ -99,7 +99,7 @@ func TestBriefs(t *testing.T) {
 		}
 	})
 
-	t.Run("notify_owner has the mock-up's description and input schema, word for word", func(t *testing.T) {
+	t.Run("notify_owner has its fixed description and input schema, word for word", func(t *testing.T) {
 		words, schema := toolDef(t, s.fake.Requests()[0], "mcp__owner__notify_owner")
 		if words != _notifyWords {
 			t.Errorf("description %q, want %q", words, _notifyWords)

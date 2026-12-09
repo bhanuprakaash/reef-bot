@@ -75,7 +75,7 @@ func TestFollowups(t *testing.T) {
 		at, written, stamp := inDays(2)
 		var f1 api.Timer
 
-		t.Run("timers.13 schedule_followup and list_timers answer in the mock-up's words", func(t *testing.T) {
+		t.Run("timers.13 schedule_followup and list_timers answer in their fixed words", func(t *testing.T) {
 			snap := d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?"),
 				_listCall, scheduleCall("later", "tomorrow morning", "x"),
 				scheduleCall("early", "2020-01-01 09:00", "x"))
@@ -96,7 +96,7 @@ func TestFollowups(t *testing.T) {
 			}
 		})
 
-		t.Run("timers.13 the tools' names, descriptions and schemas are the mock-up's, but for set_routine", func(t *testing.T) {
+		t.Run("timers.13 schedule_followup, list_timers and cancel_followup have their fixed names, descriptions and schemas, word for word", func(t *testing.T) {
 			for name, want := range map[string][2]string{
 				"mcp__timers__schedule_followup": {_scheduleDescription, _scheduleSchema},
 				"mcp__timers__list_timers":       {_listDescription, _listSchema},

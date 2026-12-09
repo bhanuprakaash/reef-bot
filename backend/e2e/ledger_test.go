@@ -12,8 +12,8 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// _resolveWords and _resolveSchema are resolve_item's description and input schema as the
-// mock-up's SDK generated them, key order kept.
+// _resolveWords and _resolveSchema are resolve_item's description and input schema, key
+// order kept.
 const (
 	_resolveWords = "Mark an open item in <ledger> resolved when you found it's done or answered, so no " +
 		"brief reports it again. Needs no message to the owner."
