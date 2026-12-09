@@ -4,7 +4,9 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when the
 // job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
-// lets a held job end; REEF_HOOK runs the flow's hook.
+// lets a held job end; REEF_HOOK runs the flow's hook; REEF_ANSWERING?call=n waits until model call
+// n has begun its reply. A code job takes six model calls up to its wake (start, "On it", commit,
+// report, verdict, wake), an explore or research job four, and one that reads Slack first one more.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
 //     "Your retry fix is **done**."; then an explore job and a research job, each ending with its own
 //     "Your … is **done**."
@@ -57,11 +59,16 @@ async function send(page: Page, text: string) {
 const bot = (page: Page, text: string) =>
   page.locator('[data-from="bot"]').filter({ hasText: text });
 
-// startJob has the bot start the job whose goal it says and, when the job ends, say wake.
-async function startJob(page: Page, goal: string, wake?: string) {
+// startJob has the bot start the job whose goal it says and, when the job ends, say the wake line in
+// its model call. The wake comes after the job's and the verifier's claude runs, so the wait for it
+// starts once that call has begun.
+async function startJob(page: Page, goal: string, wake?: [line: string, call: number]) {
   await send(page, `Please do this: ${goal}`);
   await expect(bot(page, `On it: ${goal}.`)).toBeVisible();
-  if (wake) await expect(bot(page, wake)).toBeVisible();
+  if (wake) {
+    await answering(wake[1]);
+    await expect(bot(page, wake[0])).toBeVisible();
+  }
 }
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Reef's work" });
@@ -84,7 +91,7 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
 }) => {
   await open(page);
   await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
+  await startJob(page, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
 
   const reply = bot(page, "Your retry fix is done.");
   await expect(reply.locator("strong")).toHaveText("done");
@@ -101,11 +108,11 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   await page.screenshot({ path: "test-results/jobs-badge.png" });
 
   await allowWeb(page);
-  for (const [kind, goal, wake] of [
-    ["Explore", "Explore the payments retry code", "Your exploring is done."],
-    ["Research", "Research retry backoff advice", "Your research is done."],
-  ]) {
-    await startJob(page, goal, wake);
+  for (const [kind, goal, wake, call] of [
+    ["Explore", "Explore the payments retry code", "Your exploring is done.", 10],
+    ["Research", "Research retry backoff advice", "Your research is done.", 14],
+  ] as const) {
+    await startJob(page, goal, [wake, call]);
     const other = bot(page, wake).getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
     await expect(other).toHaveText(new RegExp(`^${kind} j[0-9a-f]{6} · done$`));
     await expect(other.getByRole("img", crab)).toBeVisible();
@@ -124,7 +131,7 @@ test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in 
 }) => {
   await open(page);
   await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
+  await startJob(page, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
 
   const badge = bot(page, "Your retry fix is done.").getByRole("button", {
     name: /^Open job j[0-9a-f]{6}$/,
@@ -155,6 +162,7 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await page.screenshot({ path: "test-results/jobs-card.png" });
 
   await card.getByRole("button", { name: "Start" }).click();
+  await answering(7);
   await expect(bot(page, "The retry fix is done.")).toBeVisible();
   const ended = page.locator('[data-card][data-state="done"]');
   await expect(ended).toHaveText(/^Started Code j[0-9a-f]{6}$/);
@@ -204,7 +212,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await open(page);
   await allowCoding(page);
   const goal = "Fix the flaky timer test";
-  await startJob(page, goal, "The timer test is fixed.");
+  await startJob(page, goal, ["The timer test is fixed.", 6]);
   for (const g of ["Job A", "Job B", "Job C", "Job D", "Job E"]) await startJob(page, g);
 
   const side = panel(page);
@@ -380,8 +388,8 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "The retry fix is done.");
-  await startJob(page, "Add a dry-run flag", "The dry-run flag is done.");
+  await startJob(page, "Fix the payments retry backoff", ["The retry fix is done.", 6]);
+  await startJob(page, "Add a dry-run flag", ["The dry-run flag is done.", 12]);
 
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();

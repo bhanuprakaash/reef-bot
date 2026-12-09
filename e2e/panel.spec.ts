@@ -59,10 +59,16 @@ async function send(page: Page, text: string) {
 const bot = (page: Page, text: string) =>
   page.locator('[data-from="bot"]').filter({ hasText: text });
 
-async function startJob(page: Page, goal: string, wake?: string) {
+// startJob has the bot start the job whose goal it says and, when the job ends, say the wake line in
+// its model call. The wake comes after the job's and the verifier's claude runs, so the wait for it
+// starts once that call has begun.
+async function startJob(page: Page, goal: string, wake?: [line: string, call: number]) {
   await send(page, `Please do this: ${goal}`);
   await expect(bot(page, `On it: ${goal}.`)).toBeVisible();
-  if (wake) await expect(bot(page, wake)).toBeVisible();
+  if (wake) {
+    await answering(wake[1]);
+    await expect(bot(page, wake[0])).toBeVisible();
+  }
 }
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Reef's work" });
@@ -144,7 +150,12 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
   await open(page);
   await allowCoding(page);
   await expect(section(page, "Now")).toHaveCount(0);
-  for (const goal of ["Job one", "Job two"]) await startJob(page, goal, `${goal} is done.`);
+  for (const [goal, call] of [
+    ["Job one", 6],
+    ["Job two", 12],
+  ] as const) {
+    await startJob(page, goal, [`${goal} is done.`, call]);
+  }
   await hook();
   await startJob(page, "Job three");
   await answering(16);
