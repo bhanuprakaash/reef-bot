@@ -276,7 +276,9 @@ func TestSkills(t *testing.T) {
 				len([]rune(page1)) > 16_000 || len([]rune(page1)) < 15_000 {
 				t.Fatalf("first page of %d chars ends with %q, want a paging line for a total of %d", len([]rune(page1)), rest, len([]rune(whole)))
 			}
-			d.ask(t, "and the rest", readSkillCall("status-update", "big.md", next[1]), readSkillCall("status-update", "big.md", "999999"))
+			total := len([]rune(whole))
+			d.ask(t, "and the rest", readSkillCall("status-update", "big.md", next[1]), readSkillCall("status-update", "big.md", "999999"),
+				readSkillCall("status-update", "big.md", strconv.Itoa(total)), readSkillCall("status-update", "big.md", strconv.Itoa(total+1)))
 			got = d.results(t)
 			page2, last, _ := strings.Cut(got[0], "paging: ")
 			equal(t, "the last page's paging line", last, fmt.Sprintf(`{"has_more":false,"total_chars":%d}`, len([]rune(whole))))
@@ -284,6 +286,8 @@ func TestSkills(t *testing.T) {
 				t.Errorf("the two pages do not make the file")
 			}
 			equal(t, "a cursor past the end", got[1], `bad cursor "999999": use the next_cursor of the last page`)
+			equal(t, "a cursor at the end", got[2], fmt.Sprintf(`bad cursor "%d": use the next_cursor of the last page`, total))
+			equal(t, "a cursor one past the end", got[3], fmt.Sprintf(`bad cursor "%d": use the next_cursor of the last page`, total+1))
 		})
 
 		t.Run("skills.5 read_skill refuses a path outside the skill's folder, a missing file and an unknown name", func(t *testing.T) {
