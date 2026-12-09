@@ -30,7 +30,8 @@ import (
 var _reefd string
 
 // TestMain builds reefd and fails, never skips, when claude or the engine binary is missing.
-// REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make.
+// REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make. reefd is
+// built to one path in the checkout, so a killed run leaves no copy behind.
 func TestMain(m *testing.M) {
 	if _, err := exec.LookPath("claude"); err != nil {
 		fmt.Println("e2e: claude is not on PATH")
@@ -48,20 +49,17 @@ func TestMain(m *testing.M) {
 		fmt.Println("e2e: REEF_ENGINE:", err, "(run make test)")
 		os.Exit(1)
 	}
-	dir, err := os.MkdirTemp("", "reefd-e2e")
-	if err != nil {
+	var err error
+	if _reefd, err = filepath.Abs("../../.dev/test/reefd"); err != nil {
 		fmt.Println("e2e:", err)
 		os.Exit(1)
 	}
-	_reefd = filepath.Join(dir, "reefd")
 	out, err := exec.Command("go", "build", "-o", _reefd, "reefbot/cmd/reefd").CombinedOutput()
 	if err != nil {
 		fmt.Printf("e2e: build reefd: %v\n%s", err, out)
 		os.Exit(1)
 	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(m.Run())
 }
 
 func TestStartUp(t *testing.T) {

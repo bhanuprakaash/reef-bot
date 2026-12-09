@@ -2393,7 +2393,11 @@ where the code and the design differ, the code changes (slice 11, #107).
   failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
   tests". The Stop hook gives its tests 240 s (below), so a slow run still fails there. The Go
   end-to-end `TestMain` defaults `REEF_ENGINE` to `engine/dist/reef-engine` when it is unset, so `go
-  test ./e2e` runs without `make`; it still fails when that binary is missing. Why not "under 60 s": the e2e package took 63 s on `main` on
+  test ./e2e` runs without `make`; it still fails when that binary is missing. It builds reefd to
+  `.dev/test/reefd` in the checkout, which the next run overwrites. Why: it built into a new
+  `reefd-e2e*` temp dir removed only when the run ended, so killed runs had left 139 of them (2 GB);
+  one path per checkout, not per machine, as worktrees run at once. Not `.test-results/`: CI uploads
+  it. Why not "under 60 s": the e2e package took 63 s on `main` on
   the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
   the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
   CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps eleven subtests in `check`, one per path a change to jobs breaks without a
