@@ -60,20 +60,22 @@ func TestLines(t *testing.T) {
 
 func TestStaged_itemIDs(t *testing.T) {
 	t.Parallel()
-	call := func(s *Staged, id string) protocol.CallToolResult {
-		return s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
-			`{"text":"Lena is waiting.","items":[{"id":"` + id + `","summary":"Lena asked","status":"open"}]}`)})
-	}
-	s := NewStaged(nil)
-	res := call(s, "C_ENG:1733140000.1234")
-	want := `item id "C_ENG:1733140000.1234" must match ^(slack|gmail):\S+$: nothing was queued`
-	if !res.IsError || res.Content[0].Text != want || s.Text() != "" || len(s.Items) != 0 {
-		t.Errorf("an id off the schema: %+v, staged %q %v; want refused with %q and nothing staged",
-			res, s.Text(), s.Items, want)
-	}
-	if res := call(s, "slack:C_ENG:1733140000.1234"); res.IsError || s.Text() != "Lena is waiting." || len(s.Items) != 1 {
-		t.Errorf("a good id: %+v, staged %q %v; want it queued", res, s.Text(), s.Items)
-	}
+	t.Run("briefs.18 notify_owner refuses an item id off the pattern, and queues a good one", func(t *testing.T) {
+		call := func(s *Staged, id string) protocol.CallToolResult {
+			return s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
+				`{"text":"Lena is waiting.","items":[{"id":"` + id + `","summary":"Lena asked","status":"open"}]}`)})
+		}
+		s := NewStaged(nil)
+		res := call(s, "C_ENG:1733140000.1234")
+		want := `item id "C_ENG:1733140000.1234" must match ^(slack|gmail):\S+$: nothing was queued`
+		if !res.IsError || res.Content[0].Text != want || s.Text() != "" || len(s.Items) != 0 {
+			t.Errorf("an id off the schema: %+v, staged %q %v; want refused with %q and nothing staged",
+				res, s.Text(), s.Items, want)
+		}
+		if res := call(s, "slack:C_ENG:1733140000.1234"); res.IsError || s.Text() != "Lena is waiting." || len(s.Items) != 1 {
+			t.Errorf("a good id: %+v, staged %q %v; want it queued", res, s.Text(), s.Items)
+		}
+	})
 }
 
 func TestReads_knownAnswers(t *testing.T) {

@@ -98,11 +98,6 @@ func TestLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// The run resolves three items.
-		for i, id := range []string{lena, ops, "gmail:t_nobody"} {
-			use := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_x%d", i+1), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
-			d.fake.Queue(fakeapi.Reply{Tool: &use})
-		}
 		d.quiet()
 		calls := len(d.fake.Requests())
 		d.r.runNow(t, standup.ID)
@@ -123,8 +118,29 @@ func TestLedger(t *testing.T) {
 	})
 
 	t.Run("briefs.18 resolve_item closes an open item at commit and refuses one that isn't open", func(t *testing.T) {
-		reqs := d.fake.Requests()
-		words, schema := toolDef(t, reqs[len(reqs)-4], "mcp__owner__resolve_item")
+		for _, r := range []struct{ id, summary, status string }{
+			{lena, "Lena waits for the invoice", "open"}, {ts, "p99 on /charge", "open"},
+			{iso, "review the retry-loop PR", "open"}, {ops, "deploy froze", "resolved"},
+		} {
+			_, err := openDB(t, d.home).Exec(`INSERT INTO ledger (bot_id, id, summary, status, first_reported,
+				last_reported) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+				d.r.bot, r.id, r.summary, r.status, day("2026-12-01"), day("2026-12-03"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i, id := range []string{lena, ops, "gmail:t_nobody"} {
+			use := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_x%d", i+1), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
+			d.fake.Queue(fakeapi.Reply{Tool: &use})
+		}
+		d.quiet()
+		calls := len(d.fake.Requests())
+		d.r.runNow(t, standup.ID)
+		d.ended++
+		timerRunsEnded(t, d.home, d.ended)
+
+		reqs := d.fake.Requests()[calls:]
+		words, schema := toolDef(t, reqs[0], "mcp__owner__resolve_item")
 		if words != _resolveWords || schema != _resolveSchema {
 			t.Errorf("resolve_item is %q with schema %s, want %q with %s", words, schema, _resolveWords, _resolveSchema)
 		}
