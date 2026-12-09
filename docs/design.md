@@ -2296,7 +2296,12 @@ where the code and the design differ, the code changes (slice 11, #107).
     fails after 30 s with no new snapshot and no new model call, however long it has waited in all.
     Why: a job's chain of `claude` runs was still moving when a fixed 30 s ran out under load (#256,
     #262), and a wait that stops moving still fails at 30 s. Replaces a fixed 30 s for the whole
-    wait.
+    wait. A 429's reset is set with `Reply.ResetIn`: the fake writes the header when the call
+    arrives, as that time plus `ResetIn` up to a whole second, and the test reads it back as
+    `RequestTimes()[0]` plus `ResetIn`. Why: a reset fixed at queue time had to cover `claude`'s cold
+    start too, so the retries tests used 10 to 15 s and took 10.6 to 17.8 s; now each test's
+    `ResetIn` covers only what it does after the 429 (2 to 5 s). Replaces a unix time computed when
+    the reply was queued.
   - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
