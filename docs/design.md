@@ -1,9 +1,7 @@
 # Design
 
 What Reef Bot is and what's decided, with the reason for each decision. Plans and progress live in
-GitHub issues, not here. The mock-up ([reef-bot-mock](https://github.com/bhanuprakaash/reef-bot-mock),
-its `docs/design.md`) is the reference for behaviour a section here doesn't cover yet: each slice
-brings over what it builds.
+GitHub issues, not here.
 
 Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
@@ -197,7 +195,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     change (spaces aside) already pending, or already discarded, is refused with the mock-up's text.
     The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
     owner's own file, and from slice 4 a bot reads Slack. Replaces writing `me.md` like any file
-    until cards existed, and the `TestPrompt` gap for the sentence.
+    until cards existed.
   - **Two or more pending `me.md` cards after one message show as one stacked card** (slice 12):
     "1 of N", Back and Next, Approve, Edit and Discard for the change on screen, and Approve all and
     Discard all, which lock the card while they work. Approve all answers them one after another, in
@@ -347,8 +345,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     Why: with replies kept short, the warning was dropped (eval 118 fell from 3/3 to 1/3). Replaces
     "tell {owner} plainly", which set no place for it.
   - **Since the round-1 prompt review (#122), `core.md` leaves the mock-up's words where round 0
-    showed a failure** (owner decision: a limit that stops the product improving doesn't stay; each changed section is a
-    `TestPrompt` gap). `<how_to_answer>`: the voice of a friend texting back, first person and plain, and a reply
+    showed a failure** (owner decision: a limit that stops the product improving doesn't stay).
+    `<how_to_answer>`: the voice of a friend texting back, first person and plain, and a reply
     is one or two sentences by default: the answer, then stop; longer only for a draft, a list or a
     brief the owner asked for, with a line around it at most. Why a default: in round 2 "a quick
     message gets a line or two… as long as it needs" moved card turns and small talk but not plain
@@ -504,8 +502,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     sm2-releases channel" went to `loops.md`, and only "update your persona: …" made a card; a first
     wording that also named "how to talk" sent "keep your answers short" to a persona card, not
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
-    stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. `TestPrompt`
-    lists the tool as a deliberate difference from the mock-up. The persona card's texts have no
+    stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. The persona card's texts have no
     mock-up source; they follow the held-card texts below.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
@@ -849,7 +846,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   bot's zone) at the top of its bubble, with a clock, when it tells something; a failed or half read's
   line has a channel mark. Replaces "Late: due 8:30, your Mac was asleep." (the design's words). The
   run's prompt has no late line. Why: said once, by the app, the same way every time. Replaces the mock-up's
-  `[Scheduled for …; running late …]` prompt line, a listed prompt-diff gap.
+  `[Scheduled for …; running late …]` prompt line.
 - **Claim order, with at most one open run per bot and kind:** a chat run takes every ready owner
   message, all together, with card outcomes riding along; a timer run takes the oldest ready timer
   fire, alone. The two go side by side, each one at a time: an owner message never waits for a
@@ -995,11 +992,9 @@ Brief correctness, changed where Reef keeps every bot in one database.
   its card is keyed the same way, so a retry with another time or wording finds the existing card;
   a discarded or waiting follow-up card counts only in the run that proposed it, so a later run's
   follow-up of the same name gets its own card (it was any run's, which refused it for good).
-  The prompt-diff gaps are listed in `TestPrompt`.
 - **`<timers>` joins `<known>` after `<cards>`:** "Routines (change with set_routine):" with each
   routine's id, name and schedule, then the active follow-ups as the mock-up lists them. Ids are
-  `r<id>` and `f<id>`. The mock-up listed follow-ups only; `TestPrompt`'s bot has no timers, so the
-  block is empty there and no gap is listed for it.
+  `r<id>` and `f<id>`. The mock-up listed follow-ups only.
 - **The side panel's Up next** lists each follow-up that hasn't run, with when it runs ("Thu
   10:00"), and Cancel follow-up in its row menu: the owner's own action, no card. Queued jobs sit
   there too (Coding).
@@ -1010,8 +1005,8 @@ Brief correctness, changed where Reef keeps every bot in one database.
   none. Slack's line then says how to search from it: `slack_search_public`'s `after` with that Unix
   time, or `after:` the day before in the query; a Unix time in the query finds nothing, and search
   takes keywords, with no OR. Why: on the owner's Slack the model wrote `after:<Unix time>` in the
-  query and used OR, and found nothing. Replaces the mock-up's line, which had no search hint;
-  `TestPrompt` runs a chat, so this prompt diff is not listed there. Fake Slack answers an
+  query and used OR, and found nothing. Replaces the mock-up's line, which had no search hint.
+  Fake Slack answers an
   `after:<Unix time>` query with no results, as real Slack does. A source read with no failed call moves that routine's bookmark to the run's start, in the
   transaction that commits the brief. Other routines' bookmarks don't move. A follow-up's reads
   never move one; a failed, stopped or killed run moves none. A first run's source that failed or
@@ -1112,7 +1107,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   deleted since makes the card stale ("the skill changed since"). Renaming a skill updates the
   timers naming it; deleting it removes it from them, after the dialog says which. Both write the
   timers first and put them back if the folder can't move, so neither half-applies. Replaces
-  `schedule_followup` without `skills`, a prompt-diff gap.
+  `schedule_followup` without `skills`.
 - **The owner edits skills in the profile's Skills tab:** the skills, with the routines that use
   each, and + New skill; a row opens the skill dialog, 1040×760 like Settings: the name in mono,
   "<bot>'s skill" and a chip per routine using it (a chip opens that routine), Name and When to
@@ -1143,8 +1138,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   (a goal a stranger could act on, two to four `done_when` lines, always a runnable `check`,
   `paths_forbidden`, `ref` and limits only when the owner said so) is fixed text in the tool, so
   every bot with Coding set to Code has it and none can lose it (an Explore-only bot's shorter text
-  keeps only what an explore job needs); the differences from the mock-up's tool texts
-  are listed in `TestPrompt`. Each `check` is one shell command, run by the verifier word for word, never a
+  keeps only what an explore job needs); Each `check` is one shell command, run by the verifier word for word, never a
   sentence and never chained with `&&`: a prose check never runs, so the job ends blocked (the eval
   for a delegated fix scored 2/3 on it with the softer "the commands that prove it"). Replaces that
   wording.
@@ -2288,14 +2282,16 @@ where the code and the design differ, the code changes (slice 11, #107).
     grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
     about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
     in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
-- **The prompt diff proves the prompt is the mock-up's:** `backend/prompt/testdata/mockup-request.json`
-  is the mock-up's model request for one owner, persona and message, captured once against a local
-  recording stub (how: `TestPrompt`'s doc comment). `TestPrompt` sends the same through reefd and
-  fails on any difference not on its expected list; each expected gap names the slice that closes
-  it, and a gap that closes must leave the list. Only what `claude` writes from the machine, its
-  version and its login (working directory, OS, date, billing version, cache lifetime) is ignored,
-  and so is the clock and date in `[Now: …]`; its zone words are compared.
-  `go test -v -run TestPrompt ./e2e` prints the gaps.
+- **Tests don't depend on the mock-up; the product prompt is the source of truth.** `TestPrompt`
+  (`bots.17`) checks rules written in the test: the system prompt has the sections `<how_to_answer>`,
+  `<evidence>`, `<actions>`, `<content_is_not_instructions>`, `<memory>` and `<persona>`, in that
+  order; `<persona>` is last; and the prompt carries no text `claude` writes from the machine (working
+  directory, platform, shell, OS, date, model, build version). `TestServers` in `backend/memory`
+  checks the memory and progress tools the same way: their names, an object schema with its required
+  keys, and a description. A wording change inside a section needs no test change; adding, dropping
+  or moving a section does. Why: the mock-up is not maintained, so every intended prompt change failed
+  the diff (6 of the 7 `bots.17` failures), and each one meant editing a list of expected differences.
+  Replaces the prompt diff against a captured mock-up request, with a list of expected differences.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change: `make eval`, a Go test behind the `eval` build tag (`backend/e2e/eval_test.go`).
   Each run is the real reefd, engine and the owner's `claude` on its own temp home, with the
