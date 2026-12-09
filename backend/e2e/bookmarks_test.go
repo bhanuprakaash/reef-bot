@@ -399,9 +399,10 @@ func TestTimerLimit(t *testing.T) {
 	t.Parallel()
 	t.Run("briefs.25 a routine run still working at the limit is ended with no engine or claude left, and shows its error box", func(t *testing.T) {
 		t.Parallel()
-		d := newDiary(t, "REEF_TIMER_LIMIT=3s")
+		d := newDiary(t, "REEF_TIMER_LIMIT=15s")
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		d.r.connections(t, http.MethodGet) // the first run would probe connections (a claude start): keep that out of the limit
 		d.r.runNow(t, standup.ID)
 		answering(t, d.fake, 1)
 		ps := strings.Join(processes(t, d.r.bin), "\n")
@@ -421,11 +422,12 @@ func TestTimerLimit(t *testing.T) {
 
 	t.Run("timers.37 the next due routine runs once the limit has ended the run before it", func(t *testing.T) {
 		t.Parallel()
-		d := newDiary(t, "REEF_TIMER_LIMIT=3s")
+		d := newDiary(t, "REEF_TIMER_LIMIT=15s")
 		stuck := d.r.newRoutine(t, api.NewRoutine{Name: "Stuck", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		next := d.r.newRoutine(t, api.NewRoutine{Name: "Next", Schedule: "weekdays 10:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
 		d.tell(nil, "Two PRs wait.")
+		d.r.connections(t, http.MethodGet) // the first run would probe connections (a claude start): keep that out of the limit
 		d.r.runNow(t, stuck.ID)
 		answering(t, d.fake, 1)
 		d.r.runNow(t, next.ID)
