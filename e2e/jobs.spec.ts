@@ -14,7 +14,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
-//   settings.18: "Fix the payments retry backoff" in payments-api, "Add a dry-run flag" in billing.
+//   settings.18: no jobs; the repos payments-api and billing are saved in its fixture.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."
 test.use({ viewport: { width: 1280, height: 1200 } });
 
@@ -387,9 +387,6 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
-  await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", ["The retry fix is done.", 6]);
-  await startJob(page, "Add a dry-run flag", ["The dry-run flag is done.", 12]);
 
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();

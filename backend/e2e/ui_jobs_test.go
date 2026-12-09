@@ -174,12 +174,6 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 		},
-		"settings.18": {jobs: func(chan struct{}) []uiJob {
-			return []uiJob{
-				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done."},
-				{repo: "billing", goal: "Add a dry-run flag", wake: "The dry-run flag is done."},
-			}
-		}},
 		"jobs.45": {after: func(t *testing.T, _ *reefd, fake *fakeapi.Server) {
 			reqs := fake.Requests()
 			if len(reqs) != 2 {

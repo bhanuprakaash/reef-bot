@@ -2317,7 +2317,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     its own fixture (`backend/e2e/ui_fixtures_test.go`). A flow that only checks how a chat message
     looks starts with that message and its reply in its fixture, and runs no `claude` (look.1,
     chat.35, chat.48). Why: look.1 waited 10 s for a `claude` run whose only use was to draw the
-    reply, and under load it ran out (#263). Replaces sending the message. Each flow's Playwright output goes to its own
+    reply, and under load it ran out (#263). Replaces sending the message. settings.18 saves its two
+    repos in its fixture with `seedRepo` and starts no job. Why: it ran two full sandboxed jobs
+    (twelve `claude` runs, two flow slots) only so that `/api/repos` lists two repos. Replaces
+    starting a job in each repo. Each flow's Playwright output goes to its own
     folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
     `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
     sibling's folder there vanished mid-walk. Why: one flow at a time

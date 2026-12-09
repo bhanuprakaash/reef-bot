@@ -192,6 +192,11 @@ func uiFixtures() map[string]uiFixture {
 				created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
 				r.bot, now-10*60*1000, now, now)
 		}},
+		"settings.18": {seed: func(t *testing.T, r *reefd) {
+			root := t.TempDir()
+			seedRepo(t, r.home, "payments-api", filepath.Join(root, "payments-api"))
+			seedRepo(t, r.home, "billing", filepath.Join(root, "billing"))
+		}},
 		"motion.3":    {seed: running},
 		"settings.23": {seed: running},
 		"usage.1":     {seed: spent},
