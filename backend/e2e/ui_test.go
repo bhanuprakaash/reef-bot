@@ -301,7 +301,7 @@ func TestUI(t *testing.T) {
 				{Text: "Three saved."},
 			}
 		}},
-		{"chat.34", func(release chan struct{}) []fakeapi.Reply {
+		{"chat.34", func(_ chan struct{}) []fakeapi.Reply {
 			notify := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__owner__notify_owner",
 				Input: `{"text":"**Two PRs** wait.","items":[]}`}
 			return []fakeapi.Reply{{Tool: &notify}, {Text: "Done."}}

@@ -47,7 +47,7 @@ format: node_modules
 	$(BIN)/biome check --write .
 
 lint: node_modules
-	cd backend && go vet ./... && go tool golangci-lint run ./...
+	cd backend && go vet -tags ui,jobs,sandbox,eval ./... && go tool golangci-lint run --build-tags ui,jobs,sandbox,eval ./...
 	$(BIN)/biome lint $(BIOME_FLAGS) .
 
 typecheck: node_modules

@@ -2474,7 +2474,10 @@ where the code and the design differ, the code changes (slice 11, #107).
   `make test` keeps its records (below). Why: across 1,135 recorded
   runs the e2e package took 43 s at the median and up to 121 s on runs that passed, so a 120 s kill
   failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
-  tests". The Stop hook gives its tests 240 s (below), so a slow run still fails there. The Go
+  tests". The Stop hook gives its tests 240 s (below), so a slow run still fails there. Lint and vet run with every build tag
+  (`ui`, `jobs`, `sandbox`, `eval`), so a test file only a tagged suite builds is checked too. Why:
+  those files were never vetted or linted, and chat.34's unused parameter sat in one. Replaces vet
+  and lint on the untagged files alone. The Go
   end-to-end `TestMain` defaults `REEF_ENGINE` to `engine/dist/reef-engine` when it is unset, so `go
   test ./e2e` runs without `make`; it still fails when that binary is missing. It builds reefd to
   `.dev/test/reefd` in the checkout, which the next run overwrites. Why: it built into a new
