@@ -24,6 +24,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 // _reefd is the binary TestMain builds once.
@@ -47,6 +48,10 @@ func TestMain(m *testing.M) {
 	}
 	if _, err := os.Stat(os.Getenv("REEF_ENGINE")); err != nil {
 		fmt.Println("e2e: REEF_ENGINE:", err, "(run make test)")
+		os.Exit(1)
+	}
+	if err := fakeslack.ForgetLeftovers(); err != nil {
+		fmt.Println("e2e:", err)
 		os.Exit(1)
 	}
 	var err error

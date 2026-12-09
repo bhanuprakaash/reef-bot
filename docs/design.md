@@ -2260,7 +2260,14 @@ where the code and the design differ, the code changes (slice 11, #107).
     neither list, `slack_pin_message`, so the "denied" path can be tested. On macOS `claude` keeps a
     config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
     first 8 hex digits of the SHA-256 of the dir's path; the fake deletes that one entry when the
-    owner signs in again and when the test ends, so no test leaves one behind.
+    owner signs in again and when the test ends. A test killed first (a `-timeout` panic, Ctrl-C)
+    runs no cleanup, so the fake also lists the entry's exact name in `.dev/test/keychain/<pid>`, one
+    file per test process, as `startGitHub` does for `Reef`/`github:<home>`; the e2e `TestMain`
+    deletes the entries of every listed process that has exited, by exact name, then the file. Why:
+    killed runs had left 15 `Claude Code-credentials-` and about 20 `github:` entries in the owner's
+    login keychain. Whether the process is alive decides, not whether its temp dir exists: a kill
+    skips `t.TempDir`'s removal too. Replaces "so no test leaves one behind", which held only for runs
+    that ended.
   - `backend/internal/fakegithub`: GitHub, faked for provided connections: the device sign-in,
     `GET /user`, the token refresh, and an HTTP MCP server with the 15 tools that filters
     `tools/list` by the `X-MCP-Tools` header, as GitHub's server does. reefd reads `REEF_GITHUB_URL`
