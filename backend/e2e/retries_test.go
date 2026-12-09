@@ -62,6 +62,43 @@ func TestRetries(t *testing.T) {
 		}
 	})
 
+	t.Run("chat.23 a 429 with no reset, or a reset already past, waits 60 s", func(t *testing.T) {
+		t.Parallel()
+		past := time.Now().Add(-time.Minute).Unix()
+		for _, tt := range []struct {
+			name   string
+			header map[string]string
+		}{
+			{"no reset", nil},
+			{"past reset", map[string]string{
+				"anthropic-ratelimit-unified-status": "rejected",
+				"anthropic-ratelimit-unified-reset":  fmt.Sprint(past),
+			}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				fake := fakeapi.New(t)
+				r := start(t, t.TempDir(), fake, append(_retryEnv,
+					"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
+				feed := r.watch(t)
+				fake.Queue(fakeapi.Reply{Status: http.StatusTooManyRequests, Header: tt.header})
+
+				sent := time.Now()
+				r.send(t, "m1", "hello")
+				waiting := feed.until(t, "the message waits", func(s api.Snapshot) bool {
+					return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].RetryAt != 0
+				})
+				seen := time.Now()
+				m := waiting.Messages[0]
+				if m.Status != api.StatusPending || m.RetryAt < sent.Add(time.Minute).UnixMilli() ||
+					m.RetryAt > seen.Add(time.Minute).UnixMilli() {
+					t.Fatalf("waiting message %+v, want pending until between %d and %d", m,
+						sent.Add(time.Minute).UnixMilli(), seen.Add(time.Minute).UnixMilli())
+				}
+			})
+		}
+	})
+
 	t.Run("chat.24 a server error runs again after each wait", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
