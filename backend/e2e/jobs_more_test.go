@@ -85,12 +85,61 @@ func TestJobsMore(t *testing.T) {
 		close(release)
 		c.ended(t, 3)
 		jobIn(t, c.home, id, "done")
+
+		t.Run("another repo, kind or message makes a new job", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t, _retryEnv...)
+			other := newRepo(t)
+			for range 3 {
+				c.job("G3", held())
+			}
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
+				fakeapi.Reply{Match: _bot, Status: http.StatusInternalServerError},
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: "mcp__jobs__start", Input: startCall("G3 once", other).input}},
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__jobs__start", Input: exploreCall("G3 once", c.repo).input}},
+				fakeapi.Reply{Match: _bot, Text: "Done."},
+			)
+			c.r.send(t, "m1", "do it once")
+			c.ended(t, 2)
+			ids := jobIDs(t, c.home)
+			if len(ids) != 3 {
+				t.Fatalf("jobs %v, want 3: the retried start, the same goal in another repo, and in another kind", ids)
+			}
+			got := c.results(t)
+			for i, want := range []string{
+				fmt.Sprintf("Job %s was already started from this message (running); no new job.", ids[0]),
+				fmt.Sprintf("Job %s is running in %s (%s). ", ids[1], filepath.Base(other), other),
+				fmt.Sprintf("Job %s is running in %s (%s). ", ids[2], filepath.Base(c.repo), c.repo),
+			} {
+				if len(got) != 3 || !strings.HasPrefix(got[i], want) {
+					t.Errorf("start's results %q, want result %d to begin %q", got, i+1, want)
+				}
+			}
+
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: "mcp__jobs__start", Input: startCall("G3 once", c.repo).input}},
+				fakeapi.Reply{Match: _bot, Text: "Done."},
+			)
+			c.r.send(t, "m2", "do it once more")
+			c.ended(t, 4)
+			ids = jobIDs(t, c.home)
+			if len(ids) != 4 {
+				t.Fatalf("jobs %v, want 4: the same goal, kind and repo from a second message", ids)
+			}
+			want := fmt.Sprintf("Job %s is queued in %s (%s) ", ids[3], filepath.Base(c.repo), c.repo)
+			if got := c.results(t); len(got) != 1 || !strings.HasPrefix(got[0], want) {
+				t.Errorf("start's results %q, want it to begin %q", got, want)
+			}
+			c.jobCalled(t, "G3", 3)
+		})
 	})
 
 	t.Run("jobs.4 at most 3 jobs run at once; a 4th is queued, start says so, and it starts when one ends", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		repos := []string{c.repo, newRepo(t), newRepo(t), newRepo(t)}
+		repos := []string{c.repo, newRepo(t), newRepo(t), newRepo(t), newRepo(t)}
 		var releases []chan struct{}
 		var calls []call
 		for i, repo := range repos {
@@ -101,33 +150,40 @@ func TestJobsMore(t *testing.T) {
 			c.verifier(marker, passes())
 			calls = append(calls, startCall(marker+" work", repo))
 		}
-		c.say("four jobs", calls...)
+		c.say("five jobs", calls...)
 		c.ended(t, 2)
-		ids := c.jobsStarted(t, 4)
-		for i, want := range []string{"running", "running", "running", "queued"} {
+		ids := c.jobsStarted(t, 5)
+		for i, want := range []string{"running", "running", "running", "queued", "queued"} {
 			if state, _ := jobState(t, c.home, ids[i]); state != want {
 				t.Errorf("job %d is %s, want %s", i+1, state, want)
 			}
 		}
 		got := c.results(t)
-		if len(got) != 4 || !strings.HasPrefix(got[3], fmt.Sprintf("Job %s is queued in %s (%s) (3 jobs are already running; it starts when one ends). ",
-			ids[3], filepath.Base(repos[3]), repos[3])) {
-			t.Errorf("start's results %q, want the 4th to say it is queued", got)
+		if len(got) != 5 {
+			t.Fatalf("start's results %q, want 5", got)
 		}
-		if n := len(c.requests("Goal: Q4")); n != 0 {
-			t.Errorf("the queued job made %d model calls before a slot was free", n)
+		for _, i := range []int{3, 4} {
+			if want := fmt.Sprintf("Job %s is queued in %s (%s) (3 jobs are already running; it starts when one ends). ",
+				ids[i], filepath.Base(repos[i]), repos[i]); !strings.HasPrefix(got[i], want) {
+				t.Errorf("start's result %d is %q, want it to say it is queued", i+1, got[i])
+			}
+		}
+		for _, marker := range []string{"Q4", "Q5"} {
+			if n := len(c.requests("Goal: " + marker)); n != 0 {
+				t.Errorf("the queued job %s made %d model calls before a slot was free", marker, n)
+			}
 		}
 
 		c.wakes("One is done.")
 		close(releases[0])
 		c.ended(t, 3)
 		c.jobCalled(t, "Q4", 1)
-		for i, want := range []string{"done", "running", "running", "running"} {
+		for i, want := range []string{"done", "running", "running", "running", "queued"} {
 			if state, _ := jobState(t, c.home, ids[i]); state != want {
-				t.Errorf("after the first ended, job %d is %s, want %s", i+1, state, want)
+				t.Errorf("after the first ended, job %d is %s, want %s: one slot is free, not two", i+1, state, want)
 			}
 		}
-		for i := 1; i < 4; i++ {
+		for i := 1; i < 5; i++ {
 			c.wakes("Another is done.")
 			close(releases[i])
 			c.ended(t, 3+i)
@@ -961,12 +1017,11 @@ func TestJobsMore(t *testing.T) {
 			r.Usage = map[string]int{"input_tokens": 100_000}
 			return r
 		}
-		cost := func(id string) float64 {
-			var usd float64
-			if err := openDB(t, c.home).QueryRow("SELECT usd + verifier_usd FROM jobs WHERE id = ?", id).Scan(&usd); err != nil {
+		cost := func(id string) (sessions, verifier float64) {
+			if err := openDB(t, c.home).QueryRow("SELECT usd, verifier_usd FROM jobs WHERE id = ?", id).Scan(&sessions, &verifier); err != nil {
 				t.Fatal(err)
 			}
-			return usd
+			return sessions, verifier
 		}
 		c.job("U52", dear(commits()), dear(finishes(_success)))
 		c.verifier("U52", dear(passes()))
@@ -975,15 +1030,23 @@ func TestJobsMore(t *testing.T) {
 		c.ended(t, 3)
 		id := c.soleJob(t)
 		jobIn(t, c.home, id, "done")
-		first := cost(id)
+		sessions, verifier := cost(id)
+		if sessions <= 0 || verifier <= 0 {
+			t.Fatalf("after the first run the sessions cost $%v and the verifier $%v, want both above 0", sessions, verifier)
+		}
 
 		c.job("U52", dear(bash("toolu_c2", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'")), dear(finishes(_success)))
 		c.verifier("U52", dear(passes()))
 		c.say("go on", followUpCall(id, "go on"))
 		c.wakes("It finished.")
 		c.ended(t, 6)
-		if got := cost(id); math.Abs(got-2*first) > 1e-9 {
-			t.Errorf("the job cost $%v after its follow-up, want twice its first $%v: two sessions and two verifiers", got, first)
+		gotSessions, gotVerifier := cost(id)
+		if math.Abs(gotSessions-2*sessions) > 1e-9 || math.Abs(gotVerifier-2*verifier) > 1e-9 {
+			t.Errorf("after its follow-up the job cost $%v in sessions and $%v in verifiers, want twice its first $%v and $%v",
+				gotSessions, gotVerifier, sessions, verifier)
+		}
+		if shown, want := c.shown(t, id, 6), fmt.Sprintf("cost $%.4f", gotSessions+gotVerifier); !strings.Contains(shown, want) {
+			t.Errorf("jobs showed %q, want it to hold %q: the sessions' and the verifiers' together", shown, want)
 		}
 	})
 
