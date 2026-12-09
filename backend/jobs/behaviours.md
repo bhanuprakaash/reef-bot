@@ -69,7 +69,7 @@ lives with the evals, not here.
 
 - `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.
 - `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
-- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
+- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only, into the brief's `ref` when the remote has that branch, else the remote's default branch; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
 - `jobs.33` A follow-up on a pushed job is verified again, its verifier told every follow-up's words so far after the brief, oldest first, the later winning, and pushes the same branch; no second PR is opened.
 - `jobs.53` The draft PR's URL is stored as soon as `gh` or `az` returns it, before the job ends, not with the end that a stop or a quit skips.
 - `jobs.34` The GitHub account is the remote's owner when that is a `gh` account, else the active one.
@@ -109,6 +109,6 @@ lives with the evals, not here.
 - `jobs.46` ~~The crab shows in Settings › Coding agent and in the job dialogs; a repo's icon colour is the same on every load.~~ Retired: the job dialog is gone; replaced by `jobs.58` and `settings.18`.
 - `jobs.57` A job-end run's reply carries a badge "<Kind> N · <state>" (Code, Explore or Research) with the crab for each job it took; the badge opens that job in the side panel.
 - `jobs.58` A job open in the side panel shows its state: queued (how many ahead), needs your answer (its question), failed (checks and verdict), stuck, stopped, or done (checks, verdict, the draft PR link, and Ran: time, cost, runs); Stop stops a queued or running job. There is no push card anywhere, and the crab never moves.
-- `jobs.61` A job card's title names its kind ("Research job", "Code job", "Explore job"), its icon is the crab, and its buttons are Start and Discard, with no Edit; Start starts the job, and the card ends as "Started <Kind> N" (Discard: "Discarded").
+- `jobs.61` A job card's title names its kind ("Code job" or "Research job"; an explore start is never a card), its icon is the crab, and its buttons are Start and Discard, with no Edit; Start starts the job, and the card ends as "Started <Kind> N" (Discard: "Discarded").
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.

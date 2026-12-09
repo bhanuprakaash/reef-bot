@@ -574,6 +574,11 @@ func TestJobs(t *testing.T) {
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_glob", Name: "Glob", Input: toolInput(map[string]any{"pattern": "*.txt"})}},
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_own_edit", Name: "Edit", Input: toolInput(map[string]any{
 				"file_path": "r.txt", "old_string": "r", "new_string": "edited"})}},
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_write", Name: "Write", Input: toolInput(map[string]any{
+				"file_path": "w.txt", "content": "written41\n"})}},
+			read("toolu_own_read", "w.txt"),
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_grep", Name: "Grep", Input: toolInput(map[string]any{
+				"pattern": "written41", "output_mode": "files_with_matches"})}},
 			commits(),
 			finishes(_success),
 		)
@@ -600,6 +605,14 @@ func TestJobs(t *testing.T) {
 		equal(t, "the worktree's r.txt after the job's Edit", readFile(t, filepath.Join(worktreeOf(c.home, id), "r.txt")), "edited\n")
 		if !strings.Contains(log, "Glob *.txt\n") || !strings.Contains(log, "  -> r.txt\n") {
 			t.Errorf("the job's Glob did not find r.txt in its worktree:\n%s", log)
+		}
+		equal(t, "the worktree's w.txt after the job's Write", readFile(t, filepath.Join(worktreeOf(c.home, id), "w.txt")), "written41\n")
+		lines := strings.Split(log, "\n")
+		for call, want := range map[string]string{"Read w.txt": "  -> 1 written41 2", "Grep written41": "  -> Found 1 file w.txt"} {
+			i := slices.IndexFunc(lines, func(l string) bool { return strings.HasSuffix(l, " "+call) })
+			if i < 0 || !strings.HasSuffix(lines[i+1], want) {
+				t.Errorf("the job's %s was not followed by %q:\n%s", call, want, log)
+			}
 		}
 		if !strings.Contains(log, "  -> r\n") {
 			t.Errorf("the job could not read its own worktree:\n%s", log)

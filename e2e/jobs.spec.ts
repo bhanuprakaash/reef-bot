@@ -6,7 +6,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
 // lets a held job end; REEF_HOOK runs the flow's hook.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
-//     "Your retry fix is **done**."
+//     "Your retry fix is **done**."; then an explore job and a research job, each ending with its own
+//     "Your … is **done**."
 //   jobs.58: "Fix the flaky timer test" in payments-api ends with "The timer test is fixed."; then
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
@@ -37,6 +38,13 @@ async function botId(page: Page): Promise<number> {
 async function allowCoding(page: Page) {
   const res = await page.request.patch(api(`/api/bots/${await botId(page)}`), {
     data: { coding: "code" },
+  });
+  expect(res.status()).toBe(200);
+}
+
+async function allowWeb(page: Page) {
+  const res = await page.request.patch(api(`/api/bots/${await botId(page)}`), {
+    data: { web: true },
   });
   expect(res.status()).toBe(200);
 }
@@ -91,6 +99,17 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   await expect(detail.getByText("Fix the payments retry backoff")).toBeVisible();
   await expect(detail.getByRole("img", crab)).toBeVisible();
   await page.screenshot({ path: "test-results/jobs-badge.png" });
+
+  await allowWeb(page);
+  for (const [kind, goal, wake] of [
+    ["Explore", "Explore the payments retry code", "Your exploring is done."],
+    ["Research", "Research retry backoff advice", "Your research is done."],
+  ]) {
+    await startJob(page, goal, wake);
+    const other = bot(page, wake).getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
+    await expect(other).toHaveText(new RegExp(`^${kind} j[0-9a-f]{6} · done$`));
+    await expect(other.getByRole("img", crab)).toBeVisible();
+  }
 });
 
 // centre is the middle of what loc names, across the page.
@@ -143,6 +162,17 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await expect(
     bot(page, "The retry fix is done.").getByRole("button", { name: `Open job ${id}` }),
   ).toBeVisible();
+
+  await allowWeb(page);
+  await send(page, "Please do this: Research retry backoff advice");
+  const pending = page.locator('article[data-card][data-state="pending"]');
+  await expect(pending).toContainText("Research retry backoff advice");
+  await expect(pending.getByText("Research job", { exact: true })).toBeVisible();
+  await expect(pending.getByRole("img", crab)).toBeVisible();
+  await expect(pending.getByRole("button")).toHaveText(["Start", "Discard"]);
+  await pending.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator('[data-card][data-state="discarded"]')).toHaveText("Discarded");
+  await expect(ended).toHaveCount(1);
 });
 
 test("jobs.62 a follow-up card says it continues its research job, with Send", async ({ page }) => {

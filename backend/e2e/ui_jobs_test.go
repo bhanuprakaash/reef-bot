@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,9 +29,11 @@ type jobsFlow struct {
 // closed. wake is what the bot says when the job ends: "" when it never ends. A job with step makes
 // one Bash call before it reports, so it has a step to show while it is held. A queued job is one the
 // flow expects never to start: the bot starts it and says "On it", and nothing more is queued for it.
-// A job with read is started after the bot reads Slack, so it waits as a card for Start.
+// A job with read is started after the bot reads Slack, so it waits as a card for Start. A job is a code
+// job unless kind says explore or research; those have no commit and no verifier.
 type uiJob struct {
 	repo, goal, wake   string
+	kind               string
 	hold               <-chan struct{}
 	step, queued, read bool
 }
@@ -43,11 +46,19 @@ func jobsFlows() map[string]jobsFlow {
 		}
 	}
 	return map[string]jobsFlow{
-		"jobs.57": {jobs: one("Your retry fix is **done**.")},
+		"jobs.57": {jobs: func(chan struct{}) []uiJob {
+			return []uiJob{
+				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "Your retry fix is **done**."},
+				{repo: "payments-api", goal: "Explore the payments retry code", kind: "explore", wake: "Your exploring is **done**."},
+				{repo: "payments-api", goal: "Research retry backoff advice", kind: "research", wake: "Your research is **done**."},
+			}
+		}},
 		"jobs.63": {jobs: one("Your retry fix is **done**.")},
 		"jobs.61": {jobs: func(chan struct{}) []uiJob {
-			return []uiJob{{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done.",
-				read: true}}
+			return []uiJob{
+				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done.", read: true},
+				{repo: "payments-api", goal: "Research retry backoff advice", kind: "research", read: true, queued: true},
+			}
 		}},
 		// Two jobs end one after another; the third works until the owner stops it.
 		"panel.3": {
@@ -202,7 +213,7 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 			newRepoAt(t, dir)
 		}
 		start := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_job%d", i), Name: "mcp__jobs__start",
-			Input: toolInput(map[string]any{"goal": j.goal, "repo": dir, "kind": "code"})}
+			Input: toolInput(map[string]any{"goal": j.goal, "repo": dir, "kind": cmp.Or(j.kind, "code")})}
 		if j.read {
 			read := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_read%d", i), Name: "mcp__slack__slack_read_channel",
 				Input: `{"channel_id":"eng"}`}
@@ -215,16 +226,27 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 		if j.queued {
 			continue
 		}
-		if j.wake != "" || j.step { // a job that ends has committed, or it fails
+		code := j.kind == ""
+		if code && (j.wake != "" || j.step) { // a job that ends has committed, or it fails
 			commit := commits()
 			commit.Match = "Goal: " + j.goal
 			fake.Queue(commit)
 		}
-		fake.Queue(fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold})
+		report := fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold}
+		switch j.kind {
+		case "explore":
+			report.Text = _answers
+		case "research":
+			report.Match, report.Text = "Question: "+j.goal, _findings
+		}
+		fake.Queue(report)
 		if j.wake != "" {
-			verdict := passes()
-			verdict.Match = "You verify another agent's work on this goal: " + j.goal
-			fake.Queue(verdict, fakeapi.Reply{Match: _bot, Text: j.wake})
+			if code {
+				verdict := passes()
+				verdict.Match = "You verify another agent's work on this goal: " + j.goal
+				fake.Queue(verdict)
+			}
+			fake.Queue(fakeapi.Reply{Match: _bot, Text: j.wake})
 		}
 	}
 }
