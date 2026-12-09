@@ -295,6 +295,18 @@ func TestRoutineCards(t *testing.T) {
 			`[Update: your change to the routine "Night brief" may have been set before a restart; check <timers>]`)
 	})
 
+	t.Run("timers.31 Set it in one tab shows the routine in every open tab", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		card := newest(t, d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, "")))
+		other := d.r.watch(t)
+		other.until(t, "the other tab's first snapshot", first)
+		d.set(t, card, `{"accept":true}`)
+		listed := func(s api.Snapshot) bool { return routine(s, "Morning brief") != nil }
+		d.feed.until(t, "the tab that clicked lists the routine", listed)
+		other.until(t, "the other tab lists the routine", listed)
+	})
+
 	t.Run("timers.22 an owner edit in Work makes a pending card stale, and Set it then writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

@@ -69,9 +69,38 @@ test("settings.15 General has Your name as text beside the avatar slot with Edit
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(dialog.getByText("Data folder")).toBeVisible();
-  await expect(dialog.getByText(/^\/.+|^~\/.+/).first()).toBeVisible();
+  const path = dialog.getByText(/^\/.+|^~\/.+/).first();
+  await expect(path).toBeVisible();
+  await expect(path).toHaveCSS("font-family", /Mono/);
   await expect(dialog.getByRole("button", { name: "Show in Finder" })).toBeVisible();
   await expect(dialog.getByText(/^Reef \d+\.\d+\.\d+$/)).toBeVisible();
+  const picker = dialog.getByRole("radiogroup", { name: "Avatar" });
+  await expect(picker).toBeVisible();
+  const down = [
+    dialog.getByText("Your name", { exact: true }),
+    picker,
+    dialog.getByText("Data folder", { exact: true }),
+    dialog.getByText(/^Reef \d+\.\d+\.\d+$/),
+  ];
+  await expect
+    .poll(async () => {
+      const tops = await Promise.all(down.map(async (el) => (await el.boundingBox())?.y ?? -1));
+      return tops.every((top, i) => top >= 0 && (i === 0 || top > tops[i - 1]));
+    })
+    .toBe(true);
+  await expect
+    .poll(async () => {
+      const slot = await dialog.locator("[data-avatar]").first().boundingBox();
+      const name = await dialog.getByText("Sam", { exact: true }).boundingBox();
+      return (
+        slot !== null &&
+        name !== null &&
+        slot.x + slot.width <= name.x &&
+        slot.y < name.y + name.height &&
+        name.y < slot.y + slot.height
+      );
+    })
+    .toBe(true);
   await expect(dialog.getByText(/import/i)).toHaveCount(0);
   for (const gone of ["Open at login", "Updates", "Check now"]) {
     await expect(dialog.getByText(gone, { exact: true })).toHaveCount(0);
@@ -409,7 +438,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   }
 });
 
-test("settings.9 Shared memory opens me.md in the editor; Save writes it with no card", async ({
+test("settings.9 Shared memory opens me.md and people.md in the editor; Save writes the file with no card", async ({
   page,
 }) => {
   const dialog = await settings(page, "Shared memory");
@@ -424,6 +453,29 @@ test("settings.9 Shared memory opens me.md in the editor; Save writes it with no
   await expect(editor).toBeHidden();
   await expect(dialog.getByText(/Me: who the owner is .* · 2 lines$/)).toBeVisible();
 
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  await expect(text).toHaveValue(
+    "# Me: who the owner is and how they like things\n- Prefers DMs\n",
+  );
+  await editor.getByRole("button", { name: "Cancel" }).click();
+
+  const peopleHead = "# People: who's who and how to reach them\n";
+  await expect(dialog.getByText(/People: who's who and how to reach them · 1 line$/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Edit people.md" }).click();
+  const people = page.getByRole("dialog", { name: "people.md" });
+  const peopleText = people.getByRole("textbox", { name: "people.md" });
+  await expect(peopleText).toHaveValue(peopleHead);
+  await peopleText.fill(`${peopleHead}- Priya Rao leads infra\n`);
+  await people.getByRole("button", { name: "Save" }).click();
+  await expect(people).toBeHidden();
+  await expect(
+    dialog.getByText(/People: who's who and how to reach them · 2 lines$/),
+  ).toBeVisible();
+  await expect(dialog.getByText(/Me: who the owner is .* · 2 lines$/)).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Edit people.md" }).click();
+  await expect(peopleText).toHaveValue(`${peopleHead}- Priya Rao leads infra\n`);
+  await people.getByRole("button", { name: "Cancel" }).click();
   await dialog.getByRole("button", { name: "Edit me.md" }).click();
   await expect(text).toHaveValue(
     "# Me: who the owner is and how they like things\n- Prefers DMs\n",

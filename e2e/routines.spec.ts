@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // REEF_RELEASE:
 //   call 1: a tool call mcp__owner__notify_owner, input {"text":"Sam is waiting on the on-call swap.","items":[]}
 //   call 2: the text "Done.", held until REEF_RELEASE is fetched
+// briefs.6 runs the routine a second time, whose first model call (call 3) fails with a 403.
 // A flow makes its routines and bots through the API, with the page's own cookie, unless it tests
 // the side panel's own controls.
 const reefUrl = process.env.REEF_URL ?? "";
@@ -486,7 +487,8 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await open(page);
   const reef = await botId(page, "Reef");
   await makeBot(page, "Ada");
-  await runNow(page, reef, await makeRoutine(page, reef));
+  const morning = await makeRoutine(page, reef);
+  await runNow(page, reef, morning);
   await bots(page).filter({ hasText: /^Ada/ }).click();
   await expect(page.getByRole("link", { name: "Open Ada's profile" })).toBeVisible();
   await expect(unread(page, "Reef")).toHaveCount(0);
@@ -500,5 +502,13 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await expect(unread(page, "Reef")).toHaveCount(0);
   await bots(page).filter({ hasText: /^Ada/ }).click();
   await expect(page.getByRole("link", { name: "Open Ada's profile" })).toBeVisible();
+  await expect(unread(page, "Reef")).toHaveCount(0);
+
+  await runNow(page, reef, morning);
+  await expect(unread(page, "Reef")).toBeVisible();
+  await expect(unread(page, "Ada")).toHaveCount(0);
+
+  await bots(page).filter({ hasText: /^Reef/ }).click();
+  await expect(log(page)).toContainText("Couldn't run");
   await expect(unread(page, "Reef")).toHaveCount(0);
 });

@@ -5,6 +5,9 @@ import { expect, test } from "@playwright/test";
 //   call 1: a tool call mcp__routines__set_routine, input
 //           {"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}
 //   call 2: the text "Card's up."
+// Four more messages each get a set_routine call for Morning brief and "Card's up.": daily 09:15 with
+// the same instruction (calls 3, 4); the same, with "paused":true (5, 6); with "rename_to":"Dawn brief"
+// (7, 8); "Dawn brief" with "remove":true (9, 10).
 const reefUrl = process.env.REEF_URL ?? "";
 
 test("timers.19 set_routine makes a routine card, Set it ends it and the routine shows in the side panel", async ({
@@ -14,7 +17,8 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
   await page.getByRole("textbox", { name: "Message" }).fill("Brief me every weekday at 8:30");
   await page.getByRole("button", { name: "Send" }).click();
 
-  const card = page.locator("[data-card]");
+  const cards = page.locator("[data-card]");
+  const card = cards.last();
   await expect(card).toContainText("Needs your OK");
   await expect(card).toContainText("New routine");
   await expect(card).toContainText("Morning brief");
@@ -32,4 +36,45 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
   await page.getByRole("button", { name: "Show side panel" }).click();
   const panel = page.getByRole("complementary", { name: "Reef's work" });
   await expect(panel.getByRole("button", { name: /Morning brief/ })).toContainText("Weekdays 8:30");
+
+  const ask = async (text: string, count: number) => {
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(cards).toHaveCount(count);
+    return cards.last();
+  };
+
+  const change = await ask("Make it daily", 2);
+  await expect(change).toContainText("Change routine");
+  await expect(change.locator("s")).toHaveText("Weekdays 8:30");
+  await expect(change).toContainText("Daily 9:15");
+  await expect(change).toContainText("Instruction unchanged.");
+  await change.getByRole("button", { name: "Set it" }).click();
+  await expect(change).toContainText("Routine set: Morning brief · daily 9:15");
+
+  const pause = await ask("Pause it", 3);
+  await expect(pause).toContainText("Pause routine");
+  await expect(pause).toContainText("Daily 9:15 · paused");
+  await expect(pause.locator("s")).toHaveCount(0);
+  await pause.getByRole("button", { name: "Set it" }).click();
+  await expect(pause).toContainText("Routine set: Morning brief · daily 9:15 · paused");
+  await expect(panel.getByRole("button", { name: /Morning brief/ })).toContainText("Paused");
+
+  const rename = await ask("Call it Dawn brief", 4);
+  await expect(rename).toContainText("Change routine");
+  await expect(rename.locator("s")).toHaveText("Morning brief");
+  await expect(rename).toContainText("→ Dawn brief");
+  await rename.getByRole("button", { name: "Set it" }).click();
+  await expect(rename).toContainText("Routine set: Dawn brief · daily 9:15");
+  await expect(panel.getByRole("button", { name: /Dawn brief/ })).toContainText("Daily 9:15");
+
+  const remove = await ask("Drop it", 5);
+  await expect(remove).toContainText("Remove routine");
+  await expect(remove).toContainText("Dawn brief");
+  await expect(remove).not.toContainText("Daily 9:15");
+  await expect(remove).not.toContainText("When");
+  await expect(remove).not.toContainText("Does");
+  await remove.getByRole("button", { name: "Set it" }).click();
+  await expect(remove).toContainText("Routine removed: Dawn brief");
+  await expect(panel.getByText("No routines yet")).toBeVisible();
 });

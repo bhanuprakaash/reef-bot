@@ -266,8 +266,25 @@ func TestSharedMemory(t *testing.T) {
 			}
 		}
 
+		people := _peopleHead + "- Priya Rao leads infra\n"
+		decode(t, r.get(t, "/api/shared-memory/people.md"), &read)
+		if read.Text != _peopleHead {
+			t.Errorf("people.md opens with %q, want its starter", read.Text)
+		}
+		body, _ = json.Marshal(api.SharedFile{Name: "people.md", Text: people, Hash: read.Hash})
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/shared-memory/people.md", string(body)); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("save people.md: %d", res.StatusCode)
+		}
+		if got := readFile(t, filepath.Join(home, "memory", "people.md")); got != people {
+			t.Errorf("people.md %q", got)
+		}
+		if got := readFile(t, filepath.Join(home, "memory", "me.md")); got != text {
+			t.Errorf("me.md %q after saving people.md, want it as it was", got)
+		}
+
 		feed := r.watch(t)
-		fake.Queue(fakeapi.Reply{Text: "Noted."})
+		look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
+		fake.Queue(fakeapi.Reply{Tool: &look}, fakeapi.Reply{Text: "Noted."})
 		r.send(t, "m1", "Hello")
 		snap := feed.until(t, "the run commits", committed(2))
 		if len(snap.Cards) != 0 || len(snap.Notices) != 0 {
@@ -275,6 +292,9 @@ func TestSharedMemory(t *testing.T) {
 		}
 		if !strings.Contains(string(fake.Requests()[0]), "Prefers Slack DMs over email") {
 			t.Error("the next run's request lacks the edit")
+		}
+		if !strings.Contains(string(fake.Requests()[1]), "Priya Rao leads infra") {
+			t.Error("the run's read of people.md lacks the edit")
 		}
 	})
 

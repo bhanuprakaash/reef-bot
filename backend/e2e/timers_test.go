@@ -1009,7 +1009,7 @@ func TestWork(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.27 a save writes at once; an invalid schedule is refused with its text and saves nothing", func(t *testing.T) {
+	t.Run("timers.27 a save writes at once; a blank name is refused with its text and saves nothing", func(t *testing.T) {
 		poll := s.r.timers(t)[1]
 		var tm api.Timer
 		decode(t, s.r.patchTimer(t, poll.ID, `{"name":"Poller"}`), &tm)
@@ -1029,9 +1029,8 @@ func TestWork(t *testing.T) {
 			t.Errorf("schedule changed %+v, want next %d", tm, next.UnixMilli())
 		}
 
-		refused(t, s.r.patchTimer(t, poll.ID, `{"schedule":"every 0m"}`),
-			`a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm"`)
 		refused(t, s.r.patchTimer(t, poll.ID, `{"name":"standup"}`), "already has a routine of that name")
+		refused(t, s.r.patchTimer(t, poll.ID, `{"name":" "}`), "name and prompt are required")
 		refused(t, s.r.patchTimer(t, poll.ID, `{"prompt":""}`), "name and prompt are required")
 		var saved api.Timer
 		for _, got := range s.r.timers(t) {

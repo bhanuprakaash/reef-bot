@@ -121,6 +121,23 @@ func TestUsage(t *testing.T) {
 		}
 	})
 
+	t.Run("usage.3 a follow-up run keeps its cost", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		_, written, _ := inDays(1)
+		f := followups(d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?")))[0]
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell.", Usage: map[string]int{"input_tokens": 20_000}})
+		setNext(t, d.home, f.ID, thisMinute().Add(-time.Minute))
+		timerRunsEnded(t, d.home, 1)
+		var usd float64
+		if err := openDB(t, d.home).QueryRow("SELECT usd FROM runs WHERE kind = 'timer'").Scan(&usd); err != nil || usd <= 0 {
+			t.Errorf("the follow-up run's cost %v (%v)", usd, err)
+		}
+		if u := d.r.usage(t); u.Today < usd {
+			t.Errorf("today %v, want the follow-up's %v in it", u.Today, usd)
+		}
+	})
+
 	t.Run("usage.3 chat, silent routine, failed and send runs each keep their cost", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

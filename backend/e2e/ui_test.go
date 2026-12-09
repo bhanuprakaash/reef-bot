@@ -414,7 +414,17 @@ func TestUI(t *testing.T) {
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+			out := []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+			for i, input := range []string{
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief."}`,
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","paused":true}`,
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","rename_to":"Dawn brief"}`,
+				`{"name":"Dawn brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","remove":true}`,
+			} {
+				change := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+2), Name: "mcp__routines__set_routine", Input: input}
+				out = append(out, fakeapi.Reply{Tool: &change}, fakeapi.Reply{Text: "Card's up."})
+			}
+			return out
 		}},
 		{"timers.26", nil},
 		{"timers.27", nil},
@@ -424,7 +434,9 @@ func TestUI(t *testing.T) {
 		{"timers.39", nil},
 		{"timers.40", nil},
 		{"briefs.26", brief},
-		{"briefs.6", brief},
+		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
+			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
+		}},
 		{"skills.11", skillCard},
 		{"skills.12", skillCard},
 		{"skills.18", func(chan struct{}) []fakeapi.Reply {

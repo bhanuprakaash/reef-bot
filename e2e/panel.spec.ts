@@ -91,6 +91,27 @@ test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no
   await expect(section(page, "Routines")).toBeVisible();
   await expect(section(page, "Up next")).toBeVisible();
   await expect(section(page, "Now")).toHaveCount(0);
+  const profile = panel(page).getByRole("link", { name: "Profile", exact: true });
+  const routine = panel(page).getByRole("button", { name: "Routine", exact: true });
+  const down = [
+    panel(page).getByRole("img", { name: /, working$/ }),
+    panel(page).getByRole("link", { name: "Reef", exact: true }),
+    profile,
+    section(page, "Routines"),
+    section(page, "Up next"),
+  ];
+  await expect
+    .poll(async () => {
+      const tops = await Promise.all(down.map(async (el) => (await el.boundingBox())?.y ?? -1));
+      return tops.every((top, i) => top >= 0 && (i === 0 || top > tops[i - 1]));
+    })
+    .toBe(true);
+  await expect
+    .poll(
+      async () =>
+        ((await profile.boundingBox())?.x ?? 1e9) < ((await routine.boundingBox())?.x ?? -1),
+    )
+    .toBe(true);
   await expect(panel(page).getByRole("status")).toHaveCount(0);
   await expect(panel(page)).not.toContainText("Checking your notes");
   await expect(panel(page)).not.toContainText("Working");
