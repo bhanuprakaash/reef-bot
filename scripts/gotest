@@ -19,6 +19,7 @@ module=$(awk '/^module /{print $2; exit}' backend/go.mod)
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
 said=
+asked=$(date +%s)
 until mkdir "$lock" 2>/dev/null; do
 	read -r pid name <"$lock/owner" 2>/dev/null
 	if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
@@ -104,12 +105,18 @@ summary() {
 }
 
 start=$(date +%s)
+load0=$(uptime)
+times >"$dir/cpu.txt"
 run "$dir" "$@"
 s=$?
+times >>"$dir/cpu.txt"
 load=$(uptime)
-echo "$suite: $(($(date +%s) - start)) s, records in $dir"
+cpu=$(awk 'NR == 2 || NR == 4 { split($0, f, /[ms ]+/); c[NR] = f[1] * 60 + f[2] + f[3] * 60 + f[4] } END { printf "%.0f", c[4] - c[2] }' "$dir/cpu.txt")
+line="$(($(date +%s) - start)) s, $cpu s CPU on $(getconf _NPROCESSORS_ONLN) cores, waited $((start - asked)) s for the lock, load ${load0##*: } at start and ${load##*: } at end"
+echo "$suite: $line, records in $dir"
 scripts/testgate "$suite" "$dir" "$s"
 g=$?
+echo "$suite: $line" >>"$dir/gate.txt"
 if [ "$(wc -l <"$dir/failed.tsv")" -gt 3 ]; then
 	echo "$suite: more than 3 tests failed, so none is rerun to diagnose it"
 	summary "**Not rerun:** more than 3 tests failed, so likely a real break. Fix it."

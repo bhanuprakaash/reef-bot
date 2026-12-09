@@ -2457,7 +2457,12 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
     are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` each flow's Playwright
     `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
-    (`bun x playwright show-trace` opens one).
+    (`bun x playwright show-trace` opens one). Under the verdict, `gate.txt` has the run's load: its
+    seconds, its CPU seconds (user and system of `go test` and the processes it waited for, from
+    bash's `times` before and after, raw in `cpu.txt`) on the machine's cores, the seconds it waited for the lock, and
+    the `uptime` load averages at its start and end; the line that names the records says the same.
+    Why: the records held none of these, so a failure under load could not be told from a slow test.
+    Replaces a line with the run's seconds alone; the load was only in a flaky issue.
 
   Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
   about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
@@ -2476,8 +2481,8 @@ where the code and the design differ, the code changes (slice 11, #107).
     `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
     an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
     spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
-    name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
-    `$GITHUB_STEP_SUMMARY` when set.
+    name an entry uses. It prints the verdict, keeps it as the first lines of `gate.txt` (the run's
+    load follows, from `scripts/gotest`), and appends it to `$GITHUB_STEP_SUMMARY` when set.
   - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
     change (up to 3; more means a real break). In CI each rerun's verdict goes under the gate's on
     the run's summary page: **Flaky** with its issue's link (re-run the job), or **Real failure**
