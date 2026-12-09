@@ -684,6 +684,7 @@ type reefd struct {
 	bot    int64        // the seeded bot
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
+	fake   *fakeapi.Server
 	exited chan struct{} // closed once reefd has exited; err is then set
 	err    error
 	killed bool // the test killed it on purpose
@@ -730,7 +731,7 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	r := &reefd{home: home, token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
+	r := &reefd{home: home, token: token, bin: bin, fake: fake, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
 	lines := bufio.NewScanner(stdout)
 	ok := lines.Scan()
 	go func() {
@@ -874,25 +875,29 @@ func (r *reefd) watch(t *testing.T) *feed {
 			}
 		}
 	}()
-	return &feed{views: views}
+	return &feed{views: views, fake: r.fake}
 }
 
 // feed is a client's view of a stream: the last snapshot.
 type feed struct {
 	views <-chan api.Snapshot
 	last  *api.Snapshot
-	wait  time.Duration // how long until waits; 30 s when zero
+	fake  *fakeapi.Server // its model calls count as progress; nil with the owner's claude login
+	wait  time.Duration   // how long until waits with no new view or model call; 30 s when zero
 }
 
-// until reads frames until ok holds for the current view, failing after f.wait with what and the
-// last view.
+// until reads frames until ok holds for the current view. It fails with what and the last view
+// once f.wait passes with no new view and no new model call, so a chain of claude runs that keeps
+// moving is waited for however long it takes.
 func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.Snapshot {
 	t.Helper()
 	if f.last != nil && ok(*f.last) {
 		return *f.last
 	}
 	wait := cmp.Or(f.wait, 30*time.Second)
-	timeout := time.After(wait)
+	moved := time.Now()
+	stall := time.NewTimer(wait)
+	defer stall.Stop()
 	for {
 		select {
 		case v := <-f.views:
@@ -900,8 +905,17 @@ func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.
 			if ok(v) {
 				return v
 			}
-		case <-timeout:
-			t.Fatalf("waited %s for %s; last view %+v", wait, what, f.last)
+			moved = time.Now()
+			stall.Reset(wait)
+		case <-stall.C:
+			if f.fake != nil {
+				if calls := f.fake.RequestTimes(); len(calls) > 0 && calls[len(calls)-1].After(moved) {
+					moved = calls[len(calls)-1]
+					stall.Reset(time.Until(moved.Add(wait)))
+					continue
+				}
+			}
+			t.Fatalf("waited %s with no new view or model call for %s; last view %+v", wait, what, f.last)
 		}
 	}
 }

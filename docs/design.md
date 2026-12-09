@@ -2277,7 +2277,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     a 403. Why 403: `claude` retries 400, 422, 401 and 5xx, which drains the queue. Its env gives
     `claude` a dummy `ANTHROPIC_API_KEY` and points `HTTPS_PROXY`/`HTTP_PROXY` at the fake, so an
     off-host call fails the test instead of reaching the internet. Replaces the `/api/hello` and
-    no-tools cases, which `claude` doesn't send.
+    no-tools cases, which `claude` doesn't send. A Go test's wait on the bot's stream (`until`)
+    fails after 30 s with no new snapshot and no new model call, however long it has waited in all.
+    Why: a job's chain of `claude` runs was still moving when a fixed 30 s ran out under load (#256,
+    #262), and a wait that stops moving still fails at 30 s. Replaces a fixed 30 s for the whole
+    wait.
   - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
     starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
     browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
