@@ -402,7 +402,7 @@ func TestTimerLimit(t *testing.T) {
 		d := newDiary(t, "REEF_TIMER_LIMIT=15s")
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
-		d.r.connections(t, http.MethodGet) // the first run would probe connections (a claude start): keep that out of the limit
+		d.r.connections(t, http.MethodGet) // the first run's connections probe starts claude: keep it out of the limit
 		d.r.runNow(t, standup.ID)
 		answering(t, d.fake, 1)
 		ps := strings.Join(processes(t, d.r.bin), "\n")
@@ -427,7 +427,7 @@ func TestTimerLimit(t *testing.T) {
 		next := d.r.newRoutine(t, api.NewRoutine{Name: "Next", Schedule: "weekdays 10:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
 		d.tell(nil, "Two PRs wait.")
-		d.r.connections(t, http.MethodGet) // the first run would probe connections (a claude start): keep that out of the limit
+		d.r.connections(t, http.MethodGet) // the first run's connections probe starts claude: keep it out of the limit
 		d.r.runNow(t, stuck.ID)
 		answering(t, d.fake, 1)
 		d.r.runNow(t, next.ID)

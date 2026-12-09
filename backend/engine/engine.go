@@ -20,7 +20,7 @@ import (
 )
 
 // Stop ladder: after interrupt, stdin is closed _closeAfter later, then the group is killed
-// _killAfter after that. _reapAfter bounds how long reap waits for the group to be gone.
+// _killAfter after that.
 const (
 	_closeAfter = 5 * time.Second
 	_killAfter  = 2 * time.Second
@@ -319,10 +319,8 @@ func (p *proc) send(m protocol.Message) {
 }
 
 // reap kills the group, always, even after a clean exit: claude may linger in it. It kills before
-// Wait, while the unreaped leader still holds the group id, waits for the engine, then kills again
-// until the group is empty (a SIGKILLed claude can outlive its reaped parent, under load by a
-// while), for at most _reapAfter. It returns the read and wait errors; the wait error also says
-// when the group outlived that.
+// Wait, while the unreaped leader still holds the group id. A SIGKILLed claude can outlive its
+// reaped parent, so it then kills again until the group is empty, for at most _reapAfter.
 func (p *proc) reap() (readErr, waitErr error) {
 	pid := p.cmd.Process.Pid
 	_ = syscall.Kill(-pid, syscall.SIGKILL)

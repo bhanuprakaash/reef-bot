@@ -222,8 +222,8 @@ func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// interruptJobs ends every job a reefd that stopped left running as interrupted. Open runs it, so
-// a job running after Open is one made since.
+// interruptJobs marks every job a stopped reefd left running as interrupted. Open runs it, so any
+// job running after Open is new.
 func interruptJobs(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, "UPDATE jobs SET state = 'interrupted', updated_at = ? WHERE state = 'running'", nowMs())
 	if err != nil {

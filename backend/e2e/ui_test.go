@@ -553,7 +553,7 @@ func TestUI(t *testing.T) {
 				}
 			}
 
-			// Last: a timer it seeds fires within seconds, with the connections and replies set by then.
+			// Last: a seeded timer fires within seconds and needs the connections and replies in place.
 			if fx.seed != nil {
 				fx.seed(t, r)
 			}
