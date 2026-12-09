@@ -1,7 +1,6 @@
 package memory
 
-// tidy.go is the file work of the nightly tidy, from the mock-up's tidyChanged, saveTidyHashes,
-// tidyCode, rollDone and meDuplicates: code owns the facts (duplicates, stale marks, what moves to
+// tidy.go is the file work of the nightly tidy: code owns the facts (duplicates, stale marks, what moves to
 // the archive), and a model run after it owns the wording of what changed.
 
 import (
@@ -31,7 +30,7 @@ const (
 )
 
 var (
-	// _tidyPrompt is the mock-up's tidyPrompt, word for word, with {owner} and {files} to fill.
+	// _tidyPrompt is the tidy prompt, with {owner} and {files} to fill.
 	//
 	//go:embed tidy.md
 	_tidyPrompt string

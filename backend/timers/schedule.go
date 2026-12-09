@@ -69,7 +69,7 @@ func (s Schedule) Interval() time.Duration {
 }
 
 // Next is the first slot strictly after after, in loc. `every Nm` counts on from from, its last
-// slot, as the mock-up's nextSlot does.
+// slot.
 func (s Schedule) Next(after, from time.Time, loc *time.Location) time.Time {
 	if s.every > 0 {
 		return from.Add((after.Sub(from)/s.every + 1) * s.every)

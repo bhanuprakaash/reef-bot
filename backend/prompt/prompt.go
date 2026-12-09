@@ -150,7 +150,7 @@ func recentChat(owner string, exchanges []store.Exchange) string {
 		"\n</recent_chat>\n\n"
 }
 
-// Stamp is t in loc as the mock-up writes [Now: …]: "Thu, Dec 3, 2026, 16:46 UTC (UTC)".
+// Stamp is t in loc as [Now: …] shows it: "Thu, Dec 3, 2026, 16:46 UTC (UTC)".
 func Stamp(t time.Time, loc *time.Location) string {
 	t = t.In(loc)
 	return t.Format("Mon, Jan 2, 2006, 15:04") + " " + zoneName(t) + " (" + loc.String() + ")"

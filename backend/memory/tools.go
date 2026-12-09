@@ -6,8 +6,7 @@ import (
 	"reefbot/protocol"
 )
 
-// Servers are the in-process MCP servers a run gets: the names, descriptions and schemas are the
-// mock-up's (src/tools.ts, as sent to the model). Schemas stay literal JSON so their key order
+// Servers are the in-process MCP servers a run gets. Schemas stay literal JSON so their key order
 // reaches the model unchanged.
 func Servers() []protocol.Server {
 	return []protocol.Server{

@@ -861,19 +861,18 @@ func memoryServers(c store.Claim) []protocol.Server {
 	return append(append(memory.Servers(), setupServer(c.Owner, strings.TrimSpace(c.Persona) == "")), skills.Servers(c.Owner)...)
 }
 
-// _sentences are the mock-up's status lines, word for word, by tool name without its server.
+// _sentences are the status lines, by tool name without its server.
 var _sentences = map[string]string{
-	"read_memory":   "Checking your notes…",
-	"remember":      "Updating your notes…",
-	"edit_memory":   "Updating your notes…",
-	"read_progress": "Opening a saved draft…",
-	"save_progress": "Saving a draft…",
-	"drop_progress": "Removing a draft…",
-	"set_persona":   "Saving your job…",
-	"ask":           "Thinking of a question…",
-	"read_skill":    "Opening one of your skills…",
-	"set_skill":     "Saving a skill…",
-	// The mock-up's, and set_routine's in the voice of send_message's.
+	"read_memory":       "Checking your notes…",
+	"remember":          "Updating your notes…",
+	"edit_memory":       "Updating your notes…",
+	"read_progress":     "Opening a saved draft…",
+	"save_progress":     "Saving a draft…",
+	"drop_progress":     "Removing a draft…",
+	"set_persona":       "Saving your job…",
+	"ask":               "Thinking of a question…",
+	"read_skill":        "Opening one of your skills…",
+	"set_skill":         "Saving a skill…",
 	"schedule_followup": "Setting a follow-up…",
 	"list_timers":       "Checking your routines and follow-ups…",
 	"cancel_followup":   "Cancelling a follow-up…",

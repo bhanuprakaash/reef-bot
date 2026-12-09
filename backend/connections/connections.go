@@ -31,12 +31,11 @@ const (
 )
 
 var (
-	// _reads are the mock-up's list of Slack tools a bot may use, word for word. A Slack tool not in
-	// it is denied.
+	// _reads are the Slack tools a bot may use. A Slack tool not in it is denied.
 	_reads = prefixed("read_channel read_thread read_canvas read_file read_list read_list_comments " +
 		"read_user_profile search_channels search_emojis search_public search_public_and_private " +
 		"search_users list_user_channels list_channel_members get_reactions")
-	// _writes are the mock-up's known Slack writes, hidden from the model: a send goes through our
+	// _writes are the known Slack writes, hidden from the model: a send goes through our
 	// own tool.
 	_writes = prefixed("send_message send_message_draft schedule_message add_reaction add_list_comment " +
 		"add_list_record create_canvas create_conversation create_list update_canvas update_list " +
@@ -216,8 +215,8 @@ func Host(result []byte) string {
 	return strings.TrimSuffix(string(m), "/archives/")
 }
 
-// Sentence is the status line for a Slack tool call ("slack.slack_read_channel"), the mock-up's
-// words; ok is false for any other tool. names are the channels the run has seen (see Names): the
+// Sentence is the status line for a Slack tool call ("slack.slack_read_channel"); ok is false for any
+// other tool. names are the channels the run has seen (see Names): the
 // connector takes ids, so a channel id not in names shows as "a channel".
 func Sentence(tool string, input json.RawMessage, names map[string]string) (line string, ok bool) {
 	server, name, _ := strings.Cut(tool, ".")

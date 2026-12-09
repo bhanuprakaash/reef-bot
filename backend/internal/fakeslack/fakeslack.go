@@ -2,7 +2,7 @@
 // Claude Code's Slack connector is, that the real engine and claude talk to.
 //
 //	api := fakeapi.New(t)
-//	slack := fakeslack.New(t, api, fakeslack.Config{}) // the mock-up's snapshot; Config{Slack: s} for your own
+//	slack := fakeslack.New(t, api, fakeslack.Config{}) // the default snapshot; Config{Slack: s} for your own
 //	r := start(t, home, api)                           // start reefd after New: it finds the connector
 //	…
 //	slack.Calls()                                      // every tool call, in order
@@ -77,7 +77,7 @@ var (
 	_tsLayouts = []string{"2006-01-02T15:04:05", "2006-01-02T15:04"}
 )
 
-// Slack is what the fake serves: the mock-up's fixture format.
+// Slack is what the fake serves.
 type Slack struct {
 	Anchor   string             `json:"anchor"` // the day the snapshot was written for
 	Owner    string             `json:"owner"`  // the user id sends are posted as
@@ -118,7 +118,7 @@ func (c Channel) root(i int) int {
 
 // Config is what a test chooses.
 type Config struct {
-	// Slack is what the fake serves; the zero value is the mock-up's snapshot, moved to this week.
+	// Slack is what the fake serves; the zero value is the default snapshot, moved to this week.
 	Slack Slack
 	// NeedsAuth makes the connector one whose sign-in expired.
 	NeedsAuth bool
@@ -142,7 +142,7 @@ type Server struct {
 	calls     []Call
 }
 
-// Default is the mock-up's snapshot with its timestamps moved to the present.
+// Default is the bundled snapshot with its timestamps moved to the present.
 func Default(t testing.TB) Slack {
 	t.Helper()
 	s, err := Load(_fixture, time.Now())
@@ -152,8 +152,8 @@ func Default(t testing.TB) Slack {
 	return s
 }
 
-// Load reads a fixture and moves every timestamp forward by whole weeks since its anchor, as
-// the mock-up's loadSlack does, so a snapshot stays recent and its weekdays stay true.
+// Load reads a fixture and moves every timestamp forward by whole weeks since its anchor,
+// so a snapshot stays recent and its weekdays stay true.
 func Load(data []byte, now time.Time) (Slack, error) {
 	var s Slack
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -473,8 +473,8 @@ func (s *Server) readable() []string {
 	return ids
 }
 
-// channel finds a channel by id or by name, with or without #; errors worded as the mock-up's, which
-// copies real Slack's "execution_failed: channel_not_found".
+// channel finds a channel by id or by name, with or without #; errors copy
+// real Slack's "execution_failed: channel_not_found".
 func (s *Server) channel(ref string) (string, Channel, map[string]any) {
 	for id, c := range s.slack.Channels {
 		if id == ref || c.Name == strings.TrimPrefix(ref, "#") {

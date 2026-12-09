@@ -150,7 +150,7 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// describedOwn is how a memory, persona, routine, follow-up, skill or job card stands, in the mock-up's words where it has them.
+// describedOwn is how a memory, persona, routine, follow-up, skill or job card stands.
 func describedOwn(owner string, c store.Card) string {
 	if c.Kind == api.CardJob {
 		return describedJob(owner, c)

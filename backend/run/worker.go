@@ -68,7 +68,7 @@ var (
 
 	_serverErrors = []string{"server_error", "overloaded"}
 
-	// _catchUp is the mock-up's catch-up bot's persona (bots/catchup/persona.md), word for word.
+	// _catchUp is the catch-up bot's persona.
 	//go:embed catchup.md
 	_catchUp string
 )
@@ -606,8 +606,7 @@ func (wk *Worker) addCost(ctx context.Context, b *bot, runID int64, usd float64)
 }
 
 // eventsText is what the run's events say to the model: the updates, one to a line, then the
-// owner's messages, a blank line between each, then the lines of the jobs that ended, one to a line,
-// as the mock-up writes them.
+// owner's messages, a blank line between each, then the lines of the jobs that ended, one to a line.
 func eventsText(events []store.Event) string {
 	var updates, messages, jobs []string
 	for _, e := range events {
