@@ -592,23 +592,33 @@ func TestClockJump(t *testing.T) {
 		s := newShelf(t, fakeslack.Config{})
 		slot := thisMinute().Add(-time.Minute)
 		routine := s.r.newRoutine(t, api.NewRoutine{Name: "Jumpy", Schedule: dailyAt(slot), Prompt: "Look."})
+		quiet := s.r.newRoutine(t, api.NewRoutine{Name: "Quiet", Schedule: dailyAt(slot), Prompt: "Look."})
+		s.quiet()
 		s.quiet()
 
-		wrote := time.Now() // reefd keeps running: only the stored slot moves
-		setNext(t, s.home, routine.ID, slot)
+		// Creating a routine wakes the bot, so the poll under test starts when its loop goes idle after
+		// a run, the one thing that ends with no wake after it.
+		s.r.runNow(t, quiet.ID)
+		runsEnded(t, s.home, 1)
+		idle := time.UnixMilli(number(t, s.home, "SELECT max(ended_at) FROM runs"))
+
+		// reefd keeps running: only the stored slot moves. The slot is a moment ahead, so the loop, which
+		// may not have reached its idle yet, can't fire it before the poll does.
+		setNext(t, s.home, routine.ID, time.Now().Add(2*time.Second))
 		var fired int64
 		for end := time.Now().Add(20 * time.Second); fired == 0; time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("the routine never fired")
 			}
-			if rows := column(t, s.home, "SELECT created_at FROM events WHERE source = 'timer'"); len(rows) == 1 {
+			rows := column(t, s.home, fmt.Sprintf("SELECT created_at FROM events WHERE source = 'timer' AND source_id LIKE '%d:%%'", routine.ID))
+			if len(rows) == 1 {
 				_, _ = fmt.Sscan(rows[0], &fired)
 			}
 		}
-		if after := time.UnixMilli(fired).Sub(wrote); after > 11*time.Second {
-			t.Errorf("fired %s after its slot was written, want at most 10 s", after)
+		if after := time.UnixMilli(fired).Sub(idle); after < 10*time.Second || after > 11*time.Second {
+			t.Errorf("fired %s after the loop went idle, want its poll, 10 s", after)
 		}
-		runsEnded(t, s.home, 1)
+		runsEnded(t, s.home, 2)
 	})
 }
 

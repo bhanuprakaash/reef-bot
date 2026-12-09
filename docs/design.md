@@ -2485,6 +2485,15 @@ where the code and the design differ, the code changes (slice 11, #107).
   fixed `Asia/Tokyo`, `sessions.3` and `slack.6` failed in CI at 15:02 UTC, and the rerun passed, so
   the gate called them flaky (#250, #251). Noon leaves about 12 hours. Replaces a fixed
   `TZ=Asia/Tokyo`.
+- **A test that needs a timer due writes the slot while reefd is stopped, then starts it again; only
+  timers.12 waits for the poll.** A slot written into a running reefd wakes nothing, so the bot found
+  it at its next 10 s poll, 0 to 10 s later (timers.14 took 13 s, web.1 11.6 s). timers.12 is the
+  poll's own test. It first runs a second, quiet routine, because a run's end is the one point the
+  loop goes idle with no wake after it, then writes the slot 2 s ahead, so a loop that hasn't yet
+  reached its idle can't fire it, and checks that it fired 10 to 11 s after that run ended. Why:
+  creating a routine wakes the loop, so the test fired in 0.9 to 2.7 s in 7 of 19 runs, without the
+  poll it claims. Replaces writing a due slot into a live reefd, and timers.12 measuring from the
+  write.
 - **Every Go suite runs through `scripts/gotest`:** `make test` (as `check`), `e2e-ui`, `e2e-jobs` and
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
