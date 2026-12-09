@@ -67,7 +67,9 @@ func TestWeb(t *testing.T) {
 		}
 
 		fake.Queue(fakeapi.Reply{Text: "Nothing new."})
+		r.quit(t)
 		addFollowup(t, r.home, r.bot, "fares", "Check fares.", thisMinute().Add(-time.Minute))
+		r = start(t, r.home, fake)
 		runsEnded(t, r.home, 4)
 		reqs = fake.Requests()
 		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {

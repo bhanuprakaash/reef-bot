@@ -142,7 +142,10 @@ func TestFollowups(t *testing.T) {
 
 		from := time.Now()
 		slot := thisMinute().Add(-time.Minute)
+		d.r.quit(t)
 		setNext(t, d.home, f.ID, slot)
+		d.r = start(t, d.home, d.fake)
+		d.feed = d.r.watch(t)
 		got := d.feed.until(t, "the brief shows", hasBriefs(1))
 		runsEnded(t, d.home, 2)
 
