@@ -81,11 +81,11 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.2` A message over 60 min after the last starts a new session.
 - `sessions.3` After a run whose last model call was over 40k tokens, the next message starts a new session.
 - `sessions.4` A message on a new local date in the bot's time zone starts a new session, even under 60 min.
-- `sessions.5` After a failed or stopped run, the next run starts a new session without the stopped message.
+- `sessions.5` After a failed, stopped, interrupted or put-back-to-wait run, the next run starts a new session; a failed, stopped or waiting message is not in it.
 - `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
 - `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
 - `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
-- `sessions.9` After the persona changes, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
+- `sessions.9` After the persona or the owner's name changes, or after a run whose connection needed sign-in, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
 
 ## Bots
 

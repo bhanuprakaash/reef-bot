@@ -16,6 +16,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 // _starterKnown is the inside of <known> for a bot whose memory has only its starter files.
@@ -67,6 +68,19 @@ func (c *chat) lose(t *testing.T, text string) {
 	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
 	c.feed.until(t, "the run fails", func(s api.Snapshot) bool {
 		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Status == api.StatusFailed
+	})
+}
+
+// hold sends a message that a rate limit puts back to wait: with no reset it stays pending for a
+// minute.
+func (c *chat) hold(t *testing.T, text string) {
+	t.Helper()
+	c.fake.Queue(fakeapi.Reply{Status: http.StatusTooManyRequests})
+	c.sent++
+	c.msgs++
+	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
+	c.feed.until(t, "the message waits", func(s api.Snapshot) bool {
+		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].RetryAt != 0
 	})
 }
 
@@ -269,6 +283,40 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
 	})
 
+	t.Run("sessions.9 after the owner's name changes the next message starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		setOwner := func(name string) {
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", fmt.Sprintf(`{"name":%q}`, name)); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("set owner %s: %d", name, res.StatusCode)
+			}
+		}
+		setOwner("Xanthe")
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
+		setOwner("Zephyr")
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+	})
+
+	t.Run("sessions.9 after a run whose connection needed sign-in the next message starts a new session", func(t *testing.T) {
+		t.Parallel()
+		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
+		c := newChat(t, r, fake)
+
+		// Slack stays signed out, so the run sends the same system prompt and tools as the last, which
+		// had no Slack tools: a resume would keep them gone.
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		newSession(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), "second")
+		slack.SignIn(t)
+		r.connections(t, http.MethodPost)
+		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
+	})
+
 	t.Run("sessions.5 after a failed run the next run starts a new session without its message", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
@@ -295,6 +343,38 @@ func TestSessions(t *testing.T) {
 		if strings.Contains(texts[0], "stopped words") {
 			t.Errorf("the stopped message is in the new session: %q", texts[0])
 		}
+	})
+
+	t.Run("sessions.5 after a run put back to wait the next run starts a new session without its message", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake, _retryEnv...), fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		c.hold(t, "waiting words")
+		texts := c.ask(t, "third", fakeapi.Reply{Text: "Three."})
+		newSession(t, texts, "third")
+		if strings.Contains(texts[0], "waiting words") {
+			t.Errorf("the waiting message is in the new session: %q", texts[0])
+		}
+	})
+
+	t.Run("sessions.5 after a run cut off by a crash the next run starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		fake.Queue(fakeapi.Reply{Text: "Half, then more", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Two."})
+		call := len(fake.Requests()) + 1
+		r.send(t, "m2", "second")
+		answering(t, fake, call)
+		r.kill(t)
+
+		start(t, home, fake).watch(t).until(t, "the retry commits", committed(4))
+		reqs := fake.Requests()
+		newSession(t, userTexts(t, reqs[len(reqs)-1]), "second")
 	})
 
 	t.Run("sessions.6 after a reefd restart the next message resumes the session", func(t *testing.T) {
