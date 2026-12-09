@@ -413,7 +413,7 @@ test("chat.51 a page opened with no session says how to get in", async ({ browse
   await context.close();
 });
 
-test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
+test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {
   await open(page);
@@ -439,6 +439,15 @@ test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up t
   await expect(second).toBeVisible();
   await expect(second).not.toBeInViewport();
   expect(await scrollTop(page)).toBe(0);
+
+  await page.reload();
+  await expect(second).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+  await fetch(process.env.REEF_HOOK ?? ""); // a card arrives after the last message, alone
+  await expect(page.locator("[data-card]").filter({ hasText: "Later" })).toBeInViewport({
+    ratio: 1,
+  });
+  await atBottom(page);
 });
 
 test("chat.44 notices with the same words in a row show as one line with a count", async ({
@@ -529,11 +538,21 @@ test("chat.40 after older messages load, the message on screen is where it was",
   await open(page);
   const read = owner(page, "Question 031");
   await expect(read).toHaveCount(1);
+  let held = Promise.resolve();
+  await page.route(/messages\?before=/, async (route) => {
+    await held;
+    await route.continue();
+  });
   for (const top of [0, 40]) {
     await page.reload();
     await expect(messages(page)).toHaveCount(40);
+    let land = () => {};
+    held = new Promise<void>((resolve) => {
+      land = resolve;
+    });
     await scrollUp(page, top);
     const before = await read.evaluate((el) => el.getBoundingClientRect().top);
+    land();
     await expect(messages(page)).toHaveCount(80);
     const after = await read.evaluate((el) => el.getBoundingClientRect().top);
     expect(Math.abs(after - before)).toBeLessThanOrEqual(2);

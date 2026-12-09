@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -64,10 +65,26 @@ func uiFixtures() map[string]uiFixture {
 			'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
 	}
 	return map[string]uiFixture{
-		"chat.36":  {seed: chat(30)},
-		"chat.49":  {seed: chat(30)},
-		"chat.37":  {seed: chat(30)},
-		"chat.38":  {seed: chat(30)},
+		"chat.36": {seed: chat(30)},
+		"chat.49": {seed: chat(30)},
+		"chat.37": {seed: chat(30)},
+		"chat.38": {
+			seed: chat(30),
+			// A card that follows no message, as a timer run's does, then a change that wakes the
+			// open chat: the card is all the new snapshot holds.
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+				now := time.Now().UnixMilli()
+				exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, r.bot, now, now)
+				exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+					SELECT bot_id, 'timer', 'alone', '{}', id, ? FROM runs WHERE bot_id = ? ORDER BY id DESC LIMIT 1`, now, r.bot)
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'alone', 'Later', 'pending', ?, ? FROM events
+					WHERE bot_id = ? AND source = 'timer' AND source_id = 'alone'`, now, now, r.bot)
+				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+					t.Errorf("PUT /api/owner: %d", res.StatusCode)
+				}
+			},
+		},
 		"chat.39":  {seed: chat(50)},
 		"chat.40":  {seed: chat(50)},
 		"chat.42":  {seed: chat(50)},
