@@ -31,11 +31,11 @@ done < <(files '*_test.go' | xargs awk '
 	FNR == 1 || /^func / { n = 0 }
 	{ match($0, /^\t*/); d = RLENGTH }
 	/^\t*\}\)/ { while (n > 0 && ind[n] >= d) n-- }
-	/^\t*[A-Za-z_.]+\.Run\(.*\{$/ {
+	/^\t*[A-Za-z_.]+\.Run\(/ {
 		name = ""
 		if (match($0, /\.Run\("[^"]*/)) name = substr($0, RSTART + 6, RLENGTH - 6)
 		isid = name ~ /^[a-z]+\.[0-9]+ /
 		if (isid) for (i = 1; i <= n; i++) if (nonid[i]) { print FILENAME ":" FNR ": " name; break }
-		n++; ind[n] = d; nonid[n] = !isid
+		if ($0 ~ /\{$/) { n++; ind[n] = d; nonid[n] = !isid }
 	}')
 exit $bad
