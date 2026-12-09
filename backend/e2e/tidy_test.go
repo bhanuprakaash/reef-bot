@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,114 +15,6 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 )
-
-const (
-	_meHead     = "# Me: who the owner is and how they like things\n"
-	_peopleHead = "# People: who's who and how to reach them\n"
-	_loopsHead  = "# Loops: open promises and people waiting\n"
-	_doneHead   = "# Done: closed loops and how they closed\n"
-)
-
-// tidyBot is the seeded bot with the owner Sam, on a home a test can stop and start again: reefd not
-// running is the Mac asleep, and a tidy that comes due meanwhile runs when reefd wakes.
-type tidyBot struct {
-	t      *testing.T
-	home   string
-	fake   *fakeapi.Server
-	env    []string
-	r      *reefd
-	nights int       // tidies woken so far
-	base   time.Time // each night's slot is a minute before the last one's, so no two share a fire key
-}
-
-func newTidyBot(t *testing.T, env ...string) *tidyBot {
-	t.Helper()
-	fake := fakeapi.New(t)
-	b := &tidyBot{t: t, home: t.TempDir(), fake: fake, env: env, base: thisMinute()}
-	b.r = start(t, b.home, fake, env...)
-	if res := request(t, b.r.client, http.MethodPut, b.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("set owner: %d", res.StatusCode)
-	}
-	return b
-}
-
-// sleep stops reefd.
-func (b *tidyBot) sleep(t *testing.T) {
-	t.Helper()
-	b.r.quit(t)
-}
-
-// rouse starts reefd with the bot's tidy due, its slot a minute earlier each night.
-func (b *tidyBot) rouse(t *testing.T) {
-	t.Helper()
-	b.nights++
-	timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
-	setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
-	b.r = start(b.t, b.home, b.fake, b.env...)
-}
-
-// finished waits until the tidy has ended.
-func (b *tidyBot) finished(t *testing.T) {
-	t.Helper()
-	timerRunsEnded(t, b.home, b.fake, b.nights)
-}
-
-// wake is a night: reefd starts with the tidy due and the tidy runs to its end.
-func (b *tidyBot) wake(t *testing.T) {
-	t.Helper()
-	b.rouse(t)
-	b.finished(t)
-}
-
-// night is reefd stopped, then woken with the tidy due.
-func (b *tidyBot) night(t *testing.T) {
-	t.Helper()
-	b.sleep(t)
-	b.wake(t)
-}
-
-func (b *tidyBot) shared(name string) string { return filepath.Join(b.home, "memory", name) }
-
-func (b *tidyBot) own(name string) string {
-	return filepath.Join(b.home, "bots", strconv.FormatInt(b.r.bot, 10), "memory", name)
-}
-
-// tidied is the last tidy having left these files as they are now: the memory folders' .tidy.json,
-// a SHA-256 for each file.
-func (b *tidyBot) tidied(t *testing.T, names ...string) {
-	t.Helper()
-	marks := map[string]map[string]string{}
-	for _, name := range names {
-		path := b.own(name)
-		if name == "me.md" || name == "people.md" {
-			path = b.shared(name)
-		}
-		dir := filepath.Dir(path)
-		if marks[dir] == nil {
-			marks[dir] = map[string]string{}
-		}
-		marks[dir][name] = fmt.Sprintf("%x", sha256.Sum256([]byte(readFile(t, path))))
-	}
-	for dir, saved := range marks {
-		body, _ := json.Marshal(saved)
-		writeFile(t, filepath.Join(dir, ".tidy.json"), string(body))
-	}
-}
-
-// nothingInChat wants the chat to show nothing of the tidy: no message, notice or unread mark, and no
-// outbox row.
-func (b *tidyBot) nothingInChat(t *testing.T, snap api.Snapshot) {
-	t.Helper()
-	if len(snap.Messages) != 0 || len(snap.Notices) != 0 {
-		t.Errorf("the chat has messages %+v and notices %+v, want none", snap.Messages, snap.Notices)
-	}
-	if n := number(t, b.home, "SELECT count(*) FROM outbox"); n != 0 {
-		t.Errorf("%d outbox rows, want none", n)
-	}
-	if bots := b.r.bots(t); bots[0].LastBrief != 0 || bots[0].Preview != "" {
-		t.Errorf("the bot list shows %+v, want no unread mark and no preview", bots[0])
-	}
-}
 
 // nextThree is the first 03:00 in zone after at, in unix ms.
 func nextThree(zone string, at time.Time) int64 {

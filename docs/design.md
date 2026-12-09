@@ -2411,6 +2411,10 @@ where the code and the design differ, the code changes (slice 11, #107).
   compares the branch with its merge-base on `origin/main`, plus uncommitted and untracked files.
   - A file under a folder with a `behaviours.md` selects that file's id prefixes.
   - A test file selects the ids it claims.
+  - The e2e helpers that more than one test file uses live in `backend/e2e/helpers_test.go`, which
+    claims no id and sits under no `behaviours.md`, so a change to it selects every suite. Why: a
+    helper left in a claimed file selected only that file's ids when it changed, though other files'
+    tests call it. Replaces shared helpers kept in whichever test file defined them first.
   - `IDS=` adds ids by hand, such as an issue's acceptance lines.
   - Shared code, or a file no feature owns, selects every suite: `store`, `protocol`, `api`, `engine`,
     `internal`, `server`, `cmd`, `prompt`, `web/src` outside a feature module, the e2e config, the

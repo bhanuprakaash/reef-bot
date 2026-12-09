@@ -55,25 +55,6 @@ const (
 		`in its first message","type":"array","items":{"type":"string"}}`
 )
 
-// skillMD is the SKILL.md the owner or reefd writes for a skill.
-func skillMD(name, description, text string) string {
-	return "---\nname: " + name + "\ndescription: " + description + "\n---\n" + text + "\n"
-}
-
-// skillPath is the SKILL.md of the bot's skill, or with a file the file in its folder.
-func skillPath(home string, bot int64, name string, file ...string) string {
-	if len(file) == 0 {
-		file = []string{"SKILL.md"}
-	}
-	return filepath.Join(append([]string{home, "bots", strconv.FormatInt(bot, 10), "skills", name}, file...)...)
-}
-
-// seedSkill writes a skill into the bot's folder, as the owner would by hand.
-func seedSkill(t *testing.T, home string, bot int64, name, description, text string) {
-	t.Helper()
-	writeFile(t, skillPath(home, bot, name), skillMD(name, description, text))
-}
-
 func setSkillCall(name, description, text string) call {
 	return call{"mcp__skills__set_skill", `{"name":` + quote(name) + `,"description":` + quote(description) +
 		`,"text":` + quote(text) + `}`}
@@ -107,12 +88,6 @@ func toolsOf(t *testing.T, req json.RawMessage) string {
 		t.Fatal(err)
 	}
 	return string(body.Tools)
-}
-
-// skillCall calls the bot's skills: path is "" for the collection, else "/<name>".
-func (r *reefd) skillCall(t *testing.T, method, path, body string) *http.Response {
-	t.Helper()
-	return request(t, r.client, method, fmt.Sprintf("%s/api/bots/%d/skills%s", r.url, r.bot, path), body)
 }
 
 // skillBody is the JSON the Memory tab's dialog sends.

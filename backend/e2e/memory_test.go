@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -15,127 +14,12 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// _unseen ends the result of every remember and edit_memory.
-const _unseen = " The owner hasn't seen anything from this turn yet, not even what you wrote before this " +
-	"call: your message after your last tool call is all they see, so the whole answer goes there. A save " +
-	"is not the answer."
-
-type call struct{ name, input string }
-
-// talk is one bot's chat in a test. Each say sends a message, has the scripted model make the calls
-// one after another and then answer, and returns the calls' results in order.
-type talk struct {
-	r    *reefd
-	fake *fakeapi.Server
-	feed *feed
-	n    int // exchanges so far, those the bot had when the test began to talk included
-	base int // messages besides those exchanges: a greeting
-}
-
-func newTalk(t *testing.T, r *reefd, fake *fakeapi.Server) *talk {
-	t.Helper()
-	f := r.watch(t)
-	ms := f.until(t, "the first snapshot", first).Messages
-	n := len(ms) / 2
-	return &talk{r: r, fake: fake, feed: f, n: n, base: len(ms) - 2*n}
-}
-
-func (c *talk) say(t *testing.T, calls ...call) []string {
-	t.Helper()
-	c.n++
-	for i, tc := range calls {
-		id := fmt.Sprintf("toolu_%d_%d", c.n, i)
-		c.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: tc.name, Input: tc.input}})
-	}
-	c.fake.Queue(fakeapi.Reply{Text: "Done."})
-	c.r.send(t, fmt.Sprintf("m%d", c.n), "go")
-	c.feed.until(t, "the run commits", committed(c.base+2*c.n))
-	reqs := c.fake.Requests()
-	return toolResults(t, reqs[len(reqs)-1])
-}
-
-// toolResults is the text of each tool_result in a model request's latest turn, in order: a resumed
-// session's request carries the earlier turns too.
-func toolResults(t *testing.T, req json.RawMessage) []string {
-	t.Helper()
-	var body struct {
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, m := range body.Messages {
-		var blocks []struct {
-			Type    string          `json:"type"`
-			Content json.RawMessage `json:"content"`
-		}
-		if json.Unmarshal(m.Content, &blocks) != nil {
-			continue
-		}
-		for _, b := range blocks {
-			if b.Type == "text" && m.Role == "user" {
-				out = nil
-			}
-			if b.Type != "tool_result" {
-				continue
-			}
-			var s string
-			var parts []struct {
-				Text string `json:"text"`
-			}
-			switch {
-			case json.Unmarshal(b.Content, &s) == nil:
-			case json.Unmarshal(b.Content, &parts) == nil:
-				for _, p := range parts {
-					s += p.Text
-				}
-			}
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func remember(file, line string) call {
-	return call{"mcp__memory__remember", fmt.Sprintf(`{"file":%q,"line":%q}`, file, line)}
-}
-
 func readMemory(file string) call {
 	return call{"mcp__memory__read_memory", fmt.Sprintf(`{"file":%q}`, file)}
 }
 
 func readProgress(id string) call {
 	return call{"mcp__progress__read_progress", fmt.Sprintf(`{"id":%q}`, id)}
-}
-
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-func equal(t *testing.T, what, got, want string) {
-	t.Helper()
-	if got != want {
-		t.Errorf("%s:\n%q\nwant:\n%q", what, got, want)
-	}
 }
 
 func TestMemory(t *testing.T) {

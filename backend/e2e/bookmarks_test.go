@@ -18,103 +18,15 @@ import (
 )
 
 const (
-	_failedLine = "Couldn't read Slack this time, so this doesn't cover it; the next brief will."
-	_halfLine   = "Slack had more than I read this time; the next brief picks up the rest."
-	_marksOpen  = "\n<bookmarks>\nRead each source from its time; what came before was covered by an " +
-		"earlier run:\n"
-	_marksClose = "\n</bookmarks>"
-	_day        = 24 * time.Hour
+	_halfLine = "Slack had more than I read this time; the next brief picks up the rest."
 )
 
 var (
-	_mark  = time.Date(2026, 12, 3, 23, 30, 0, 0, time.UTC)
 	_other = time.Date(2026, 12, 2, 3, 15, 0, 0, time.UTC)
 	// _markLine and _otherLine are the lines <bookmarks> gives for _mark and _other.
 	_markLine  = markLine(_mark.UnixMilli())
 	_otherLine = markLine(_other.UnixMilli())
 )
-
-// diary is a shelf whose routine runs a test counts, to run one and wait for it to end.
-type diary struct {
-	*shelf
-	ended  int // runs that ended
-	briefs int // briefs the chat shows
-	calls  int // tool calls scripted so far
-}
-
-func newDiary(t *testing.T, env ...string) *diary {
-	return &diary{shelf: newShelf(t, fakeslack.Config{}, env...)}
-}
-
-// slack is a model call of a Slack tool (its name without slack_).
-func (d *diary) slack(tool, input string) fakeapi.ToolUse {
-	d.calls++
-	return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_s%d", d.calls), Name: "mcp__slack__slack_" + tool, Input: input}
-}
-
-// owner is a model call of notify_owner.
-func (d *diary) owner(text, items string) fakeapi.ToolUse {
-	d.calls++
-	return notify(fmt.Sprintf("toolu_o%d", d.calls), text, items)
-}
-
-// script queues a timer run that makes each call, then ends with a reply no one sees.
-func (d *diary) script(calls ...fakeapi.ToolUse) {
-	for _, c := range calls {
-		d.fake.Queue(fakeapi.Reply{Tool: &c})
-	}
-	d.quiet()
-}
-
-// run runs the routine now, waits for the run to end and returns the first message the model got.
-func (d *diary) run(t *testing.T, id int64) string {
-	t.Helper()
-	calls := len(d.fake.Requests())
-	d.r.runNow(t, id)
-	d.ended++
-	timerRunsEnded(t, d.home, d.fake, d.ended)
-	return userTexts(t, d.fake.Requests()[calls])[0]
-}
-
-// timerRunsEnded waits until n timer runs have ended. It fails once 30 s pass with no run ending
-// and no new model call, so runs that keep moving under load are waited for.
-func timerRunsEnded(t *testing.T, home string, fake *fakeapi.Server, n int) {
-	t.Helper()
-	ended, moved := int64(-1), time.Now()
-	for ; ; time.Sleep(50 * time.Millisecond) {
-		got := number(t, home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NOT NULL")
-		if got == int64(n) {
-			return
-		}
-		if got > int64(n) {
-			t.Fatalf("%d timer runs have ended, want %d", got, n)
-		}
-		if got != ended {
-			ended, moved = got, time.Now()
-		}
-		if calls := fake.RequestTimes(); len(calls) > 0 && calls[len(calls)-1].After(moved) {
-			moved = calls[len(calls)-1]
-		}
-		if time.Since(moved) > 30*time.Second {
-			t.Fatalf("%d timer runs have ended, want %d; none ended and no model call came in 30 s", got, n)
-		}
-	}
-}
-
-// brief is the brief the last run left: the chat shows one more than before.
-func (d *diary) brief(t *testing.T) api.Message {
-	t.Helper()
-	d.briefs++
-	got := briefs(d.r.watch(t).until(t, "the brief shows", hasBriefs(d.briefs)))
-	return got[d.briefs-1]
-}
-
-func (d *diary) noBrief(t *testing.T) {
-	t.Helper()
-	if got := number(t, d.home, "SELECT count(*) FROM outbox WHERE label != ''"); got != int64(d.briefs) {
-		t.Errorf("%d briefs, want the %d there were: nothing to tell", got, d.briefs)
-	}
-}
 
 func wantLines(t *testing.T, m api.Message, text string, lines ...string) {
 	t.Helper()
@@ -123,61 +35,11 @@ func wantLines(t *testing.T, m api.Message, text string, lines ...string) {
 	}
 }
 
-func number(t *testing.T, home, query string, args ...any) int64 {
-	t.Helper()
-	var n int64
-	if err := openDB(t, home).QueryRow(query, args...).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
-func setMark(t *testing.T, home string, timer int64, at time.Time) {
-	t.Helper()
-	_, err := openDB(t, home).Exec(`INSERT OR REPLACE INTO bookmarks (timer_id, source, since, updated_at)
-		VALUES (?, 'slack', ?, ?)`, timer, at.UnixMilli(), at.UnixMilli())
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// markOf is the routine's slack bookmark in unix ms, 0 when it has none.
-func markOf(t *testing.T, home string, timer int64) int64 {
-	t.Helper()
-	return number(t, home, "SELECT COALESCE(max(since), 0) FROM bookmarks WHERE timer_id = ?", timer)
-}
-
-// lastStart is when the latest timer run started, in unix ms.
-func lastStart(t *testing.T, home string) int64 {
-	t.Helper()
-	return number(t, home, "SELECT max(started_at) FROM runs WHERE kind = 'timer'")
-}
-
 // lastStartOf is when the latest run of the timer started, in unix ms.
 func lastStartOf(t *testing.T, home string, timer int64) int64 {
 	t.Helper()
 	return number(t, home, `SELECT max(r.started_at) FROM runs r JOIN events e ON e.run_id = r.id
 		WHERE e.source = 'timer' AND e.source_id LIKE ?`, strconv.FormatInt(timer, 10)+":%")
-}
-
-// markLine is the line <bookmarks> gives for a bookmark at ms.
-func markLine(ms int64) string {
-	at := time.UnixMilli(ms)
-	return "- slack: since " + at.UTC().Format("2006-01-02T15:04") + "Z (" +
-		botTime(at) + "). " +
-		"To search it from then, give slack_search_public after \"" + strconv.FormatInt(at.Unix(), 10) +
-		"\", or put after:" + at.UTC().AddDate(0, 0, -1).Format(time.DateOnly) + " in the query; a Unix time " +
-		"in the query finds nothing, and search takes keywords, with no OR."
-}
-
-// wantMarks wants the first message's <bookmarks> block to hold just this line.
-func wantMarks(t *testing.T, text, line string) {
-	t.Helper()
-	_, rest, ok := strings.Cut(text, _marksOpen)
-	got, _, _ := strings.Cut(rest, _marksClose)
-	if !ok || got != line {
-		t.Errorf("the first message has bookmarks %q, want %q in %q", got, line, text)
-	}
 }
 
 func TestBookmarks(t *testing.T) {

@@ -13,7 +13,6 @@ import (
 // _retryEnv makes claude give up on the first API error, so reefd's waits are the only retries, and
 // shortens them to _retryWaits.
 var (
-	_retryEnv   = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,600ms,900ms"}
 	_retryWaits = []time.Duration{300 * time.Millisecond, 600 * time.Millisecond, 900 * time.Millisecond}
 )
 

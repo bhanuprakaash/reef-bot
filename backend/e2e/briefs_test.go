@@ -1,8 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -32,35 +30,6 @@ const _notifyWords = "Tell Sam something from a routine or follow-up run: the br
 	"long since it was asked; one done or answered since is left out. A source you couldn't read (a " +
 	"timeout, an error) is reported for you in a line after it, so leave it out; if that's all there is " +
 	"to say, don't call this."
-
-// toolDef is the description and input schema of a tool in a model request.
-func toolDef(t *testing.T, req json.RawMessage, name string) (description, schema string) {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"input_schema"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	for _, tl := range body.Tools {
-		if tl.Name == name {
-			return tl.Description, string(tl.InputSchema)
-		}
-	}
-	t.Fatalf("no tool %s", name)
-	return "", ""
-}
-
-// notify is a model call that calls notify_owner.
-func notify(id, text, items string) fakeapi.ToolUse {
-	input, _ := json.Marshal(text)
-	return fakeapi.ToolUse{ID: id, Name: "mcp__owner__notify_owner",
-		Input: fmt.Sprintf(`{"text":%s,"items":%s}`, input, items)}
-}
 
 func TestBriefs(t *testing.T) {
 	t.Parallel()

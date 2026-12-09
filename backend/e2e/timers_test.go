@@ -1,11 +1,9 @@
 package e2e
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,264 +14,7 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
-	"reefbot/prompt"
 )
-
-const (
-	_howToReach = " isn't in the chat: call notify_owner only when there is something worth telling " +
-		"them; if nothing changed, finish without calling it.]\n"
-	_queued = "queued for Sam: it reaches them when this run ends."
-)
-
-// shelf is a bot with Slack on and the owner Sam, on a home a test can stop and start again: reefd
-// not running is the Mac asleep.
-type shelf struct {
-	t    *testing.T // the test that made it: a reefd's cleanup is tied to its test, which a subtest's end would trigger
-	r    *reefd
-	home string
-	fake *fakeapi.Server
-	tool int // notify_owner calls scripted so far
-}
-
-func newShelf(t *testing.T, cfg fakeslack.Config, env ...string) *shelf {
-	t.Helper()
-	fake := fakeapi.New(t)
-	fakeslack.New(t, fake, cfg)
-	return newShelfOn(t, fake, env...)
-}
-
-// newShelfOn is a shelf on this fake API, with whatever connector it has.
-func newShelfOn(t *testing.T, fake *fakeapi.Server, env ...string) *shelf {
-	t.Helper()
-	s := &shelf{t: t, home: t.TempDir(), fake: fake}
-	s.r = start(t, s.home, fake, env...)
-	s.r.connect(t, `["slack"]`)
-	if res := request(t, s.r.client, http.MethodPut, s.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("set owner: %d", res.StatusCode)
-	}
-	return s
-}
-
-// asleepAt is a routine that comes due at slot while reefd isn't running, and reefd running again.
-func (s *shelf) asleepAt(t *testing.T, id int64, slot time.Time) {
-	t.Helper()
-	s.r.quit(t)
-	setNext(t, s.home, id, slot)
-	s.r = start(s.t, s.home, s.fake)
-}
-
-// restart quits reefd and starts it again on the same home.
-func (s *shelf) restart(t *testing.T) {
-	t.Helper()
-	s.r.quit(t)
-	s.r = start(s.t, s.home, s.fake)
-}
-
-// tell scripts a timer run that calls notify_owner with each text, then ends with a reply no one
-// sees. A release holds the run's first model call until it is closed.
-func (s *shelf) tell(release <-chan struct{}, texts ...string) {
-	for i, text := range texts {
-		s.tool++
-		input, _ := json.Marshal(map[string]any{"text": text, "items": []any{}})
-		reply := fakeapi.Reply{Tool: &fakeapi.ToolUse{
-			ID: fmt.Sprintf("toolu_notify_%d", s.tool), Name: "mcp__owner__notify_owner", Input: string(input)}}
-		if i == 0 && release != nil {
-			reply.Text, reply.Pause = "Reading Slack.", release
-		}
-		s.fake.Queue(reply)
-	}
-	s.fake.Queue(fakeapi.Reply{Text: "That is everything."})
-}
-
-// quiet scripts a timer run that finds nothing worth telling.
-func (s *shelf) quiet() { s.fake.Queue(fakeapi.Reply{Text: "Nothing new."}) }
-
-func setNext(t *testing.T, home string, id int64, at time.Time) {
-	t.Helper()
-	res, err := openDB(t, home).Exec("UPDATE timers SET next_run_at = ? WHERE id = ?", at.UnixMilli(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		t.Fatalf("set the slot of %d timers, want 1", n)
-	}
-}
-
-// nextRun is the timer's next_run_at in the database, 0 when NULL.
-func nextRun(t *testing.T, home string, id int64) int64 {
-	t.Helper()
-	var next sql.NullInt64
-	if err := openDB(t, home).QueryRow("SELECT next_run_at FROM timers WHERE id = ?", id).Scan(&next); err != nil {
-		t.Fatal(err)
-	}
-	return next.Int64
-}
-
-// timerEvents are the source ids of the timer events, oldest first.
-func timerEvents(t *testing.T, home string) []string {
-	t.Helper()
-	return column(t, home, "SELECT source_id FROM events WHERE source = 'timer' ORDER BY id")
-}
-
-// eventsOf are the timer events of one timer.
-func eventsOf(t *testing.T, home string, id int64) []string {
-	t.Helper()
-	prefix := fmt.Sprintf("%d:", id)
-	return slices.DeleteFunc(timerEvents(t, home), func(e string) bool { return !strings.HasPrefix(e, prefix) })
-}
-
-func column(t *testing.T, home, query string) []string {
-	t.Helper()
-	rows, err := openDB(t, home).Query(query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var v sql.NullString
-		if err := rows.Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, v.String)
-	}
-	return out
-}
-
-// addFollowup stores a follow-up straight in the database, at a time a test chooses.
-func addFollowup(t *testing.T, home string, bot int64, name, prompt string, next time.Time) int64 {
-	t.Helper()
-	res, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, next_run_at,
-		created_at, updated_at) VALUES (?, 'followup', ?, ?, ?, ?, ?)`,
-		bot, name, prompt, next.UnixMilli(), time.Now().UnixMilli(), time.Now().UnixMilli())
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, _ := res.LastInsertId()
-	return id
-}
-
-// runsEnded waits until n runs have ended.
-func runsEnded(t *testing.T, home string, n int) {
-	t.Helper()
-	db := openDB(t, home)
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		var got int
-		if err := db.QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got == n {
-			return
-		}
-		if got > n || time.Now().After(end) {
-			t.Fatalf("%d runs have ended, want %d", got, n)
-		}
-	}
-}
-
-// newRoutine makes a routine over the API and wants 201.
-func (r *reefd) newRoutine(t *testing.T, req api.NewRoutine) api.Timer {
-	t.Helper()
-	body, _ := json.Marshal(req)
-	res := r.timerCall(t, http.MethodPost, "", string(body))
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("create %q: %d", req.Name, res.StatusCode)
-	}
-	var tm api.Timer
-	if err := json.NewDecoder(res.Body).Decode(&tm); err != nil {
-		t.Fatal(err)
-	}
-	return tm
-}
-
-// timerCall calls the bot's timers: path is "" for the collection, else "/<id>" or "/<id>/run".
-func (r *reefd) timerCall(t *testing.T, method, path, body string) *http.Response {
-	t.Helper()
-	return request(t, r.client, method, fmt.Sprintf("%s/api/bots/%d/timers%s", r.url, r.bot, path), body)
-}
-
-func (r *reefd) patchTimer(t *testing.T, id int64, body string) *http.Response {
-	t.Helper()
-	return r.timerCall(t, http.MethodPatch, fmt.Sprintf("/%d", id), body)
-}
-
-func (r *reefd) runNow(t *testing.T, id int64) {
-	t.Helper()
-	if res := r.timerCall(t, http.MethodPost, fmt.Sprintf("/%d/run", id), ""); res.StatusCode != http.StatusAccepted {
-		t.Fatalf("run now %d: %d", id, res.StatusCode)
-	}
-}
-
-// refused wants a 400 whose error says want.
-func refused(t *testing.T, res *http.Response, want string) {
-	t.Helper()
-	var e api.Error
-	if err := json.NewDecoder(res.Body).Decode(&e); err != nil {
-		t.Fatal(err)
-	}
-	if res.StatusCode != http.StatusBadRequest || !strings.Contains(e.Error, want) {
-		t.Fatalf("got %d %q, want 400 saying %q", res.StatusCode, e.Error, want)
-	}
-}
-
-// timers is the Work list the chat's stream carries.
-func (r *reefd) timers(t *testing.T) []api.Timer {
-	t.Helper()
-	return r.watch(t).until(t, "the first snapshot", first).Timers
-}
-
-// briefs are the messages a timer run left, oldest first.
-func briefs(s api.Snapshot) []api.Message {
-	return slices.DeleteFunc(slices.Clone(s.Messages), func(m api.Message) bool { return m.Brief == nil })
-}
-
-func hasBriefs(n int) func(api.Snapshot) bool {
-	return func(s api.Snapshot) bool { return s.Running == nil && len(briefs(s)) == n }
-}
-
-// wantBrief wants the message to be a bot message saying text, under this badge; its Ran must be
-// between from and now.
-func wantBrief(t *testing.T, m api.Message, from time.Time, text string, want api.Brief) {
-	t.Helper()
-	if m.From != api.FromBot || m.Text != text || m.Brief == nil {
-		t.Fatalf("message %+v, want a bot message saying %q with a brief", m, text)
-	}
-	got := *m.Brief
-	if got.Ran < from.UnixMilli() || got.Ran > time.Now().UnixMilli() {
-		t.Errorf("ran %d, want it between %d and now", got.Ran, from.UnixMilli())
-	}
-	got.Ran = 0
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("brief %+v, want %+v", got, want)
-	}
-}
-
-// _zone is the bot's zone in these tests (reefd runs with TZ set to it): of these zones, one per
-// hour with no summer time and all in the browser's list, the one nearest noon when the tests start.
-// No test then crosses the bot's midnight, where a new date starts a new session; a fixed
-// Asia/Tokyo did, at 15:00 UTC (#250, #251).
-var _zone = middayZone(time.Now())
-
-func middayZone(now time.Time) string {
-	best, gap := "", 24*time.Hour
-	for _, name := range []string{"Pacific/Kiritimati", "Pacific/Tongatapu", "Pacific/Tarawa",
-		"Pacific/Noumea", "Australia/Brisbane", "Asia/Tokyo", "Asia/Shanghai", "Asia/Bangkok", "Asia/Dhaka",
-		"Asia/Karachi", "Asia/Dubai", "Europe/Istanbul", "Africa/Johannesburg", "Africa/Lagos",
-		"Africa/Abidjan", "Atlantic/Cape_Verde", "America/Noronha", "America/Sao_Paulo",
-		"America/Santo_Domingo", "America/Panama", "America/Guatemala", "America/Phoenix",
-		"Pacific/Pitcairn", "Pacific/Gambier", "Pacific/Honolulu", "Pacific/Niue"} {
-		loc, err := time.LoadLocation(name)
-		if err != nil {
-			panic(err)
-		}
-		local := now.In(loc)
-		noon := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, loc)
-		if d := local.Sub(noon).Abs(); d < gap {
-			best, gap = name, d
-		}
-	}
-	return best
-}
 
 func TestMiddayZone(t *testing.T) {
 	t.Parallel()
@@ -291,24 +32,6 @@ func TestMiddayZone(t *testing.T) {
 	}
 }
 
-// zone is _zone, loaded.
-func zone() *time.Location {
-	loc, err := time.LoadLocation(_zone)
-	if err != nil {
-		panic(err)
-	}
-	return loc
-}
-
-// botTime is at as the bot reads times: "Mon, Jan 2, 2006, 15:04 GMT+9 (Asia/Tokyo)".
-func botTime(at time.Time) string { return prompt.Stamp(at, zone()) }
-
-// zoneTail is what botTime writes after the clock time: " GMT+9 (Asia/Tokyo)".
-func zoneTail() string {
-	now := time.Now()
-	return strings.TrimPrefix(botTime(now), now.In(zone()).Format("Mon, Jan 2, 2006, 15:04"))
-}
-
 // dailyAt is the schedule `daily HH:MM` whose slot is at, in the bot's zone.
 func dailyAt(at time.Time) string { return "daily " + at.In(zone()).Format("15:04") }
 
@@ -317,21 +40,6 @@ func lateLine(slot time.Time, ran int64) string {
 	slot, fired := slot.In(zone()), time.UnixMilli(ran).In(zone())
 	return fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
 		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
-}
-
-// thisMinute is the start of this minute: the slots in a test are minutes before it.
-func thisMinute() time.Time { return time.Now().Truncate(time.Minute) }
-
-// claudeEnvs is the environment of each engine and claude process of this reefd, as ps shows it.
-func claudeEnvs(t *testing.T, bin string) string {
-	t.Helper()
-	var all strings.Builder
-	for _, p := range processes(t, bin) {
-		pid, _, _ := strings.Cut(p, " ")
-		out, _ := exec.Command("ps", "eww", "-p", pid).Output()
-		all.Write(out)
-	}
-	return all.String()
 }
 
 func TestRoutinesFire(t *testing.T) {
@@ -588,14 +296,6 @@ func TestLateQuiet(t *testing.T) {
 			t.Errorf("timer events waiting to run %v, want 0", open)
 		}
 	})
-}
-
-func timerIDs(ts []api.Timer) []int64 {
-	ids := make([]int64, len(ts))
-	for i, t := range ts {
-		ids[i] = t.ID
-	}
-	return ids
 }
 
 func TestClockJump(t *testing.T) {

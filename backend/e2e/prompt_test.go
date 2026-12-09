@@ -101,13 +101,6 @@ func TestPrompt(t *testing.T) {
 	})
 }
 
-type block struct {
-	Text         string `json:"text"`
-	CacheControl struct {
-		Type string `json:"type"`
-	} `json:"cache_control"`
-}
-
 var (
 	_sectionTag = regexp.MustCompile(`(?m)^<(\w+)>$`)
 	// claude writes these lines from the machine it runs on.

@@ -12,33 +12,12 @@ import (
 )
 
 const (
-	_routineHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 	_removeHeld = "Not removed yet: Sam sees a card for it. Don't retry, don't say it is removed, and " +
 		"don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 	_brief  = "Read #eng since the last brief."
 	_stale  = "your change to the routine %q was stale (the routine changed since), nothing set"
 	_ownWay = "Owner's own words."
 )
-
-// setRoutine is a call of set_routine; more is further JSON fields, each with its leading comma.
-func setRoutine(name, schedule, prompt, more string) call {
-	return call{"mcp__routines__set_routine",
-		fmt.Sprintf(`{"name":%q,"schedule":%q,"prompt":%q%s}`, name, schedule, prompt, more)}
-}
-
-// slot is the first slot after now at hour:minute in the bot's zone, as unix ms.
-func slot(weekdaysOnly bool, hour, minute int) *int64 {
-	now := time.Now().In(zone())
-	for day := 0; ; day++ {
-		at := time.Date(now.Year(), now.Month(), now.Day()+day, hour, minute, 0, 0, zone())
-		weekend := at.Weekday() == time.Saturday || at.Weekday() == time.Sunday
-		if at.After(now) && (!weekdaysOnly || !weekend) {
-			ms := at.UnixMilli()
-			return &ms
-		}
-	}
-}
 
 // weeklySlot is the first slot after now on this weekday at hour:minute in the bot's zone, as unix ms.
 func weeklySlot(day time.Weekday, hour, minute int) *int64 {
@@ -50,80 +29,6 @@ func weeklySlot(day time.Weekday, hour, minute int) *int64 {
 			return &ms
 		}
 	}
-}
-
-// routine is the bot's routine of this name in the chat snapshot, nil when it has none.
-func routine(s api.Snapshot, name string) *api.Timer {
-	for _, t := range s.Timers {
-		if t.Kind == api.TimerRoutine && t.Name == name {
-			return &t
-		}
-	}
-	return nil
-}
-
-// now is the chat as it stands.
-func (d *deck) now(t *testing.T) api.Snapshot {
-	t.Helper()
-	return d.r.watch(t).until(t, "the chat", first)
-}
-
-// wantRoutine wants the chat to list the routine as want says; want's ID is the listed one's.
-func (d *deck) wantRoutine(t *testing.T, want api.Timer) {
-	t.Helper()
-	got := routine(d.now(t), want.Name)
-	if got == nil {
-		t.Fatalf("no routine %q", want.Name)
-	}
-	want.Kind, want.ID = api.TimerRoutine, got.ID
-	if want.Skills == nil {
-		want.Skills = []string{}
-	}
-	if !reflect.DeepEqual(*got, want) {
-		t.Errorf("routine %+v (next %v), want %+v (next %v)", *got, deref(got.Next), want, deref(want.Next))
-	}
-}
-
-func deref(p *int64) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}
-
-// wantCard wants the card to be a pending routine card holding text and this change.
-func wantCard(t *testing.T, c api.Card, text string, change api.RoutineChange) {
-	t.Helper()
-	if change.Skills == nil {
-		change.Skills = []string{}
-	}
-	if change.Old != nil && change.Old.Skills == nil {
-		old := *change.Old
-		old.Skills = []string{}
-		change.Old = &old
-	}
-	if c.Kind != api.CardRoutine || c.State != api.CardPending || c.Text != text || c.Routine == nil ||
-		!reflect.DeepEqual(*c.Routine, change) {
-		t.Errorf("card %+v (routine %+v), want a pending routine card for %q holding %+v", c, c.Routine, text, change)
-	}
-}
-
-// deleteTimer is the owner's Delete routine in Work.
-func (d *deck) deleteTimer(t *testing.T, id int64) {
-	t.Helper()
-	if res := d.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", id), ""); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete %d: %d", id, res.StatusCode)
-	}
-}
-
-// set is the owner's click on Set it.
-func (d *deck) set(t *testing.T, c api.Card, body string) api.Card {
-	t.Helper()
-	status, got := d.click(t, c.ID, body)
-	if status != http.StatusOK {
-		t.Fatalf("click: %d", status)
-	}
-	return got
 }
 
 func TestRoutineCards(t *testing.T) {

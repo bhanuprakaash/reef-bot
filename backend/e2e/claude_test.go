@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,101 +15,6 @@ import (
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
 )
-
-const (
-	_signedIn  = `{"loggedIn":true,"authMethod":"api_key"}`
-	_signedOut = `{"loggedIn":false,"authMethod":"none"}`
-	_tooOld    = "2.1.300"
-)
-
-// fakeClaude is a `claude` that says its version and sign-in as its files hold, and hands every
-// other call to the real one, noting it in its ran file. path is a PATH that finds it and not the
-// real one.
-type fakeClaude struct {
-	dir  string
-	path string
-}
-
-func newFakeClaude(t *testing.T, version, auth string) *fakeClaude {
-	t.Helper()
-	return newFakeClaudeIn(t, t.TempDir(), version, auth)
-}
-
-func newFakeClaudeIn(t *testing.T, dir, version, auth string) *fakeClaude {
-	t.Helper()
-	claudePath, err := exec.LookPath("claude")
-	if err != nil {
-		t.Fatal("claude is not on PATH")
-	}
-	f := &fakeClaude{dir: dir}
-	f.path = "PATH=" + f.dir + ":/usr/bin:/bin"
-	writeFile(t, filepath.Join(f.dir, "claude"), `#!/bin/sh
-here=$(dirname "$0")
-case "$1" in
---version) echo version >> "$here/looks"; [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
-auth) cat "$here/auth"; grep -q '"loggedIn":true' "$here/auth" ;;
-*) echo ran >> "$here/ran"; exec `+claudePath+` "$@" ;;
-esac
-`)
-	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f.set(t, version, auth)
-	return f
-}
-
-// ran is whether an engine started this claude.
-func (f *fakeClaude) ran() bool {
-	_, err := os.Stat(filepath.Join(f.dir, "ran"))
-	return err == nil
-}
-
-// starts is how many times an engine has started this claude.
-func (f *fakeClaude) starts(t *testing.T) int {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.dir, "ran"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(b), "ran\n")
-}
-
-// looks is how many times `claude --version` has run.
-func (f *fakeClaude) looks(t *testing.T) int {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.dir, "looks"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(b), "version\n")
-}
-
-// broke makes `claude --version` exit non-zero, until the next set.
-func (f *fakeClaude) broke(t *testing.T) {
-	t.Helper()
-	writeFile(t, filepath.Join(f.dir, "broken"), "")
-}
-
-// set is `claude` updated, or signed in or out, while reefd runs.
-func (f *fakeClaude) set(t *testing.T, version, auth string) {
-	t.Helper()
-	if err := os.Remove(filepath.Join(f.dir, "broken")); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(f.dir, "version"), version+"\n")
-	writeFile(t, filepath.Join(f.dir, "auth"), auth+"\n")
-}
-
-func (r *reefd) claude(t *testing.T, method, path string) api.Claude {
-	t.Helper()
-	var c api.Claude
-	res := request(t, r.client, method, r.url+path, "")
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("%s %s: %d", method, path, res.StatusCode)
-	}
-	decode(t, res, &c)
-	return c
-}
 
 // startBelowMinimum is a reefd whose claude is older than the minimum, with its chat watched.
 func startBelowMinimum(t *testing.T) (*fakeapi.Server, *fakeClaude, *reefd, *feed) {

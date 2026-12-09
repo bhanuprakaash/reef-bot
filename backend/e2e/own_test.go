@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -20,24 +19,8 @@ const (
 		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 )
 
-func quote(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
-}
-
-func editMe(old, with string) call {
-	return call{"mcp__memory__edit_memory", `{"file":"me.md","old":` + quote(old) + `,"new":` + quote(with) + `}`}
-}
-
 func setPersona(text string) call {
 	return call{_setPersona, `{"text":` + quote(text) + `}`}
-}
-
-// results is the tool results of the model's latest turn.
-func (d *deck) results(t *testing.T) []string {
-	t.Helper()
-	reqs := d.fake.Requests()
-	return toolResults(t, reqs[len(reqs)-1])
 }
 
 // meDay is the day a line a card writes is dated: today in the bot's zone.

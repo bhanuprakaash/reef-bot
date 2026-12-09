@@ -14,24 +14,6 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-func (r *reefd) owner(t *testing.T) string {
-	t.Helper()
-	var o api.Owner
-	decode(t, r.get(t, "/api/owner"), &o)
-	return o.Name
-}
-
-func (r *reefd) persona(t *testing.T, id int64) string {
-	t.Helper()
-	for _, b := range r.bots(t) {
-		if b.ID == id {
-			return b.Persona
-		}
-	}
-	t.Fatalf("no bot %d", id)
-	return ""
-}
-
 func TestRename(t *testing.T) {
 	t.Parallel()
 	const before = "You help Sam plan their week. Sam's calendar first, Sam. Not Samantha's, not Sam2."

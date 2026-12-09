@@ -40,29 +40,11 @@ const (
 		`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`
 )
 
-func scheduleCall(name, at, prompt string) call {
-	return call{"mcp__timers__schedule_followup",
-		fmt.Sprintf(`{"name":%q,"at":%q,"prompt":%q}`, name, at, prompt)}
-}
-
 func cancelCall(id string) call {
 	return call{"mcp__timers__cancel_followup", fmt.Sprintf(`{"id":%q}`, id)}
 }
 
 var _listCall = call{"mcp__timers__list_timers", `{}`}
-
-// inDays is 09:00 in the bot's zone that many days ahead: the time as the model writes it, and as
-// the tools say it back.
-func inDays(days int) (at time.Time, written, stamp string) {
-	now := time.Now().In(zone())
-	at = time.Date(now.Year(), now.Month(), now.Day()+days, 9, 0, 0, 0, zone())
-	return at, at.Format("2006-01-02 15:04"), botTime(at)
-}
-
-// followups are the bot's follow-ups in the chat snapshot, soonest first.
-func followups(s api.Snapshot) []api.Timer {
-	return slices.DeleteFunc(slices.Clone(s.Timers), func(t api.Timer) bool { return t.Kind != api.TimerFollowup })
-}
 
 func TestFollowups(t *testing.T) {
 	t.Parallel()

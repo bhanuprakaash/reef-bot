@@ -12,13 +12,6 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-func (r *reefd) usage(t *testing.T) api.Usage {
-	t.Helper()
-	var u api.Usage
-	decode(t, r.get(t, "/api/usage"), &u)
-	return u
-}
-
 // seedUsage is a reefd whose Reef and Coder bots have runs and one job over the last 7 days and
 // before; today is the start of the bot's day.
 func seedUsage(t *testing.T) (r *reefd, reef, coder int64, today time.Time) {

@@ -1,12 +1,9 @@
 package e2e
 
 import (
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,161 +11,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"reefbot/api"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
 )
-
-// _starterKnown is the inside of <known> for a bot whose memory has only its starter files.
-const _starterKnown = "<file name=\"me.md\">\n# Me: who the owner is and how they like things\n</file>\n" +
-	"Memory files (read with read_memory):\n" +
-	"- done.md: Done: closed loops and how they closed\n" +
-	"- loops.md: Loops: open promises and people waiting\n" +
-	"- people.md: People: who's who and how to reach them"
-
-// chat is one bot's chat in a sessions test. ask sends a message, has the scripted model reply, and
-// returns the user messages of the model call it made, oldest first: a resumed session's request
-// carries the earlier turns, a new session's holds one message.
-type chat struct {
-	r    *reefd
-	fake *fakeapi.Server
-	feed *feed
-	sent int // messages sent
-	msgs int // messages the chat holds: the owner's and the bot's
-}
-
-func newChat(t *testing.T, r *reefd, fake *fakeapi.Server) *chat {
-	t.Helper()
-	f := r.watch(t)
-	msgs := len(f.until(t, "the first snapshot", first).Messages)
-	return &chat{r: r, fake: fake, feed: f, sent: msgs / 2, msgs: msgs}
-}
-
-func (c *chat) ask(t *testing.T, text string, reply fakeapi.Reply) []string {
-	t.Helper()
-	c.fake.Queue(reply)
-	return c.send(t, text)
-}
-
-func (c *chat) send(t *testing.T, text string) []string {
-	t.Helper()
-	c.sent++
-	c.msgs += 2
-	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
-	c.feed.until(t, "the run commits", committed(c.msgs))
-	reqs := c.fake.Requests()
-	return userTexts(t, reqs[len(reqs)-1])
-}
-
-func (c *chat) lose(t *testing.T, text string) {
-	t.Helper()
-	c.fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
-	c.sent++
-	c.msgs++
-	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
-	c.feed.until(t, "the run fails", func(s api.Snapshot) bool {
-		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Status == api.StatusFailed
-	})
-}
-
-// hold sends a message that a rate limit puts back to wait: with no reset it stays pending for a
-// minute.
-func (c *chat) hold(t *testing.T, text string) {
-	t.Helper()
-	c.fake.Queue(fakeapi.Reply{Status: http.StatusTooManyRequests})
-	c.sent++
-	c.msgs++
-	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
-	c.feed.until(t, "the message waits", func(s api.Snapshot) bool {
-		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].RetryAt != 0
-	})
-}
-
-func (c *chat) cut(t *testing.T, text string) {
-	t.Helper()
-	c.fake.Queue(fakeapi.Reply{Text: "This goes on and on", Pause: make(chan struct{})})
-	c.sent++
-	c.msgs++
-	call := len(c.fake.Requests()) + 1
-	c.r.send(t, fmt.Sprintf("m%d", c.sent), text)
-	answering(t, c.fake, call)
-	c.r.stop(t, c.feed.until(t, "the run shows", running).Running.RunID)
-	c.feed.until(t, "the run ends", func(s api.Snapshot) bool {
-		return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Error == "stopped"
-	})
-}
-
-func userTexts(t *testing.T, req json.RawMessage) []string {
-	t.Helper()
-	var body struct {
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, m := range body.Messages {
-		var blocks []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if m.Role != "user" || json.Unmarshal(m.Content, &blocks) != nil {
-			continue
-		}
-		var text string
-		for _, b := range blocks {
-			if b.Type == "text" {
-				text += b.Text
-			}
-		}
-		if text != "" {
-			out = append(out, text)
-		}
-	}
-	return out
-}
-
-func resumed(t *testing.T, texts []string, n int, said string) {
-	t.Helper()
-	if len(texts) != n || texts[n-1] != said {
-		t.Errorf("want a resumed session's message %d %q, got %d messages: %q", n, said, len(texts), texts)
-	}
-}
-
-func newSession(t *testing.T, texts []string, said string) {
-	t.Helper()
-	if len(texts) != 1 || !strings.HasPrefix(texts[0], "<known>\n") || !strings.HasSuffix(texts[0], "\n"+said) {
-		t.Errorf("want a new session whose message ends %q, got %d messages: %q", said, len(texts), texts)
-	}
-}
-
-// openDB opens the home's database beside reefd, which keeps it open: SQLite lets a second
-// connection read and write.
-func openDB(t *testing.T, home string) *sql.DB {
-	t.Helper()
-	uri := url.URL{Scheme: "file", Path: filepath.Join(home, "reef.db"), RawQuery: "_pragma=busy_timeout(5000)"}
-	db, err := sql.Open("sqlite", uri.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
-func ageLastRun(t *testing.T, home string, d time.Duration) {
-	t.Helper()
-	res, err := openDB(t, home).Exec(`UPDATE runs SET ended_at = ended_at - ?
-		WHERE id = (SELECT max(id) FROM runs WHERE ended_at IS NOT NULL)`, d.Milliseconds())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		t.Fatalf("aged %d runs, want 1", n)
-	}
-}
 
 // TestSessionCost: claude reports a resumed session's running total, and a run records only its own.
 func TestSessionCost(t *testing.T) {
