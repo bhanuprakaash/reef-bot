@@ -222,16 +222,20 @@ func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// RecoverJobs ends every job a reefd that stopped left running as interrupted, and returns every
-// interrupted job.
-func (s *Store) RecoverJobs(ctx context.Context) ([]Job, error) {
+// interruptJobs ends every job a reefd that stopped left running as interrupted. Open runs it, so
+// a job running after Open is one made since.
+func interruptJobs(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, "UPDATE jobs SET state = 'interrupted', updated_at = ? WHERE state = 'running'", nowMs())
+	if err != nil {
+		return fmt.Errorf("interrupt jobs: %w", err)
+	}
+	return nil
+}
+
+// InterruptedJobs returns every interrupted job.
+func (s *Store) InterruptedJobs(ctx context.Context) ([]Job, error) {
 	var found []Job
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'interrupted', updated_at = ? WHERE state = 'running'",
-			nowMs())
-		if err != nil {
-			return fmt.Errorf("interrupt jobs: %w", err)
-		}
+	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
 		found, err = jobs(ctx, tx, "WHERE state = 'interrupted' ORDER BY created_at, rowid")
 		return err
 	})

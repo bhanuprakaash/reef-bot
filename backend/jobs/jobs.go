@@ -107,10 +107,10 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	return nil
 }
 
-// recover puts the jobs a stopped reefd left running to interrupted, and resumes each in its own
+// recover resumes the jobs a stopped reefd left interrupted, each in its own
 // session, or from its prompt when it never got one. mu is held.
 func (r *Runner) recover() error {
-	js, err := r.st.RecoverJobs(r.ctx)
+	js, err := r.st.InterruptedJobs(r.ctx)
 	if err != nil {
 		return err
 	}

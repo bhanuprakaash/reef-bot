@@ -296,8 +296,8 @@ type Chat struct {
 	OpenRun int64
 }
 
-// Open locks home, backs up and migrates its database, and recovers runs left open by a reefd that
-// died or quit: holding the lock proves their process is gone.
+// Open locks home, backs up and migrates its database, and recovers runs and jobs left open by a
+// reefd that died or quit: holding the lock proves their process is gone.
 func Open(ctx context.Context, home string) (*Store, error) {
 	// The database is opened by URI, where a relative path would read as a host.
 	home, err := filepath.Abs(home)
@@ -342,6 +342,9 @@ func Open(ctx context.Context, home string) (*Store, error) {
 	}
 	if err == nil {
 		err = recoverRuns(ctx, s.db)
+	}
+	if err == nil {
+		err = interruptJobs(ctx, s.db)
 	}
 	if err != nil {
 		_ = s.Close()
