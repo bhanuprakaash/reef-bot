@@ -475,6 +475,32 @@ func TestJobsMore(t *testing.T) {
 				t.Errorf("the report %q", report)
 			}
 		})
+
+		t.Run("rate limit", func(t *testing.T) {
+			t.Parallel()
+			// claude gives up on the first API error, so the 429 ends the job's session.
+			c := newCoder(t, "CLAUDE_CODE_MAX_RETRIES=0")
+			c.job("L15r", fakeapi.Reply{Status: http.StatusTooManyRequests})
+			release := make(chan struct{})
+			c.sayUntil(release, "go", startCall("L15r x", c.repo))
+			id := c.soleJob(t)
+			report := jobIn(t, c.home, id, "limited")
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_look", Name: "mcp__jobs__jobs", Input: toolInput(map[string]any{"id": id})}},
+				fakeapi.Reply{Match: _bot, Text: "It was rate limited."},
+			)
+			close(release)
+			c.ended(t, 3)
+			if !regexp.MustCompile(`^No report from the job \(the rate limit was reached\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+				t.Errorf("the report %q", report)
+			}
+			if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "limited")}) {
+				t.Errorf("job events %q", events)
+			}
+			if got := c.results(t)[0]; !strings.Contains(got, id+": limited (run 1)") || !strings.Contains(got, "report:\n"+report) {
+				t.Errorf("jobs showed %q, want the limited state and the report", got)
+			}
+		})
 	})
 
 	t.Run("jobs.16 a job that was cut off ends with our code's report, shown by jobs", func(t *testing.T) {
@@ -540,6 +566,49 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
+	t.Run("jobs.17 a reefd restart before the job has a session starts it again from its brief", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("R17b", commits(), held())
+		c.say("go", startCall("R17b x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R17b", 2)
+		var session string
+		if err := openDB(t, c.home).QueryRow("SELECT session_id FROM jobs WHERE id = ?", id).Scan(&session); err != nil || session == "" {
+			t.Fatalf("the job's session %q: %v", session, err)
+		}
+
+		c.r.kill(t)
+		// claude's init message comes before its first model call, so the job's session is cleared here.
+		if _, err := openDB(t, c.home).Exec("UPDATE jobs SET session_id = '' WHERE id = ?", id); err != nil {
+			t.Fatal(err)
+		}
+		c.job("R17b", finishes(_success))
+		c.verifier("R17b", passes())
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _success)
+		if log, want := jobLog(t, c.home, id), "reefd restarted: interrupted, resuming \"\"\n"; !strings.Contains(log, want) {
+			t.Errorf("the job's log lacks %q:\n%s", want, log)
+		}
+		var after string
+		if err := openDB(t, c.home).QueryRow("SELECT session_id FROM jobs WHERE id = ?", id).Scan(&after); err != nil || after == "" || after == session {
+			t.Errorf("the session is %q after the restart, want a new one, not %q (%v)", after, session, err)
+		}
+		reqs := c.requests("Goal: R17b")
+		if len(reqs) != 3 {
+			t.Fatalf("the job made %d model calls, want 3", len(reqs))
+		}
+		texts := userTexts(t, reqs[2])
+		if len(texts) != 1 || !strings.Contains(texts[0], "Goal: R17b x") || !strings.HasSuffix(texts[0], _reportRule+filesRule(c.home, id)) {
+			t.Errorf("the new session's messages %q, want the job's brief alone", texts)
+		}
+	})
+
 	t.Run("jobs.18 a blocked report gives needs_input and wakes the bot with the waiting line", func(t *testing.T) {
 		t.Parallel()
 		c, id := blockedJob(t, "B18")
@@ -574,6 +643,45 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "follow_up with the worktree gone", d.results(t)[0], "Job "+id+"'s worktree is gone (removed after its job "+
 			"ended), so it can't continue. Start a new job.")
 		if state, _ := jobState(t, d.home, id); state != "needs_input" {
+			t.Errorf("the job is %s after the refused follow_up, want needs_input", state)
+		}
+	})
+
+	t.Run("jobs.20 follow_up is refused for a job that has no session", func(t *testing.T) {
+		t.Parallel()
+		c, ids := crowd(t, "F20s")
+		// The 4th job is queued, so stopping it ends it before it has a session.
+		c.say("stop it, then more", stopCall(ids[3]), followUpCall(ids[3], "more"))
+		c.ended(t, 4)
+		got := c.results(t)
+		if len(got) != 2 {
+			t.Fatalf("results %q", got)
+		}
+		equal(t, "follow_up with no session", got[1], "Job "+ids[3]+" has no session to continue.")
+		if state, _ := jobState(t, c.home, ids[3]); state != "stopped" {
+			t.Errorf("the job is %s after the refused follow_up, want stopped", state)
+		}
+	})
+
+	t.Run("jobs.20 follow_up is refused while 3 jobs are running", func(t *testing.T) {
+		t.Parallel()
+		c, id := blockedJob(t, "F20b")
+		var calls []call
+		for i := range 3 {
+			marker := fmt.Sprintf("F20r%d", i+1)
+			c.job(marker, held())
+			calls = append(calls, startCall(marker+" x", newRepo(t)))
+		}
+		c.say("three more", calls...)
+		c.ended(t, 5)
+		c.jobsStarted(t, 4)
+		for i := range 3 {
+			c.jobCalled(t, fmt.Sprintf("F20r%d", i+1), 1)
+		}
+		c.say("go on", followUpCall(id, "use main"))
+		c.ended(t, 7)
+		equal(t, "follow_up with 3 running", c.results(t)[0], "3 jobs are already running; try again when one ends.")
+		if state, _ := jobState(t, c.home, id); state != "needs_input" {
 			t.Errorf("the job is %s after the refused follow_up, want needs_input", state)
 		}
 	})

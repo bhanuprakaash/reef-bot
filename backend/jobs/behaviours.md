@@ -31,20 +31,20 @@ lives with the evals, not here.
 
 - `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
 - `jobs.14` A job silent for the stuck time (15 minutes) is stopped and ends `stuck`.
-- `jobs.15` A job past its minutes or dollar limit ends `limited`.
+- `jobs.15` A job past its minutes or dollar limit, or that hit a rate limit, ends `limited`.
 - `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
 
 - `jobs.48` A follow-up on a job whose old session is still ending (the owner stopped it a moment ago) is refused, and the job stays stopped.
 
 ## Recovery
 
-- `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted) and the job goes on to its end.
+- `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.
 
 ## Needs input and follow-ups
 
 - `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with `[Job <id> is waiting for <owner>'s answer. Read it with jobs before telling <owner>.]`.
 - `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
-- `jobs.20` `follow_up` is refused while the job is running or queued, and for a code job whose worktree is gone.
+- `jobs.20` `follow_up` is refused while the job is running or queued, when it has no session, when a code job's worktree is gone, and when 3 jobs already run.
 
 ## Job events
 
