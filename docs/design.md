@@ -859,13 +859,17 @@ Brief correctness, changed where Reef keeps every bot in one database.
   (Storage), the engine, working directory and config dir are the same for every run of every bot,
   and a timer run never resumes a session. Replaces one open run per bot (`runs_open` on
   `runs(bot_id)`) and the serial claim: owner messages before a fire, a fire only when none was ready.
-- **A timer run ends after 30 minutes.** A routine or follow-up run still working then is stopped
-  like Stop does (the engine and its `claude` killed), fails with "took too long", and the chat shows
-  "Couldn't run: took too long". It is not retried: the fire is consumed and the bot's next due timer
-  runs. Chat runs have no limit. Why: 30 minutes is well above `claude`'s own 5xx retries (about 3 minutes)
-  and a routine that reads Slack (minutes), yet short enough that the next routine isn't held for
-  hours behind a hung one, since timer runs go one at a time; every minute of limit is a minute the
-  next routine may wait. Replaces no limit.
+- **A timer run ends 30 minutes after the engine's first message.** A routine or follow-up run still
+  working then is stopped like Stop does (the engine and its `claude` killed), fails with "took too
+  long", and the chat shows "Couldn't run: took too long". Until that first message one start-up limit,
+  `engine.StartLimit` (2 minutes), applies, and a run that sends none in it ends the same way. It is
+  not retried: the fire is consumed and the bot's next due timer runs. Chat runs have no limit. Why:
+  30 minutes is well above `claude`'s own 5xx retries (about 3 minutes) and a routine that reads Slack
+  (minutes), yet short enough that the next routine isn't held for hours behind a hung one, since timer
+  runs go one at a time; every minute of limit is a minute the next routine may wait. Counted from the
+  first message, the limit is the run's own work: counted from the claim it included `claude`'s cold
+  start, which a loaded machine stretches (load 16–62 missed the test limits: #235 #236 #255 #256 #257
+  #258). Replaces a limit that began when the run was claimed, and no limit before the first message.
 - **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
   chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
   only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
@@ -1287,9 +1291,13 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   fails that job; the report names the ref, and the owner starts it again. Open: compare branches
   and tags only, which the owner's fetch doesn't touch. A cheaper rule can't tell the two apart without a sandbox that denies the refs.
   Replaces trusting the sandbox with the repo's refs.
-- **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
-  `stuck`; tests set `REEF_JOB_STUCK` (`10s`, or `5s` where the job is held at once; read like
-  `REEF_TIMER_LIMIT`), as `2s` didn't fit `claude`'s start under load. A job past its minutes
+- **Stuck, limits and stop.** A job that sends no message for 15 minutes after its first is stopped
+  and ends `stuck`; so is one that sends no first message in `engine.StartLimit` (2 minutes), and the
+  verifier's session has the same wait for its first message. The minutes limit counts from the first
+  message too. Why: `claude`'s cold start under load used up the stuck time and the minutes of a test
+  that set them short (`2s` didn't fit, so tests used `10s` and `5s`; flakes #235 #236 #255 #256 #257
+  #258); counted from messages, tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`) and
+  minutes of `0.03`. Replaces both counted from the session's start. A job past its minutes
   ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a
   rate limit. `stop` works on a queued or running job: the store write is conditional on that state, so
   nothing later (the engine's own end) overwrites `stopped`; it stores no event and wakes no one.
@@ -1872,9 +1880,9 @@ Each result is the tool result the model got.
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`15s`) to shorten a timer run's
-    time limit (replaces `3s`: claude's cold start under load didn't fit in 3 s), and
-    `REEF_JOB_STUCK` (`10s`, see Coding) to shorten the 15 minutes a job may send no message before it is stopped
+    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`2s`) to shorten a timer run's
+    time limit (counted from the engine's first message, so claude's cold start doesn't use it up), and
+    `REEF_JOB_STUCK` (`2s`, see Coding) to shorten the 15 minutes a job may send no message before it is stopped
     as stuck. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it

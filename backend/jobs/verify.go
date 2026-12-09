@@ -15,8 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"reefbot/engine"
 	"reefbot/store"
@@ -85,7 +83,7 @@ type verification struct {
 // the verifier passes it, else failed with why. The branch's tip is read once: the forbidden paths,
 // the verifier and the push all take that sha, which a done job comes with.
 func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, verifier string,
-	last *atomic.Int64, end store.JobEnd) (store.JobEnd, string) {
+	alive *pulse, end store.JobEnd) (store.JobEnd, string) {
 	sha, err := git(ctx, j.Repo, "rev-parse", "refs/heads/"+j.Branch)
 	sha = strings.TrimSpace(sha)
 	if err != nil {
@@ -106,7 +104,7 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 		end.State, end.Error = store.JobFailed, "changed forbidden paths: "+strings.Join(files, ", ")
 		return end, ""
 	}
-	v := r.verify(ctx, j, b, model, verifier, last, sha)
+	v := r.verify(ctx, j, b, model, verifier, alive, sha)
 	end.Verdict, end.Verifier, end.USD = v.verdict, v.summary, v.usd
 	if len(v.checks) > 0 {
 		raw, _ := json.Marshal(v.checks)
@@ -145,7 +143,7 @@ func touched(ctx context.Context, j store.Job, sha string, forbidden []string) (
 // verify runs the verifier on the commit sha. It never fails: what it can't do is blocked. ctx
 // ends the verifier's session; its checkout is removed whatever ends it.
 func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifier string,
-	last *atomic.Int64, sha string) verification {
+	alive *pulse, sha string) verification {
 	write := context.WithoutCancel(ctx)
 	v := verification{verdict: _blocked}
 	for _, c := range b.Check {
@@ -160,6 +158,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		r.broke(err)
 		return v
 	}
+	alive.wait()
 	// Outside the home, which the sandbox makes unreadable.
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("reef-verify-%s-%d", j.ID, j.RunNo))
 	err := removeWorktree(write, j.Repo, dir) // one a restart left
@@ -189,7 +188,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	spec.SettingSources = []string{"user"}
 	commands := map[string]string{} // the Bash calls made, by tool use id
 	spec.Message = func(raw json.RawMessage) {
-		last.Store(time.Now().UnixNano())
+		alive.beat()
 		if err := r.st.JobBeat(write, j.ID); err != nil {
 			r.broke(err)
 		}

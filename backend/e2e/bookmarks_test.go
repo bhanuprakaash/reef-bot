@@ -3,6 +3,8 @@ package e2e
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -410,10 +412,9 @@ func TestTimerLimit(t *testing.T) {
 	t.Parallel()
 	t.Run("briefs.25 a routine run still working at the limit is ended with no engine or claude left, and shows its error box", func(t *testing.T) {
 		t.Parallel()
-		d := newDiary(t, "REEF_TIMER_LIMIT=15s")
+		d := newDiary(t, "REEF_TIMER_LIMIT=2s")
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
-		d.r.connections(t, http.MethodGet) // the first run's connections probe starts claude: keep it out of the limit
 		d.r.runNow(t, standup.ID)
 		answering(t, d.fake, 1)
 		ps := strings.Join(processes(t, d.r.bin), "\n")
@@ -431,14 +432,42 @@ func TestTimerLimit(t *testing.T) {
 		}
 	})
 
+	t.Run("briefs.25 the limit counts from the engine's first message: a claude that starts slower than the limit doesn't end the run", func(t *testing.T) {
+		t.Parallel()
+		claude, err := exec.LookPath("claude")
+		if err != nil {
+			t.Fatal("claude is not on PATH")
+		}
+		slow := t.TempDir()
+		writeFile(t, filepath.Join(slow, "claude"), "#!/bin/sh\n[ \"$1\" = --version ] || sleep 3\nexec "+claude+" \"$@\"\n")
+		if err := os.Chmod(filepath.Join(slow, "claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		d := newDiary(t, "REEF_TIMER_LIMIT=2s", "PATH="+slow+string(os.PathListSeparator)+os.Getenv("PATH"))
+		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		began := time.Now()
+		d.r.runNow(t, standup.ID)
+		answering(t, d.fake, 1)
+		if took := time.Since(began); took < 3*time.Second {
+			t.Fatalf("the model was asked after %s, so claude's start didn't outlast the 2s limit", took)
+		}
+		if open := number(t, d.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NULL"); open != 1 {
+			t.Errorf("%d timer runs open once the model is asked, want 1: the limit began before the first message", open)
+		}
+		timerRunsEnded(t, d.home, d.fake, 1)
+		if m := d.brief(t); m.Brief == nil || m.Brief.Error != "Couldn't run: took too long" {
+			t.Errorf("brief %+v, want the error box \"Couldn't run: took too long\"", m)
+		}
+	})
+
 	t.Run("timers.37 the next due routine runs once the limit has ended the run before it", func(t *testing.T) {
 		t.Parallel()
-		d := newDiary(t, "REEF_TIMER_LIMIT=15s")
+		d := newDiary(t, "REEF_TIMER_LIMIT=2s")
 		stuck := d.r.newRoutine(t, api.NewRoutine{Name: "Stuck", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		next := d.r.newRoutine(t, api.NewRoutine{Name: "Next", Schedule: "weekdays 10:00", Prompt: "Summarise Slack."})
 		d.fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
 		d.tell(nil, "Two PRs wait.")
-		d.r.connections(t, http.MethodGet) // the first run's connections probe starts claude: keep it out of the limit
 		d.r.runNow(t, stuck.ID)
 		answering(t, d.fake, 1)
 		d.r.runNow(t, next.ID)

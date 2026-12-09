@@ -284,11 +284,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		}
 	}()
 
-	var last atomic.Int64
-	last.Store(time.Now().UnixNano())
+	var alive pulse
+	alive.wait()
 	var subtype string
 	spec.Message = func(raw json.RawMessage) {
-		last.Store(time.Now().UnixNano())
+		alive.beat()
 		if err := r.st.JobBeat(write, j.ID); err != nil {
 			r.broke(err)
 		}
@@ -304,7 +304,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	watched, stopWatch := context.WithCancel(ctx)
 	watching := make(chan struct{})
 	go func() {
-		r.watch(watched, s, b, &last)
+		r.watch(watched, s, b, &alive)
 		close(watching)
 	}()
 	defer func() {
@@ -322,7 +322,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	}
 	if end.State == store.JobDone && j.Kind == KindCode {
 		var sha string
-		end, sha = r.verified(ctx, j, b, model, verifier, &last, end)
+		end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
 		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
 			stopWatch()
 			<-watching
@@ -486,9 +486,45 @@ func refsKept(ctx context.Context, j store.Job, before map[string]string, readEr
 	return store.JobEnd{State: store.JobFailed, Error: why, Report: "Not verified or pushed: " + why + "."}
 }
 
-// watch stops the session when it has sent no message for the stuck time, or has run past its
-// minutes limit.
-func (r *Runner) watch(ctx context.Context, s *session, b Brief, last *atomic.Int64) {
+// pulse is a session's sign of life. Both clocks count from a message: the stuck time from the
+// latest one, the minutes limit from the first, so claude's cold start uses up neither.
+type pulse struct {
+	first atomic.Int64 // when the first message came, unix nanoseconds; 0 before it
+	last  atomic.Int64 // when the latest message came, or when the wait for one began
+	heard atomic.Bool  // whether a message has come since the wait began
+}
+
+// wait starts the wait for a message: the session, or the verifier's, is starting.
+func (p *pulse) wait() {
+	p.last.Store(time.Now().UnixNano())
+	p.heard.Store(false)
+}
+
+func (p *pulse) beat() {
+	now := time.Now().UnixNano()
+	p.first.CompareAndSwap(0, now)
+	p.last.Store(now)
+	p.heard.Store(true)
+}
+
+// overdue is why the session must stop at now, nil when it needn't: no message for the stuck time,
+// none in engine.StartLimit since the wait began, or the minutes limit passed since the first.
+func (r *Runner) overdue(p *pulse, b Brief, now time.Time) error {
+	since := now.Sub(time.Unix(0, p.last.Load()))
+	switch {
+	case !p.heard.Load() && since > engine.StartLimit:
+		return errNoStart
+	case p.heard.Load() && since > r.stuck:
+		return errStuck
+	case b.Limits != nil && b.Limits.Minutes > 0 && p.first.Load() != 0 &&
+		now.Sub(time.Unix(0, p.first.Load())) > time.Duration(b.Limits.Minutes*float64(time.Minute)):
+		return errLimited
+	}
+	return nil
+}
+
+// watch stops the session when overdue says so.
+func (r *Runner) watch(ctx context.Context, s *session, b Brief, p *pulse) {
 	t := time.NewTicker(max(10*time.Millisecond, min(time.Second, r.stuck/4)))
 	defer t.Stop()
 	for {
@@ -496,12 +532,8 @@ func (r *Runner) watch(ctx context.Context, s *session, b Brief, last *atomic.In
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			switch {
-			case time.Since(time.Unix(0, last.Load())) > r.stuck:
-				s.cancel(errStuck)
-			case b.Limits != nil && b.Limits.Minutes > 0 &&
-				time.Since(s.started) > time.Duration(b.Limits.Minutes*float64(time.Minute)):
-				s.cancel(errLimited)
+			if err := r.overdue(p, b, time.Now()); err != nil {
+				s.cancel(err)
 			}
 		}
 	}
@@ -638,6 +670,8 @@ func (r *Runner) end(ctx context.Context, j store.Job, s *session, b Brief, res 
 	switch {
 	case errors.Is(err, errStuck):
 		return store.JobEnd{State: store.JobStuck, Report: none(fmt.Sprintf("no message for %s, so it was stopped", age(r.stuck)))}
+	case errors.Is(err, errNoStart):
+		return store.JobEnd{State: store.JobStuck, Report: none(fmt.Sprintf("it sent no message in %s, so it was stopped", age(engine.StartLimit)))}
 	case errors.Is(err, errLimited):
 		return store.JobEnd{State: store.JobLimited,
 			Report: none(fmt.Sprintf("its %g minute limit passed", b.Limits.Minutes))}

@@ -19,6 +19,11 @@ import (
 	"reefbot/protocol"
 )
 
+// StartLimit is how long a caller lets a run go without its first message before it ends the run.
+// A run's own time limits count from that message, so a cold start of the engine and claude, which
+// a loaded machine stretches, doesn't use them up.
+const StartLimit = 2 * time.Minute
+
 // Stop ladder: after interrupt, stdin is closed _closeAfter later, then the group is killed
 // _killAfter after that.
 const (

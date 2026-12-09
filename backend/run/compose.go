@@ -639,7 +639,7 @@ func tidying(c store.Claim) bool {
 // than 30 days go, and the model, with the memory tools alone, tidies the claimed files. Nothing
 // reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens, so a failed tidy is not retried.
-func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
+func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(json.RawMessage)) error {
 	now := time.Now()
 	files, left, err := wk.memory.TidyClaim(b.id)
 	if err != nil {
@@ -659,7 +659,7 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	b.changed()
 	if len(files) > 0 {
-		if err := wk.tidyModel(ctx, b, c, files, left); err != nil {
+		if err := wk.tidyModel(ctx, b, c, files, left, first); err != nil {
 			return err
 		}
 	}
@@ -684,7 +684,7 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 // tidyModel runs the model over the files to tidy, in a new session with the memory server only.
 // Its writes to me.md become cards, as in any run; its other writes show nowhere.
 func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string,
-	left map[string]string) error {
+	left map[string]string, first func(json.RawMessage)) error {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
 		return err
@@ -698,7 +698,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	var outside store.Reads
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside), Message: first,
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {

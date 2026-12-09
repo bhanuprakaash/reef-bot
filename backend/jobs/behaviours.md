@@ -30,7 +30,7 @@ lives with the evals, not here.
 ## Stop, stuck and limits
 
 - `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
-- `jobs.14` A job silent for the stuck time (15 minutes) is stopped and ends `stuck`.
+- `jobs.14` A job silent for the stuck time (15 minutes) after its first message is stopped and ends `stuck`; so is one with no first message in 2 minutes.
 - `jobs.15` A job past its minutes or dollar limit, or that hit a rate limit, ends `limited`.
 - `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
 
