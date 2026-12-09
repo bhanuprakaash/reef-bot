@@ -2419,8 +2419,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     untracked guide at the root made the Stop hook run every test on every turn.
 
   It runs that package's unit tests, then `go test -run '^(TestA|TestB)$/^(id prefixes)'` over
-  `./e2e` with tags `ui,jobs,sandbox`. `TestUI` names each flow's subtest by its id, so the same
-  filter picks the Playwright flows. Only the top-level tests that hold a selected id run, because
+  `./e2e` with tags `ui,jobs,sandbox`. The filter matches the second level of the test's name only,
+  so every claimed subtest sits there (`behaviours.md`, above). `TestUI` names each flow's subtest by
+  its id, so the same filter picks the Playwright flows. Only the top-level tests that hold a selected id run, because
   one that holds none still runs its own setup: a `briefs` change first ran 61 top-level tests,
   48 of them for nothing, and with the top-level filter it ran 13. `make hook` is the Stop hook's
   subset: the cheap stages, then `scripts/affected --quick`, with untagged tests only.
@@ -2448,8 +2449,15 @@ where the code and the design differ, the code changes (slice 11, #107).
     for what an end-to-end test already shows" sent overlap removal (#228) toward deleting the fast
     test and keeping the slow one, and it contradicted "several may claim one". Replaces "one test per
     behaviour id, no more".
+  - A Go test claims an id at the second level: `t.Run("chat.3 …")` straight under its `Test…`
+    func, or a case under another id's subtest, never under a subtest that is not an id. Why:
+    `scripts/affected` filters subtests by id at the second level only, so 70 ids under 15 group
+    subtests (`TestSkills`' "reading", `TestCards`' "drafts" and others) were skipped whenever a
+    change picked them by id. Replaces grouping ids under a subtest named for the feature.
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
-    or a retired number is reused. Model judgement stays out; it lives with the evals.
+    a retired number is reused, or a Go test claims an id under a subtest that is not an id (it
+    reads the `t.Run` nesting from the indentation, which `gofmt` fixes). Model judgement stays out;
+    it lives with the evals.
 - **`check`, about a minute, with a 300 s timeout on the tests,** fail-fast, cheapest first: generated
   types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
   -shuffle=on` (unit and Go end-to-end). The hard limit is a safety net at about 3–5× normal runtime;

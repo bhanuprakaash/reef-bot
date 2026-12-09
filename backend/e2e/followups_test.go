@@ -67,68 +67,78 @@ func followups(s api.Snapshot) []api.Timer {
 func TestFollowups(t *testing.T) {
 	t.Parallel()
 
-	t.Run("tools", func(t *testing.T) {
-		t.Parallel()
+	tools := func(t *testing.T) (*deck, api.Timer) {
 		d := newDeck(t)
 		morning := d.r.newRoutine(t, api.NewRoutine{
 			Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: "Read #eng since the last brief."})
+		return d, morning
+	}
+
+	t.Run("timers.13 schedule_followup and list_timers answer in their fixed words", func(t *testing.T) {
+		t.Parallel()
+		d, morning := tools(t)
 		at, written, stamp := inDays(2)
-		var f1 api.Timer
+		snap := d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?"),
+			_listCall, scheduleCall("later", "tomorrow morning", "x"),
+			scheduleCall("early", "2020-01-01 09:00", "x"))
+		f1 := followups(snap)[0]
+		if f1.Name != "check-ravi" || f1.Prompt != "Did Ravi reply?" || f1.Next == nil || *f1.Next != at.UnixMilli() {
+			t.Fatalf("follow-ups %+v, want check-ravi at %s", snap.Timers, at)
+		}
+		next := botTime(time.UnixMilli(*morning.Next))
+		got := d.results(t)
+		equal(t, "scheduled", got[0], fmt.Sprintf("set f%d for %s", f1.ID, stamp))
+		equal(t, "listed", got[1], fmt.Sprintf(
+			"- r%d (routine, weekdays 08:30) Morning brief, next %s: Read #eng since the last brief.\n"+
+				"- f%d (follow-up) check-ravi, next %s: Did Ravi reply?", morning.ID, next, f1.ID, stamp))
+		equal(t, "an unreadable time", got[2], `can't read "tomorrow morning": use YYYY-MM-DD HH:MM`)
+		if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's \w{3}, \w{3} \d{1,2}, \d{4}, \d{2}:\d{2}` + regexp.QuoteMeta(zoneTail()) + `$`).
+			MatchString(got[3]) {
+			t.Errorf("a time that passed: %q", got[3])
+		}
+	})
 
-		t.Run("timers.13 schedule_followup and list_timers answer in their fixed words", func(t *testing.T) {
-			snap := d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?"),
-				_listCall, scheduleCall("later", "tomorrow morning", "x"),
-				scheduleCall("early", "2020-01-01 09:00", "x"))
-			f1 = followups(snap)[0]
-			if f1.Name != "check-ravi" || f1.Prompt != "Did Ravi reply?" || f1.Next == nil || *f1.Next != at.UnixMilli() {
-				t.Fatalf("follow-ups %+v, want check-ravi at %s", snap.Timers, at)
-			}
-			next := botTime(time.UnixMilli(*morning.Next))
-			got := d.results(t)
-			equal(t, "scheduled", got[0], fmt.Sprintf("set f%d for %s", f1.ID, stamp))
-			equal(t, "listed", got[1], fmt.Sprintf(
-				"- r%d (routine, weekdays 08:30) Morning brief, next %s: Read #eng since the last brief.\n"+
-					"- f%d (follow-up) check-ravi, next %s: Did Ravi reply?", morning.ID, next, f1.ID, stamp))
-			equal(t, "an unreadable time", got[2], `can't read "tomorrow morning": use YYYY-MM-DD HH:MM`)
-			if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's \w{3}, \w{3} \d{1,2}, \d{4}, \d{2}:\d{2}` + regexp.QuoteMeta(zoneTail()) + `$`).
-				MatchString(got[3]) {
-				t.Errorf("a time that passed: %q", got[3])
-			}
-		})
+	t.Run("timers.13 schedule_followup, list_timers and cancel_followup have their fixed names, descriptions and schemas, word for word", func(t *testing.T) {
+		t.Parallel()
+		d, _ := tools(t)
+		d.ask(t, "hello")
+		for name, want := range map[string][2]string{
+			"mcp__timers__schedule_followup": {_scheduleDescription, _scheduleSchema},
+			"mcp__timers__list_timers":       {_listDescription, _listSchema},
+			"mcp__timers__cancel_followup":   {_cancelDescription, _cancelSchema},
+		} {
+			words, schema := toolDef(t, d.fake.Requests()[0], name)
+			equal(t, name+" description", words, want[0])
+			equal(t, name+" schema", schema, want[1])
+		}
+	})
 
-		t.Run("timers.13 schedule_followup, list_timers and cancel_followup have their fixed names, descriptions and schemas, word for word", func(t *testing.T) {
-			for name, want := range map[string][2]string{
-				"mcp__timers__schedule_followup": {_scheduleDescription, _scheduleSchema},
-				"mcp__timers__list_timers":       {_listDescription, _listSchema},
-				"mcp__timers__cancel_followup":   {_cancelDescription, _cancelSchema},
-			} {
-				words, schema := toolDef(t, d.fake.Requests()[0], name)
-				equal(t, name+" description", words, want[0])
-				equal(t, name+" schema", schema, want[1])
-			}
-		})
+	t.Run("timers.13 cancel_followup cancels, says so again, and knows no other id", func(t *testing.T) {
+		t.Parallel()
+		d, _ := tools(t)
+		_, written, _ := inDays(2)
+		f1 := followups(d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?")))[0]
+		snap := d.ask(t, "cancel it", cancelCall(fmt.Sprintf("f%d", f1.ID)), cancelCall(fmt.Sprintf("f%d", f1.ID)),
+			cancelCall("f99"), cancelCall("later"))
+		got := d.results(t)
+		equal(t, "cancelled", got[0], fmt.Sprintf("cancelled f%d", f1.ID))
+		equal(t, "again", got[1], fmt.Sprintf("f%d already ran or was cancelled", f1.ID))
+		equal(t, "no such id", got[2], "no timer f99")
+		equal(t, "not an id", got[3], "no timer later")
+		if len(followups(snap)) != 0 {
+			t.Errorf("follow-ups %+v, want none", followups(snap))
+		}
+	})
 
-		t.Run("timers.13 cancel_followup cancels, says so again, and knows no other id", func(t *testing.T) {
-			snap := d.ask(t, "cancel it", cancelCall(fmt.Sprintf("f%d", f1.ID)), cancelCall(fmt.Sprintf("f%d", f1.ID)),
-				cancelCall("f99"), cancelCall("later"))
-			got := d.results(t)
-			equal(t, "cancelled", got[0], fmt.Sprintf("cancelled f%d", f1.ID))
-			equal(t, "again", got[1], fmt.Sprintf("f%d already ran or was cancelled", f1.ID))
-			equal(t, "no such id", got[2], "no timer f99")
-			equal(t, "not an id", got[3], "no timer later")
-			if len(followups(snap)) != 0 {
-				t.Errorf("follow-ups %+v, want none", followups(snap))
-			}
-		})
-
-		t.Run("timers.18 cancel_followup on a routine is refused and points to set_routine", func(t *testing.T) {
-			snap := d.ask(t, "cancel the brief", cancelCall(fmt.Sprintf("r%d", morning.ID)))
-			equal(t, "refusal", d.results(t)[0],
-				fmt.Sprintf("r%d is a routine; change or remove it with set_routine", morning.ID))
-			if len(snap.Timers) != 1 || snap.Timers[0].ID != morning.ID {
-				t.Errorf("timers %+v, want the routine kept", snap.Timers)
-			}
-		})
+	t.Run("timers.18 cancel_followup on a routine is refused and points to set_routine", func(t *testing.T) {
+		t.Parallel()
+		d, morning := tools(t)
+		snap := d.ask(t, "cancel the brief", cancelCall(fmt.Sprintf("r%d", morning.ID)))
+		equal(t, "refusal", d.results(t)[0],
+			fmt.Sprintf("r%d is a routine; change or remove it with set_routine", morning.ID))
+		if len(snap.Timers) != 1 || snap.Timers[0].ID != morning.ID {
+			t.Errorf("timers %+v, want the routine kept", snap.Timers)
+		}
 	})
 
 	t.Run("timers.14 a follow-up fires once at its time, then is done", func(t *testing.T) {
@@ -186,74 +196,78 @@ func TestFollowups(t *testing.T) {
 		equal(t, "the retry was told", d.results(t)[0], fmt.Sprintf("set f%d for %s", got[0].ID, stamp))
 	})
 
-	t.Run("card", func(t *testing.T) {
+	read := slackCall("read_channel", `{"channel_id":"eng"}`)
+
+	t.Run("timers.16 after an outside read schedule_followup makes a card and schedules nothing", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		at, written, _ := inDays(2)
+		snap := d.ask(t, "read #eng, then check on Ravi", read,
+			scheduleCall("check-ravi", written, "Did Ravi reply?"),
+			scheduleCall("check-ravi", written, "Did Ravi reply?"),
+			scheduleCall("late", "2020-01-01 09:00", "x"),
+			scheduleCall(" check-ravi ", "2099-01-01 09:00", "Has Ravi replied yet?"))
+		card := newest(t, snap)
+		if len(snap.Cards) != 1 || card.Kind != api.CardFollowup || card.State != api.CardPending ||
+			card.Text != "Did Ravi reply?" || !reflect.DeepEqual(card.Followup, &api.FollowupChange{
+			Name: "check-ravi", At: at.UnixMilli(), Skills: []string{}}) {
+			t.Errorf("cards %+v", snap.Cards)
+		}
+		got := d.results(t)
+		equal(t, "the answer", got[1], _followupHeld)
+		equal(t, "an equal one", got[2], "This follow-up is already waiting for Sam's answer.")
+		if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's `).MatchString(got[3]) {
+			t.Errorf("a time that passed: %q", got[3])
+		}
+		equal(t, "a reworded retry", got[4], "This follow-up is already waiting for Sam's answer.")
+		if len(snap.Timers) != 0 {
+			t.Errorf("timers %+v, want nothing set before the click", snap.Timers)
+		}
+	})
+
+	t.Run("timers.16 Set writes the follow-up in the answer, once", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		at, written, stamp := inDays(2)
-		read := slackCall("read_channel", `{"channel_id":"eng"}`)
-		var card api.Card
+		card := newest(t, d.ask(t, "read #eng, then check on Ravi", read, scheduleCall("check-ravi", written, "Did Ravi reply?")))
+		_, done := d.click(t, card.ID, `{"accept":true}`)
+		if done.State != api.CardDone {
+			t.Fatalf("click: %+v", done)
+		}
+		snap := d.feed.until(t, "the follow-up is listed", func(s api.Snapshot) bool { return len(followups(s)) == 1 })
+		if f := followups(snap)[0]; f.Name != "check-ravi" || f.Prompt != "Did Ravi reply?" || *f.Next != at.UnixMilli() {
+			t.Errorf("follow-ups %+v", followups(snap))
+		}
+		if _, again := d.click(t, card.ID, `{"accept":true}`); again.State != api.CardDone ||
+			len(followups(d.feed.until(t, "the chat", first))) != 1 {
+			t.Errorf("a second click: %+v", again)
+		}
+		d.ask(t, "what's set?", _listCall)
+		d.heard(t, "what's set?", `[Update: Sam set your follow-up "check-ravi"]`)
+		if got := d.results(t)[0]; !regexp.MustCompile(`^- f\d+ \(follow-up\) check-ravi, next ` + regexp.QuoteMeta(stamp) + `: Did Ravi reply\?$`).
+			MatchString(got) {
+			t.Errorf("listed %q", got)
+		}
+	})
 
-		t.Run("timers.16 after an outside read schedule_followup makes a card and schedules nothing", func(t *testing.T) {
-			snap := d.ask(t, "read #eng, then check on Ravi", read,
-				scheduleCall("check-ravi", written, "Did Ravi reply?"),
-				scheduleCall("check-ravi", written, "Did Ravi reply?"),
-				scheduleCall("late", "2020-01-01 09:00", "x"),
-				scheduleCall(" check-ravi ", "2099-01-01 09:00", "Has Ravi replied yet?"))
-			card = newest(t, snap)
-			if len(snap.Cards) != 1 || card.Kind != api.CardFollowup || card.State != api.CardPending ||
-				card.Text != "Did Ravi reply?" || !reflect.DeepEqual(card.Followup, &api.FollowupChange{
-				Name: "check-ravi", At: at.UnixMilli(), Skills: []string{}}) {
-				t.Errorf("cards %+v", snap.Cards)
-			}
-			got := d.results(t)
-			equal(t, "the answer", got[1], _followupHeld)
-			equal(t, "an equal one", got[2], "This follow-up is already waiting for Sam's answer.")
-			if !regexp.MustCompile(`^2020-01-01 09:00 has passed; it's `).MatchString(got[3]) {
-				t.Errorf("a time that passed: %q", got[3])
-			}
-			equal(t, "a reworded retry", got[4], "This follow-up is already waiting for Sam's answer.")
-			if len(snap.Timers) != 0 {
-				t.Errorf("timers %+v, want nothing set before the click", snap.Timers)
-			}
-		})
-
-		t.Run("timers.16 Set writes the follow-up in the answer, once", func(t *testing.T) {
-			_, done := d.click(t, card.ID, `{"accept":true}`)
-			if done.State != api.CardDone {
-				t.Fatalf("click: %+v", done)
-			}
-			snap := d.feed.until(t, "the follow-up is listed", func(s api.Snapshot) bool { return len(followups(s)) == 1 })
-			if f := followups(snap)[0]; f.Name != "check-ravi" || f.Prompt != "Did Ravi reply?" || *f.Next != at.UnixMilli() {
-				t.Errorf("follow-ups %+v", followups(snap))
-			}
-			if _, again := d.click(t, card.ID, `{"accept":true}`); again.State != api.CardDone ||
-				len(followups(d.feed.until(t, "the chat", first))) != 1 {
-				t.Errorf("a second click: %+v", again)
-			}
-			d.ask(t, "what's set?", _listCall)
-			d.heard(t, "what's set?", `[Update: Sam set your follow-up "check-ravi"]`)
-			if got := d.results(t)[0]; !regexp.MustCompile(`^- f\d+ \(follow-up\) check-ravi, next ` + regexp.QuoteMeta(stamp) + `: Did Ravi reply\?$`).
-				MatchString(got) {
-				t.Errorf("listed %q", got)
-			}
-		})
-
-		t.Run("timers.16 a discarded follow-up is never scheduled, and a later run's one of the same name gets a card", func(t *testing.T) {
-			_, written3, _ := inDays(3)
-			_, written4, _ := inDays(4)
-			snap := d.ask(t, "and Priya", scheduleCall("check-priya", written3, "Did Priya reply?"))
-			c := newest(t, snap)
-			if _, got := d.click(t, c.ID, `{"accept":false}`); got.State != api.CardDiscarded {
-				t.Fatalf("discard: %+v", got)
-			}
-			snap = d.ask(t, "Priya again", scheduleCall("check-priya", written4, "Did Priya reply yet?"))
-			d.heard(t, "Priya again", `[Update: Sam discarded your follow-up "check-priya"]`)
-			equal(t, "in a later run", d.results(t)[0], _followupHeld)
-			if again := newest(t, snap); again.ID == c.ID || again.State != api.CardPending ||
-				again.Text != "Did Priya reply yet?" || len(followups(snap)) != 1 || len(snap.Cards) != 3 {
-				t.Errorf("follow-ups %+v, cards %+v, want the one set and a new pending card", followups(snap), snap.Cards)
-			}
-		})
+	t.Run("timers.16 a discarded follow-up is never scheduled, and a later run's one of the same name gets a card", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "read #eng", read)
+		_, written3, _ := inDays(3)
+		_, written4, _ := inDays(4)
+		snap := d.ask(t, "and Priya", scheduleCall("check-priya", written3, "Did Priya reply?"))
+		c := newest(t, snap)
+		if _, got := d.click(t, c.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+			t.Fatalf("discard: %+v", got)
+		}
+		snap = d.ask(t, "Priya again", scheduleCall("check-priya", written4, "Did Priya reply yet?"))
+		d.heard(t, "Priya again", `[Update: Sam discarded your follow-up "check-priya"]`)
+		equal(t, "in a later run", d.results(t)[0], _followupHeld)
+		if again := newest(t, snap); again.ID == c.ID || again.State != api.CardPending ||
+			again.Text != "Did Priya reply yet?" || len(followups(snap)) != 0 || len(snap.Cards) != 2 {
+			t.Errorf("follow-ups %+v, cards %+v, want none set and a new pending card", followups(snap), snap.Cards)
+		}
 	})
 
 	t.Run("timers.17 a new session's first message lists the routines and follow-ups in <timers>, after <cards>", func(t *testing.T) {

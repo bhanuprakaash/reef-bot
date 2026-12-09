@@ -129,137 +129,162 @@ func (d *deck) set(t *testing.T, c api.Card, body string) api.Card {
 func TestRoutineCards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("shapes", func(t *testing.T) {
-		t.Parallel()
+	shapes := func(t *testing.T) *deck {
 		d := newDeck(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-		var card api.Card
+		return d
+	}
 
-		t.Run("timers.19 set_routine for a new routine makes a card and writes nothing", func(t *testing.T) {
-			snap := d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, ""))
-			card = newest(t, snap)
-			wantCard(t, card, _brief, api.RoutineChange{Name: "Morning brief", Schedule: "weekdays 08:30", Next: slot(true, 8, 30)})
-			equal(t, "the answer", d.results(t)[0], _routineHeld)
-			if len(snap.Cards) != 1 || routine(snap, "Morning brief") != nil {
-				t.Errorf("cards %+v, timers %+v, want one card and no such routine", snap.Cards, snap.Timers)
-			}
-		})
+	t.Run("timers.19 set_routine for a new routine makes a card and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		snap := d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, ""))
+		card := newest(t, snap)
+		wantCard(t, card, _brief, api.RoutineChange{Name: "Morning brief", Schedule: "weekdays 08:30", Next: slot(true, 8, 30)})
+		equal(t, "the answer", d.results(t)[0], _routineHeld)
+		if len(snap.Cards) != 1 || routine(snap, "Morning brief") != nil {
+			t.Errorf("cards %+v, timers %+v, want one card and no such routine", snap.Cards, snap.Timers)
+		}
+	})
 
-		t.Run("timers.19 a call with nothing to propose is answered with why, and makes no card", func(t *testing.T) {
-			snap := d.ask(t, "oops", setRoutine("Other", "sometimes 9", "x", ""),
-				setRoutine("Nope", "daily 09:00", "x", `,"remove":true`),
-				setRoutine("Nope", "daily 09:00", "x", `,"rename_to":"Other"`),
-				setRoutine("  ", "daily 09:00", "x", ""))
-			got := d.results(t)
-			equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm": "sometimes 9"`)
-			equal(t, "remove with no routine", got[1], `no routine named "Nope"; <timers> lists them`)
-			equal(t, "rename with no routine", got[2], `no routine named "Nope"; <timers> lists them`)
-			equal(t, "a blank name", got[3], "name and prompt are required")
-			if len(snap.Cards) != 1 {
-				t.Errorf("cards %+v, want only the first", snap.Cards)
-			}
-		})
+	t.Run("timers.19 a call with nothing to propose is answered with why, and makes no card", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		snap := d.ask(t, "oops", setRoutine("Other", "sometimes 9", "x", ""),
+			setRoutine("Nope", "daily 09:00", "x", `,"remove":true`),
+			setRoutine("Nope", "daily 09:00", "x", `,"rename_to":"Other"`),
+			setRoutine("  ", "daily 09:00", "x", ""))
+		got := d.results(t)
+		equal(t, "a bad schedule", got[0], `a schedule is "daily HH:MM", "weekdays HH:MM", "fridays HH:MM" (any one weekday) or "every Nm": "sometimes 9"`)
+		equal(t, "remove with no routine", got[1], `no routine named "Nope"; <timers> lists them`)
+		equal(t, "rename with no routine", got[2], `no routine named "Nope"; <timers> lists them`)
+		equal(t, "a blank name", got[3], "name and prompt are required")
+		if len(snap.Cards) != 0 {
+			t.Errorf("cards %+v, want none", snap.Cards)
+		}
+	})
 
-		t.Run("timers.20 Set it writes the routine once, in the transaction that ends the card", func(t *testing.T) {
-			done := d.set(t, card, `{"accept":true}`)
-			if done.State != api.CardDone || done.Final != _brief {
-				t.Fatalf("click: %+v", done)
-			}
-			d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief, Next: slot(true, 8, 30)})
+	t.Run("timers.20 Set it writes the routine once, in the transaction that ends the card", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		card := newest(t, d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, "")))
+		done := d.set(t, card, `{"accept":true}`)
+		if done.State != api.CardDone || done.Final != _brief {
+			t.Fatalf("click: %+v", done)
+		}
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief, Next: slot(true, 8, 30)})
 
-			// The owner rewrites it in Work; a second click changes nothing.
-			if res := d.r.patchTimer(t, routine(d.now(t), "Morning brief").ID, `{"prompt":"`+_ownWay+`"}`); res.StatusCode != http.StatusOK {
-				t.Fatalf("patch: %d", res.StatusCode)
-			}
-			if again := d.set(t, card, `{"accept":true,"text":"Typed after."}`); again.State != api.CardDone || again.Final != _brief {
-				t.Errorf("a second click: %+v", again)
-			}
-			d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay, Next: slot(true, 8, 30)})
-		})
+		// The owner rewrites it in Work; a second click changes nothing.
+		if res := d.r.patchTimer(t, routine(d.now(t), "Morning brief").ID, `{"prompt":"`+_ownWay+`"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		if again := d.set(t, card, `{"accept":true,"text":"Typed after."}`); again.State != api.CardDone || again.Final != _brief {
+			t.Errorf("a second click: %+v", again)
+		}
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay, Next: slot(true, 8, 30)})
+	})
 
-		t.Run("timers.19 a change shows the routine as it was, and writes nothing", func(t *testing.T) {
-			snap := d.ask(t, "make it daily", setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", ""),
-				setRoutine("Standup", "daily 09:00", "x", `,"rename_to":"MORNING BRIEF"`))
-			d.heard(t, "make it daily", `[Update: Sam set the routine "Morning brief"]`)
-			card = newest(t, snap)
-			wantCard(t, card, "Read #eng each morning.", api.RoutineChange{
-				Name: "Morning brief", Schedule: "daily 09:15", Next: slot(false, 9, 15),
-				Old: &api.Routine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay}})
-			equal(t, "a rename to another routine's name", d.results(t)[1], `a routine named "MORNING BRIEF" already exists`)
-			if len(snap.Cards) != 2 {
-				t.Errorf("cards %+v, want one more", snap.Cards)
-			}
-			d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay, Next: slot(true, 8, 30)})
-		})
+	t.Run("timers.19 a change shows the routine as it was, and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay})
+		snap := d.ask(t, "make it daily", setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", ""),
+			setRoutine("Standup", "daily 09:00", "x", `,"rename_to":"MORNING BRIEF"`))
+		d.heard(t, "make it daily")
+		card := newest(t, snap)
+		wantCard(t, card, "Read #eng each morning.", api.RoutineChange{
+			Name: "Morning brief", Schedule: "daily 09:15", Next: slot(false, 9, 15),
+			Old: &api.Routine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay}})
+		equal(t, "a rename to another routine's name", d.results(t)[1], `a routine named "MORNING BRIEF" already exists`)
+		if len(snap.Cards) != 1 {
+			t.Errorf("cards %+v, want one", snap.Cards)
+		}
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay, Next: slot(true, 8, 30)})
+	})
 
-		t.Run("timers.21 Edit first writes the routine with the owner's instruction", func(t *testing.T) {
-			done := d.set(t, card, `{"accept":true,"text":"Read #eng and #ops each morning."}`)
-			if done.State != api.CardDone || done.Text != "Read #eng each morning." || done.Final != "Read #eng and #ops each morning." {
-				t.Fatalf("click: %+v", done)
-			}
-			d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "daily 09:15",
-				Prompt: "Read #eng and #ops each morning.", Next: slot(false, 9, 15)})
-		})
+	t.Run("timers.21 Edit first writes the routine with the owner's instruction", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay})
+		card := newest(t, d.ask(t, "make it daily", setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", "")))
+		done := d.set(t, card, `{"accept":true,"text":"Read #eng and #ops each morning."}`)
+		if done.State != api.CardDone || done.Text != "Read #eng each morning." || done.Final != "Read #eng and #ops each morning." {
+			t.Fatalf("click: %+v", done)
+		}
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "daily 09:15",
+			Prompt: "Read #eng and #ops each morning.", Next: slot(false, 9, 15)})
+	})
 
-		t.Run("timers.19 a routine can be paused", func(t *testing.T) {
-			snap := d.ask(t, "pause it", setRoutine("Morning brief", "daily 09:15", "Read #eng and #ops each morning.", `,"paused":true`))
-			d.heard(t, "pause it", `[Update: Sam edited and set the routine "Morning brief"]`)
-			card = newest(t, snap)
-			wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
-				Name: "Morning brief", Schedule: "daily 09:15", Paused: true,
-				Old: &api.Routine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."}})
+	t.Run("timers.19 a routine can be paused", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."})
+		snap := d.ask(t, "pause it", setRoutine("Morning brief", "daily 09:15", "Read #eng and #ops each morning.", `,"paused":true`))
+		d.heard(t, "pause it")
+		card := newest(t, snap)
+		wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
+			Name: "Morning brief", Schedule: "daily 09:15", Paused: true,
+			Old: &api.Routine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."}})
 
-			d.set(t, card, `{"accept":true}`)
-			d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "daily 09:15",
-				Prompt: "Read #eng and #ops each morning.", Paused: true})
-		})
+		d.set(t, card, `{"accept":true}`)
+		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "daily 09:15",
+			Prompt: "Read #eng and #ops each morning.", Paused: true})
+	})
 
-		t.Run("timers.19 a routine can be renamed, and unpausing sets its next slot", func(t *testing.T) {
-			snap := d.ask(t, "rename it", setRoutine("Morning brief", "daily 09:15", "Read #eng and #ops each morning.", `,"rename_to":"Dawn brief"`))
-			d.heard(t, "rename it", `[Update: Sam set the routine "Morning brief"]`)
-			card = newest(t, snap)
-			wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
-				Name: "Morning brief", Schedule: "daily 09:15", RenameTo: "Dawn brief", Next: slot(false, 9, 15),
-				Old: &api.Routine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning.", Paused: true}})
+	t.Run("timers.19 a routine can be renamed, and unpausing sets its next slot", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 09:15",
+			Prompt: "Read #eng and #ops each morning.", Paused: true})
+		snap := d.ask(t, "rename it", setRoutine("Morning brief", "daily 09:15", "Read #eng and #ops each morning.", `,"rename_to":"Dawn brief"`))
+		d.heard(t, "rename it")
+		card := newest(t, snap)
+		wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
+			Name: "Morning brief", Schedule: "daily 09:15", RenameTo: "Dawn brief", Next: slot(false, 9, 15),
+			Old: &api.Routine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning.", Paused: true}})
 
-			d.set(t, card, `{"accept":true}`)
-			snap = d.now(t)
-			d.wantRoutine(t, api.Timer{Name: "Dawn brief", Schedule: "daily 09:15",
-				Prompt: "Read #eng and #ops each morning.", Next: slot(false, 9, 15)})
-			if routine(snap, "Morning brief") != nil {
-				t.Errorf("timers %+v, want no routine under the old name", snap.Timers)
-			}
-		})
+		d.set(t, card, `{"accept":true}`)
+		snap = d.now(t)
+		d.wantRoutine(t, api.Timer{Name: "Dawn brief", Schedule: "daily 09:15",
+			Prompt: "Read #eng and #ops each morning.", Next: slot(false, 9, 15)})
+		if routine(snap, "Morning brief") != nil {
+			t.Errorf("timers %+v, want no routine under the old name", snap.Timers)
+		}
+	})
 
-		t.Run("timers.19 a routine can be removed", func(t *testing.T) {
-			snap := d.ask(t, "drop it", setRoutine("Dawn brief", "daily 09:15", "Read #eng and #ops each morning.", `,"remove":true`))
-			d.heard(t, "drop it", `[Update: Sam set the routine "Morning brief", now named "Dawn brief"]`)
-			card = newest(t, snap)
-			wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
-				Name: "Dawn brief", Schedule: "daily 09:15", Remove: true,
-				Old: &api.Routine{Name: "Dawn brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."}})
-			equal(t, "the answer", d.results(t)[0], _removeHeld)
-			if routine(snap, "Dawn brief") == nil {
-				t.Errorf("timers %+v, want the routine kept until the click", snap.Timers)
-			}
+	t.Run("timers.19 a routine can be removed", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Dawn brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."})
+		snap := d.ask(t, "drop it", setRoutine("Dawn brief", "daily 09:15", "Read #eng and #ops each morning.", `,"remove":true`))
+		d.heard(t, "drop it")
+		card := newest(t, snap)
+		wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
+			Name: "Dawn brief", Schedule: "daily 09:15", Remove: true,
+			Old: &api.Routine{Name: "Dawn brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."}})
+		equal(t, "the answer", d.results(t)[0], _removeHeld)
+		if routine(snap, "Dawn brief") == nil {
+			t.Errorf("timers %+v, want the routine kept until the click", snap.Timers)
+		}
 
-			d.set(t, card, `{"accept":true}`)
-			snap = d.now(t)
-			if routine(snap, "Dawn brief") != nil || routine(snap, "Standup") == nil {
-				t.Errorf("timers %+v, want Standup only", snap.Timers)
-			}
-		})
+		d.set(t, card, `{"accept":true}`)
+		snap = d.now(t)
+		if routine(snap, "Dawn brief") != nil || routine(snap, "Standup") == nil {
+			t.Errorf("timers %+v, want Standup only", snap.Timers)
+		}
+	})
 
-		t.Run("timers.38 set_routine with a weekly schedule makes a card, and Set it writes that schedule", func(t *testing.T) {
-			snap := d.ask(t, "brief me Fridays at 4", setRoutine("Friday brief", "fridays 16:00", _brief, ""))
-			card = newest(t, snap)
-			next := weeklySlot(time.Friday, 16, 0)
-			wantCard(t, card, _brief, api.RoutineChange{Name: "Friday brief", Schedule: "fridays 16:00", Next: next})
-			equal(t, "the answer", d.results(t)[0], _routineHeld)
+	t.Run("timers.38 set_routine with a weekly schedule makes a card, and Set it writes that schedule", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		snap := d.ask(t, "brief me Fridays at 4", setRoutine("Friday brief", "fridays 16:00", _brief, ""))
+		card := newest(t, snap)
+		next := weeklySlot(time.Friday, 16, 0)
+		wantCard(t, card, _brief, api.RoutineChange{Name: "Friday brief", Schedule: "fridays 16:00", Next: next})
+		equal(t, "the answer", d.results(t)[0], _routineHeld)
 
-			d.set(t, card, `{"accept":true}`)
-			d.wantRoutine(t, api.Timer{Name: "Friday brief", Schedule: "fridays 16:00", Prompt: _brief, Next: next})
-		})
+		d.set(t, card, `{"accept":true}`)
+		d.wantRoutine(t, api.Timer{Name: "Friday brief", Schedule: "fridays 16:00", Prompt: _brief, Next: next})
 	})
 
 	t.Run("timers.20 a routine is written once across a reefd restart, and a click it was stopped in is never done", func(t *testing.T) {

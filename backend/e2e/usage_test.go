@@ -19,91 +19,107 @@ func (r *reefd) usage(t *testing.T) api.Usage {
 	return u
 }
 
+// seedUsage is a reefd whose Reef and Coder bots have runs and one job over the last 7 days and
+// before; today is the start of the bot's day.
+func seedUsage(t *testing.T) (r *reefd, reef, coder int64, today time.Time) {
+	t.Helper()
+	home := t.TempDir()
+	r = start(t, home, fakeapi.New(t))
+	reef = r.bot
+	coder = r.create(t, "Coder")
+	now := time.Now().In(zone())
+	today = time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, zone())
+	day := func(ago int) int64 { return today.AddDate(0, 0, -ago).UnixMilli() }
+	db := openDB(t, home)
+	for _, run := range []struct {
+		bot int64
+		at  int64
+		usd float64
+	}{
+		{reef, day(0), 0.50},
+		{coder, day(3), 1.25},
+		{reef, day(6), 0.25},
+		{reef, day(7), 9.00}, // before the 7 days
+	} {
+		if _, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
+			VALUES (?, ?, ?, 'chat', ?)`, run.bot, run.at, run.at, run.usd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
+		base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
+		VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
+		coder, day(0)+60_000, day(0), day(0), day(0)); err != nil {
+		t.Fatal(err)
+	}
+	return r, reef, coder, today
+}
+
 func TestUsage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("seeded", func(t *testing.T) {
+	t.Run("usage.2 the tiles show the literal totals, a job's verifier cost included, by this Mac's days", func(t *testing.T) {
 		t.Parallel()
-		home := t.TempDir()
-		r := start(t, home, fakeapi.New(t))
-		reef := r.bot
-		coder := r.create(t, "Coder")
-		now := time.Now().In(zone())
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, zone())
-		day := func(ago int) int64 { return today.AddDate(0, 0, -ago).UnixMilli() }
-		db := openDB(t, home)
-		for _, run := range []struct {
-			bot int64
-			at  int64
-			usd float64
-		}{
-			{reef, day(0), 0.50},
-			{coder, day(3), 1.25},
-			{reef, day(6), 0.25},
-			{reef, day(7), 9.00}, // before the 7 days
-		} {
-			if _, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
-				VALUES (?, ?, ?, 'chat', ?)`, run.bot, run.at, run.at, run.usd); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch,
-			base, usd, verifier_usd, created_at, updated_at, last_event_at, ended_at)
-			VALUES ('jabc123', ?, 'k1', 'code', '{}', '/tmp/x', 'done', 'reef/jabc123', 'main', 2.00, 0.50, ?, ?, ?, ?)`,
-			coder, day(0)+60_000, day(0), day(0), day(0)); err != nil {
-			t.Fatal(err)
-		}
+		r, _, _, _ := seedUsage(t)
 		u := r.usage(t)
+		if u.Today != 3.00 || u.Week != 4.50 || u.Jobs != 2.50 {
+			t.Errorf("today %v, week %v, jobs %v; want 3.00, 4.50, 2.50", u.Today, u.Week, u.Jobs)
+		}
+	})
 
-		t.Run("usage.2 the tiles show the literal totals, a job's verifier cost included, by this Mac's days", func(t *testing.T) {
-			if u.Today != 3.00 || u.Week != 4.50 || u.Jobs != 2.50 {
-				t.Errorf("today %v, week %v, jobs %v; want 3.00, 4.50, 2.50", u.Today, u.Week, u.Jobs)
-			}
-		})
+	t.Run("usage.4 a bar per day for the last 7 days, oldest first, today last", func(t *testing.T) {
+		t.Parallel()
+		r, _, _, today := seedUsage(t)
+		u := r.usage(t)
+		var want []api.UsageDay
+		for ago := 6; ago >= 0; ago-- {
+			want = append(want, api.UsageDay{Date: today.AddDate(0, 0, -ago).Format(time.DateOnly)})
+		}
+		want[0].USD, want[3].USD, want[6].USD = 0.25, 1.25, 3.00
+		if !slices.Equal(u.Days, want) {
+			t.Errorf("days %+v, want %+v", u.Days, want)
+		}
+	})
 
-		t.Run("usage.4 a bar per day for the last 7 days, oldest first, today last", func(t *testing.T) {
-			var want []api.UsageDay
-			for ago := 6; ago >= 0; ago-- {
-				want = append(want, api.UsageDay{Date: today.AddDate(0, 0, -ago).Format(time.DateOnly)})
-			}
-			want[0].USD, want[3].USD, want[6].USD = 0.25, 1.25, 3.00
-			if !slices.Equal(u.Days, want) {
-				t.Errorf("days %+v, want %+v", u.Days, want)
-			}
-		})
+	t.Run("usage.6 each bot carries its jobs' cost and its look", func(t *testing.T) {
+		t.Parallel()
+		r, _, _, _ := seedUsage(t)
+		u := r.usage(t)
+		if len(u.Bots) != 2 || u.Bots[0].Jobs != 2.50 || u.Bots[1].Jobs != 0 {
+			t.Fatalf("jobs by bot %+v, want Coder 2.50 then Reef 0", u.Bots)
+		}
+		if u.Bots[0].Look == "" || u.Bots[1].Look == "" {
+			t.Errorf("a bot has no look: %+v", u.Bots)
+		}
+	})
 
-		t.Run("usage.6 each bot carries its jobs' cost and its look", func(t *testing.T) {
-			if len(u.Bots) != 2 || u.Bots[0].Jobs != 2.50 || u.Bots[1].Jobs != 0 {
-				t.Fatalf("jobs by bot %+v, want Coder 2.50 then Reef 0", u.Bots)
-			}
-			if u.Bots[0].Look == "" || u.Bots[1].Look == "" {
-				t.Errorf("a bot has no look: %+v", u.Bots)
-			}
-		})
+	t.Run("usage.5 each bot's 7-day total, its jobs' included, most first", func(t *testing.T) {
+		t.Parallel()
+		r, reef, coder, _ := seedUsage(t)
+		u := r.usage(t)
+		want := []api.UsageBot{
+			{ID: coder, Name: "Coder", USD: 3.75, Jobs: 2.50},
+			{ID: reef, Name: "Reef", USD: 0.75},
+		}
+		for i := range u.Bots {
+			u.Bots[i].Look, u.Bots[i].Colour = "", ""
+		}
+		if !slices.Equal(u.Bots, want) {
+			t.Errorf("bots %+v, want %+v", u.Bots, want)
+		}
+	})
 
-		t.Run("usage.5 each bot's 7-day total, its jobs' included, most first", func(t *testing.T) {
-			want := []api.UsageBot{
-				{ID: coder, Name: "Coder", USD: 3.75, Jobs: 2.50},
-				{ID: reef, Name: "Reef", USD: 0.75},
-			}
-			for i := range u.Bots {
-				u.Bots[i].Look, u.Bots[i].Colour = "", ""
-			}
-			if !slices.Equal(u.Bots, want) {
-				t.Errorf("bots %+v, want %+v", u.Bots, want)
-			}
-		})
-
-		t.Run("usage.3 a deleted bot's cost, its jobs' too, leaves Usage", func(t *testing.T) {
-			if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, coder), ""); res.StatusCode != http.StatusNoContent {
-				t.Fatalf("delete: %d", res.StatusCode)
-			}
-			after := r.usage(t)
-			if after.Today != 0.50 || after.Week != 0.75 || after.Jobs != 0 ||
-				len(after.Bots) != 1 || after.Bots[0].ID != reef {
-				t.Errorf("after the delete: %+v", after)
-			}
-		})
+	t.Run("usage.3 a deleted bot's cost, its jobs' too, leaves Usage", func(t *testing.T) {
+		t.Parallel()
+		r, reef, coder, _ := seedUsage(t)
+		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, coder), ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		after := r.usage(t)
+		if after.Today != 0.50 || after.Week != 0.75 || after.Jobs != 0 ||
+			len(after.Bots) != 1 || after.Bots[0].ID != reef {
+			t.Errorf("after the delete: %+v", after)
+		}
 	})
 
 	t.Run("usage.3 a tidy that calls the model keeps its cost", func(t *testing.T) {

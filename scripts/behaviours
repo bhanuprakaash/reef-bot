@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when an active behaviour id has no test, a test names an unknown or retired id, or an id
-# appears twice in behaviours.md (a retired number reused). A test claims an id by starting its name
-# with it: t.Run("chat.3 …"), test("chat.3 …").
+# appears twice in behaviours.md (a retired number reused), or a Go test claims an id in a subtest
+# under one that is not an id. A test claims an id by starting its name with it: t.Run("chat.3 …"),
+# test("chat.3 …").
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
@@ -21,4 +22,20 @@ for id in $(comm -23 <(echo "$active") <(echo "$claimed")); do fail "$id has no 
 for id in $(comm -13 <(echo "$active") <(echo "$claimed")); do
 	if grep -qx "$id" <<<"$retired"; then fail "a test claims retired $id"; else fail "a test claims unknown $id"; fi
 done
+
+# An id claimed under a subtest that is not itself an id is skipped by scripts/affected, which
+# filters subtests by id at level 2. A Go subtest's closure ends at the `})` at its own indent.
+while IFS= read -r hit; do
+	fail "$hit is under a subtest that is not an id: claim ids at level 2, or under another id"
+done < <(files '*_test.go' | xargs awk '
+	FNR == 1 || /^func / { n = 0 }
+	{ match($0, /^\t*/); d = RLENGTH }
+	/^\t*\}\)/ { while (n > 0 && ind[n] >= d) n-- }
+	/^\t*[A-Za-z_.]+\.Run\(.*\{$/ {
+		name = ""
+		if (match($0, /\.Run\("[^"]*/)) name = substr($0, RSTART + 6, RLENGTH - 6)
+		isid = name ~ /^[a-z]+\.[0-9]+ /
+		if (isid) for (i = 1; i <= n; i++) if (nonid[i]) { print FILENAME ":" FNR ": " name; break }
+		n++; ind[n] = d; nonid[n] = !isid
+	}')
 exit $bad
