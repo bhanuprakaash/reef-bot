@@ -154,10 +154,10 @@ func tidySlot(t *testing.T, home string, bot int64) (int64, string) {
 
 func TestTidyTimer(t *testing.T) {
 	t.Parallel()
-	b := newTidyBot(t)
-	before := time.Now()
 
 	t.Run("memory.15 no list shows it and no tool or request changes or cancels it", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
 		id := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
 		slot, _ := tidySlot(t, b.home, b.r.bot)
 		feed := b.r.watch(t)
@@ -204,6 +204,9 @@ func TestTidyTimer(t *testing.T) {
 	})
 
 	t.Run("memory.15 each bot has a system tidy timer at 03:00 in its zone, new bots at create and bots from before when reefd starts, and a zone change moves it", func(t *testing.T) {
+		t.Parallel()
+		before := time.Now()
+		b := newTidyBot(t)
 		next, schedule := tidySlot(t, b.home, b.r.bot)
 		if after := time.Now(); schedule != "daily 03:00" ||
 			!slices.Contains([]int64{nextThree(_zone, before), nextThree(_zone, after)}, next) {
@@ -233,15 +236,19 @@ func TestTidyTimer(t *testing.T) {
 	})
 
 	t.Run("memory.15 reefd starts when a bot's tidy timer can't be made", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		b.r.create(t, "Second")
+		bad := b.r.bot
 		b.sleep(t)
 		if _, err := openDB(t, b.home).Exec("DELETE FROM timers WHERE kind = 'system'"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", b.r.bot); err != nil {
+		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", bad); err != nil {
 			t.Fatal(err)
 		}
 		b.r = start(t, b.home, b.fake)
-		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot); n != 0 {
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", bad); n != 0 {
 			t.Errorf("%d system timers for the bot whose zone is none, want 0", n)
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system'"); n != 1 {

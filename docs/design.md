@@ -2454,6 +2454,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     `scripts/affected` filters subtests by id at the second level only, so 70 ids under 15 group
     subtests (`TestSkills`' "reading", `TestCards`' "drafts" and others) were skipped whenever a
     change picked them by id. Replaces grouping ids under a subtest named for the feature.
+  - A claimed subtest builds its own state (its own shelf, deck, bot or diary, from a helper the
+    test calls), so it passes when it runs alone. Why: `scripts/affected` runs only the ids a change
+    touches, and a leaf that read what a sibling left behind (`cards.2` reading `cards.1`'s card)
+    failed, or worse passed on stale state, when picked alone. Replaces leaves that share a variable
+    or a reefd across siblings.
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
     a retired number is reused, or a Go test claims an id under a subtest that is not an id (it
     reads the `t.Run` nesting from the indentation, which `gofmt` fixes). Model judgement stays out;

@@ -182,17 +182,22 @@ func wantMarks(t *testing.T, text, line string) {
 
 func TestBookmarks(t *testing.T) {
 	t.Parallel()
-	d := newDiary(t)
-	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-	releases := d.r.newRoutine(t, api.NewRoutine{Name: "Releases", Schedule: "weekdays 10:00", Prompt: "Watch #releases."})
-	scout := d.r.create(t, "Scout")
-	scouting := d.r.as(scout).newRoutine(t, api.NewRoutine{Name: "Scouting", Schedule: "weekdays 11:00", Prompt: "Look around."})
-	var window string
+	// bookmarked is a diary with two routines, and another bot with one.
+	bookmarked := func(t *testing.T) (d *diary, standup, releases, scouting api.Timer, scout int64) {
+		d = newDiary(t)
+		standup = d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		releases = d.r.newRoutine(t, api.NewRoutine{Name: "Releases", Schedule: "weekdays 10:00", Prompt: "Watch #releases."})
+		scout = d.r.create(t, "Scout")
+		scouting = d.r.as(scout).newRoutine(t, api.NewRoutine{Name: "Scouting", Schedule: "weekdays 11:00", Prompt: "Look around."})
+		return d, standup, releases, scouting, scout
+	}
 
 	t.Run("briefs.8 a routine with no bookmark reads from 24 hours before the run's start", func(t *testing.T) {
+		t.Parallel()
+		d, standup, _, _, _ := bookmarked(t)
 		d.quiet()
 		text := d.run(t, standup.ID)
-		window = markLine(lastStart(t, d.home) - _day.Milliseconds())
+		window := markLine(lastStart(t, d.home) - _day.Milliseconds())
 		wantMarks(t, text, window)
 		if strings.Index(text, "<bookmarks>") > strings.Index(text, "</known>") {
 			t.Errorf("<bookmarks> is not in <known>: %q", text)
@@ -200,6 +205,11 @@ func TestBookmarks(t *testing.T) {
 	})
 
 	t.Run("briefs.13 a source not read on a first run keeps the window <bookmarks> showed", func(t *testing.T) {
+		t.Parallel()
+		d, standup, _, _, _ := bookmarked(t)
+		d.quiet()
+		d.run(t, standup.ID)
+		window := markLine(lastStart(t, d.home) - _day.Milliseconds())
 		if got, want := markOf(t, d.home, standup.ID), lastStart(t, d.home)-_day.Milliseconds(); got != want {
 			t.Errorf("bookmark %d, want the first run's start minus 24 hours, %d", got, want)
 		}
@@ -208,12 +218,16 @@ func TestBookmarks(t *testing.T) {
 	})
 
 	t.Run("briefs.8 a late run reads from the routine's bookmark, the last brief", func(t *testing.T) {
+		t.Parallel()
+		d, standup, _, _, _ := bookmarked(t)
 		setMark(t, d.home, standup.ID, _mark)
 		d.quiet()
 		wantMarks(t, d.run(t, standup.ID), _markLine)
 	})
 
 	t.Run("briefs.9 a source read moves that routine's bookmark to the run's start, and no other routine's", func(t *testing.T) {
+		t.Parallel()
+		d, standup, releases, scouting, _ := bookmarked(t)
 		setMark(t, d.home, standup.ID, _mark)
 		setMark(t, d.home, releases.ID, _other)
 		setMark(t, d.home, scouting.ID, _other)
@@ -231,6 +245,8 @@ func TestBookmarks(t *testing.T) {
 	})
 
 	t.Run("briefs.22 two routines reading one source keep their own bookmarks", func(t *testing.T) {
+		t.Parallel()
+		d, standup, releases, _, _ := bookmarked(t)
 		setMark(t, d.home, standup.ID, _mark)
 		setMark(t, d.home, releases.ID, _other)
 		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
@@ -243,10 +259,13 @@ func TestBookmarks(t *testing.T) {
 	})
 
 	t.Run("briefs.21 deleting a routine deletes its bookmarks, and deleting a bot its routines'", func(t *testing.T) {
+		t.Parallel()
+		d, standup, releases, scouting, scout := bookmarked(t)
 		count := func(timer int64) int64 {
 			return number(t, d.home, "SELECT count(*) FROM bookmarks WHERE timer_id = ?", timer)
 		}
 		setMark(t, d.home, standup.ID, _mark)
+		setMark(t, d.home, releases.ID, _other)
 		setMark(t, d.home, scouting.ID, _mark)
 		if res := d.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", standup.ID), ""); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("delete routine: %d", res.StatusCode)

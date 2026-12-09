@@ -34,19 +34,33 @@ func (r *reefd) persona(t *testing.T, id int64) string {
 
 func TestRename(t *testing.T) {
 	t.Parallel()
-	fake, home := fakeapi.New(t), t.TempDir()
-	r := start(t, home, fake)
-	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("set owner: %d", res.StatusCode)
-	}
 	const before = "You help Sam plan their week. Sam's calendar first, Sam. Not Samantha's, not Sam2."
-	r.patch(t, r.bot, fmt.Sprintf(`{"persona":%q}`, before))
-	other := r.create(t, "Scout")
-	r.patch(t, other, `{"persona":"You keep {owner} posted."}`)
-	me := filepath.Join(home, "memory", "me.md")
-	writeFile(t, me, _meHead+"- Sam likes short replies\n")
+	// named is a reefd whose owner is Sam, with two personas that name him and a me.md that does.
+	named := func(t *testing.T) (r *reefd, fake *fakeapi.Server, home string, other int64, me string) {
+		fake, home = fakeapi.New(t), t.TempDir()
+		r = start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r.patch(t, r.bot, fmt.Sprintf(`{"persona":%q}`, before))
+		other = r.create(t, "Scout")
+		r.patch(t, other, `{"persona":"You keep {owner} posted."}`)
+		me = filepath.Join(home, "memory", "me.md")
+		writeFile(t, me, _meHead+"- Sam likes short replies\n")
+		return r, fake, home, other, me
+	}
+	// renamed is named, then renamed to Alex.
+	renamed := func(t *testing.T) (r *reefd, fake *fakeapi.Server, home string) {
+		r, fake, home, _, _ = named(t)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Alex","from":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("rename: %d", res.StatusCode)
+		}
+		return r, fake, home
+	}
 
 	t.Run("settings.6 a blank name is a 400 and changes nothing", func(t *testing.T) {
+		t.Parallel()
+		r, _, _, _, _ := named(t)
 		for _, body := range []string{`{"name":""}`, `{"name":"  "}`} {
 			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", body); res.StatusCode != http.StatusBadRequest {
 				t.Errorf("%s: %d, want 400", body, res.StatusCode)
@@ -61,6 +75,8 @@ func TestRename(t *testing.T) {
 	})
 
 	t.Run("settings.4 a rename replaces the old name as a whole word in every persona, and memory stays", func(t *testing.T) {
+		t.Parallel()
+		r, _, _, other, me := named(t)
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Alex","from":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("rename: %d", res.StatusCode)
 		}
@@ -79,17 +95,20 @@ func TestRename(t *testing.T) {
 		}
 	})
 
-	parent := t
 	t.Run("settings.3 the new name survives a restart", func(t *testing.T) {
+		t.Parallel()
+		r, fake, home := renamed(t)
 		r.quit(t)
 		bot := r.bot
-		r = start(parent, home, fake).as(bot)
+		r = start(t, home, fake).as(bot)
 		if got := r.owner(t); got != "Alex" {
 			t.Errorf("after a restart the owner is %q", got)
 		}
 	})
 
 	t.Run("settings.5 the next run's prompt has the new name, in {owner} and the persona", func(t *testing.T) {
+		t.Parallel()
+		r, fake, _ := renamed(t)
 		feed := r.watch(t)
 		fake.Queue(fakeapi.Reply{Text: "Hi Alex."})
 		r.send(t, "m1", "Hello")
