@@ -2634,6 +2634,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     `~/Library/Caches/ms-playwright`, keyed on the `@playwright/test` version in `e2e/package.json`.
     Why: the browser download took 9.8 to 13.2 s on every run, and the full Chromium is not used.
     Replaces `playwright install chromium` with no cache.
+  - A job uploads each run's folder (`.test-results/*/2*`), not the `latest` link beside it, and
+    Playwright captures no git commit or diff (`captureGitInfo` off in `e2e/playwright.config.ts`).
+    Why: on CI Playwright put the PR's whole diff in `report.json` (330 KB against 8 KB without it),
+    and the link made the artifact hold every record twice: `e2e-ui`'s was 95 MB. Replaces
+    uploading `.test-results/` whole.
   - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
     `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in

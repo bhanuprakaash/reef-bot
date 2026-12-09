@@ -7,6 +7,7 @@ export default defineConfig({
   testMatch: "*.spec.ts",
   outputDir: `${dir}/output`,
   fullyParallel: true,
+  captureGitInfo: { commit: false, diff: false },
   retries: 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },

@@ -91,7 +91,7 @@ jobs:
         if: always()
         with:
           name: ${{ matrix.suite }}
-          path: .test-results/
+          path: .test-results/*/2*
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore
