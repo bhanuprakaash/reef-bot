@@ -184,11 +184,17 @@ func TestMessage(t *testing.T) {
 		r.send(t, "m1", "hello")
 		r.send(t, "m1", "hello")
 		got := feed.until(t, "the run commits", committed(2))
-		assertMessages(t, got.Messages, []api.Message{
+		want := []api.Message{
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Once."},
-		})
+		}
+		assertMessages(t, got.Messages, want)
 		r.send(t, "m1", "hello") // after the run too
+		got = r.watch(t).until(t, "the chat after the third send", first)
+		if got.Running != nil {
+			t.Fatalf("the third send started run %+v", got.Running)
+		}
+		assertMessages(t, got.Messages, want)
 		if p := fake.Prompts(); len(p) != 1 {
 			t.Fatalf("prompts %q", p)
 		}

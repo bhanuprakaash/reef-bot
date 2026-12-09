@@ -524,9 +524,6 @@ func TestUI(t *testing.T) {
 			}
 			r := start(t, home, fake, env[f.id]...)
 			fx := fixtures[f.id]
-			if fx.seed != nil {
-				fx.seed(t, r)
-			}
 			if slackOn {
 				r.connect(t, `["slack"]`)
 			}
@@ -554,6 +551,11 @@ func TestUI(t *testing.T) {
 				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
 				}
+			}
+
+			// Last: a seeded timer fires within seconds and needs the connections and replies in place.
+			if fx.seed != nil {
+				fx.seed(t, r)
 			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)

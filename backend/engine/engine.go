@@ -24,6 +24,7 @@ import (
 const (
 	_closeAfter = 5 * time.Second
 	_killAfter  = 2 * time.Second
+	_reapAfter  = 2 * time.Second
 	_tailBytes  = 2048
 	_runID      = 1
 )
@@ -318,13 +319,24 @@ func (p *proc) send(m protocol.Message) {
 }
 
 // reap kills the group, always, even after a clean exit: claude may linger in it. It kills before
-// Wait, while the unreaped leader still holds the group id, then returns the read and wait errors.
+// Wait, while the unreaped leader still holds the group id. A SIGKILLed claude can outlive its
+// reaped parent, so it then kills again until the group is empty, for at most _reapAfter.
 func (p *proc) reap() (readErr, waitErr error) {
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	pid := p.cmd.Process.Pid
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	for range p.lines { // the reader may be blocked on a line nobody wants any more
 	}
 	readErr = <-p.readDone
-	return readErr, p.cmd.Wait()
+	waitErr = p.cmd.Wait()
+	end := time.Now().Add(_reapAfter)
+	for !errors.Is(syscall.Kill(-pid, syscall.SIGKILL), syscall.ESRCH) {
+		if time.Now().After(end) {
+			err := fmt.Errorf("process group %d alive %s after kill", pid, _reapAfter)
+			return readErr, errors.Join(waitErr, err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return readErr, waitErr
 }
 
 // options holds what is the same for every run.

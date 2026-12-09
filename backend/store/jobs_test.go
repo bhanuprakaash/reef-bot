@@ -58,3 +58,55 @@ func TestJobs_aheadCountsQueuedJobsOfAnyBot(t *testing.T) {
 		t.Errorf("jobs %v, want %v", got, want)
 	}
 }
+
+func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
+	home := t.TempDir()
+	first, err := Open(t.Context(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bots, err := first.Bots(t.Context())
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	bot := bots[0].ID
+	for _, id := range []string{"j1", "j2"} {
+		job := NewJob{ID: id, Key: id, Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := first.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if started, err := first.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, home)
+	interrupted := func() []string {
+		t.Helper()
+		found, err := s.InterruptedJobs(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, j := range found {
+			ids = append(ids, j.ID)
+		}
+		return ids
+	}
+	if got, want := interrupted(), []string{"j1"}; !slices.Equal(got, want) {
+		t.Errorf("interrupted after Open = %v, want %v", got, want)
+	}
+
+	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if got, want := interrupted(), []string{"j1"}; !slices.Equal(got, want) {
+		t.Errorf("interrupted after a job started = %v, want %v", got, want)
+	}
+	if j, ok, err := s.Job(t.Context(), bot, "j2"); err != nil || !ok || j.State != "running" {
+		t.Errorf("j2 = %+v, %v, %v, want running", j, ok, err)
+	}
+}
