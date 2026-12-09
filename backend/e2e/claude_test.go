@@ -65,6 +65,16 @@ func (f *fakeClaude) ran() bool {
 	return err == nil
 }
 
+// starts is how many times an engine has started this claude.
+func (f *fakeClaude) starts(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.dir, "ran"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "ran\n")
+}
+
 // broke makes `claude --version` exit non-zero, until the next set.
 func (f *fakeClaude) broke(t *testing.T) {
 	t.Helper()
@@ -190,6 +200,9 @@ func TestClaude(t *testing.T) {
 				{Name: "github", Status: api.ConnectionMissing}}
 			if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
 				t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
+			}
+			if fc.ran() {
+				t.Error("an engine started claude")
 			}
 		})
 
@@ -329,6 +342,9 @@ func TestClaude(t *testing.T) {
 		if reqs := fake.Requests(); len(reqs) != 0 {
 			t.Errorf("%d model calls, want none", len(reqs))
 		}
+		if fc.ran() {
+			t.Error("an engine started claude")
+		}
 	})
 
 	t.Run("claude.4 below the minimum the nightly tidy is skipped", func(t *testing.T) {
@@ -342,6 +358,9 @@ func TestClaude(t *testing.T) {
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND error IS NULL"); n != 0 {
 			t.Errorf("%d tidies ran", n)
+		}
+		if fc.ran() {
+			t.Error("an engine started claude")
 		}
 	})
 }
@@ -364,7 +383,7 @@ func TestClaude_Clicks(t *testing.T) {
 		if got := c.r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != api.ClaudeOld {
 			t.Fatalf("Check again: %+v", got)
 		}
-		calls := len(c.fake.Requests())
+		calls, started := len(c.fake.Requests()), fc.starts(t)
 		for _, card := range snap.Cards {
 			res := request(t, c.r.client, http.MethodPost,
 				fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, card.ID), `{"accept":true}`)
@@ -380,6 +399,9 @@ func TestClaude_Clicks(t *testing.T) {
 		if n := len(c.fake.Requests()); n != calls {
 			t.Errorf("%d model calls after the clicks, want none", n-calls)
 		}
+		if n := fc.starts(t); n != started {
+			t.Errorf("%d engines started after the clicks, want none", n-started)
+		}
 	})
 
 	t.Run("claude.4 below the minimum a job a restart would resume fails with the line", func(t *testing.T) {
@@ -394,11 +416,14 @@ func TestClaude_Clicks(t *testing.T) {
 
 		c.r.kill(t)
 		fc.set(t, _tooOld, _signedIn)
-		calls := len(c.fake.Requests())
+		calls, started := len(c.fake.Requests()), fc.starts(t)
 		c.r = start(t, c.home, c.fake, fc.path)
 		equal(t, "the report", jobIn(t, c.home, id, "failed"), line)
 		if n := len(c.fake.Requests()); n != calls {
 			t.Errorf("%d model calls after the restart, want none", n-calls)
+		}
+		if n := fc.starts(t); n != started {
+			t.Errorf("%d engines started after the restart, want none", n-started)
 		}
 	})
 
@@ -432,10 +457,14 @@ func TestClaude_Clicks(t *testing.T) {
 		if got := c.r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != api.ClaudeOld {
 			t.Fatalf("Check again: %+v", got)
 		}
+		started := fc.starts(t)
 		close(release)
 		equal(t, "the queued job's report", jobIn(t, c.home, ids[3], "failed"), line)
 		if n := len(c.requests("Goal: QM4")); n != 0 {
 			t.Errorf("the queued job made %d model calls, want none", n)
+		}
+		if n := fc.starts(t); n != started {
+			t.Errorf("%d engines started after a slot freed, want none", n-started)
 		}
 	})
 }
