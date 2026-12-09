@@ -16,7 +16,7 @@ lives with the evals, not here.
 
 - `skills.7` ~~`set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a `✎ skill <name>` notice, also after a reload; the next session's `<skills>` lists it.~~ Retired: the notice reads as the design's; replaced by `skills.28`.
 - `skills.8` `set_skill` with an existing name replaces that skill's description and text whole.
-- `skills.9` A name that breaks the spec rule or holds `anthropic` or `claude`, an empty description or one over 1,024 characters, or text over 8,000 characters is refused with the rule and an example; nothing is written.
+- `skills.9` A name that breaks the spec rule or holds `anthropic` or `claude`, an empty description or one over 1,024 characters, or empty text or text over 8,000 characters is refused with the rule and an example; nothing is written.
 - `skills.10` After an outside read in the session, `set_skill` makes a skill card and writes nothing; Save it writes the skill once, and a second click changes nothing.
 - `skills.11` A skill card shows the whole text; for a change, the changed lines are marked.
 - `skills.12` Edit first saves the skill as edited.

@@ -166,6 +166,7 @@ func TestUI(t *testing.T) {
 		"slack.8":     func(*testing.T, *fakeslack.Server) {},
 		"skills.11":   func(*testing.T, *fakeslack.Server) {},
 		"skills.12":   func(*testing.T, *fakeslack.Server) {},
+		"skills.24":   func(*testing.T, *fakeslack.Server) {},
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
@@ -426,7 +427,7 @@ func TestUI(t *testing.T) {
 		}},
 		{"skills.21", nil},
 		{"skills.22", nil},
-		{"skills.24", nil},
+		{"skills.24", skillCard},
 		{"skills.26", nil},
 		{"skills.27", nil},
 		{"memory.25", nil},

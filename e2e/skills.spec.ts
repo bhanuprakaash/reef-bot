@@ -2,8 +2,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
 // open). The model scripts, started by the message the flow sends:
-//   skills.11, skills.12 (fake Slack on): call 1 a tool call mcp__slack__slack_read_channel, call 2
-//     mcp__skills__set_skill for status-update with line 3 changed, call 3 the text "Card's up."
+//   skills.11, skills.12, skills.24 (fake Slack on): call 1 a tool call mcp__slack__slack_read_channel,
+//     call 2 mcp__skills__set_skill for status-update with line 3 changed, call 3 the text "Card's up."
 //   skills.15: call 1 mcp__skills__set_skill for status-update (text "Three bullets: Done, Next,
 //     Blocked."), call 2 the text "Saved it."
 //   skills.18: call 1 mcp__routines__set_routine {"name":"Weekly status","schedule":"weekdays 16:00",
@@ -312,6 +312,12 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
   await edit.getByRole("button", { name: "Delete" }).click();
   await expect(row(there, "weekly-notes")).toHaveCount(0);
   await expect(row(there, "status-update")).toBeVisible();
+
+  await open(page);
+  const card = await ask(page, "Fold Priya's note into my status skill");
+  await card.getByRole("button", { name: "Save it" }).click();
+  await expect(row(there, "status-update")).toContainText("with PR links");
+  await expect(card).toContainText("Saved skill status-update");
 });
 
 test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per routine, Name beside When to use it and the count under How to do it", async ({

@@ -367,15 +367,15 @@ func TestSkills(t *testing.T) {
 			reserved := "name can't contain anthropic or claude"
 			calls = append(calls, setSkillCall("my-anthropic-helper", "ok", "ok"), setSkillCall("claude", "ok", "ok"),
 				setSkillCall("no-description", "  ", "ok"), setSkillCall("long-description", strings.Repeat("d", 1_025), "ok"),
-				setSkillCall("long-text", "ok", strings.Repeat("t", 9_120)), setSkillCall("status-update", "ok", strings.Repeat("t", 8_001)))
+				setSkillCall("no-text", "ok", " \n "), setSkillCall("long-text", "ok", strings.Repeat("t", 9_120)), setSkillCall("status-update", "ok", strings.Repeat("t", 8_001)))
 			want = append(want, reserved, reserved, "description is required: what it does and when to use it",
-				"description is 1,025 characters; keep it under 1,024", "text is 9,120 characters; keep it under 8,000",
+				"description is 1,025 characters; keep it under 1,024", "text is required: the steps, in markdown", "text is 9,120 characters; keep it under 8,000",
 				"text is 8,001 characters; keep it under 8,000")
 			snap := d.ask(t, "bad ones", calls...)
 			if got := d.results(t); !slices.Equal(got, want) {
 				t.Errorf("results:\n%q\nwant:\n%q", got, want)
 			}
-			for _, name := range []string{"Bad_Name", "-lead", "trail-", "a--b", "my-anthropic-helper", "claude", "no-description", "long-description", "long-text"} {
+			for _, name := range []string{"Bad_Name", "-lead", "trail-", "a--b", "my-anthropic-helper", "claude", "no-description", "long-description", "no-text", "long-text"} {
 				noFile(t, filepath.Dir(skillPath(d.home, d.r.bot, name)))
 			}
 			equal(t, "an existing skill is kept", readFile(t, path), skillMD("status-update", "Writes Sam's status update, numbers first.", "Numbers first."))
