@@ -184,6 +184,8 @@ func TestUI(t *testing.T) {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
 	}
+	// An id whose tests don't all use its replies: only the test whose title starts with this gets them.
+	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands"}
 	flows := []flow{
 		{"chat.28", func(release chan struct{}) []fakeapi.Reply {
 			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
@@ -532,7 +534,7 @@ func TestUI(t *testing.T) {
 			r.connect(t, `["slack"]`)
 		}
 		fake.Queue(seedArtifacts(t, r, f.id)...)
-		if f.replies != nil {
+		if f.replies != nil && strings.HasPrefix(w.title, repliesFor[f.id]) {
 			fake.Queue(f.replies(w.release)...)
 		}
 		jf := jobsFlows()[f.id]

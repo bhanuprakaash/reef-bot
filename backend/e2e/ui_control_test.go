@@ -51,6 +51,7 @@ type uiFlow struct {
 // uiTest is one Playwright test's instance of a flow: its reefd, fakes and script.
 type uiTest struct {
 	n       string
+	title   string        // the Playwright test's title
 	env     chan uiEnv    // the subtest answers /start here, once
 	done    chan uiResult // /finish hands the verdict to the subtest
 	ack     chan struct{} // closed by the subtest once its after-checks ran and its slots are free
@@ -196,7 +197,8 @@ func (u *uiRun) finish(t *testing.T, w *uiTest) uiResult {
 
 func (u *uiRun) start(w http.ResponseWriter, req *http.Request) {
 	var body struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Title string `json:"title"`
 	}
 	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -213,6 +215,7 @@ func (u *uiRun) start(w http.ResponseWriter, req *http.Request) {
 	}
 	ut := &uiTest{
 		n:       strconv.Itoa(n),
+		title:   body.Title,
 		env:     make(chan uiEnv, 1),
 		done:    make(chan uiResult, 1),
 		ack:     make(chan struct{}),

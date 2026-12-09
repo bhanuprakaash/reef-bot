@@ -28,7 +28,7 @@ export const test = base.extend<{ reef: Reef }>({
 
       const id = /^([a-z]+\.[0-9]+) /.exec(testInfo.title)?.[1];
       if (!id) throw new Error(`the title does not start with a flow id: ${testInfo.title}`);
-      const start = await post("/start", { id });
+      const start = await post("/start", { id, title: testInfo.title });
       if (!start.ok) throw new Error(`POST /start ${id}: ${start.status} ${await start.text()}`);
       const { n, url, zone } = (await start.json()) as { n: string; url: string; zone: string };
 
