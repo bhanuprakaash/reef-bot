@@ -421,6 +421,23 @@ func TestHistory(t *testing.T) {
 			}
 		}
 
+		if res := r.patch(t, r.bot, `{"timezone":"Asia/Kolkata"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("set the zone: %d", res.StatusCode)
+		}
+		res, err := db.Exec(`INSERT INTO runs (bot_id, kind, started_at, ended_at)
+			SELECT bot_id, 'timer', created_at + 900, created_at + 950 FROM events WHERE source_id = 'm5'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, _ := res.LastInsertId()
+		brief := fmt.Sprintf("r%d", run)
+		if _, err := db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, label, brief, created_at, seq)
+			SELECT bot_id, ?, '', 'Nothing new.', '{}', 'Standup', ?, created_at + 950, id + 0.5
+			FROM events WHERE source_id = 'm5'`, run,
+			`{"timer":1,"kind":"routine","due":"2026-12-01T09:00:00Z","fired":"2026-12-01T10:30:00Z","failed":[],"half":[]}`); err != nil {
+			t.Fatal(err)
+		}
+
 		snap := r.watch(t).until(t, "the first snapshot", first)
 		if len(snap.Messages) != 40 || snap.Messages[0].ID != ids[60] || snap.Messages[39].ID != ids[99] {
 			t.Fatalf("snapshot has %d messages from %q", len(snap.Messages), snap.Messages[0].ID)
@@ -443,7 +460,11 @@ func TestHistory(t *testing.T) {
 		}
 
 		oldest := r.before(t, older.Messages[0].ID)
-		assertIDs(t, oldest.Messages, ids[:20])
+		assertIDs(t, oldest.Messages, slices.Concat(ids[:10], []string{brief}, ids[10:20]))
+		if b := oldest.Messages[10].Brief; b == nil ||
+			!slices.Equal(b.Lines, []string{"Late: ran at 16:00, the Mac was asleep at 14:30"}) {
+			t.Fatalf("brief %+v, want its late line in the bot's zone, Asia/Kolkata", b)
+		}
 		if len(oldest.Notices) != 1 || oldest.Notices[0].After != "m3" || oldest.Notices[0].File != "loops.md" {
 			t.Fatalf("notices %+v, want loops.md after m3", oldest.Notices)
 		}

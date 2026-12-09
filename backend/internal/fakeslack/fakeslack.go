@@ -25,7 +25,8 @@
 // The fake also resolves a channel's name where the connector wants its id. Not captured, so
 // invented: the wording of a channel's cursor sentence and a thread's last one, add_reaction's
 // result, and slack_pin_message, a tool Reef has no word on, which is there so the "denied" path
-// can be tested. A channel in slack_search_channels has no creator or date: the fixture has none.
+// can be tested. The connector's other writes are listed by name with an open schema (Writes has
+// all 15), so a test can see that none reaches the model. A channel in slack_search_channels has no creator or date: the fixture has none.
 //
 // Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
 // a connector whose sign-in expired. On macOS claude keeps that state in the login Keychain, in an
@@ -385,7 +386,7 @@ func (s *Server) mcp(w http.ResponseWriter, req rpc) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = map[string]any{"tools": _tools}
+		result = map[string]any{"tools": slices.Concat(_tools, writeTools())}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -760,6 +761,22 @@ type tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// Writes are the names of the connector's write tools, without the "slack_" the connector gives each.
+var Writes = strings.Fields("send_message send_message_draft schedule_message add_reaction add_list_comment " +
+	"add_list_record create_canvas create_conversation create_list update_canvas update_list " +
+	"update_list_comment update_list_record get_file_upload_url complete_file_upload")
+
+// writeTools is a tool for each write that _tools doesn't have.
+func writeTools() []tool {
+	var tools []tool
+	for _, w := range Writes {
+		if !slices.ContainsFunc(_tools, func(t tool) bool { return t.Name == "slack_"+w }) {
+			tools = append(tools, tool{"slack_" + w, "A write.", json.RawMessage(`{"type":"object"}`)})
+		}
+	}
+	return tools
 }
 
 var _tools = []tool{

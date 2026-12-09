@@ -59,6 +59,46 @@ func TestJobs_aheadCountsQueuedJobsOfAnyBot(t *testing.T) {
 	}
 }
 
+func TestStartQueued_startsOnlyTheFreeSlots(t *testing.T) {
+	s, bot := openBot(t)
+	for i := range 6 {
+		id := fmt.Sprintf("j%d", i)
+		job := NewJob{ID: id, Key: id, Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := func(most int) []string {
+		t.Helper()
+		jobs, err := s.StartQueued(t.Context(), most)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, j := range jobs {
+			ids = append(ids, j.ID)
+		}
+		return ids
+	}
+	for _, step := range []struct {
+		most int
+		want []string
+	}{
+		{2, []string{"j0", "j1"}},
+		{2, nil},
+		{3, []string{"j2"}},
+		{5, []string{"j3", "j4"}},
+		{5, nil},
+	} {
+		if got := started(step.most); !slices.Equal(got, step.want) {
+			t.Errorf("StartQueued(%d) started %v, want %v", step.most, got, step.want)
+		}
+	}
+	if j, ok, err := s.Job(t.Context(), bot, "j5"); err != nil || !ok || j.State != "queued" {
+		t.Errorf("j5 = %+v, %v, %v, want queued", j, ok, err)
+	}
+}
+
 func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 	home := t.TempDir()
 	first, err := Open(t.Context(), home)

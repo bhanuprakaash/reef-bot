@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,6 +113,70 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
+	t.Run("art.4 a job that ends blocked, failed or limited moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
+		t.Parallel()
+		leave := bash("toolu_leave", `printf 'note\n' > "$PWD-artifacts/note.md"`)
+
+		for _, tt := range []struct {
+			name, state string
+			env         []string
+			end         fakeapi.Reply
+			report      string
+		}{
+			{"blocked", "needs_input", nil, finishes(_blocked), _blocked},
+			{"failed", "failed", nil, finishes("It gave up."),
+				"No report from the job (it ended without the report headings). Last activity: "},
+			{"limited", "limited", []string{"CLAUDE_CODE_MAX_RETRIES=0"}, fakeapi.Reply{Status: http.StatusTooManyRequests},
+				"No report from the job (the rate limit was reached). Last activity: "},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t, tt.env...)
+				marker := "K4" + tt.name
+				c.job(marker, leave, tt.end)
+				c.say("go", startCall(marker+" x", c.repo))
+				c.wakes("It ended.")
+				snap := c.ended(t, 3)
+				id := c.soleJob(t)
+
+				report := jobIn(t, c.home, id, tt.state)
+				if !strings.HasPrefix(report, tt.report) || !strings.HasSuffix(report, "\n\nArtifacts added: note.md.") {
+					t.Errorf("the report %q, want it to start with %q and end with the added artifact", report, tt.report)
+				}
+				equal(t, "note.md", readFile(t, filepath.Join(c.r.artifactsDir(), "note.md")), "note\n")
+				equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"), "job "+id+": Added note.md")
+				equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "), "job artifacts/note.md")
+				folderGone(t, filesDir(c.home, id))
+			})
+		}
+
+		t.Run("stopped", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			c.job("K4s", leave, held())
+			c.say("go", startCall("K4s x", c.repo))
+			c.ended(t, 2)
+			id := c.soleJob(t)
+			from := filesDir(c.home, id)
+			c.jobCalled(t, "K4s", 2) // the file is left and the job waits on the model
+			equal(t, "the file the job left", readFile(t, filepath.Join(from, "note.md")), "note\n")
+
+			c.say("stop it", stopCall(id))
+			c.ended(t, 4)
+			jobIn(t, c.home, id, "stopped")
+			folderGone(t, from)
+			var list []api.Artifact
+			decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", c.r.bot)), &list)
+			if len(list) != 0 {
+				t.Errorf("the artifacts %+v, want none from a stopped job", list)
+			}
+			snap := c.r.watch(t).until(t, "the first snapshot", first)
+			if got := noticesOf(snap, "job"); len(got) != 0 {
+				t.Errorf("notices %q, want none from a stopped job", got)
+			}
+		})
+	})
+
 	t.Run("art.5 a research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it", func(t *testing.T) {
 		t.Parallel()
 		c := newResearcher(t, api.CodingOff)
@@ -147,6 +213,66 @@ func TestJobsArtifacts(t *testing.T) {
 		pid := p.soleJob(t)
 		equal(t, "the partial report", jobIn(t, p.home, pid, "failed"), partial+"\n\nArtifacts added: a5p-fares.md.")
 		equal(t, "the partial artifact", readFile(t, filepath.Join(p.r.artifactsDir(), "a5p-fares.md")), partial)
+	})
+
+	t.Run("art.5 a research job that is blocked or errored saves no report; a follow-up's report is saved as -2", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			name, state, reply string
+			want               string
+		}{
+			{"blocked", "needs_input", strings.Replace(_findings, "success", "blocked", 1), ""},
+			{"errored", "failed", "I could not find any fares.",
+				"No report from the job (it ended without the report headings). Last activity: "},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newResearcher(t, api.CodingOff)
+				marker := "A5" + tt.name
+				c.research(marker, finishes(tt.reply))
+				c.say("find fares", researchCall(marker+" fares", nil))
+				c.wakes("It did not finish.")
+				snap := c.ended(t, 3)
+				id := c.soleJob(t)
+
+				report := jobIn(t, c.home, id, tt.state)
+				if tt.want == "" {
+					equal(t, "the report", report, tt.reply)
+				} else if !strings.HasPrefix(report, tt.want) || strings.Contains(report, "Artifacts added") {
+					t.Errorf("the report %q, want it to start with %q and add no artifact", report, tt.want)
+				}
+				if len(snap.Artifacts) != 0 || len(noticesOf(snap, "job")) != 0 {
+					t.Errorf("artifacts %+v and notices %+v, want none", snap.Artifacts, snap.Notices)
+				}
+				folderGone(t, folderOf(t, c.home, id))
+			})
+		}
+
+		t.Run("follow-up", func(t *testing.T) {
+			t.Parallel()
+			c := newResearcher(t, api.CodingOff)
+			c.research("A5f", finishes(_findings))
+			c.say("find fares", researchCall("A5f fares", nil))
+			c.wakes("The report is saved.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+
+			again := strings.Replace(_findings, "4,100", "3,900", 1)
+			c.research("A5f", finishes(again))
+			c.say("and Tuesday?", followUpCall(id, "Check Tuesday too."))
+			c.wakes("The new report is saved.")
+			snap := c.ended(t, 6)
+
+			equal(t, "the first report", readFile(t, filepath.Join(c.r.artifactsDir(), "a5f-fares.md")), _findings)
+			equal(t, "the follow-up's report", readFile(t, filepath.Join(c.r.artifactsDir(), "a5f-fares-2.md")), again)
+			equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"),
+				"job "+id+": Added a5f-fares-2.md\njob "+id+": Added a5f-fares.md")
+			equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "),
+				"job artifacts/a5f-fares.md, job artifacts/a5f-fares-2.md")
+			_, report := jobState(t, c.home, id)
+			equal(t, "the follow-up's report", report, again+"\n\nArtifacts added: a5f-fares-2.md.")
+		})
 	})
 
 	t.Run("art.6 reading an artifact a job made sets the outside-read flag; reading one the bot made does not", func(t *testing.T) {

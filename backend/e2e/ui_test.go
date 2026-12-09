@@ -166,6 +166,7 @@ func TestUI(t *testing.T) {
 		"slack.8":     func(*testing.T, *fakeslack.Server) {},
 		"skills.11":   func(*testing.T, *fakeslack.Server) {},
 		"skills.12":   func(*testing.T, *fakeslack.Server) {},
+		"skills.24":   func(*testing.T, *fakeslack.Server) {},
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
@@ -196,7 +197,7 @@ func TestUI(t *testing.T) {
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Here is **bold**, *italic* and `inline code`.\n" +
-				"See [the docs](https://example.com/docs), [this](javascript:alert(1)) or [that](example.com).\n\n" +
+				"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n" +
 				"Hard  \nbreak\n\n" +
 				"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n" +
 				"```go\nfmt.Println(\"fenced\")\n```\n\n" +
@@ -257,9 +258,16 @@ func TestUI(t *testing.T) {
 		{"cards.27", proposal()},
 		{"chat.32", held},
 		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
-			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},
-				fakeapi.Reply{Text: "Okay, redrafting."})
+			// A third card whose click's run sends other words than the card's: Slack is not called.
+			third := fakeapi.ToolUse{ID: "toolu_7", Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
+			other := fakeapi.ToolUse{ID: "toolu_8", Name: "mcp__slack__slack_send_message",
+				Input: `{"channel_id":"eng","message":"Shipping 4.3 today"}`}
+			return append(twoCards(release), fakeapi.Reply{Tool: &third}, fakeapi.Reply{Text: "Card's up."},
+				fakeapi.Reply{Tool: &other}, fakeapi.Reply{Text: "Done."},
+				fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."}, fakeapi.Reply{Text: "Okay, redrafting."})
 		}},
+		{"cards.5", nil},
 		{"cards.20", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Tool: &personaCall}, {Text: "Card's up."}}
 		}},
@@ -273,6 +281,10 @@ func TestUI(t *testing.T) {
 					Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets."}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
 					Input: `{"text":"You keep Sam on top of Slack."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: "mcp__progress__save_progress",
+					Input: `{"about":"Finish the report","text":"Half done"}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_6", Name: "mcp__progress__drop_progress",
+					Input: `{"id":"p2"}`}},
 				{Text: "Done."},
 			}
 		}},
@@ -402,7 +414,17 @@ func TestUI(t *testing.T) {
 		{"timers.19", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}`}
-			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+			out := []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+			for i, input := range []string{
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief."}`,
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","paused":true}`,
+				`{"name":"Morning brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","rename_to":"Dawn brief"}`,
+				`{"name":"Dawn brief","schedule":"daily 09:15","prompt":"Read #eng since the last brief.","remove":true}`,
+			} {
+				change := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+2), Name: "mcp__routines__set_routine", Input: input}
+				out = append(out, fakeapi.Reply{Tool: &change}, fakeapi.Reply{Text: "Card's up."})
+			}
+			return out
 		}},
 		{"timers.26", nil},
 		{"timers.27", nil},
@@ -412,7 +434,9 @@ func TestUI(t *testing.T) {
 		{"timers.39", nil},
 		{"timers.40", nil},
 		{"briefs.26", brief},
-		{"briefs.6", brief},
+		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
+			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
+		}},
 		{"skills.11", skillCard},
 		{"skills.12", skillCard},
 		{"skills.18", func(chan struct{}) []fakeapi.Reply {
@@ -426,7 +450,7 @@ func TestUI(t *testing.T) {
 		}},
 		{"skills.21", nil},
 		{"skills.22", nil},
-		{"skills.24", nil},
+		{"skills.24", skillCard},
 		{"skills.26", nil},
 		{"skills.27", nil},
 		{"memory.25", nil},

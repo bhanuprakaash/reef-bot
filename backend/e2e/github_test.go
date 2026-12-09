@@ -2,8 +2,10 @@ package e2e
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -88,6 +90,26 @@ func mcpRequests(gh *fakegithub.Server) []fakegithub.Request {
 	})
 }
 
+// recordEngineInput makes each engine the reefd runs copy what reefd sends it to the returned file.
+func (r *reefd) recordEngineInput(t *testing.T) string {
+	t.Helper()
+	engine := filepath.Join(r.bin, "reef-engine")
+	binary, err := os.Readlink(engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(r.bin, "engine-input")
+	writeFile(t, record, "")
+	if err := os.Remove(engine); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, engine, "#!/bin/bash\nexec "+binary+" \"$@\" < <(tee -a "+record+")\n")
+	if err := os.Chmod(engine, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
 func TestGitHub(t *testing.T) {
 	t.Parallel()
 
@@ -157,6 +179,7 @@ func TestGitHub(t *testing.T) {
 		home, fake := t.TempDir(), fakeapi.New(t)
 		gh, env := startGitHub(t, home, fakegithub.Config{})
 		r := start(t, home, fake, env...)
+		sent := r.recordEngineInput(t)
 		talk := newTalk(t, r, fake)
 		r.signInGitHub(t)
 
@@ -182,6 +205,22 @@ func TestGitHub(t *testing.T) {
 		}
 		if calls := gh.Calls(); !slices.Equal(calls, []string{"get_file_contents", "list_pull_requests"}) {
 			t.Errorf("calls %v", calls)
+		}
+		var loaded []any // alwaysLoad in each GitHub server config the engine got
+		for _, line := range strings.Split(readFile(t, sent), "\n") {
+			var msg struct {
+				Params struct {
+					Options struct {
+						MCPServers map[string]map[string]any `json:"mcpServers"`
+					} `json:"options"`
+				} `json:"params"`
+			}
+			if json.Unmarshal([]byte(line), &msg) == nil && msg.Params.Options.MCPServers["github"] != nil {
+				loaded = append(loaded, msg.Params.Options.MCPServers["github"]["alwaysLoad"])
+			}
+		}
+		if !slices.Equal(loaded, []any{true}) {
+			t.Errorf("alwaysLoad in the engine's GitHub server configs is %v, want [true]", loaded)
 		}
 		reqs := mcpRequests(gh)
 		if len(reqs) == 0 {
@@ -245,7 +284,7 @@ func TestGitHub(t *testing.T) {
 		t.Run("refresh", func(t *testing.T) {
 			t.Parallel()
 			home, fake := t.TempDir(), fakeapi.New(t)
-			gh, env := startGitHub(t, home, fakegithub.Config{ShortLived: true})
+			gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute})
 			r := start(t, home, fake, env...)
 			talk := newTalk(t, r, fake)
 			r.signInGitHub(t)
@@ -277,10 +316,35 @@ func TestGitHub(t *testing.T) {
 			}
 		})
 
+		t.Run("no refresh", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 2 * time.Hour})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+
+			talk.say(t, githubCall("get_me", `{}`))
+			for _, req := range gh.Requests() {
+				if req.Form.Get("grant_type") == "refresh_token" {
+					t.Errorf("a token with 2 h left was refreshed: %+v", req)
+				}
+			}
+			if len(mcpRequests(gh)) == 0 {
+				t.Error("the server saw no request")
+			}
+			for _, req := range mcpRequests(gh) {
+				if req.Auth != "Bearer gho_1" {
+					t.Errorf("the server got %q, want the first token", req.Auth)
+				}
+			}
+		})
+
 		t.Run("rejected refresh", func(t *testing.T) {
 			t.Parallel()
 			home, fake := t.TempDir(), fakeapi.New(t)
-			gh, env := startGitHub(t, home, fakegithub.Config{ShortLived: true, BadRefresh: true})
+			gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, BadRefresh: true})
 			r := start(t, home, fake, env...)
 			talk := newTalk(t, r, fake)
 			r.signInGitHub(t)

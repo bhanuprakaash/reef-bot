@@ -19,46 +19,87 @@ func write(t *testing.T, path, body string) {
 
 func TestMadeByJob(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	a := New(home)
-	if err := a.Ensure(1); err != nil {
-		t.Fatal(err)
-	}
-	dir := a.Dir(1)
-	write(t, filepath.Join(dir, "job-hunt.md"), "bot\n")
-	write(t, filepath.Join(dir, "[j]ob-hunt.md"), "job\n")
-	write(t, filepath.Join(dir, "loose.md"), "never committed\n")
-	// A file the way a build before names were made safe could have left it: a pattern for a name.
-	for _, c := range [][]string{
-		{"add", "--", "job-hunt.md"}, {"commit", "-q", "-m", "bot: Added job-hunt.md", "--", "job-hunt.md"},
-		{"add", "--", "[j]ob-hunt.md"}, {"commit", "-q", "-m", "job 7: Added [j]ob-hunt.md", "--", "[j]ob-hunt.md"},
-	} {
-		if _, err := a.git(dir, c...); err != nil {
+	t.Run("art.6 a file a job made, or one git can't place, counts as a job's; one the bot made does not", func(t *testing.T) {
+		home := t.TempDir()
+		a := New(home)
+		if err := a.Ensure(1); err != nil {
 			t.Fatal(err)
 		}
-	}
+		dir := a.Dir(1)
+		write(t, filepath.Join(dir, "job-hunt.md"), "bot\n")
+		write(t, filepath.Join(dir, "[j]ob-hunt.md"), "job\n")
+		write(t, filepath.Join(dir, "loose.md"), "never committed\n")
+		// A file the way a build before names were made safe could have left it: a pattern for a name.
+		for _, c := range [][]string{
+			{"add", "--", "job-hunt.md"}, {"commit", "-q", "-m", "bot: Added job-hunt.md", "--", "job-hunt.md"},
+			{"add", "--", "[j]ob-hunt.md"}, {"commit", "-q", "-m", "job 7: Added [j]ob-hunt.md", "--", "[j]ob-hunt.md"},
+		} {
+			if _, err := a.git(dir, c...); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-	tests := []struct {
-		name string
-		give string
-		want bool
-	}{
-		{"made by the bot", "job-hunt.md", false},
-		{"made by a job, its name a pattern for the bot's", "[j]ob-hunt.md", true},
-		{"never committed", "loose.md", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := a.MadeByJob(1, filepath.Join(dir, tt.give)); got != tt.want {
-				t.Errorf("MadeByJob(%q) = %v, want %v", tt.give, got, tt.want)
+		tests := []struct {
+			name string
+			give string
+			want bool
+		}{
+			{"made by the bot", "job-hunt.md", false},
+			{"made by a job, its name a pattern for the bot's", "[j]ob-hunt.md", true},
+			{"never committed", "loose.md", true},
+			{"outside the folder", "../loose.md", true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if got := a.MadeByJob(1, filepath.Join(dir, tt.give)); got != tt.want {
+					t.Errorf("MadeByJob(%q) = %v, want %v", tt.give, got, tt.want)
+				}
+			})
+		}
+
+		t.Run("git fails", func(t *testing.T) {
+			write(t, filepath.Join(dir, ".git", "HEAD"), "garbage\n")
+			if !a.MadeByJob(1, filepath.Join(dir, "job-hunt.md")) {
+				t.Error("MadeByJob = false when git fails, want true")
 			}
 		})
-	}
+	})
+}
 
-	t.Run("git fails", func(t *testing.T) {
-		write(t, filepath.Join(dir, ".git", "HEAD"), "garbage\n")
-		if !a.MadeByJob(1, filepath.Join(dir, "job-hunt.md")) {
-			t.Error("MadeByJob = false when git fails, want true")
+func TestCommit(t *testing.T) {
+	t.Parallel()
+	t.Run("art.3 a write that changes nothing commits nothing and reports no change", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		path := filepath.Join(a.Dir(1), "plan.md")
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		commits := func() string {
+			out, err := a.git(a.Dir(1), "log", "--format=%s")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		for _, step := range []struct {
+			body string
+			want Change
+			log  string
+		}{
+			{"# Plan\n", Change{Name: "plan.md", Added: true}, "bot: Added plan.md"},
+			{"# Plan\n", Change{}, "bot: Added plan.md"},
+			{"# Plan\n- one\n", Change{Name: "plan.md"}, "bot: Updated plan.md\nbot: Added plan.md"},
+			{"# Plan\n- one\n", Change{}, "bot: Updated plan.md\nbot: Added plan.md"},
+		} {
+			write(t, path, step.body)
+			got, err := a.Commit(1, path)
+			if err != nil || got != step.want {
+				t.Errorf("Commit of %q = %+v, %v; want %+v", step.body, got, err, step.want)
+			}
+			if log := commits(); log != step.log {
+				t.Errorf("the log after %q:\n%s\nwant:\n%s", step.body, log, step.log)
+			}
 		}
 	})
 }

@@ -50,51 +50,53 @@ func names(t *testing.T, art *artifacts.Artifacts) []string {
 
 func TestKeep_moveEachFileOnce(t *testing.T) {
 	t.Parallel()
-	r, art := keeper(t)
-	j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
-	from := r.files(j.ID)
-	outside := filepath.Join(t.TempDir(), "secret.txt")
-	for path, body := range map[string]string{
-		outside:                          "secret\n",
-		filepath.Join(from, "chart.csv"): "a,b\n",
-		filepath.Join(from, ".hidden"):   "x\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	t.Run("art.4 a link, a hard link, a pipe and a dotfile are not saved; each file is moved once", func(t *testing.T) {
+		r, art := keeper(t)
+		j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+		from := r.files(j.ID)
+		outside := filepath.Join(t.TempDir(), "secret.txt")
+		for path, body := range map[string]string{
+			outside:                          "secret\n",
+			filepath.Join(from, "chart.csv"): "a,b\n",
+			filepath.Join(from, ".hidden"):   "x\n",
+		} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(outside, filepath.Join(from, "link.csv")); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		if err := os.Link(outside, filepath.Join(from, "hard.csv")); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.Symlink(outside, filepath.Join(from, "link.csv")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Link(outside, filepath.Join(from, "hard.csv")); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(from, "pipe.csv"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+		if err := syscall.Mkfifo(filepath.Join(from, "pipe.csv"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 
-	end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
-	if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
-		t.Errorf("artifacts %v, want %v", end.Artifacts, want)
-	}
-	if want := "Done.\n\nArtifacts added: chart.csv.\nNot saved: hard.csv."; end.Report != want {
-		t.Errorf("report %q, want %q", end.Report, want)
-	}
-	if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
-		t.Error("chart.csv is still in the folder once it is an artifact")
-	}
+		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+		if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
+		}
+		if want := "Done.\n\nArtifacts added: chart.csv.\nNot saved: hard.csv."; end.Report != want {
+			t.Errorf("report %q, want %q", end.Report, want)
+		}
+		if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
+			t.Error("chart.csv is still in the folder once it is an artifact")
+		}
 
-	// The session ends again after a crash that came before the job's end was stored.
-	end = r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
-	if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
-		t.Errorf("artifacts after the second end %v, want %v", end.Artifacts, want)
-	}
-	if got, want := names(t, art), []string{"chart.csv"}; !slices.Equal(got, want) {
-		t.Errorf("the bot's artifacts %v, want %v", got, want)
-	}
+		// The session ends again after a crash that came before the job's end was stored.
+		end = r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+		if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+			t.Errorf("artifacts after the second end %v, want %v", end.Artifacts, want)
+		}
+		if got, want := names(t, art), []string{"chart.csv"}; !slices.Equal(got, want) {
+			t.Errorf("the bot's artifacts %v, want %v", got, want)
+		}
+	})
 }
 
 func TestKeep_researchReportOnce(t *testing.T) {

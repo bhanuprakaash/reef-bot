@@ -116,6 +116,50 @@ func TestCall_failure(t *testing.T) {
 	}
 }
 
+func TestCall_failureSavesNothing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		block  string // a folder made where the tool needs a file
+		server string
+		tool   string
+		input  string
+		want   string
+	}{
+		{"edit_memory whose old text is not there", "", "memory", "edit_memory",
+			`{"file":"people.md","old":"zzz","new":"y"}`, `"old" matched 0 times; it must match exactly once`},
+		{"edit_memory of a file that is not there", "", "memory", "edit_memory",
+			`{"file":"nothere","old":"a","new":"b"}`, "no memory file nothere.md"},
+		{"save_progress of an item that is not there", "", "progress", "save_progress",
+			`{"about":"Draft","text":"Hi","id":"p9"}`, "no item p9"},
+		{"save_progress that can't write", "bots/7/memory/progress/p1.md.tmp", "progress", "save_progress",
+			`{"about":"Draft","text":"Hi"}`, "could not save p1"},
+		{"drop_progress that can't remove", "bots/7/memory/progress/p1.md", "progress", "drop_progress",
+			`{"id":"p1"}`, "could not drop p1"},
+	}
+	for _, tt := range tests {
+		t.Run("memory.9 a "+tt.name+" is an error and shows no notice", func(t *testing.T) {
+			t.Parallel()
+			m, home := newMemory(t)
+			if tt.block != "" {
+				if err := os.MkdirAll(filepath.Join(home, tt.block), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			p := protocol.CallToolParams{Server: tt.server, Tool: tt.tool, Input: json.RawMessage(tt.input)}
+			res, saved := m.Call(7, "UTC", p, map[string]string{})
+			if !res.IsError || res.Content[0].Text != tt.want {
+				t.Errorf("result %+v, want the error %q", res, tt.want)
+			}
+			if saved != "" {
+				t.Errorf("saved %q, want none: a notice follows a save", saved)
+			}
+		})
+	}
+}
+
 func TestRetire(t *testing.T) {
 	t.Parallel()
 

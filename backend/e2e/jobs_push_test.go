@@ -113,9 +113,22 @@ type pushed struct {
 // prep runs once the job has started, before it ends.
 func forgedJob(t *testing.T, marker, remote string, prep func(p pushed), env ...string) pushed {
 	t.Helper()
+	return forgedJobFrom(t, "", marker, remote, prep, env...)
+}
+
+// forgedJobFrom is forgedJob whose brief names ref, a branch of the coder's repo that is also pushed
+// to the bare repo ("" for no ref).
+func forgedJobFrom(t *testing.T, ref, marker, remote string, prep func(p pushed), env ...string) pushed {
+	t.Helper()
 	dir, path := forge(t)
 	c := newCoder(t, append([]string{path}, env...)...)
 	bare := c.bareRemote()
+	more := map[string]any{"check": []string{"test -f a.txt"}, "done_when": []string{"No file but a.txt changed"}}
+	if ref != "" {
+		gitIn(t, c.repo, "branch", ref)
+		gitIn(t, c.repo, "push", "-q", bare, ref)
+		more["ref"] = ref
+	}
 	origin := remote
 	if origin == "" {
 		origin = bare
@@ -124,8 +137,7 @@ func forgedJob(t *testing.T, marker, remote string, prep func(p pushed), env ...
 	release := make(chan struct{})
 	c.job(marker, commits(), holds(release))
 	c.verifier(marker, bash("toolu_v1", "test -f a.txt"), passes())
-	c.say("add a.txt", startWith(marker+" add a.txt", c.repo, map[string]any{"check": []string{"test -f a.txt"},
-		"done_when": []string{"No file but a.txt changed"}}))
+	c.say("add a.txt", startWith(marker+" add a.txt", c.repo, more))
 	c.wakes("It ended.")
 	p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
 	if remote != "" {
@@ -251,6 +263,24 @@ func TestJobsPush(t *testing.T) {
 			equal(t, "az's calls", calls(p.forge), want)
 			equal(t, "the push jobs shows", p.shownPush(t, 3), _azurePR)
 			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("the brief's ref that the remote has is the PR's base", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJobFrom(t, "release", "R32", "https://github.com/acme/widgets.git", nil)
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
+			if !strings.Contains(calls(p.forge), "\n--base=release\n") {
+				t.Errorf("gh was called without --base=release:\n%s", calls(p.forge))
+			}
+		})
+		t.Run("the brief's ref that the remote lacks gives the remote's default branch", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJobFrom(t, "release", "D32", "https://github.com/acme/widgets.git", func(p pushed) {
+				gitIn(t, p.bare, "branch", "-D", "release")
+			})
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
+			if !strings.Contains(calls(p.forge), "\n--base=main\n") {
+				t.Errorf("gh was called without --base=main:\n%s", calls(p.forge))
+			}
 		})
 		t.Run("another remote", func(t *testing.T) {
 			t.Parallel()

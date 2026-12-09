@@ -99,9 +99,22 @@ test("chat.26 a waiting message says when it is tried again, then the reply come
   page,
 }) => {
   await open(page);
+  const before = Date.now();
   await send(page, "hello");
   const waiting = owner(page, "hello").getByText(/^Waiting to try again at /);
   await expect(waiting).toBeVisible();
+  const after = Date.now();
+  const shown = (await waiting.textContent())?.replace("Waiting to try again at ", "");
+
+  // The retry is due 5 s after the failure (REEF_RETRY_WAITS), which lies between before and after.
+  const due = await page.evaluate(
+    (ms) =>
+      ms.map((t) =>
+        new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(t),
+      ),
+    [before + 5000, after + 5000],
+  );
+  expect(due).toContain(shown);
   await expect(bot(page, "Back.")).toBeVisible();
   await expect(waiting).toBeHidden();
 });
@@ -166,6 +179,13 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
   await page.screenshot({ path: "test-results/claude-banner.png" });
 
+  await fetch(`${process.env.REEF_HOOK}?state=missing`);
+  await banner.getByRole("button", { name: "Check again" }).click();
+  await expect(banner).toContainText("Bots are paused: Claude Code isn't installed.");
+  await expect(banner).not.toContainText("too old");
+  await expect(banner.getByRole("button", { name: "Check again" })).toBeVisible();
+  await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
+
   await fetch(`${process.env.REEF_HOOK}?state=working`);
   await banner.getByRole("button", { name: "Check again" }).click();
   await expect(banner).toHaveCount(0);
@@ -191,9 +211,12 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
     "Saved progress: Draft DM to Sam: on-call swap",
     "Saved skill status-update",
     "Set Reef's job and voice",
+    "Saved progress: p2.md",
+    "Removed progress: p2.md",
   ]);
-  for (const i of [0, 1, 2, 3]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3, 4, 5]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
+  await expect(notices.nth(5)).not.toHaveRole("button");
 
   await notices.nth(0).click();
   const file = page.getByRole("dialog", { name: "people.md" });
@@ -240,10 +263,18 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
   await expect(reply.locator("em")).toHaveText("italic");
   await expect(reply.locator("p code")).toHaveText("inline code");
   await expect(reply.locator("pre code")).toHaveText('fmt.Println("fenced")');
-  const link = reply.getByRole("link", { name: "the docs" });
-  await expect(link).toHaveAttribute("href", "https://example.com/docs");
-  await expect(link).toHaveAttribute("target", "_blank");
-  await expect(reply.locator("a")).toHaveCount(1);
+  await expect(reply.locator("a")).toHaveCount(3);
+  expect(
+    await reply
+      .locator("a")
+      .evaluateAll((links) =>
+        links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")]),
+      ),
+  ).toEqual([
+    ["the docs", "https://example.com/docs", "_blank"],
+    ["plain http", "http://example.com/plain", "_blank"],
+    ["mail Sam", "mailto:sam@example.com", "_blank"],
+  ]);
   await expect(reply.locator("ul > li")).toHaveText(["first bullet", "second bullet"]);
   await expect(reply.locator("ol > li")).toHaveText(["step one", "step two"]);
   await expect(reply.locator("ul")).toHaveCSS("list-style-type", "disc");
@@ -394,6 +425,21 @@ test("chat.50 a failed send shows a plain sentence, never a method, path or stat
   await said("Reef lost its connection. Try again.");
   await page.unroute("**/api/bots/*/messages");
 
+  // A form the owner can fix says what to change: the routine dialog refuses a blank routine.
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("button", { name: "+ New routine" })
+    .click();
+  const form = page.getByRole("dialog", { name: "New routine" });
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(form.getByRole("alert")).toHaveText(
+    "Couldn't save the routine. It needs a name, an instruction and a schedule.",
+  );
+  await expect(form.getByRole("alert")).not.toHaveText(raw);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
+
   await page.context().clearCookies();
   await send(page, "hello");
   await said("Reef restarted. Reopen it from the app.");
@@ -413,7 +459,7 @@ test("chat.51 a page opened with no session says how to get in", async ({ browse
   await context.close();
 });
 
-test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up the chat stays put", async ({
+test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
 }) => {
   await open(page);
@@ -439,6 +485,15 @@ test("chat.38 a reply or notice near the bottom scrolls into view; scrolled up t
   await expect(second).toBeVisible();
   await expect(second).not.toBeInViewport();
   expect(await scrollTop(page)).toBe(0);
+
+  await page.reload();
+  await expect(second).toBeInViewport({ ratio: 1 });
+  await atBottom(page);
+  await fetch(process.env.REEF_HOOK ?? ""); // a card arrives after the last message, alone
+  await expect(page.locator("[data-card]").filter({ hasText: "Later" })).toBeInViewport({
+    ratio: 1,
+  });
+  await atBottom(page);
 });
 
 test("chat.44 notices with the same words in a row show as one line with a count", async ({
@@ -529,11 +584,21 @@ test("chat.40 after older messages load, the message on screen is where it was",
   await open(page);
   const read = owner(page, "Question 031");
   await expect(read).toHaveCount(1);
+  let held = Promise.resolve();
+  await page.route(/messages\?before=/, async (route) => {
+    await held;
+    await route.continue();
+  });
   for (const top of [0, 40]) {
     await page.reload();
     await expect(messages(page)).toHaveCount(40);
+    let land = () => {};
+    held = new Promise<void>((resolve) => {
+      land = resolve;
+    });
     await scrollUp(page, top);
     const before = await read.evaluate((el) => el.getBoundingClientRect().top);
+    land();
     await expect(messages(page)).toHaveCount(80);
     const after = await read.evaluate((el) => el.getBoundingClientRect().top);
     expect(Math.abs(after - before)).toBeLessThanOrEqual(2);

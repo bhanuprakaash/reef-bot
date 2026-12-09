@@ -374,6 +374,8 @@ func TestMemory(t *testing.T) {
 			readMemory("people.md"),
 			{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`},
 			{"mcp__progress__drop_progress", `{"id":"p1"}`},
+			{"mcp__memory__edit_memory", `{"file":"people.md","old":"leads nothing","new":"x"}`},
+			{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi","id":"p9"}`},
 		}
 		for i, tc := range tools {
 			fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprint("toolu_", i), Name: tc.name, Input: tc.input}})
@@ -405,6 +407,13 @@ func TestMemory(t *testing.T) {
 		if got := files(done); !slices.Equal(got, want) {
 			t.Errorf("notices after the run %q, want %q", got, want)
 		}
+		reqs := fake.Requests()
+		got := toolResults(t, reqs[len(reqs)-1])
+		if len(got) != len(tools) {
+			t.Fatalf("%d tool results, want %d", len(got), len(tools))
+		}
+		equal(t, "the failed edit", got[6], `"old" matched 0 times; it must match exactly once`)
+		equal(t, "the failed save", got[7], "no item p9")
 		r.quit(t)
 		again := start(t, home, fake)
 		if got := files(again.watch(t).until(t, "the first snapshot", first)); !slices.Equal(got, want) {

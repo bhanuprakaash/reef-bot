@@ -127,25 +127,29 @@ func TestSlack(t *testing.T) {
 		r, fake, slack := startSlack(t, fakeslack.Config{})
 		talk := newTalk(t, r, fake)
 
-		got := talk.say(t,
-			slackCall("send_message", `{"channel_id":"C_ENG","message":"hi"}`),
-			slackCall("pin_message", `{"channel_id":"C_ENG","timestamp":"1"}`),
-		)
+		var calls []call
+		for _, w := range fakeslack.Writes {
+			calls = append(calls, slackCall(w, `{"channel_id":"C_ENG","message":"hi"}`))
+		}
+		calls = append(calls, slackCall("pin_message", `{"channel_id":"C_ENG","timestamp":"1"}`))
+		got := talk.say(t, calls...)
 		tools := slackTools(toolNames(t, fake.Requests()[0]))
-		for _, hidden := range []string{"mcp__slack__slack_send_message", "mcp__slack__slack_add_reaction"} {
-			if slices.Contains(tools, hidden) {
-				t.Errorf("the model can see %s in %v", hidden, tools)
+		for _, w := range fakeslack.Writes {
+			if slices.Contains(tools, "mcp__slack__slack_"+w) {
+				t.Errorf("the model can see %s in %v", w, tools)
 			}
 		}
 		if !slices.Contains(tools, "mcp__slack__slack_read_channel") ||
 			!slices.Contains(tools, "mcp__slack__slack_pin_message") {
 			t.Fatalf("the reads and the tool outside the list should be listed, got %v", tools)
 		}
-		if !strings.Contains(got[0], "No such tool") {
-			t.Errorf("a hidden write: %q", got[0])
+		for i, w := range fakeslack.Writes {
+			if !strings.Contains(got[i], "No such tool") {
+				t.Errorf("the hidden write %s: %q", w, got[i])
+			}
 		}
-		if got[1] != "Slack is read-only in this test." {
-			t.Errorf("a tool outside the reads: %q", got[1])
+		if last := got[len(got)-1]; last != "Slack is read-only in this test." {
+			t.Errorf("a tool outside the reads: %q", last)
 		}
 		if calls := slack.Calls(); len(calls) != 0 {
 			t.Errorf("Slack was called: %+v", calls)

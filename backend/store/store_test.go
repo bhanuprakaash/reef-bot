@@ -499,6 +499,90 @@ func TestChat_orderMidRun(t *testing.T) {
 	}
 }
 
+func TestChat_greeting(t *testing.T) {
+	t.Run("setup.1 a new bot's chat shows its greeting, which no event gave a place", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBot(t)
+		ctx := t.Context()
+		b, err := s.CreateBot(ctx, NewBot{Name: "A", Model: "sonnet", Effort: "medium"}, "Hi, I'm A.")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		chat, err := s.Chat(ctx, b.ID, 10)
+		if err != nil || len(chat.Messages) != 1 || chat.Messages[0].Text != "Hi, I'm A." {
+			t.Errorf("Chat = %+v, %v, want the greeting alone", chat, err)
+		}
+	})
+}
+
+func TestBefore_reorderedAndBriefRows(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Claim(ctx, bot, KindChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit(ctx, c.RunID, "first", "reply to first", Meta{}, Session{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, name := range []string{"First", "Second"} {
+		if _, err := s.CreateRoutine(ctx, bot, NewRoutine{
+			Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 { // no event between the two commits: both briefs take one fractional seq
+		tc, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || tc.Timer == nil {
+			t.Fatalf("Claim = %+v, %v", tc, err)
+		}
+		if err := s.CommitTimer(ctx, tc.RunID, "", &Said{Reply: fmt.Sprintf("Brief %d.", i)}, Wrote{}, Meta{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddMessage(ctx, bot, "m3", "third"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"first", "reply to first", "second", "Brief 0.", "Brief 1.", "third"}
+	for _, limit := range []int{1, 2, 4} {
+		chat, err := s.Chat(ctx, bot, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := chat.Messages
+		for range len(want) {
+			older, err := s.Before(ctx, bot, all[0].ID, limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(older.Messages) == 0 {
+				break
+			}
+			all = append(older.Messages, all...)
+		}
+		var got []string
+		for _, m := range all {
+			got = append(got, m.Text)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("paging back %d at a time gave %q, want %q", limit, got, want)
+		}
+	}
+}
+
 func TestBots_previewSameMillisecond(t *testing.T) {
 	t.Parallel()
 	s, _ := openBot(t)

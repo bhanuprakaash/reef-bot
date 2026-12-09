@@ -17,10 +17,10 @@ import (
 	"reefbot/store"
 )
 
-// read runs the hook of a run of bot id for the PostToolUse of tool called with input, as claude
-// does: only when a PostToolUse matcher of the run matches tool. It returns what the run has read
-// from outside once it is done.
-func read(t *testing.T, wk *Worker, id int64, tool string, input any) store.Reads {
+// read runs the hook of a run of bot id for event (PostToolUse or PostToolUseFailure) of tool called
+// with input, as claude does: only when a matcher of the run for that event matches tool. It returns
+// what the run has read from outside once it is done.
+func read(t *testing.T, wk *Worker, id int64, event, tool string, input any) store.Reads {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"tool_name": tool, "tool_input": input})
 	if err != nil {
@@ -29,7 +29,7 @@ func read(t *testing.T, wk *Worker, id int64, tool string, input any) store.Read
 	var outside store.Reads
 	spec := wk.spec(t.Context(), &bot{id: id}, store.Claim{}, prompt.Plan{}, toolset{}, &outside, nil)
 	for _, h := range spec.Hooks {
-		if h.Event != "PostToolUse" {
+		if h.Event != event {
 			continue
 		}
 		re, err := regexp.Compile(h.Matcher)
@@ -37,7 +37,7 @@ func read(t *testing.T, wk *Worker, id int64, tool string, input any) store.Read
 			t.Fatal(err)
 		}
 		if re.MatchString(tool) {
-			spec.Hook(protocol.HookParams{Event: "PostToolUse", Input: raw})
+			spec.Hook(protocol.HookParams{Event: event, Input: raw})
 			break
 		}
 	}
@@ -74,16 +74,19 @@ func TestSpec_outsideReads(t *testing.T) {
 			}
 		}
 		tests := []struct {
-			name string
-			give string
-			want store.Reads
+			name  string
+			event string
+			give  map[string]string
+			want  store.Reads
 		}{
-			{"a research job", "r1", store.Reads{store.ReadResearch}},
-			{"a code job", "c1", nil},
+			{"a research job's report", "PostToolUse", map[string]string{"id": "r1"}, store.Reads{store.ReadResearch}},
+			{"a research job's log", "PostToolUse", map[string]string{"id": "r1", "part": "log"}, store.Reads{store.ReadResearch}},
+			{"a code job", "PostToolUse", map[string]string{"id": "c1"}, nil},
+			{"a failed read of a research job", "PostToolUseFailure", map[string]string{"id": "r1"}, nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				got := read(t, wk, bot, jobs.ReadTool, map[string]string{"id": tt.give})
+				got := read(t, wk, bot, tt.event, jobs.ReadTool, tt.give)
 				if !slices.Equal(got, tt.want) {
 					t.Errorf("reads %v, want %v", got, tt.want)
 				}
@@ -114,7 +117,7 @@ func TestSpec_outsideReads(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				got := read(t, wk, bot, "Read", map[string]string{"file_path": filepath.Join(wk.art.Dir(bot), tt.give)})
+				got := read(t, wk, bot, "PostToolUse", "Read", map[string]string{"file_path": filepath.Join(wk.art.Dir(bot), tt.give)})
 				if !slices.Equal(got, tt.want) {
 					t.Errorf("reads %v, want %v", got, tt.want)
 				}

@@ -50,7 +50,7 @@ lives with the evals, not here.
 
 - `timers.25` ~~Work › Routines lists each routine with its schedule, next run and a pause switch.~~ Retired: routines are rows in the side panel, paused in the routine dialog; replaced by `panel.4` and `timers.39`.
 - `timers.26` + New routine opens the routine dialog empty (Weekdays 9:00, the bot's time zone) and writes nothing until Create.
-- `timers.27` A routine edits in a dialog over the routine list, its time picked, not typed: Save writes the edits at once; Cancel or Escape writes nothing; a refused save (a blank name, an invalid schedule) is shown and saves nothing.
+- `timers.27` A routine edits in a dialog over the routine list, its time picked, not typed: Save writes the edits at once; Cancel or Escape writes nothing; a refused save (a blank name) is shown and saves nothing.
 - `timers.28` Run now starts one run of the routine at once and leaves its next slot unchanged.
 - `timers.29` Delete, after asking in place, removes the routine; it never fires again.
 - `timers.30` ~~Work › Follow-ups lists each active follow-up with when it fires; Cancel cancels it.~~ Retired: follow-ups are in the side panel's Up next; replaced by `panel.5`.

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -95,18 +96,33 @@ func TestSetup(t *testing.T) {
 	t.Run("setup.10 while the persona is empty a run has ask; once it is set it has none", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
+		bad := []string{
+			`{"question":"Q?","options":["A","B"],"n":3,"of":2}`,
+			`{"question":"Q?","options":["A","B"],"n":1,"of":5}`,
+			`{"question":"Q?","options":["A","B"],"n":0,"of":2}`,
+		}
+		for i, in := range bad {
+			fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i), Name: _ask, Input: in}})
+		}
 		fake.Queue(fakeapi.Reply{Text: "What do you write most?"}, fakeapi.Reply{Text: "Sure."})
 		r.send(t, "m1", "Writing")
-		feed.until(t, "the run commits", committed(3))
+		got := feed.until(t, "the run commits", committed(3))
 		if req := sentIn(t, fake.Requests()[0]); !slices.Contains(req.tools, _ask) || !slices.Contains(req.tools, _setPersona) {
 			t.Errorf("setup run lacks ask or set_persona: %v", req.tools)
+		}
+		for i, in := range bad {
+			rs := toolResults(t, fake.Requests()[i+1])
+			equal(t, "ask "+in, rs[len(rs)-1], "n is which question this is, from 1, and of is how many you plan, n to 4")
+		}
+		if len(got.Questions) != 0 {
+			t.Errorf("questions %+v, want none", got.Questions)
 		}
 		if res := r.patch(t, r.bot, `{"persona":"Plan Sam's week."}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("patch: %d", res.StatusCode)
 		}
 		r.send(t, "m2", "hello again")
 		feed.until(t, "the run commits", committed(5))
-		if req := sentIn(t, fake.Requests()[1]); slices.Contains(req.tools, _ask) {
+		if req := sentIn(t, fake.Requests()[4]); slices.Contains(req.tools, _ask) {
 			t.Errorf("a run with a persona has ask: %v", req.tools)
 		}
 	})
@@ -208,13 +224,25 @@ func TestSetup(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
 		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_0", Name: _setPersona, Input: `{"text":"   "}`}},
+			fakeapi.Reply{Text: "Sorry."},
+		)
+		r.send(t, "m0", "Draft my emails.")
+		got := feed.until(t, "the run commits", committed(3))
+		equal(t, "blank persona result", toolResults(t, fake.Requests()[1])[0], "could not save your persona")
+		if len(got.Notices) != 0 {
+			t.Errorf("notices %+v, want none", got.Notices)
+		}
+		equal(t, "persona", persona(t, r), "")
+
+		fake.Queue(
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _setPersona,
 				Input: `{"text":"  Draft Sam's emails, short and warm.  "}`}},
 			fakeapi.Reply{Text: "Saved; I'm ready."},
 		)
 		r.send(t, "m1", "Draft my emails, short and warm. Yes, that brief is right.")
-		got := feed.until(t, "the run commits", committed(3))
-		equal(t, "tool result", toolResults(t, fake.Requests()[1])[0], "Saved.")
+		got = feed.until(t, "the run commits", committed(5))
+		equal(t, "tool result", toolResults(t, fake.Requests()[3])[0], "Saved.")
 		if len(got.Notices) != 1 || got.Notices[0].File != "persona" || got.Notices[0].Tool != "set_persona" ||
 			got.Notices[0].After != "m1" {
 			t.Errorf("notices %+v, want one set_persona notice for persona after m1", got.Notices)
@@ -228,19 +256,19 @@ func TestSetup(t *testing.T) {
 				fakeapi.Reply{Text: "Here's a draft."},
 			)
 			r.send(t, "m2", "Reply to Dana")
-			got := feed.until(t, "the run commits", committed(5))
-			next := sentIn(t, fake.Requests()[2])
+			got := feed.until(t, "the run commits", committed(7))
+			next := sentIn(t, fake.Requests()[4])
 			if strings.Contains(next.system, "You're new") || !slices.Contains(next.tools, _setPersona) ||
 				!strings.Contains(next.system, "<persona>\nDraft Sam's emails, short and warm.\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}
 			// claude keeps a resumed session's first system prompt and tools, so this is a new session.
-			if p := fake.Prompts()[2]; !strings.Contains(p, "<recent_chat>") {
+			if p := fake.Prompts()[4]; !strings.Contains(p, "<recent_chat>") {
 				t.Errorf("next run resumed:\n%s", p)
 			}
 			if want := "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-				"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."; toolResults(t, fake.Requests()[3])[0] != want {
-				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[3])[0], want)
+				"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."; toolResults(t, fake.Requests()[5])[0] != want {
+				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[5])[0], want)
 			}
 			if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||
 				got.Cards[0].Text != "Draft Sam's emails, shorter." {

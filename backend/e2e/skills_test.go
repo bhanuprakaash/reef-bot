@@ -276,7 +276,9 @@ func TestSkills(t *testing.T) {
 				len([]rune(page1)) > 16_000 || len([]rune(page1)) < 15_000 {
 				t.Fatalf("first page of %d chars ends with %q, want a paging line for a total of %d", len([]rune(page1)), rest, len([]rune(whole)))
 			}
-			d.ask(t, "and the rest", readSkillCall("status-update", "big.md", next[1]), readSkillCall("status-update", "big.md", "999999"))
+			total := len([]rune(whole))
+			d.ask(t, "and the rest", readSkillCall("status-update", "big.md", next[1]), readSkillCall("status-update", "big.md", "999999"),
+				readSkillCall("status-update", "big.md", strconv.Itoa(total)), readSkillCall("status-update", "big.md", strconv.Itoa(total+1)))
 			got = d.results(t)
 			page2, last, _ := strings.Cut(got[0], "paging: ")
 			equal(t, "the last page's paging line", last, fmt.Sprintf(`{"has_more":false,"total_chars":%d}`, len([]rune(whole))))
@@ -284,6 +286,8 @@ func TestSkills(t *testing.T) {
 				t.Errorf("the two pages do not make the file")
 			}
 			equal(t, "a cursor past the end", got[1], `bad cursor "999999": use the next_cursor of the last page`)
+			equal(t, "a cursor at the end", got[2], fmt.Sprintf(`bad cursor "%d": use the next_cursor of the last page`, total))
+			equal(t, "a cursor one past the end", got[3], fmt.Sprintf(`bad cursor "%d": use the next_cursor of the last page`, total+1))
 		})
 
 		t.Run("skills.5 read_skill refuses a path outside the skill's folder, a missing file and an unknown name", func(t *testing.T) {
@@ -363,15 +367,15 @@ func TestSkills(t *testing.T) {
 			reserved := "name can't contain anthropic or claude"
 			calls = append(calls, setSkillCall("my-anthropic-helper", "ok", "ok"), setSkillCall("claude", "ok", "ok"),
 				setSkillCall("no-description", "  ", "ok"), setSkillCall("long-description", strings.Repeat("d", 1_025), "ok"),
-				setSkillCall("long-text", "ok", strings.Repeat("t", 9_120)), setSkillCall("status-update", "ok", strings.Repeat("t", 8_001)))
+				setSkillCall("no-text", "ok", " \n "), setSkillCall("long-text", "ok", strings.Repeat("t", 9_120)), setSkillCall("status-update", "ok", strings.Repeat("t", 8_001)))
 			want = append(want, reserved, reserved, "description is required: what it does and when to use it",
-				"description is 1,025 characters; keep it under 1,024", "text is 9,120 characters; keep it under 8,000",
+				"description is 1,025 characters; keep it under 1,024", "text is required: the steps, in markdown", "text is 9,120 characters; keep it under 8,000",
 				"text is 8,001 characters; keep it under 8,000")
 			snap := d.ask(t, "bad ones", calls...)
 			if got := d.results(t); !slices.Equal(got, want) {
 				t.Errorf("results:\n%q\nwant:\n%q", got, want)
 			}
-			for _, name := range []string{"Bad_Name", "-lead", "trail-", "a--b", "my-anthropic-helper", "claude", "no-description", "long-description", "long-text"} {
+			for _, name := range []string{"Bad_Name", "-lead", "trail-", "a--b", "my-anthropic-helper", "claude", "no-description", "long-description", "no-text", "long-text"} {
 				noFile(t, filepath.Dir(skillPath(d.home, d.r.bot, name)))
 			}
 			equal(t, "an existing skill is kept", readFile(t, path), skillMD("status-update", "Writes Sam's status update, numbers first.", "Numbers first."))

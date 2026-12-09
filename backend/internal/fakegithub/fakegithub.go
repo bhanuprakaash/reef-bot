@@ -34,6 +34,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Login is the owner the fake signs in.
@@ -44,9 +45,9 @@ type Config struct {
 	// BadRefresh makes every refresh_token grant fail as GitHub does for a refresh token it no
 	// longer accepts.
 	BadRefresh bool
-	// ShortLived makes the token the sign-in issues expire in a minute, so the next run refreshes
-	// it. A refreshed token lasts the usual 8 hours.
-	ShortLived bool
+	// SignInLife is how long the token the sign-in issues lasts, so a test chooses whether the next
+	// run refreshes it. Zero is the usual 8 hours, which a refreshed token always gets.
+	SignInLife time.Duration
 	// IgnoreToolsHeader makes tools/list answer all 15 tools whatever X-MCP-Tools says, as a server
 	// that didn't honour it would, so a test can reach the gate.
 	IgnoreToolsHeader bool
@@ -155,8 +156,8 @@ func (s *Server) accessToken(w http.ResponseWriter, r *http.Request) {
 	n := strconv.Itoa(len(s.issued) + 1)
 	s.issued["gho_"+n] = true
 	expires := 28800
-	if s.cfg.ShortLived && len(s.issued) == 1 {
-		expires = 60
+	if s.cfg.SignInLife != 0 && len(s.issued) == 1 {
+		expires = int(s.cfg.SignInLife.Seconds())
 	}
 	reply(w, http.StatusOK, map[string]any{
 		"access_token": "gho_" + n, "refresh_token": "ghr_" + n, "token_type": "bearer",
