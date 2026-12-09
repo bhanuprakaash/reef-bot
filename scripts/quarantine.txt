@@ -2,6 +2,5 @@
 # Change only through a PR the owner approves. An entry past its date fails every suite's gate.
 # <suite> <package> <test> <#issue> <expires YYYY-MM-DD>, e.g.
 # e2e-ui ./e2e TestUI/panel.1 #142 2027-01-15
-check ./engine TestConnectors_leavesNothing #243 2026-12-22
 check ./e2e TestTimerLimit/briefs.25_a_routine_run_still_working_at_the_limit_is_ended_with_no_engine_or_claude_left,_and_shows_its_error_box #235 2026-12-22
 check ./e2e TestTimerLimit/timers.37_the_next_due_routine_runs_once_the_limit_has_ended_the_run_before_it #236 2026-12-22

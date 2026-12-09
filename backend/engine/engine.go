@@ -318,13 +318,20 @@ func (p *proc) send(m protocol.Message) {
 }
 
 // reap kills the group, always, even after a clean exit: claude may linger in it. It kills before
-// Wait, while the unreaped leader still holds the group id, then returns the read and wait errors.
+// Wait, while the unreaped leader still holds the group id, waits for the engine, then for the rest
+// of the group to be gone (a SIGKILLed claude can outlive its reaped parent, under load by
+// a while), and returns the read and wait errors.
 func (p *proc) reap() (readErr, waitErr error) {
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	pid := p.cmd.Process.Pid
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	for range p.lines { // the reader may be blocked on a line nobody wants any more
 	}
 	readErr = <-p.readDone
-	return readErr, p.cmd.Wait()
+	waitErr = p.cmd.Wait()
+	for end := time.Now().Add(_killAfter); syscall.Kill(-pid, 0) == nil && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	return readErr, waitErr
 }
 
 // options holds what is the same for every run.
