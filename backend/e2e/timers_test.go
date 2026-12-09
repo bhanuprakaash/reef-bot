@@ -1135,5 +1135,5 @@ func TestTimerRunInBackground(t *testing.T) {
 		}
 	})
 	close(hold)
-	timerRunsEnded(t, d.home, 1)
+	timerRunsEnded(t, d.home, d.fake, 1)
 }

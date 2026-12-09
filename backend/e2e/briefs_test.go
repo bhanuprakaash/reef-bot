@@ -178,12 +178,12 @@ func TestRoutineSlackOff(t *testing.T) {
 	})
 
 	t.Run("briefs.23 turned on later, a source's first window is 24 hours before that run", func(t *testing.T) {
-		timerRunsEnded(t, s.home, 1)
+		timerRunsEnded(t, s.home, s.fake, 1)
 		s.r.connect(t, `["slack"]`)
 		s.tell(nil, "Plan your day again.")
 		calls := len(s.fake.Requests())
 		s.r.runNow(t, routine.ID)
-		timerRunsEnded(t, s.home, 2)
+		timerRunsEnded(t, s.home, s.fake, 2)
 		wantMarks(t, userTexts(t, s.fake.Requests()[calls])[0], markLine(lastStart(t, s.home)-_day.Milliseconds()))
 	})
 }

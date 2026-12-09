@@ -70,20 +70,31 @@ func (d *diary) run(t *testing.T, id int64) string {
 	calls := len(d.fake.Requests())
 	d.r.runNow(t, id)
 	d.ended++
-	timerRunsEnded(t, d.home, d.ended)
+	timerRunsEnded(t, d.home, d.fake, d.ended)
 	return userTexts(t, d.fake.Requests()[calls])[0]
 }
 
-// timerRunsEnded waits until n timer runs have ended.
-func timerRunsEnded(t *testing.T, home string, n int) {
+// timerRunsEnded waits until n timer runs have ended. It fails once 30 s pass with no run ending
+// and no new model call, so runs that keep moving under load are waited for.
+func timerRunsEnded(t *testing.T, home string, fake *fakeapi.Server, n int) {
 	t.Helper()
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+	ended, moved := int64(-1), time.Now()
+	for ; ; time.Sleep(50 * time.Millisecond) {
 		got := number(t, home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NOT NULL")
 		if got == int64(n) {
 			return
 		}
-		if got > int64(n) || time.Now().After(end) {
+		if got > int64(n) {
 			t.Fatalf("%d timer runs have ended, want %d", got, n)
+		}
+		if got != ended {
+			ended, moved = got, time.Now()
+		}
+		if calls := fake.RequestTimes(); len(calls) > 0 && calls[len(calls)-1].After(moved) {
+			moved = calls[len(calls)-1]
+		}
+		if time.Since(moved) > 30*time.Second {
+			t.Fatalf("%d timer runs have ended, want %d; none ended and no model call came in 30 s", got, n)
 		}
 	}
 }
@@ -302,7 +313,7 @@ func TestFollowupReads(t *testing.T) {
 		addFollowup(t, d.home, d.r.bot, name, "Check Slack again.", time.Now().Add(-time.Minute))
 		d.r = start(d.t, d.home, d.fake)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 		return userTexts(t, d.fake.Requests()[calls])[0]
 	}
 
@@ -359,11 +370,11 @@ func TestUnfinishedRuns(t *testing.T) {
 			d.r.runNow(t, standup.ID)
 			switch how {
 			case "failed":
-				timerRunsEnded(t, d.home, 1)
+				timerRunsEnded(t, d.home, d.fake, 1)
 			case "stopped":
 				answering(t, d.fake, 3)
 				d.r.stop(t, number(t, d.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
-				timerRunsEnded(t, d.home, 1)
+				timerRunsEnded(t, d.home, d.fake, 1)
 			case "killed":
 				answering(t, d.fake, 3)
 				d.r.kill(t)
@@ -388,7 +399,7 @@ func TestStoppedRoutine(t *testing.T) {
 		d.r.runNow(t, standup.ID)
 		answering(t, d.fake, 1)
 		d.r.stop(t, number(t, d.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
-		timerRunsEnded(t, d.home, 1)
+		timerRunsEnded(t, d.home, d.fake, 1)
 		if m := d.brief(t); m.Brief == nil || m.Brief.Error != "Couldn't run: stopped" {
 			t.Errorf("brief %+v, want the error box \"Couldn't run: stopped\"", m)
 		}
@@ -411,7 +422,7 @@ func TestTimerLimit(t *testing.T) {
 				t.Fatalf("no %s under %s while the run works: %q", name, d.r.bin, ps)
 			}
 		}
-		timerRunsEnded(t, d.home, 1)
+		timerRunsEnded(t, d.home, d.fake, 1)
 		if left := processes(t, d.r.bin); len(left) != 0 {
 			t.Errorf("left after the limit: %q", left)
 		}
@@ -433,7 +444,7 @@ func TestTimerLimit(t *testing.T) {
 		d.r.runNow(t, next.ID)
 		w := d.r.watch(t)
 		w.until(t, "the stuck run's brief shows", func(s api.Snapshot) bool { return len(briefs(s)) > 0 })
-		timerRunsEnded(t, d.home, 2)
+		timerRunsEnded(t, d.home, d.fake, 2)
 		got := briefs(w.until(t, "both briefs show", hasBriefs(2)))
 		if got[0].Brief.Error != "Couldn't run: took too long" || got[0].Brief.Name != "Stuck" {
 			t.Errorf("first brief %+v, want Stuck's error box \"Couldn't run: took too long\"", got[0])

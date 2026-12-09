@@ -65,7 +65,7 @@ func (b *tidyBot) rouse(t *testing.T) {
 // finished waits until the tidy has ended.
 func (b *tidyBot) finished(t *testing.T) {
 	t.Helper()
-	timerRunsEnded(t, b.home, b.nights)
+	timerRunsEnded(t, b.home, b.fake, b.nights)
 }
 
 // wake is a night: reefd starts with the tidy due and the tidy runs to its end.

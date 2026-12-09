@@ -1400,13 +1400,14 @@ func TestJobsMore(t *testing.T) {
 			timer := number(t, c.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", c.r.bot)
 			setNext(t, c.home, timer, slot)
 			c.r = start(t, c.home, c.fake)
-			timerRunsEnded(t, c.home, ran)
+			timerRunsEnded(t, c.home, c.fake, ran)
 		}
-		night(3*24*time.Hour-time.Hour, thisMinute().Add(-time.Minute), 1)
+		base := thisMinute() // one base: a second read in the next minute gave the second night the first's slot, which fires no event
+		night(3*24*time.Hour-time.Hour, base.Add(-time.Minute), 1)
 		if _, err := os.Stat(tree); err != nil {
 			t.Errorf("the worktree of a job that ended 2 days 23 hours ago: %v, want it kept", err)
 		}
-		night(3*24*time.Hour+time.Hour, thisMinute().Add(-2*time.Minute), 2)
+		night(3*24*time.Hour+time.Hour, base.Add(-2*time.Minute), 2)
 		if _, err := os.Stat(tree); !os.IsNotExist(err) {
 			t.Errorf("the worktree of a job that ended 3 days 1 hour ago: %v, want it removed", err)
 		}

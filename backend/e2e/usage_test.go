@@ -128,7 +128,7 @@ func TestUsage(t *testing.T) {
 		f := followups(d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?")))[0]
 		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell.", Usage: map[string]int{"input_tokens": 20_000}})
 		setNext(t, d.home, f.ID, thisMinute().Add(-time.Minute))
-		timerRunsEnded(t, d.home, 1)
+		timerRunsEnded(t, d.home, d.fake, 1)
 		var usd float64
 		if err := openDB(t, d.home).QueryRow("SELECT usd FROM runs WHERE kind = 'timer'").Scan(&usd); err != nil || usd <= 0 {
 			t.Errorf("the follow-up run's cost %v (%v)", usd, err)
@@ -171,7 +171,7 @@ func TestUsage(t *testing.T) {
 		tm := d.r.newRoutine(t, api.NewRoutine{Name: "Quiet check", Schedule: "daily 08:30", Prompt: "Anything new?"})
 		d.fake.Queue(fakeapi.Reply{Text: "Nothing new.", Usage: big})
 		d.r.runNow(t, tm.ID)
-		timerRunsEnded(t, d.home, 1)
+		timerRunsEnded(t, d.home, d.fake, 1)
 		if n := number(t, d.home, "SELECT count(*) FROM outbox WHERE label = 'Quiet check'"); n != 0 {
 			t.Fatalf("the silent routine left %d rows", n)
 		}

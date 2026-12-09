@@ -80,7 +80,7 @@ func TestLedger(t *testing.T) {
 		d.fake.Queue(fakeapi.Reply{Tool: &o}, fakeapi.Reply{Status: http.StatusForbidden})
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 		if got := rows(); !slices.Equal(got, before) {
 			t.Errorf("ledger %q after a failed run, want it as before: %q", got, before)
 		}
@@ -102,7 +102,7 @@ func TestLedger(t *testing.T) {
 		calls := len(d.fake.Requests())
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 
 		text := userTexts(t, d.fake.Requests()[calls])[0]
 		want := "\n</bookmarks>\n<ledger>\nOpen items earlier runs reported:\n" +
@@ -137,7 +137,7 @@ func TestLedger(t *testing.T) {
 		calls := len(d.fake.Requests())
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 
 		reqs := d.fake.Requests()[calls:]
 		words, schema := toolDef(t, reqs[0], "mcp__owner__resolve_item")
