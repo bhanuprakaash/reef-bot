@@ -214,11 +214,12 @@ func TestSessions(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		c := newChat(t, start(t, t.TempDir(), fake), fake)
-		// Input, cache reads and cache writes all count: 1 + 20000 + 19998 is 39999.
+		// Input, cache reads and cache writes all count: 1 + 20000 + 19998 is 39999. In over any two of
+		// them stay under 40k, so a sum that drops one term misses it.
 		under := fakeapi.Reply{Text: "One.", Usage: map[string]int{
 			"cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 19_998}}
 		over := fakeapi.Reply{Text: "Two.", Usage: map[string]int{
-			"input_tokens": 1_000, "cache_read_input_tokens": 39_500, "cache_creation_input_tokens": 600}}
+			"input_tokens": 14_000, "cache_read_input_tokens": 13_000, "cache_creation_input_tokens": 13_500}}
 
 		newSession(t, c.ask(t, "first", under), "first")
 		resumed(t, c.ask(t, "second", over), 2, "second")
