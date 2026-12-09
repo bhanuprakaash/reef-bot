@@ -2621,6 +2621,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     Ubuntu runner, `claude`'s Linux sandbox can't create its nested user namespace ("caller must
     provide CAP_SYS_ADMIN"), so every job failed there (#211). Replaces Linux for the OS-neutral
     suites.
+  - Each suite caches Go's build cache, its module cache and golangci-lint's cache (`actions/cache`,
+    key `go-<suite>-<hash of go.sum>-<commit>`, restoring the newest of that suite by prefix, so every run
+    saves its own); `setup-go`'s cache is off. Why: `lint` took 83 s at the median on a cold cache and
+    about 1 s on a warm one, and `setup-go`'s one key, shared by all suites, was saved once and never
+    again. Replaces `setup-go`'s cache.
   - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
     `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in

@@ -32,7 +32,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          cache: false
+      - name: Go cache paths
+        id: gopaths
+        working-directory: backend
+        run: |
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      # One cache per suite, saved on every run: the key ends in the commit, so a later run restores
+      # the newest one by prefix and saves its own.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.gopaths.outputs.gocache }}
+            ${{ steps.gopaths.outputs.gomod }}
+            ~/Library/Caches/golangci-lint
+          key: go-${{ matrix.suite }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ matrix.suite }}-${{ hashFiles('backend/go.sum') }}-
+            go-${{ matrix.suite }}-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
