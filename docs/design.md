@@ -2447,7 +2447,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
     `$GITHUB_STEP_SUMMARY` when set.
   - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
-    change (up to 3; more means a real break). If the rerun passes, `gh` opens a `flaky` issue with
+    change (up to 3; more means a real break). In CI each rerun's verdict goes under the gate's on
+    the run's summary page: **Flaky** with its issue's link (re-run the job), or **Real failure**
+    (fix it), so the owner needn't read the log. If the rerun passes, `gh` opens a `flaky` issue with
     the failed run's output and the `uptime` load as that run ended, or comments on the open one for
     that test. The verdict is fixed before the rerun, so it never turns a run green.
   - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
