@@ -338,7 +338,12 @@ func ForgetLeftovers() error {
 			return err
 		}
 		for line := range strings.Lines(string(data)) {
-			service, account, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+			// A line cut short could name the owner's own entry, so only whole lines count.
+			line, whole := strings.CutSuffix(line, "\n")
+			service, account, tab := strings.Cut(line, "\t")
+			if !whole || !tab || service == "" {
+				continue
+			}
 			if err := deleteKeychain(service, account); err != nil {
 				return err
 			}
