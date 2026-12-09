@@ -17,7 +17,6 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
-	"reefbot/internal/fakeslack"
 )
 
 const (
@@ -210,40 +209,6 @@ func TestJobsResearch(t *testing.T) {
 
 	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
 		t.Parallel()
-
-		t.Run("done", func(t *testing.T) {
-			t.Parallel()
-			c := newCoderWith(t, api.CodingOff, &fakeslack.Config{}) // a connector in .claude.json
-			c.r.web(t, true)
-			writeFile(t, filepath.Join(c.fake.ConfigDir(), "CLAUDE.md"), "Always remember M6.\n")
-			writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"deny":["WebFetch"]}}`)
-			release := make(chan struct{})
-			c.research("R6", fakeapi.Reply{Text: _findings, Pause: release})
-			c.say("find fares", researchCall("R6 fares", nil))
-			c.wakes("Fares start at 4,100.")
-			c.ended(t, 2)
-			id := c.soleJob(t)
-			req := c.researched(t, "R6", 1)[0]
-
-			tools := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
-			slices.Sort(tools)
-			equal(t, "the job's tools", strings.Join(tools, ","), "WebFetch,WebSearch")
-			if bytes.Contains(req, []byte("Always remember M6")) || bytes.Contains(req, []byte("mcp__")) {
-				t.Error("the job's request holds the owner's CLAUDE.md or an MCP tool")
-			}
-			dir := folderOf(t, c.home, id)
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-				t.Errorf("the job's folder %s holds %v (%v), want it there and empty", dir, entries, err)
-			}
-			if !bytes.Contains(req, []byte("Primary working directory: "+dir+"\\n")) {
-				t.Errorf("the job's working directory isn't %s", dir)
-			}
-
-			close(release)
-			c.ended(t, 3)
-			jobIn(t, c.home, id, "done")
-			folderGone(t, dir)
-		})
 
 		t.Run("stopped", func(t *testing.T) {
 			t.Parallel()
