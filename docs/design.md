@@ -2266,7 +2266,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     `tools/list` by the `X-MCP-Tools` header, as GitHub's server does. reefd reads `REEF_GITHUB_URL`
     (for `github.com` and `api.github.com`) and `REEF_GITHUB_MCP_URL` (for
     `https://api.githubcopilot.com/mcp/`; reefd appends `readonly`), and the fake's address goes
-    into both.
+    into both. The sign-in is approved at reefd's second poll, or, for a test that must see the code
+    first, only once the test lets it (`Config.Approve`; github.1 fetches `REEF_RELEASE`). Why: the
+    second poll came 2 s after Connect, and under load the card asked for the connection only after
+    that, so github.1 never saw the code (#264). Replaces approval at the second poll for every test.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every

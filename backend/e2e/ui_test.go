@@ -35,7 +35,8 @@ import (
 // changes: missing, signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
-// GitHub as reefd's GitHub; its check says what the sign-in must have left. A flow that starts jobs
+// GitHub as reefd's GitHub; its check says what the sign-in must have left. github.1's sign-in is
+// approved only once the flow fetches REEF_RELEASE, so it sees the code first. A flow that starts jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // REEF_HOOK, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
 // in the seeded bot's folder. A flow in uiFixtures (ui_fixtures_test.go) has
@@ -529,7 +530,11 @@ func TestUI(t *testing.T) {
 			var gh *fakegithub.Server
 			if githubOn {
 				var ghEnv []string
-				gh, ghEnv = startGitHub(t, home, fakegithub.Config{})
+				cfg := fakegithub.Config{}
+				if f.id == "github.1" {
+					cfg.Approve = release
+				}
+				gh, ghEnv = startGitHub(t, home, cfg)
 				env[f.id] = append(env[f.id], ghEnv...)
 			}
 			r := start(t, home, fake, env[f.id]...)

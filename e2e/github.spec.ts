@@ -2,11 +2,13 @@ import { expect, type Page, test } from "@playwright/test";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner (Sam) first, so the app opens on the
 // seeded bot, with the fake GitHub as reefd's GitHub (its device code is WDJB-MJHT, its owner
-// octocat). It calls no model.
+// octocat). It calls no model. github.1's sign-in is approved only once the flow fetches
+// REEF_RELEASE.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
+const release = () => fetch(process.env.REEF_RELEASE ?? "");
 
 test("github.1 Connect GitHub shows the device code; once approved the card says Signed in as @octocat", async ({
   page,
@@ -24,6 +26,7 @@ test("github.1 Connect GitHub shows the device code; once approved the card says
 
   await card.getByRole("button", { name: "Connect GitHub" }).click();
   await expect(card.getByText("WDJB-MJHT")).toBeVisible();
+  await release();
   await expect(card.getByText("Signed in as @octocat")).toBeVisible();
   await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Sign out" })).toBeVisible();
