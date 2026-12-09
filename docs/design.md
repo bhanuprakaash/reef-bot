@@ -2260,7 +2260,14 @@ where the code and the design differ, the code changes (slice 11, #107).
     neither list, `slack_pin_message`, so the "denied" path can be tested. On macOS `claude` keeps a
     config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
     first 8 hex digits of the SHA-256 of the dir's path; the fake deletes that one entry when the
-    owner signs in again and when the test ends, so no test leaves one behind.
+    owner signs in again and when the test ends. A test killed first (a `-timeout` panic, Ctrl-C)
+    runs no cleanup, so the fake also lists the entry's exact name in `.dev/test/keychain/<pid>`, one
+    file per test process, as `startGitHub` does for `Reef`/`github:<home>`; the e2e `TestMain`
+    deletes the entries of every listed process that has exited, by exact name, then the file. Why:
+    killed runs had left 15 `Claude Code-credentials-` and about 20 `github:` entries in the owner's
+    login keychain. Whether the process is alive decides, not whether its temp dir exists: a kill
+    skips `t.TempDir`'s removal too. Replaces "so no test leaves one behind", which held only for runs
+    that ended.
   - `backend/internal/fakegithub`: GitHub, faked for provided connections: the device sign-in,
     `GET /user`, the token refresh, and an HTTP MCP server with the 15 tools that filters
     `tools/list` by the `X-MCP-Tools` header, as GitHub's server does. reefd reads `REEF_GITHUB_URL`
@@ -2409,7 +2416,11 @@ where the code and the design differ, the code changes (slice 11, #107).
   failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
   tests". The Stop hook gives its tests 240 s (below), so a slow run still fails there. The Go
   end-to-end `TestMain` defaults `REEF_ENGINE` to `engine/dist/reef-engine` when it is unset, so `go
-  test ./e2e` runs without `make`; it still fails when that binary is missing. Why not "under 60 s": the e2e package took 63 s on `main` on
+  test ./e2e` runs without `make`; it still fails when that binary is missing. It builds reefd to
+  `.dev/test/reefd` in the checkout, which the next run overwrites. Why: it built into a new
+  `reefd-e2e*` temp dir removed only when the run ended, so killed runs had left 139 of them (2 GB);
+  one path per checkout, not per machine, as worktrees run at once. Not `.test-results/`: CI uploads
+  it. Why not "under 60 s": the e2e package took 63 s on `main` on
   the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
   the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
   CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps eleven subtests in `check`, one per path a change to jobs breaks without a

@@ -18,16 +18,20 @@ import (
 	"reefbot/connections"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakegithub"
+	"reefbot/internal/fakeslack"
 )
 
 const _githubSignIn = "GitHub's sign-in expired: sign in again in Settings › Connections."
 
 // startGitHub starts a fake GitHub for the reefd that will run on home, and returns the env that
 // points reefd at it. On macOS the sign-in is a keychain entry named for home, so the test's end
-// removes it.
+// removes it, and the next run's TestMain when the test was killed first.
 func startGitHub(t *testing.T, home string, cfg fakegithub.Config) (*fakegithub.Server, []string) {
 	t.Helper()
 	gh := fakegithub.New(t, cfg)
+	if runtime.GOOS == "darwin" {
+		fakeslack.RecordKeychain(t, "Reef", "github:"+home)
+	}
 	t.Cleanup(func() { _ = connections.DeleteGitHub(home) })
 	return gh, []string{"REEF_GITHUB_URL=" + gh.URL(), "REEF_GITHUB_MCP_URL=" + gh.MCPURL()}
 }
