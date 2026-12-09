@@ -39,7 +39,8 @@ add a term there when it settles.
 
 ## Testing
 
-- End to end first: the real reefd, engine and `claude` against a temp home and the fake API
+- Prove each behaviour at the cheapest layer that can fail for it (`docs/design.md`, Verification).
+  End to end, for wiring: the real reefd, engine and `claude` against a temp home and the fake API
   (`backend/internal/fakeapi`; its doc comment is the guide). Example: `backend/engine/engine_test.go`.
 - A test scripts the model with `fakeapi.Reply` (text, a pause, or an error status), never the
   owner's `claude` login: the fake's `Env()` gives `claude` a dummy key and blocks off-host calls.
