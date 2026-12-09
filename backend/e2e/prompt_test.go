@@ -11,7 +11,6 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// TestPrompt checks what the model is sent for a bot of owner Sam.
 func TestPrompt(t *testing.T) {
 	t.Parallel()
 	fake := fakeapi.New(t)
@@ -102,7 +101,6 @@ func TestPrompt(t *testing.T) {
 	})
 }
 
-// block is a content block of the system prompt.
 type block struct {
 	Text         string `json:"text"`
 	CacheControl struct {

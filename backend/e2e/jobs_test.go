@@ -372,7 +372,6 @@ func folderOf(t *testing.T, home, id string) string {
 	return filepath.Join(resolved, "jobs", id)
 }
 
-// folderGone waits until the folder is gone.
 func folderGone(t *testing.T, dir string) {
 	t.Helper()
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
@@ -849,7 +848,6 @@ func jobTools(t *testing.T, req json.RawMessage) []string {
 
 var _allJobTools = []string{"mcp__jobs__follow_up", "mcp__jobs__jobs", "mcp__jobs__start", "mcp__jobs__stop"}
 
-// repoList is the repos the app lists.
 func repoList(t *testing.T, r *reefd) []api.Repo {
 	t.Helper()
 	var repos []api.Repo
@@ -857,7 +855,6 @@ func repoList(t *testing.T, r *reefd) []api.Repo {
 	return repos
 }
 
-// toolDescription is the description of the tool a request lists.
 func toolDescription(t *testing.T, req json.RawMessage, name string) string {
 	t.Helper()
 	var body struct {

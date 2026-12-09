@@ -456,7 +456,7 @@ func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
 	if rec.ExpiresAt.IsZero() {
 		t.Errorf("the record %+v has no expiry", rec)
 	}
-	if runtime.GOOS == "darwin" { // ReadGitHub read the keychain; this asks it as the owner's shell would
+	if runtime.GOOS == "darwin" {
 		out, err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "github:"+home, "-w").Output()
 		if err != nil {
 			t.Fatalf("no keychain entry Reef, github:%s: %v", home, err)
