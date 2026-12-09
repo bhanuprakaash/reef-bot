@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [check, e2e-ui, e2e-jobs, e2e-sandbox]
+        suite: [check, e2e-ui, e2e-jobs]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,11 +62,20 @@ jobs:
       - name: git identity for the jobs tests
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
-        if: matrix.suite == 'e2e-sandbox'
+        if: matrix.suite == 'e2e-jobs'
         run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
       # 3-5x each suite's time on the 3-core runner (#211, run 4): check's e2e package 376 s,
       # e2e-jobs 233 s, e2e-ui 476 s.
-      - run: make ${{ matrix.suite }} TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m
+      # e2e-jobs also runs e2e-sandbox, after it, whether or not it passed: the two share a job's
+      # setup, and each keeps its own records and gate.
+      - run: |
+          suites=${{ matrix.suite }}
+          [ "$suites" = e2e-jobs ] && suites="e2e-jobs e2e-sandbox"
+          status=0
+          for s in $suites; do
+            make "$s" TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m || status=1
+          done
+          exit $status
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4

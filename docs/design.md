@@ -2610,11 +2610,14 @@ where the code and the design differ, the code changes (slice 11, #107).
   recorded. A silent retry hides them; a rerun that only diagnoses records them without making a red
   run green. Replaces "Flaky tests are fixed or deleted with a reason, never skipped or retried".
 - **CI runs every suite on each PR, on macOS** (`.github/workflows/ci.yml`): `check`, `e2e-ui`,
-  `e2e-jobs` and `e2e-sandbox` as four jobs on `macos-latest`, each uploading its `.test-results/` for
-  14 days. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
+  and `e2e-jobs` followed by `e2e-sandbox` as three jobs on `macos-latest`, each uploading its
+  `.test-results/` for 14 days. The `e2e-jobs` job runs `e2e-sandbox` after it whether or not it
+  passed, and each keeps its own records and gate. Why: the sandbox suite is short (its limit is 2 min), and
+  as its own job it paid a runner's start, checkout, toolchain and `claude` install again. Replaces
+  `e2e-sandbox` as a fourth job. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
   `make stress` weekly. The `claude` CLI is pinned, and the tests reach the fake API only. The
-  sandbox job plants a dummy `gh:github.com` keychain item, so the keychain probe has something to
-  find outside the sandbox. All four are the required check on
+  `e2e-jobs` job plants a dummy `gh:github.com` keychain item, so the sandbox's keychain probe has
+  something to find outside the sandbox. All three are the required check on
   `main`: the merge gate. The 3-core runner is slower than this Mac (`check`'s e2e package 376 s,
   e2e-jobs 233 s, e2e-ui 476 s), so CI passes its own limits at 3-5x those.
   - Why macOS only: jobs need Seatbelt and the login keychain, and the app is a Mac app. On a hosted
