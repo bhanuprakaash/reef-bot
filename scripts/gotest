@@ -19,17 +19,21 @@ module=$(awk '/^module /{print $2; exit}' backend/go.mod)
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
 said=
+asked=$(date +%s)
 until mkdir "$lock" 2>/dev/null; do
-	read -r pid name <"$lock/owner" 2>/dev/null
-	if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
-		rm -rf "$lock"
-		continue
+	pid= name=
+	read -r pid name 2>/dev/null <"$lock/owner"
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		# One waiter wins the claim inside the dead owner's lock, and takes it over only if that owner
+		# still holds it: another waiter may have taken it over since the read above.
+		mkdir "$lock/dead.$pid" 2>/dev/null && read -r p _ 2>/dev/null <"$lock/owner" && [ "$p" = "$pid" ] &&
+			mv "$lock" "$lock.$$" && rm -rf "$lock.$$" && continue
 	fi
 	if [ -n "${REEF_HOOK:-}" ]; then
 		echo "$suite: skipped, $name (pid $pid) holds the lock; CI runs these tests"
 		exit 0
 	fi
-	[ -z "$said" ] && echo "$suite: waiting for $name (pid $pid) to finish" && said=1
+	[ -z "$said" ] && [ -n "$pid" ] && echo "$suite: waiting for $name (pid $pid) to finish" && said=1
 	sleep 2
 done
 echo "$$ $suite" >"$lock/owner"
@@ -87,7 +91,7 @@ flaky() {
 	body=$(printf 'Failed in `%s`, then passed on one rerun with no edit (`scripts/gotest`).\n\nCommit: %s%s\nLoad at the failure: `%s`\nRecords: `%s`\n\nOutput of the failed run:\n\n```\n%s\n```\n' \
 		"$suite" "$(git rev-parse --short HEAD)" "$dirty" "$3" "$dir" "$out")
 	gh label create flaky --color d93f0b --description "Failed, then passed on a rerun with no edit" >/dev/null 2>&1 </dev/null
-	num=$(gh issue list --label flaky --state open --search "in:title $title" --json number,title </dev/null |
+	num=$(gh issue list --label flaky --state open --limit 1000 --json number,title </dev/null |
 		jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -1)
 	if [ -n "$num" ]; then
 		filed=$(gh issue comment "$num" --body "$body" </dev/null)
@@ -104,12 +108,18 @@ summary() {
 }
 
 start=$(date +%s)
+load0=$(uptime)
+times >"$dir/cpu.txt"
 run "$dir" "$@"
 s=$?
+times >>"$dir/cpu.txt"
 load=$(uptime)
-echo "$suite: $(($(date +%s) - start)) s, records in $dir"
+cpu=$(awk 'NR == 2 || NR == 4 { split($0, f, /[ms ]+/); c[NR] = f[1] * 60 + f[2] + f[3] * 60 + f[4] } END { printf "%.0f", c[4] - c[2] }' "$dir/cpu.txt")
+line="$(($(date +%s) - start)) s, $cpu s CPU on $(getconf _NPROCESSORS_ONLN) cores, waited $((start - asked)) s for the lock, load ${load0##*: } at start and ${load##*: } at end"
+echo "$suite: $line, records in $dir"
 scripts/testgate "$suite" "$dir" "$s"
 g=$?
+echo "$suite: $line" >>"$dir/gate.txt"
 if [ "$(wc -l <"$dir/failed.tsv")" -gt 3 ]; then
 	echo "$suite: more than 3 tests failed, so none is rerun to diagnose it"
 	summary "**Not rerun:** more than 3 tests failed, so likely a real break. Fix it."

@@ -2465,15 +2465,24 @@ where the code and the design differ, the code changes (slice 11, #107).
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
     share it, since macOS has no `flock`. A suite that finds the lock held says which suite holds it
-    and waits; a lock whose process is gone is taken over. The Stop hook (`make hook`) doesn't wait: it
-    skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
+    and waits; a lock whose process is gone is taken over by one waiter: it claims the lock with a
+    `mkdir` inside it, checks the owner again, then renames it away and removes it (a waiter killed
+    between the claim and the rename leaves the lock held until it is removed by hand). Replaces a check
+    then `rm -rf`, which let two waiters both take over (one could remove the lock the other had just
+    taken), and a failed read of the owner that reused the last pid. The Stop hook (`make hook`)
+    doesn't wait: it skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
     run made every turn end minutes late, or at the hook's 300 s limit.
   - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
     hook's tail.
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
     are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` each flow's Playwright
     `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
-    (`bun x playwright show-trace` opens one).
+    (`bun x playwright show-trace` opens one). Under the verdict, `gate.txt` has the run's load: its
+    seconds, its CPU seconds (user and system of `go test` and the processes it waited for, from
+    bash's `times` before and after, raw in `cpu.txt`) on the machine's cores, the seconds it waited for the lock, and
+    the `uptime` load averages at its start and end; the line that names the records says the same.
+    Why: the records held none of these, so a failure under load could not be told from a slow test.
+    Replaces a line with the run's seconds alone; the load was only in a flaky issue.
 
   Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
   about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
@@ -2492,14 +2501,16 @@ where the code and the design differ, the code changes (slice 11, #107).
     `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
     an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
     spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
-    name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
-    `$GITHUB_STEP_SUMMARY` when set.
+    name an entry uses. It prints the verdict, keeps it as the first lines of `gate.txt` (the run's
+    load follows, from `scripts/gotest`), and appends it to `$GITHUB_STEP_SUMMARY` when set.
   - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
     change (up to 3; more means a real break). In CI each rerun's verdict goes under the gate's on
     the run's summary page: **Flaky** with its issue's link (re-run the job), or **Real failure**
     (fix it), so the owner needn't read the log. If the rerun passes, `gh` opens a `flaky` issue with
     the failed run's output and the `uptime` load as that run ended, or comments on the open one for
-    that test. The verdict is fixed before the rerun, so it never turns a run green.
+    that test, found by its exact title among every open `flaky` issue. Replaces GitHub's title
+    search, which finds nothing for a title with `(`, `'` or `,`, so one memory.23 flake opened #255,
+    #257 and #258. The verdict is fixed before the rerun, so it never turns a run green.
   - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
     (`check`, `e2e-ui`, `e2e-jobs` or `e2e-sandbox`) is the one `make stress` runs it in. A
     quarantined test still runs and is reported; its failure alone doesn't fail the gate. Entries
