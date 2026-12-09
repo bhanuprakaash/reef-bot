@@ -75,3 +75,30 @@ func TestStaged_itemIDs(t *testing.T) {
 		t.Errorf("a good id: %+v, staged %q %v; want it queued", res, s.Text(), s.Items)
 	}
 }
+
+func TestReads_knownAnswers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, err string
+		failed    bool
+	}{
+		{"a known answer with its prefix is read", "execution_failed: channel_not_found", false},
+		{"a known answer without its prefix is read", "channel_not_found", false},
+		{"a known answer mid-text fails the source", "execution_failed: slack said channel_not_found", true},
+	} {
+		t.Run("briefs.14 "+c.name, func(t *testing.T) {
+			t.Parallel()
+			input, err := json.Marshal(map[string]any{
+				"tool_name": "mcp__slack__slack_read_channel", "tool_input": map[string]any{}, "error": c.err})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := NewReads([]string{"slack"})
+			r.Hook(protocol.HookParams{Event: "PostToolUseFailure", Input: input})
+			failed, _, read := r.Outcome(nil)
+			if slices.Contains(failed, "slack") != c.failed || slices.Contains(read, "slack") == c.failed {
+				t.Errorf("error %q: failed %q read %q, want failed %v", c.err, failed, read, c.failed)
+			}
+		})
+	}
+}
