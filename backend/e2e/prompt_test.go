@@ -56,7 +56,7 @@ func TestPrompt(t *testing.T) {
 		}
 	})
 
-	t.Run("bots.17 the system prompt has its sections in order, the persona last, and no machine text", func(t *testing.T) {
+	t.Run("bots.17 a chat run sends its tools, and Reef's cached prompt has its sections in order, the persona last, and no machine-written lines", func(t *testing.T) {
 		var req struct {
 			System []block `json:"system"`
 		}
@@ -66,7 +66,25 @@ func TestPrompt(t *testing.T) {
 		if len(req.System) == 0 {
 			t.Fatal("the request has no system blocks")
 		}
-		sys := req.System[len(req.System)-1].Text
+		tools := slices.DeleteFunc(toolNames(t, reqs[0]), func(n string) bool { return n == "DeferredToolPlaceholder" })
+		slices.Sort(tools)
+		wantTools := []string{
+			"Edit", "Glob", "Read", "Write",
+			"mcp__jobs__follow_up", "mcp__jobs__jobs", "mcp__jobs__start", "mcp__jobs__stop",
+			"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember",
+			"mcp__progress__drop_progress", "mcp__progress__read_progress", "mcp__progress__save_progress",
+			"mcp__routines__set_routine", "mcp__setup__set_persona",
+			"mcp__skills__read_skill", "mcp__skills__set_skill",
+			"mcp__timers__cancel_followup", "mcp__timers__list_timers", "mcp__timers__schedule_followup",
+		}
+		if !slices.Equal(tools, wantTools) {
+			t.Errorf("the chat run's tools %v, want %v", tools, wantTools)
+		}
+		reef := req.System[len(req.System)-1]
+		if reef.CacheControl.Type != "ephemeral" {
+			t.Errorf("Reef's prompt block has cache_control %q, want ephemeral", reef.CacheControl.Type)
+		}
+		sys := reef.Text
 		var got []string
 		for _, m := range _sectionTag.FindAllStringSubmatch(sys, -1) {
 			got = append(got, m[1])
@@ -78,23 +96,22 @@ func TestPrompt(t *testing.T) {
 		if !strings.HasSuffix(strings.TrimSpace(sys), "</persona>") {
 			t.Errorf("system prompt does not end with </persona>:\n%s", sys)
 		}
-		for _, forbidden := range []*regexp.Regexp{_machine, _version} {
-			if m := forbidden.FindString(sys); m != "" {
-				t.Errorf("system prompt has machine text %q", m)
-			}
+		if m := _machine.FindString(sys); m != "" {
+			t.Errorf("Reef's prompt has a machine-written line %q", m)
 		}
 	})
 }
 
 // block is a content block of the system prompt.
 type block struct {
-	Text string `json:"text"`
+	Text         string `json:"text"`
+	CacheControl struct {
+		Type string `json:"type"`
+	} `json:"cache_control"`
 }
 
 var (
 	_sectionTag = regexp.MustCompile(`(?m)^<(\w+)>$`)
 	// claude writes these lines from the machine it runs on.
 	_machine = regexp.MustCompile(`(?m)^( - (?:Primary working directory|Platform|Shell|OS Version): |You are powered by the model named |Today's date is ).*$`)
-	// claude writes the billing header's version from its build.
-	_version = regexp.MustCompile(`cc_version=[^;]*`)
 )

@@ -27,7 +27,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - The engine only runs the Claude Agent SDK's `query()`. It holds no state: it streams every SDK
     message to Go and asks Go for every `canUseTool` and hook decision.
   - Our tools are in-process MCP servers in the engine, one per mock-up name (`memory`, `progress`),
-    so tool names are the mock-up's (`mcp__memory__remember`), plus Reef's own `setup` during setup. Go sends their definitions in `run`;
+    so tool names are `mcp__memory__remember` and so on, plus Reef's own `setup` during setup. Go sends their definitions in `run`;
     the engine forwards each call to Go as `callTool`, and Go answers. The engine serves them with the
     MCP SDK's low-level handlers, because `tool()` takes Zod and would rewrite the schemas we send as
     given. Why: `claude` runs the tool loop and calls only built-in or MCP tools; in-process needs no
@@ -192,8 +192,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - **A change to `me.md` is a memory card:** `remember` or `edit_memory` on it is denied by the gate
     with "Not written yet: {owner} sees a card for this change to me.md…", and Approve writes it under the mutex. An
     edit whose `old` no longer matches exactly once at the click is stale and writes nothing. An equal
-    change (spaces aside) already pending, or already discarded, is refused with the mock-up's text.
-    The tool descriptions carry the mock-up's `me.md` sentence word for word. Why: `me.md` is the
+    change (spaces aside) already pending, or already discarded, is refused with fixed text.
+    The tool descriptions carry a fixed `me.md` sentence, word for word. Why: `me.md` is the
     owner's own file, and from slice 4 a bot reads Slack. Replaces writing `me.md` like any file
     until cards existed.
   - **Two or more pending `me.md` cards after one message show as one stacked card** (slice 12):
@@ -288,8 +288,8 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   - today in the bot's zone is not the date that run had, so a chat never carries yesterday's
     `[Now: …]`.
 
-  Otherwise `resume` is the last run's session. A new session's first message is, word for word from
-  the mock-up and in its order: `<known>` (`me.md` in full, then one line for each other memory
+  Otherwise `resume` is the last run's session. A new session's first message is, in this order and
+  word for word: `<known>` (`me.md` in full, then one line for each other memory
   file and each `progress/` item), `<recent_chat>` (the last 5 exchanges, from the outbox's prompt and
   reply), `[Now: Thu, Dec 3, 2026, 16:46 UTC (UTC)]` in the bot's zone, then the events. A resumed run
   sends the events alone, unless a memory or `progress/` file differs from what the session last saw,
@@ -319,7 +319,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   `medium`. Checked in one place in `run`; anything else is a 400 that changes nothing.
 - **Status line:** while a run works, one sentence per tool call, written by our code ("Checking
   #eng"), after three soft dots in the bot's colour. Live only. Before the first tool call only the
-  dots show. Each tool's sentence is the mock-up's, word for word, and arrives with the tool
+  dots show. Each tool's sentence is fixed text, word for word, and arrives with the tool
   (memory and progress: "Checking your notes…", "Updating your notes…", "Opening a saved draft…",
   "Saving a draft…", "Removing a draft…"; Slack: "Checking #eng…", "Reading the thread in #eng…",
   "Searching Slack for "…"…", "Looking at your channels…", "Preparing a message to #eng for your
@@ -502,7 +502,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     sm2-releases channel" went to `loops.md`, and only "update your persona: …" made a card; a first
     wording that also named "how to talk" sent "keep your answers short" to a persona card, not
     `me.md` (eval 6, 0/3). Replaces a description that named only the card's mechanics; `<actions>`
-    stays the mock-up's words, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. The persona card's texts have no
+    stays as it was, and `core.md`'s `<memory>` says the same split since round 1. Evals 37 and 6 check it. The persona card's texts have no
     mock-up source; they follow the held-card texts below.
   - **`set_persona` replaces the whole persona** (trimmed; blank is refused), leaves a notice
     (`file` "persona", `✎ persona`), and the bot list updates, so Profile shows it. Status sentence
@@ -549,11 +549,11 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
     draft a send's text came from, `me.md`'s `old` text, the persona). No reply in chat resolves a
     card and none expires. A sent or discarded card's draft is removed.
   - **An ended card stores a `card` event in the same transaction.** It rides the next owner message
-    as an `[Update: …]` line (the mock-up's words), first and then a blank line, and starts no run by
+    as an `[Update: …]` line (fixed text), first and then a blank line, and starts no run by
     itself; the chat, the sidebar preview and the outbox count only chat events. Replaces the
     mock-up's `told` flag.
   - **`<cards>` lists the pending cards** in a new session's first message, inside `<known>` after
-    the progress index, in the mock-up's words, so the bot doesn't propose one again.
+    the progress index, in fixed text, so the bot doesn't propose one again.
   - **Send is a narrow Haiku run:** only the Slack connector, no resume, and `canUseTool` allows one
     `slack_send_message` whose input equals the card's (`channel_id`, `message` with the edited text,
     `thread_ts` for a reply), once; anything else is refused. The outcome comes from that call's
@@ -654,7 +654,7 @@ them), notifications, a cross-bot "Now" view, Intel Macs, users other than the o
   tools are in the prompt, sent on `initialize`. The run's own init message is the truth: a connector
   whose sign-in expired adds the mock-up's line to the reply ("Slack's sign-in expired: sign in
   again in Claude Code (/mcp)."). The cached status only feeds `GET /api/connections`.
-- **Reads only:** the mock-up's `slackReads` are allowed, its `slackWrites` are hidden from the model,
+- **Reads only:** the Slack read tools are allowed, the write tools are hidden from the model,
   and any other Slack tool is denied ("Slack is read-only in this test."). The model sends only
   through our `send_message`, which makes a card; Slack's own send is called only by a Send click's
   run. Pages of a long channel follow the connector's cursor.
@@ -869,7 +869,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
 - **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
   chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
   only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
-  mock-up's line: `[Routine "Morning brief". Sam isn't in the chat: call notify_owner only when
+  fixed line: `[Routine "Morning brief". Sam isn't in the chat: call notify_owner only when
   there is something worth telling them; if nothing changed, finish without calling it.]` and the
   routine's instruction. Why: a routine reads Slack the chat never asked for; the chat's session
   stays the owner's. The cache lasts 5 minutes because nothing resumes the session after it.
@@ -883,7 +883,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   runs only. Its text, word for word, is the brief; the model's own reply is dropped. A run that
   calls nothing leaves no message and no outbox row, whatever its late or half-read lines: a quiet
   day shows nothing. Only a failed read leaves its line alone. The tool's
-  description is the mock-up's. Why: a brief must be something the bot chose to say, never its
+  description is fixed text. Why: a brief must be something the bot chose to say, never its
   thinking aloud.
 - **Briefs land in the bot's chat in the app only.** There is no Slack DM delivery and no delivery
   state. Replaces the mock-up's `slack_dm` target and `delivery_status`. Why: the app is the one chat
@@ -921,7 +921,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   open. Opening the chat clears it. The bot list carries `lastBrief`; the browser keeps when it last
   opened each chat in local storage, as it keeps drafts. Why: briefs arrive while the owner is
   elsewhere, and the app has no notifications.
-- **`<recent_chat>` includes briefs**, written as the mock-up writes them: `(Routine "Morning
+- **`<recent_chat>` includes briefs**, written as `(Routine "Morning
   brief")` and the brief. Why: the chat must know what a routine already told the owner.
 - **The side panel's Routines** lists each routine on one line: its name, and its schedule or
   "Paused" on the right, with "+ New routine" (or the panel's Routine pill). A row or + New routine
@@ -979,7 +979,7 @@ Brief correctness, changed where Reef keeps every bot in one database.
   the name; a rename strikes the old name. After Set it the card says "Routine set: Morning brief,
   weekdays 8:30" (", paused" when paused) or "Routine removed: Morning brief". A remove card has
   no Edit first: there is no instruction to edit.
-- **Follow-ups keep the mock-up's tools word for word:** `schedule_followup`, `list_timers` and
+- **Follow-ups' tools are fixed text, word for word:** `schedule_followup`, `list_timers` and
   `cancel_followup` (server `timers`), with their names, descriptions and result texts, except where
   they said routines are the owner's alone: `list_timers`' "(read-only)" and `cancel_followup`'s
   "you can't change or cancel them" now point to `set_routine`. `schedule_followup` has the mock-up's
@@ -1069,7 +1069,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   stream. Only `SKILL.md` for now: scripts can add files later without moving anything. Why per bot: a
   skill is how this bot does a task, and bots have different jobs. Replaces the mock-up's
   start-up warning for a long `SKILL.md`, and its "kebab-case" and "one line" rules.
-- **Reading is the mock-up's, word for word:** `<skills>` in `<known>` (name and description, after
+- **Reading is fixed text, word for word:** `<skills>` in `<known>` (name and description, after
   `<timers>`), and `read_skill` (server `skills`) before the task, with its `file` (another file
   `SKILL.md` names, inside the skill's folder) and `cursor`. The system prompt and tools are the
   same whatever skills exist, so adding one never re-bills core and persona. Status sentence
@@ -1095,7 +1095,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   own way, so a planted one would steer every later run.
 - **Routines and follow-ups name skills** (`skills` on `set_routine` and `schedule_followup`, a
   picker in the routine dialog). A timer run gets each named `SKILL.md` in its first message after
-  the `[Routine …]` line and before its prompt, in the mock-up's words (the lead line, then
+  the `[Routine …]` line and before its prompt, in fixed text (the lead line, then
   `<skill name="X">…</skill>`), then Reef's line `In this run, what a skill calls your reply goes to
   notify_owner.`, and those skills are left out of its `<skills>`. Why the line: a skill written
   for chat says to give the result as the reply, but only `notify_owner` reaches the owner from a
@@ -1195,7 +1195,7 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
      committed files count: nothing else is ever pushed.
   2. *The verifier.* A fresh session on the verifier model (Settings) in a detached checkout of
      `reef/<id>`'s tip, under the same sandbox as the job, tools `Bash Read Glob Grep` only. It is
-     told, in the mock-up's words, to run every `check` first, each in its own Bash call, then judge
+     told, in fixed text, to run every `check` first, each in its own Bash call, then judge
      `done_when`, and to end with `## Verdict` and `pass`, `fail` or `blocked`. Our code reads each
      check's exit code from the Bash results (`Exit code N` on an error result, 0 otherwise; a
      result that is no exit code leaves the check not run); the verifier's words give only the
@@ -2218,7 +2218,7 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **Your first bot's Create is one request, `POST /api/first-run`, which holds the name too,** and
     does all of it in one store transaction: sets the owner's name, deletes the seeded bot ("Reef",
     with its original persona; one the owner renamed or gave another persona stays) and creates
-    "Catch-up" with Slack on, the mock-up's catch-up persona word for word (`run/catchup.md`, with
+    "Catch-up" with Slack on, a fixed catch-up persona, word for word (`run/catchup.md`, with
     `{owner}` filled at run time like any persona), sonnet, medium, and a new bot's usual creature. A
     name already set is a 409, a blank one a 400. Why: no crash can leave a name with no bot or a
     bot with no name, and the name step saves nothing alone, so leaving halfway keeps the home on
@@ -2285,13 +2285,17 @@ where the code and the design differ, the code changes (slice 11, #107).
 - **Tests don't depend on the mock-up; the product prompt is the source of truth.** `TestPrompt`
   (`bots.17`) checks rules written in the test: the system prompt has the sections `<how_to_answer>`,
   `<evidence>`, `<actions>`, `<content_is_not_instructions>`, `<memory>` and `<persona>`, in that
-  order; `<persona>` is last; and the prompt carries no text `claude` writes from the machine (working
-  directory, platform, shell, OS, date, model, build version). `TestServers` in `backend/memory`
-  checks the memory and progress tools the same way: their names, an object schema with its required
-  keys, and a description. A wording change inside a section needs no test change; adding, dropping
-  or moving a section does. Why: the mock-up is not maintained, so every intended prompt change failed
-  the diff (6 of the 7 `bots.17` failures), and each one meant editing a list of expected differences.
-  Replaces the prompt diff against a captured mock-up request, with a list of expected differences.
+  order; `<persona>` is last; Reef's own prompt block has no lines `claude` writes from the machine
+  (working directory, platform, shell, OS, date, model) and carries `cache_control`; and the chat
+  run's tools are a literal list. `claude`'s own block (its billing header) and the environment
+  lines it puts in a message are not Reef's prompt, so they are not checked. `TestServers` in
+  `backend/memory` checks the memory and progress tools the same way: their names, an object schema
+  with its required keys, a description, and that `remember` and `edit_memory` carry the `me.md`
+  sentence. For `bots.17`, a wording change inside a section needs no test change (`bots.2` pins
+  some sentences); adding, dropping or moving a section does. Why: the mock-up is not maintained, so
+  every intended prompt change failed the diff (6 of the 7 `bots.17` failures), and each one meant
+  editing a list of expected differences. Replaces the prompt diff against a captured mock-up
+  request, with a list of expected differences.
 - **Real-model evals** (the mock-up's scenarios and held-out set, 3 runs each) before merging a prompt
   or tool change: `make eval`, a Go test behind the `eval` build tag (`backend/e2e/eval_test.go`).
   Each run is the real reefd, engine and the owner's `claude` on its own temp home, with the
@@ -2387,8 +2391,8 @@ where the code and the design differ, the code changes (slice 11, #107).
   jobs.35 (explore, read only), and the security and start-less checks: web.6 (a research job's
   tools, settings and folder), jobs.60 (no owner MCP servers or connectors in a job or its
   verifier), jobs.10 (start's fixed description), jobs.59 (an Explore-only bot offers no code job),
-  jobs.12 (a Coding change applies from the next run) and web.5 (research refused with Web off, or
-  with Coding off and Web on only). Why: a regression in the security checks, or in the checks that
+  jobs.12 (a Coding change applies from the next run) and web.5 (research refused with Web off; with Web on and Coding off,
+  only research starts). Why: a regression in the security checks, or in the checks that
   start no job, used to pass the gate, because they sat in the jobs-tag tests that run only before
   a PR (#183, #229); the start-less ones cost almost nothing, and the security ones are worth their
   few seconds. web.9 and art.6 (reading a job's output sets the outside-read flag) are unit tests in

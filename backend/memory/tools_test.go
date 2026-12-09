@@ -3,13 +3,14 @@ package memory_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"reefbot/memory"
 )
 
 // TestServers holds the memory and progress tools to their names, a description and an object
-// schema with the required keys.
+// schema with the required keys, and remember and edit_memory to the me.md sentence.
 func TestServers(t *testing.T) {
 	t.Parallel()
 	wantNames := []string{
@@ -36,6 +37,11 @@ func TestServers(t *testing.T) {
 			got = append(got, name)
 			if tool.Description == "" {
 				t.Errorf("%s has no description", name)
+			}
+			if tool.Name == "remember" || tool.Name == "edit_memory" {
+				if !strings.Contains(tool.Description, "On me.md, the owner's own file") {
+					t.Errorf("%s description lacks the me.md sentence: %q", name, tool.Description)
+				}
 			}
 			var schema struct {
 				Type     string   `json:"type"`
