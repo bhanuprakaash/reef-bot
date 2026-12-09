@@ -24,8 +24,10 @@ import (
 const _bot = "You are a personal bot for Sam"
 
 const (
-	_answers = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
-	_success = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
+	_answers  = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
+	_success  = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
+	_findings = "## Status\nsuccess\n## Answer\nFares start at 4,100 rupees.\n## Sources\n- https://example.com/fares\n" +
+		"## Not confirmed\nTuesday's fare.\n## Notes\nNone."
 	_blocked = "## Status\nblocked\n## What I did\nStopped early.\n## Verification\nNone.\n## Notes\nWhich branch should I use?"
 
 	_reportRule = "Commit your work on the current branch; never push (Reef pushes your branch after the " +
@@ -331,6 +333,56 @@ func jobEvents(t *testing.T, home string) []string {
 	return out
 }
 
+// research queues the model's replies to the research job whose question holds marker.
+func (c *coder) research(marker string, replies ...fakeapi.Reply) {
+	for _, r := range replies {
+		r.Match = "Question: " + marker
+		c.fake.Queue(r)
+	}
+}
+
+func researchCall(goal string, more map[string]any) call {
+	in := map[string]any{"goal": goal, "kind": "research"}
+	for k, v := range more {
+		in[k] = v
+	}
+	return call{"mcp__jobs__start", toolInput(in)}
+}
+
+// researched waits until the research job whose question holds marker has made n model calls and
+// returns them.
+func (c *coder) researched(t *testing.T, marker string, n int) []json.RawMessage {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if reqs := c.requests("Question: " + marker); len(reqs) >= n {
+			return reqs
+		}
+	}
+	t.Fatalf("the research job %s made fewer than %d model calls", marker, n)
+	return nil
+}
+
+// folderOf is the folder a research job works in.
+func folderOf(t *testing.T, home, id string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(resolved, "jobs", id)
+}
+
+// folderGone waits until the folder is gone.
+func folderGone(t *testing.T, dir string) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return
+		}
+	}
+	t.Errorf("%s is still there", dir)
+}
+
 func wakeEnded(id, state string) string {
 	return fmt.Sprintf("[Job %s ended: %s. Read it with jobs before telling Sam.]", id, state)
 }
@@ -555,6 +607,68 @@ func TestJobs(t *testing.T) {
 		}
 		if !strings.Contains(log, "deny network-outbound github.com:443 (host is on the deny list)") {
 			t.Errorf("the sandbox did not refuse GitHub:\n%s", log)
+		}
+	})
+
+	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingOff, &fakeslack.Config{}) // a connector in .claude.json
+		c.r.web(t, true)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "CLAUDE.md"), "Always remember M6.\n")
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"deny":["WebFetch"]}}`)
+		release := make(chan struct{})
+		c.research("R6", fakeapi.Reply{Text: _findings, Pause: release})
+		c.say("find fares", researchCall("R6 fares", nil))
+		c.wakes("Fares start at 4,100.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		req := c.researched(t, "R6", 1)[0]
+
+		tools := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+		slices.Sort(tools)
+		equal(t, "the job's tools", strings.Join(tools, ","), "WebFetch,WebSearch")
+		if bytes.Contains(req, []byte("Always remember M6")) || bytes.Contains(req, []byte("mcp__")) {
+			t.Error("the job's request holds the owner's CLAUDE.md or an MCP tool")
+		}
+		dir := folderOf(t, c.home, id)
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("the job's folder %s holds %v (%v), want it there and empty", dir, entries, err)
+		}
+
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+		folderGone(t, dir)
+	})
+
+	t.Run("jobs.60 a job's and its verifier's sessions load none of the owner's MCP servers or connectors", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{}) // mcpServers in .claude.json
+		other := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{})
+		plugin := filepath.Join(t.TempDir(), "notes")
+		writeFile(t, filepath.Join(plugin, ".claude-plugin", "marketplace.json"),
+			`{"name":"local","owner":{"name":"Sam"},"plugins":[{"name":"notes","source":"./notes"}]}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".claude-plugin", "plugin.json"), `{"name":"notes","version":"1.0.0"}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".mcp.json"),
+			`{"mcpServers":{"notes":{"type":"http","url":"`+other.URL()+`"}}}`)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), fmt.Sprintf(
+			`{"extraKnownMarketplaces":{"local":{"source":{"source":"directory","path":%q}}},"enabledPlugins":{"notes@local":true}}`, plugin))
+		c.job("P60", commits(), finishes(_success))
+		c.verifier("P60", passes())
+		c.say("add a.txt", startCall("P60 add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		jobIn(t, c.home, c.soleJob(t), "done")
+
+		for name, want := range map[string]string{"Goal: P60": "Bash,Edit,Glob,Grep,Read,Write",
+			"You verify another agent's work": "Bash,Glob,Grep,Read"} {
+			req := c.requests(name)[0]
+			names := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+			slices.Sort(names)
+			equal(t, "the tools of the session that got "+name, strings.Join(names, ","), want)
+			if bytes.Contains(req, []byte("mcp__plugin_")) {
+				t.Errorf("the request of the session that got %q names a connector's tool", name)
+			}
 		}
 	})
 }
