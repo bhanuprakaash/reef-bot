@@ -165,6 +165,7 @@ test("bots.24 the header is the island, with the creature and the name only, and
 }) => {
   await open(page);
   await expect(island(page, "Reef")).toHaveText("Reef");
+  await expect(island(page, "Reef").getByRole("img")).toHaveAccessibleName("Jellyfish, idle");
   expect((await island(page, "Reef").boundingBox())?.height).toBe(36);
   await expect(panelButton(page)).toHaveAccessibleName("Show side panel");
   await expect(page.getByRole("complementary")).toHaveCount(0);
@@ -240,12 +241,12 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
       const el = document.activeElement;
       if (!el?.closest('nav[aria-label="Bots"]') || el.tagName !== "A") return "";
       const css = getComputedStyle(el);
-      return `${el.textContent?.slice(0, 3)} ${css.outlineStyle} ${css.outlineWidth}`;
+      return `${el.textContent?.slice(0, 3)} ${css.outlineStyle} ${css.outlineWidth} ${css.outlineColor}`;
     });
     if (ring) rings.push(ring);
   }
   expect(rings).toHaveLength(3);
-  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px$/);
+  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px rgb\(79, 179, 232\)$/);
   await page.screenshot({ path: "test-results/bots-focus.png" });
 });
 
@@ -287,9 +288,11 @@ test("bots.30 with no bots the whole window, sidebar too, says No bots yet with 
 test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and Medium", async ({
   page,
 }) => {
-  // 0.95 picks index 8 of the nine looks and of the nine colours: Seal and Pink.
+  // 0.95 picks index 8 of the nine looks and of the nine colours: Seal and Pink. 0 picks index 0:
+  // Jellyfish and Brown.
   await page.addInitScript(() => {
-    Math.random = () => 0.95;
+    (window as unknown as { draw: number }).draw = 0.95;
+    Math.random = () => (window as unknown as { draw: number }).draw;
   });
   await open(page);
   await page.getByRole("button", { name: "New bot" }).click();
@@ -301,6 +304,15 @@ test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and
   await expect(modal(page).getByRole("button", { name: "Model: Sonnet" })).toBeVisible();
   await expect(modal(page).getByRole("radio", { name: "Medium" })).toBeChecked();
   await page.screenshot({ path: "test-results/bots.png" });
+
+  await page.keyboard.press("Escape");
+  await expect(modal(page)).toBeHidden();
+  await page.evaluate(() => {
+    (window as unknown as { draw: number }).draw = 0;
+  });
+  await page.getByRole("button", { name: "New bot" }).click();
+  await expect(picked("Creature")).toHaveAccessibleName("Jellyfish");
+  await expect(picked("Colour")).toHaveAccessibleName("Brown");
 });
 
 test("bots.3 the Model menu closes on Escape without closing the dialog, and a pick sets the model", async ({

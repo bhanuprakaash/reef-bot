@@ -106,7 +106,7 @@ func TestLook(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("files with <svg> = %v, want %v", got, want)
 		}
-		stroke := regexp.MustCompile(`strokeWidth="([\d.]+)"`)
+		stroke := regexp.MustCompile(`strokeWidth=("[^"]*"|\{[^}]*\})`)
 		if got, want := stroke.FindAllString(files["components/icons.tsx"], -1), []string{`strokeWidth="1.75"`}; !slices.Equal(got, want) {
 			t.Errorf("icons.tsx stroke widths = %v, want %v", got, want)
 		}

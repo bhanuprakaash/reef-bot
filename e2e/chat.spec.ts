@@ -99,9 +99,22 @@ test("chat.26 a waiting message says when it is tried again, then the reply come
   page,
 }) => {
   await open(page);
+  const before = Date.now();
   await send(page, "hello");
   const waiting = owner(page, "hello").getByText(/^Waiting to try again at /);
   await expect(waiting).toBeVisible();
+  const after = Date.now();
+  const shown = (await waiting.textContent())?.replace("Waiting to try again at ", "");
+
+  // The retry is due 5 s after the failure (REEF_RETRY_WAITS), which lies between before and after.
+  const due = await page.evaluate(
+    (ms) =>
+      ms.map((t) =>
+        new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(t),
+      ),
+    [before + 5000, after + 5000],
+  );
+  expect(due).toContain(shown);
   await expect(bot(page, "Back.")).toBeVisible();
   await expect(waiting).toBeHidden();
 });
@@ -191,9 +204,12 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
     "Saved progress: Draft DM to Sam: on-call swap",
     "Saved skill status-update",
     "Set Reef's job and voice",
+    "Saved progress: p2.md",
+    "Removed progress: p2.md",
   ]);
-  for (const i of [0, 1, 2, 3]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3, 4, 5]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
+  await expect(notices.nth(5)).not.toHaveRole("button");
 
   await notices.nth(0).click();
   const file = page.getByRole("dialog", { name: "people.md" });
@@ -240,10 +256,18 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
   await expect(reply.locator("em")).toHaveText("italic");
   await expect(reply.locator("p code")).toHaveText("inline code");
   await expect(reply.locator("pre code")).toHaveText('fmt.Println("fenced")');
-  const link = reply.getByRole("link", { name: "the docs" });
-  await expect(link).toHaveAttribute("href", "https://example.com/docs");
-  await expect(link).toHaveAttribute("target", "_blank");
-  await expect(reply.locator("a")).toHaveCount(1);
+  await expect(reply.locator("a")).toHaveCount(3);
+  expect(
+    await reply
+      .locator("a")
+      .evaluateAll((links) =>
+        links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")]),
+      ),
+  ).toEqual([
+    ["the docs", "https://example.com/docs", "_blank"],
+    ["plain http", "http://example.com/plain", "_blank"],
+    ["mail Sam", "mailto:sam@example.com", "_blank"],
+  ]);
   await expect(reply.locator("ul > li")).toHaveText(["first bullet", "second bullet"]);
   await expect(reply.locator("ol > li")).toHaveText(["step one", "step two"]);
   await expect(reply.locator("ul")).toHaveCSS("list-style-type", "disc");

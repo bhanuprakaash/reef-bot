@@ -6,7 +6,14 @@ const reefUrl = process.env.REEF_URL ?? "";
 const release = () => fetch(process.env.REEF_RELEASE ?? "");
 const api = (path: string) => new URL(path, reefUrl).href;
 
-type Seen = { property: string; duration: number; pseudo: string; text: string; tag: string };
+type Seen = {
+  property: string;
+  duration: number;
+  pseudo: string;
+  text: string;
+  tag: string;
+  from: string;
+};
 declare global {
   interface Window {
     seen: Seen[];
@@ -28,6 +35,7 @@ async function watch(page: Page) {
           pseudo: effect.pseudoElement ?? "",
           text: el.textContent ?? "",
           tag: el.tagName,
+          from: String((effect.getKeyframes()[0] as { transform?: string }).transform ?? ""),
         });
       }
     };
@@ -109,6 +117,7 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
         ["transform", 180],
       ]),
     );
+    expect(moves(own).map((s) => s.from)).toContain("translateY(6px)");
   }
   expect(arrived.filter((s) => s.text.includes("First reply."))).toEqual([]);
 
@@ -145,6 +154,7 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
       ["opacity", 180, "::backdrop"],
     ]),
   );
+  expect(moves(opened).map((s) => s.from)).toContain("scale(0.98)");
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
 
@@ -165,6 +175,7 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
       (s) => s.tag === "DIALOG" && s.property === "transform",
     );
     expect(scaled.map((s) => s.duration)).toContain(180);
+    expect(scaled.map((s) => s.from)).toContain("scale(0.98)");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   }
@@ -185,6 +196,7 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
       ["transform", 180],
     ]),
   );
+  expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
   await page.getByRole("button", { name: "Hide side panel" }).click();
   await expect(panel).toHaveCount(0);
 });

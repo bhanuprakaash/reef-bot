@@ -197,7 +197,7 @@ func TestUI(t *testing.T) {
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Here is **bold**, *italic* and `inline code`.\n" +
-				"See [the docs](https://example.com/docs), [this](javascript:alert(1)) or [that](example.com).\n\n" +
+				"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n" +
 				"Hard  \nbreak\n\n" +
 				"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n" +
 				"```go\nfmt.Println(\"fenced\")\n```\n\n" +
@@ -274,6 +274,10 @@ func TestUI(t *testing.T) {
 					Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets."}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
 					Input: `{"text":"You keep Sam on top of Slack."}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: "mcp__progress__save_progress",
+					Input: `{"about":"Finish the report","text":"Half done"}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_6", Name: "mcp__progress__drop_progress",
+					Input: `{"id":"p2"}`}},
 				{Text: "Done."},
 			}
 		}},

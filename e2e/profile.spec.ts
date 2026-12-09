@@ -735,9 +735,13 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await page.waitForTimeout(700);
   expect((await bot(page, reef)).name).toBe("Marlin");
 
+  // With time stopped the 500 ms save can't fire, so only the blur can save the name.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   await field.fill("Marlin Two");
   await field.blur();
   await expect(page.getByRole("heading", { name: "Marlin Two", level: 1 })).toBeVisible();
+  await page.clock.resume();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Marlin Two", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Back to chat" }).click();
