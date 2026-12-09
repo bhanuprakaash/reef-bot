@@ -366,6 +366,35 @@ func TestArtifacts(t *testing.T) {
 		equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+path+"\n")
 	})
 
+	t.Run("art.3 a write that changes nothing commits nothing and makes no notice", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		path := filepath.Join(dir, "plan.md")
+
+		got := talk.say(t,
+			writeFileCall(path, "# Plan\n"),
+			writeFileCall(path, "# Plan\n"),
+			writeFileCall(path, "# Plan\n- one\n"),
+			writeFileCall(path, "# Plan\n- one\n"),
+		)
+		if len(got) != 4 {
+			t.Fatalf("the results %q", got)
+		}
+		for i, res := range got {
+			if !strings.Contains(res, "successfully") {
+				t.Errorf("write %d answered %q", i+1, res)
+			}
+		}
+		equal(t, "the folder's log", gitIn(t, dir, "log", "--format=%s"), "bot: Updated plan.md\nbot: Added plan.md")
+		notices := r.watch(t).until(t, "the first snapshot", first).Notices
+		if len(notices) != 2 || notices[0].Tool != "Write" || notices[1].Tool != "Edit" {
+			t.Errorf("notices %+v, want one for the new file and one for the change", notices)
+		}
+	})
+
 	t.Run("art.10 deleting a bot moves its artifacts to deleted", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
