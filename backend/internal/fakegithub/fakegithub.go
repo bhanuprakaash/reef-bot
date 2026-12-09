@@ -8,9 +8,10 @@
 //	gh.Requests()                                 // every request, in order
 //	gh.Calls()                                    // every tool call, in order
 //
-// POST /login/device/code answers a device code with a one second interval, so a test is fast. The
-// first POST /login/oauth/access_token of a device code answers authorization_pending, the next a
-// token pair; with Config.Approve, each answers authorization_pending until it is closed. A
+// POST /login/device/code answers a device code with a zero interval, so reefd polls again at once
+// and a test is fast; with Config.Approve the interval is one second, so the held sign-in isn't
+// polled in a tight loop. The first POST /login/oauth/access_token of a device code answers
+// authorization_pending, the next a token pair; with Config.Approve, each answers authorization_pending until it is closed. A
 // refresh_token grant answers a new pair, or bad_refresh_token with
 // Config.BadRefresh. Tokens are gho_1, gho_2, … with refresh tokens ghr_1, ghr_2, …; GET /user
 // answers login "octocat" for a token the fake issued and 401 for any other. Revoke makes every
@@ -136,9 +137,13 @@ func (s *Server) Requests() []Request {
 }
 
 func (s *Server) deviceCode(w http.ResponseWriter, _ *http.Request) {
+	interval := 0
+	if s.cfg.Approve != nil {
+		interval = 1
+	}
 	reply(w, http.StatusOK, map[string]any{
 		"device_code": "device-1", "user_code": "WDJB-MJHT", "verification_uri": s.srv.URL + "/login/device",
-		"expires_in": 900, "interval": 1,
+		"expires_in": 900, "interval": interval,
 	})
 }
 

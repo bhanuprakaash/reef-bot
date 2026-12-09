@@ -2285,6 +2285,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     first, only once the test lets it (`Config.Approve`; github.1 fetches `REEF_RELEASE`). Why: the
     second poll came 2 s after Connect, and under load the card asked for the connection only after
     that, so github.1 never saw the code (#264). Replaces approval at the second poll for every test.
+    The device code comes with a zero interval, so the second poll follows at once; with `Approve` it
+    is one second, so a held sign-in isn't polled in a tight loop. Why: one second meant two
+    seconds of waiting in each of the sign-ins in `check`; github.2 and github.7 went from 3.85 s to
+    2.48 s on average over 5 runs each. Replaces a one-second interval for every test.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
