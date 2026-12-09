@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,8 +17,9 @@ import (
 	"reefbot/store"
 )
 
-// read runs the hook of a run of bot id for the PostToolUse of tool called with input, and returns
-// what the run has read from outside once it is done.
+// read runs the hook of a run of bot id for the PostToolUse of tool called with input, as claude
+// does: only when a PostToolUse matcher of the run matches tool. It returns what the run has read
+// from outside once it is done.
 func read(t *testing.T, wk *Worker, id int64, tool string, input any) store.Reads {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"tool_name": tool, "tool_input": input})
@@ -26,7 +28,19 @@ func read(t *testing.T, wk *Worker, id int64, tool string, input any) store.Read
 	}
 	var outside store.Reads
 	spec := wk.spec(t.Context(), &bot{id: id}, store.Claim{}, prompt.Plan{}, toolset{}, &outside, nil)
-	spec.Hook(protocol.HookParams{Event: "PostToolUse", Input: raw})
+	for _, h := range spec.Hooks {
+		if h.Event != "PostToolUse" {
+			continue
+		}
+		re, err := regexp.Compile(h.Matcher)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if re.MatchString(tool) {
+			spec.Hook(protocol.HookParams{Event: "PostToolUse", Input: raw})
+			break
+		}
+	}
 	return outside
 }
 

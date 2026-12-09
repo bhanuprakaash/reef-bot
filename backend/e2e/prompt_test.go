@@ -63,6 +63,9 @@ func TestPrompt(t *testing.T) {
 		if err := json.Unmarshal(reqs[0], &req); err != nil {
 			t.Fatal(err)
 		}
+		if len(req.System) == 0 {
+			t.Fatal("the request has no system blocks")
+		}
 		sys := req.System[len(req.System)-1].Text
 		var got []string
 		for _, m := range _sectionTag.FindAllStringSubmatch(sys, -1) {

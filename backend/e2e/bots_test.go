@@ -374,6 +374,9 @@ func TestBots(t *testing.T) {
 			if err := json.NewDecoder(res.Body).Decode(&b); err != nil {
 				t.Fatal(err)
 			}
+			if on && b.PinnedAt == nil {
+				t.Fatalf("pin %d %t: PinnedAt is nil", id, on)
+			}
 			// Pin order is the pin's millisecond; two pins in one millisecond tie.
 			for on && time.Now().UnixMilli() <= *b.PinnedAt {
 				runtime.Gosched()

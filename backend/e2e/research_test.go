@@ -83,7 +83,7 @@ func clearPersona(t *testing.T, c *coder) {
 func TestJobsResearch(t *testing.T) {
 	t.Parallel()
 
-	t.Run("web.5 start with kind research needs no repo and is refused for a bot with Web off; after an outside read it, and a follow_up to a research job, is a card", func(t *testing.T) {
+	t.Run("web.5 start with kind research needs no repo; a follow_up is refused for a bot with Web or Coding off; after an outside read, start and a follow_up are a card", func(t *testing.T) {
 		t.Parallel()
 
 		t.Run("no repo", func(t *testing.T) {

@@ -634,6 +634,9 @@ func TestJobs(t *testing.T) {
 		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 			t.Errorf("the job's folder %s holds %v (%v), want it there and empty", dir, entries, err)
 		}
+		if !bytes.Contains(req, []byte("Primary working directory: "+dir+"\\n")) {
+			t.Errorf("the job's working directory isn't %s", dir)
+		}
 
 		close(release)
 		c.ended(t, 3)
