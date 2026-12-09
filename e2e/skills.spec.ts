@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
 // open). The model scripts, started by the message the flow sends:
@@ -13,8 +14,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // memory.25 finds loops.md, done.md, progress/dm-sam.md and done/2026-10.md written in the bot's
 // memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
 // unless it tests the profile's own controls.
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
 const described = "Writes Sam's weekly status update.";
 const lines = [
   "1. Read loops.md and done.md for this week.",
@@ -34,33 +33,34 @@ type Snap = {
 const settled = (el: Locator) =>
   el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-async function botId(page: Page): Promise<number> {
+async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   return bots.filter((b) => b.name === "Reef")[0].id;
 }
 
 async function makeSkill(
   page: Page,
+  reef: Reef,
   bot: number,
   name: string,
   description = described,
   text = "Three bullets.",
 ) {
-  const res = await page.request.post(api(`/api/bots/${bot}/skills`), {
+  const res = await page.request.post(reef.api(`/api/bots/${bot}/skills`), {
     data: { name, description, text },
   });
   expect(res.status()).toBe(201);
 }
 
-async function makeRoutine(page: Page, bot: number, skills: string[]) {
-  const res = await page.request.post(api(`/api/bots/${bot}/timers`), {
+async function makeRoutine(page: Page, reef: Reef, bot: number, skills: string[]) {
+  const res = await page.request.post(reef.api(`/api/bots/${bot}/timers`), {
     data: {
       name: "Morning brief",
       schedule: "weekdays 08:30",
@@ -101,9 +101,17 @@ async function ask(page: Page, text: string): Promise<Locator> {
 
 test("skills.11 a skill card shows the whole text and marks the lines it removes and adds", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await makeSkill(page, await botId(page), "status-update", described, lines.join("\n"));
+  await open(page, reef);
+  await makeSkill(
+    page,
+    reef,
+    await botId(page, reef),
+    "status-update",
+    described,
+    lines.join("\n"),
+  );
   const card = await ask(page, "Fold Priya's note into my status skill");
 
   await expect(card).toContainText("Needs your OK");
@@ -121,10 +129,10 @@ test("skills.11 a skill card shows the whole text and marks the lines it removes
   }
 });
 
-test("skills.12 Edit first saves the skill as edited", async ({ page }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update", described, lines.join("\n"));
+test("skills.12 Edit first saves the skill as edited", async ({ page, reef }) => {
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update", described, lines.join("\n"));
   const card = await ask(page, "Fold Priya's note into my status skill");
 
   await card.getByRole("button", { name: "Edit first" }).click();
@@ -143,12 +151,13 @@ test("skills.12 Edit first saves the skill as edited", async ({ page }) => {
 
 test("skills.18 a routine card shows its skills, Set it keeps them and the dialog's picker saves them", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update");
-  await makeSkill(page, bot, "delegate-code");
-  await makeSkill(page, bot, "weekly-notes");
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update");
+  await makeSkill(page, reef, bot, "delegate-code");
+  await makeSkill(page, reef, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
 
   await expect(card).toContainText("New routine");
@@ -197,10 +206,11 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
 
 test("skills.21 Save writes at once, Cancel and Escape write nothing and a refusal shows its rule in place", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update", described, "Three bullets.");
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update", described, "Three bullets.");
   const panel = await profile(page, "Skills");
   const dialog = page.getByRole("dialog", { name: "Edit skill" });
   const skill = async () => (await snapshot(page, bot)).skills[0];
@@ -238,11 +248,12 @@ test("skills.21 Save writes at once, Cancel and Escape write nothing and a refus
 
 test("skills.22 Delete asks in place, names the routines that use the skill and then removes it", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update");
-  await makeRoutine(page, bot, ["status-update"]);
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update");
+  await makeRoutine(page, reef, bot, ["status-update"]);
   const panel = await profile(page, "Skills");
 
   await panel.getByRole("button", { name: /^status-update/ }).click();
@@ -281,12 +292,12 @@ test("skills.22 Delete asks in place, names the routines that use the skill and 
   expect(snap.timers[0].skills).toEqual([]);
 });
 
-test("skills.24 a skill changed in one tab shows in another open tab", async ({ page }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update");
+test("skills.24 a skill changed in one tab shows in another open tab", async ({ page, reef }) => {
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update");
   const other = await page.context().newPage();
-  await open(other);
+  await open(other, reef);
   const here = await profile(page, "Skills");
   const there = await profile(other, "Skills");
   const row = (panel: Locator, name: string) =>
@@ -313,7 +324,7 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
   await expect(row(there, "weekly-notes")).toHaveCount(0);
   await expect(row(there, "status-update")).toBeVisible();
 
-  await open(page);
+  await open(page, reef);
   const card = await ask(page, "Fold Priya's note into my status skill");
   await card.getByRole("button", { name: "Save it" }).click();
   await expect(row(there, "status-update")).toContainText("with PR links");
@@ -322,12 +333,13 @@ test("skills.24 a skill changed in one tab shows in another open tab", async ({ 
 
 test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per routine, Name beside When to use it and the count under How to do it", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update", described, lines.join("\n"));
-  await makeRoutine(page, bot, ["status-update"]);
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update", described, lines.join("\n"));
+  await makeRoutine(page, reef, bot, ["status-update"]);
   const panel = await profile(page, "Skills");
 
   await panel.getByRole("button", { name: /^status-update/ }).click();
@@ -360,11 +372,12 @@ test("skills.26 the skill dialog is 1040x760 with the name in mono, a chip per r
 
 test("skills.27 a routine chip in the skill dialog opens that routine's dialog", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const bot = await botId(page);
-  await makeSkill(page, bot, "status-update");
-  await makeRoutine(page, bot, ["status-update"]);
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update");
+  await makeRoutine(page, reef, bot, ["status-update"]);
   const panel = await profile(page, "Skills");
 
   await panel.getByRole("button", { name: /^status-update/ }).click();
@@ -378,8 +391,9 @@ test("skills.27 a routine chip in the skill dialog opens that routine's dialog",
 
 test("memory.25 the Memory tab lists the bot's files and opens each read-only", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const panel = await profile(page, "Memory");
   const files = [
     [
@@ -409,9 +423,10 @@ test("memory.25 the Memory tab lists the bot's files and opens each read-only", 
 
 test("memory.26 a bot's own file opens read-only with its bot named; one that can't load says so", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   const panel = await profile(page, "Memory");
 
   await panel.getByRole("button", { name: /^loops.md/ }).click();

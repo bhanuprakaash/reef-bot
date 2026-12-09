@@ -1,16 +1,15 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL. look.1's chat starts with the owner's "hello" and the bot's
 // "Hi." (backend/e2e/ui_fixtures_test.go).
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "web", "src");
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 const css = (page: Page, selector: string, ...props: string[]) =>
@@ -21,9 +20,10 @@ const css = (page: Page, selector: string, ...props: string[]) =>
 
 test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the tokens", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
 
   await expect(page.locator('[data-from="owner"] p').first()).toBeVisible();
   await expect(page.locator('[data-from="bot"]').filter({ hasText: "Hi." })).toBeVisible();
@@ -59,10 +59,10 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await page.keyboard.press("Escape");
 
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
-  const reef = bots.filter((b) => b.name === "Reef")[0].id;
-  const made = await page.request.post(api(`/api/bots/${reef}/timers`), {
+  const reefBot = bots.filter((b) => b.name === "Reef")[0].id;
+  const made = await page.request.post(reef.api(`/api/bots/${reefBot}/timers`), {
     data: {
       name: "Morning brief",
       schedule: "weekdays 08:30",
@@ -88,11 +88,12 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
 test("look.4 every page has a favicon, the desktop app's own icon, served with 200", async ({
   page,
   browser,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const icon = readFileSync(join(src, "..", "..", "desktop", "src-tauri", "icons", "32x32.png"));
-  const bots: { id: number }[] = await (await page.request.get(api("/api/bots"))).json();
-  const origin = new URL(reefUrl).origin;
+  const bots: { id: number }[] = await (await page.request.get(reef.api("/api/bots"))).json();
+  const origin = new URL(reef.url).origin;
   const fresh = await browser.newContext();
   for (const [p, path] of [
     [page, `/bots/${bots[0].id}`],
@@ -110,9 +111,10 @@ test("look.4 every page has a favicon, the desktop app's own icon, served with 2
 
 test("dialog.1 a click outside a dialog closes it as Escape does; a press that starts inside leaves it open", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "New bot" }).click();
   const dialog = page.getByRole("dialog", { name: "New bot" });
   await expect(dialog).toBeVisible();
@@ -136,7 +138,7 @@ test("dialog.1 a click outside a dialog closes it as Escape does; a press that s
 
   await page.mouse.click(20, 450);
   await expect(dialog).toHaveCount(0);
-  const bots: { name: string }[] = await (await page.request.get(api("/api/bots"))).json();
+  const bots: { name: string }[] = await (await page.request.get(reef.api("/api/bots"))).json();
   expect(bots.map((b) => b.name)).not.toContain("Drafty");
 
   await page.getByRole("button", { name: "Settings" }).click();

@@ -1,10 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner (Sam) first, so the app opens on the
 // seeded bot. The flow needs the fake Slack connected, so GET /api/connections answers
 // [{"name":"slack","status":"connected"}]; it calls no model.
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
 
 const bots = (page: Page) => page.getByRole("navigation", { name: "Bots" }).getByRole("link");
 
@@ -20,10 +19,11 @@ async function openConnections(page: Page) {
 
 test("slack.8 a new bot has Slack off; Profile turns it on and off, also after a reload", async ({
   page,
+  reef,
 }) => {
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await expect(page.getByText("Sam")).toBeVisible();
-  const res = await page.request.post(api("/api/bots"), { data: { name: "Quill" } });
+  const res = await page.request.post(reef.api("/api/bots"), { data: { name: "Quill" } });
   expect(res.status()).toBe(201);
   expect((await res.json()).connections).toEqual([]);
 

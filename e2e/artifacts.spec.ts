@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
 // open); backend/e2e/ui_artifacts_test.go makes the artifacts Reef's folder holds when the app opens.
@@ -8,12 +9,11 @@ import { expect, type Page, test } from "@playwright/test";
 //   art.9: dashboard.html, a tall page that scripts what it can reach.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
 const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
 const pageUrl = (name: string) => new RegExp(`/bots/\\d+/artifacts/${name}$`);
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
@@ -28,8 +28,9 @@ async function toArtifact(page: Page, name: string) {
 
 test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const panel = page.getByRole("complementary", { name: "Reef's work" });
   await page.getByRole("button", { name: "Show side panel" }).click();
   const section = panel.getByRole("region", { name: "Artifacts" });
@@ -73,8 +74,9 @@ test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the si
 
 test("art.8 an artifact opens as its own page with its kind, times and History; an older version opens read-only", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await toArtifact(page, "job-hunt.md");
   await expect(page.getByRole("heading", { name: "job-hunt.md" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "job-hunt.md" }).locator("xpath=../p")).toHaveText(
@@ -112,8 +114,9 @@ test("art.8 an artifact opens as its own page with its kind, times and History; 
 
 test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await toArtifact(page, "dashboard.html");
   const frame = page.locator("iframe[title=Page]");
   await expect(frame).toHaveAttribute("sandbox", "allow-scripts");

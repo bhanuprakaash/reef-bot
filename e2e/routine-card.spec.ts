@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts the flow (owner named Sam, the seeded Reef bot
 // open). The model script, started by the message the flow sends:
@@ -8,12 +8,12 @@ import { expect, test } from "@playwright/test";
 // Four more messages each get a set_routine call for Morning brief and "Card's up.": daily 09:15 with
 // the same instruction (calls 3, 4); the same, with "paused":true (5, 6); with "rename_to":"Dawn brief"
 // (7, 8); "Dawn brief" with "remove":true (9, 10).
-const reefUrl = process.env.REEF_URL ?? "";
 
 test("timers.19 set_routine makes a routine card, Set it ends it and the routine shows in the side panel", async ({
   page,
+  reef,
 }) => {
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await page.getByRole("textbox", { name: "Message" }).fill("Brief me every weekday at 8:30");
   await page.getByRole("button", { name: "Send" }).click();
 

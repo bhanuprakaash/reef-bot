@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, fake Slack
 // connected, the seeded Reef bot open). Both flows need the same model script:
@@ -13,18 +14,16 @@ import { expect, type Page, test } from "@playwright/test";
 // chat.31 only reads the card. cards.18 sends two messages: the first card is sent unedited (call 3
 // sends "Shipping 4.2 today" through Slack's send tool, call 4 is any closing text), and the
 // second card, made by calls 5 and 6, is discarded.
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
 
-async function botId(page: Page): Promise<number> {
+async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   return bots.filter((b) => b.name === "Reef")[0].id;
 }
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
@@ -37,8 +36,9 @@ const card = (page: Page) => page.locator("[data-card]");
 
 test("cards.3 Edit first sends the edited text, and the card shows Edited and sent", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await ask(page);
   await expect(card(page)).toContainText("Shipping 4.2 today");
   await expect(card(page)).toContainText("Eng team · eng");
@@ -56,8 +56,9 @@ test("cards.3 Edit first sends the edited text, and the card shows Edited and se
 
 test("cards.11 a card answered in one tab shows its outcome in the other with no reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const other = await page.context().newPage();
   await other.goto(page.url());
   await expect(other.getByRole("textbox", { name: "Message" })).toBeVisible();
@@ -73,8 +74,11 @@ test("cards.11 a card answered in one tab shows its outcome in the other with no
   await expect(card(other).getByRole("button")).toHaveCount(0);
 });
 
-test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({ page }) => {
-  await open(page);
+test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
   await ask(page);
 
   const title = card(page).getByText("Slack message", { exact: true });
@@ -90,8 +94,9 @@ test("chat.31 a Slack send card shows the Slack logo before Slack message", asyn
 
 test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the bot again", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await ask(page);
   const sent = card(page).first();
   await sent.getByRole("button", { name: "Send" }).click();
@@ -121,15 +126,15 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
   await page.screenshot({ path: "test-results/cards-outcomes.png" });
 
   // A persona card goes stale when the persona changes under it; Redraft asks the bot again.
-  const reef = await botId(page);
-  await page.request.patch(api(`/api/bots/${reef}`), {
+  const reefBot = await botId(page, reef);
+  await page.request.patch(reef.api(`/api/bots/${reefBot}`), {
     data: { persona: "You keep Sam on top of Slack." },
   });
   await page.getByRole("textbox", { name: "Message" }).fill("Track #releases too");
   await page.getByRole("button", { name: "Send" }).click();
   const persona = card(page).filter({ hasText: "Job and voice" });
   await expect(persona.getByRole("button", { name: "Set" })).toBeVisible();
-  await page.request.patch(api(`/api/bots/${reef}`), {
+  await page.request.patch(reef.api(`/api/bots/${reefBot}`), {
     data: { persona: "You keep Sam on top of email." },
   });
   await persona.getByRole("button", { name: "Set" }).click();
@@ -144,18 +149,19 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
 
 test("cards.5 a send reefd stopped on is shown as May have been sent, with no buttons", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const unsure = card(page);
   await expect(unsure).toHaveText("May have been sent — check Slack");
   await expect(unsure.getByRole("button")).toHaveCount(0);
   await expect(unsure).toHaveCSS("color", "rgb(245, 199, 106)");
 });
 
-test("cards.20 a persona card highlights what it adds to the persona", async ({ page }) => {
-  await open(page);
-  const reef = await botId(page);
-  await page.request.patch(api(`/api/bots/${reef}`), {
+test("cards.20 a persona card highlights what it adds to the persona", async ({ page, reef }) => {
+  await open(page, reef);
+  const reefBot = await botId(page, reef);
+  await page.request.patch(reef.api(`/api/bots/${reefBot}`), {
     data: { persona: "You keep Sam on top of Slack." },
   });
   await page.getByRole("textbox", { name: "Message" }).fill("Track #releases too");
@@ -167,8 +173,8 @@ test("cards.20 a persona card highlights what it adds to the persona", async ({ 
   await expect(persona.locator("mark").filter({ hasText: "You keep Sam" })).toHaveCount(0);
 });
 
-test("cards.27 an ended card's line sits centred in the chat column", async ({ page }) => {
-  await open(page);
+test("cards.27 an ended card's line sits centred in the chat column", async ({ page, reef }) => {
+  await open(page, reef);
   await ask(page);
   await card(page).getByRole("button", { name: "Discard" }).click();
   const line = page.locator('[data-card][data-state="discarded"]');
@@ -195,21 +201,22 @@ const day = String.raw`\d{4}-\d{2}-\d{2}`;
 
 const stack = (page: Page) => page.locator("article[data-card]");
 
-async function askStack(page: Page) {
-  await open(page);
+async function askStack(page: Page, reef: Reef) {
+  await open(page, reef);
   await page.getByRole("textbox", { name: "Message" }).fill("Update my notes");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(stack(page)).toContainText("1 of 3");
 }
 
-async function meText(page: Page): Promise<string> {
-  return (await (await page.request.get(api("/api/shared-memory/me.md"))).json()).text;
+async function meText(page: Page, reef: Reef): Promise<string> {
+  return (await (await page.request.get(reef.api("/api/shared-memory/me.md"))).json()).text;
 }
 
 test("cards.21 pending me.md cards after one message show as one card that steps through them", async ({
   page,
+  reef,
 }) => {
-  await askStack(page);
+  await askStack(page, reef);
   await expect(card(page)).toHaveCount(1);
   await expect(stack(page)).toContainText("Likes oat milk");
   await expect(stack(page).getByRole("button", { name: "Back" })).toBeDisabled();
@@ -242,8 +249,9 @@ test("cards.21 pending me.md cards after one message show as one card that steps
 
 test("cards.22 answering the change on screen ends that card alone and the stack shows the next", async ({
   page,
+  reef,
 }) => {
-  await askStack(page);
+  await askStack(page, reef);
   await stack(page).getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page).first()).toHaveText("Saved to me.md");
   await expect(stack(page)).toHaveCount(1);
@@ -261,16 +269,17 @@ test("cards.22 answering the change on screen ends that card alone and the stack
   await expect(stack(page).getByRole("button", { name: /Back|Next|all/ })).toHaveCount(0);
   await expect(stack(page).getByRole("button", { name: "Approve", exact: true })).toBeVisible();
   await expect(card(page)).toHaveCount(3);
-  expect(await meText(page)).toMatch(
+  expect(await meText(page, reef)).toMatch(
     new RegExp(`^${meHead}- Reviews PRs at 9\\n- ${day}: Likes oat milk\\n$`),
   );
 });
 
 test("cards.23 Approve all applies the stacked changes in order, each with its own outcome", async ({
   page,
+  reef,
 }) => {
-  await askStack(page);
-  await page.request.get(process.env.REEF_HOOK ?? ""); // a bot rewrites me.md
+  await askStack(page, reef);
+  await reef.hook(); // a bot rewrites me.md
   let go = () => {};
   const held = new Promise<void>((resolve) => {
     go = resolve;
@@ -280,8 +289,8 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   let answered = 0;
   await page.route("**/api/bots/*/cards/*", async (route) => {
     await held;
-    if (answered === 0) await page.request.get(`${process.env.REEF_HOOK}?state=break`);
-    if (answered === 2) await page.request.get(`${process.env.REEF_HOOK}?state=mend`);
+    if (answered === 0) await reef.hook("break");
+    if (answered === 2) await reef.hook("mend");
     answered++;
     await route.continue();
   });
@@ -297,25 +306,28 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   await expect(card(page).nth(1)).toContainText("Stale — redraft?");
   await expect(card(page).nth(2)).toHaveText("Saved to me.md");
   await expect(stack(page)).toHaveCount(0);
-  expect(await meText(page)).toMatch(
+  expect(await meText(page, reef)).toMatch(
     new RegExp(`^${meHead}- Reviews PRs at noon\\n- ${day}: Prefers tea\\n$`),
   );
 });
 
-test("cards.24 Discard all discards every stacked change", async ({ page }) => {
-  await askStack(page);
+test("cards.24 Discard all discards every stacked change", async ({ page, reef }) => {
+  await askStack(page, reef);
   await stack(page).getByRole("button", { name: "Discard all" }).click();
 
   await expect(card(page)).toHaveCount(3);
   for (const i of [0, 1, 2]) await expect(card(page).nth(i)).toHaveText("Discarded");
   await expect(stack(page)).toHaveCount(0);
-  expect(await meText(page)).toBe(`${meHead}- Reviews PRs at 9\n`);
+  expect(await meText(page, reef)).toBe(`${meHead}- Reviews PRs at 9\n`);
 });
 
-test("cards.25 pending me.md cards after different messages stack apart", async ({ page }) => {
+test("cards.25 pending me.md cards after different messages stack apart", async ({
+  page,
+  reef,
+}) => {
   // backend/e2e/ui_test.go seeds two waiting changes after each of two messages, past the
   // snapshot's window, so all four follow the chat's end until their messages load.
-  await open(page);
+  await open(page, reef);
   await expect(stack(page)).toHaveCount(2);
   await expect(stack(page).nth(0)).toContainText("1 of 2");
   await expect(stack(page).nth(1)).toContainText("1 of 2");

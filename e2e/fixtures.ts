@@ -1,0 +1,56 @@
+import { test as base, expect } from "@playwright/test";
+
+export type Reef = {
+  url: string;
+  zone: string;
+  api: (path: string) => string;
+  release: () => Promise<void>;
+  answering: (call: number) => Promise<void>;
+  hook: (state?: string) => Promise<void>;
+};
+
+export const test = base.extend<{ reef: Reef }>({
+  reef: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the destructuring to find the fixtures this one needs
+    async ({}, use, testInfo) => {
+      const control = process.env.REEF_CONTROL;
+      if (!control) throw new Error("REEF_CONTROL is not set: run it with go test -tags ui");
+      const post = (path: string, body: unknown) =>
+        fetch(control + path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const get = async (path: string) => {
+        const res = await fetch(control + path);
+        if (!res.ok) throw new Error(`GET ${path}: ${res.status} ${await res.text()}`);
+      };
+
+      const id = /^([a-z]+\.[0-9]+) /.exec(testInfo.title)?.[1];
+      if (!id) throw new Error(`the title does not start with a flow id: ${testInfo.title}`);
+      const start = await post("/start", { id });
+      if (!start.ok) throw new Error(`POST /start ${id}: ${start.status} ${await start.text()}`);
+      const { n, url, zone } = (await start.json()) as { n: string; url: string; zone: string };
+
+      await use({
+        url,
+        zone,
+        api: (path) => new URL(path, url).href,
+        release: () => get(`/${n}/release`),
+        answering: (call) => get(`/${n}/answering?call=${call}`),
+        hook: (state = "") => get(`/${n}/hook?state=${encodeURIComponent(state)}`),
+      });
+
+      const finish = await post("/finish", {
+        n,
+        status: testInfo.status,
+        errors: testInfo.errors.map((e) => e.message ?? ""),
+      });
+      if (!finish.ok)
+        throw new Error(`POST /finish ${id}: ${finish.status} ${await finish.text()}`);
+    },
+    { auto: true, timeout: 0 },
+  ],
+});
+
+export { expect };

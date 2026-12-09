@@ -1,14 +1,12 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
 // lets a held reply go on; REEF_ANSWERING waits until model call n has begun its reply;
 // REEF_HOOK?state=… puts the fake claude of claude.9 in a state.
-const reefUrl = process.env.REEF_URL ?? "";
-const release = () => fetch(process.env.REEF_RELEASE ?? "");
-const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
@@ -24,17 +22,18 @@ const bot = (page: Page, text: string) =>
 
 test("chat.28 while a run works only its status shows, then the whole reply once", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await send(page, "anything urgent?");
   await expect(owner(page, "anything urgent?")).toBeVisible();
 
   await expect(bot(page, "Checking your notes…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await answering(2);
+  await reef.answering(2);
   await expect(bot(page, "Let me look")).toBeHidden();
   await expect(bot(page, "Morning")).toBeHidden();
-  await release();
+  await reef.release();
 
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
@@ -42,8 +41,8 @@ test("chat.28 while a run works only its status shows, then the whole reply once
   await page.screenshot({ path: "test-results/chat.png" });
 });
 
-test("chat.12 reload keeps the history", async ({ page }) => {
-  await open(page);
+test("chat.12 reload keeps the history", async ({ page, reef }) => {
+  await open(page, reef);
   await send(page, "hi");
   await expect(bot(page, "Kept.")).toBeVisible();
 
@@ -52,10 +51,10 @@ test("chat.12 reload keeps the history", async ({ page }) => {
   await expect(bot(page, "Kept.")).toBeVisible();
 });
 
-test("chat.15 Stop ends the run", async ({ page }) => {
-  await open(page);
+test("chat.15 Stop ends the run", async ({ page, reef }) => {
+  await open(page, reef);
   await send(page, "talk");
-  await answering(1);
+  await reef.answering(1);
 
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(bot(page, "This go")).toBeHidden();
@@ -67,8 +66,9 @@ test("chat.15 Stop ends the run", async ({ page }) => {
 
 test("chat.22 Enter sends, Shift+Enter adds a line, Send needs text, Stop while working", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const box = page.getByRole("textbox", { name: "Message" });
   const sendButton = page.getByRole("button", { name: "Send" });
   const stop = page.getByRole("button", { name: "Stop" });
@@ -90,15 +90,16 @@ test("chat.22 Enter sends, Shift+Enter adds a line, Send needs text, Stop while 
   await expect(stop).toBeVisible();
   await expect(box).toHaveAttribute("placeholder", "Working…");
 
-  await release();
+  await reef.release();
   await expect(bot(page, "Got both lines.")).toBeVisible();
   await expect(stop).toBeHidden();
 });
 
 test("chat.26 a waiting message says when it is tried again, then the reply comes", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const before = Date.now();
   await send(page, "hello");
   const waiting = owner(page, "hello").getByText(/^Waiting to try again at /);
@@ -119,13 +120,13 @@ test("chat.26 a waiting message says when it is tried again, then the reply come
   await expect(waiting).toBeHidden();
 });
 
-test("memory.9 each save shows as a notice, also after a reload", async ({ page }) => {
-  await open(page);
+test("memory.9 each save shows as a notice, also after a reload", async ({ page, reef }) => {
+  await open(page, reef);
   await send(page, "Tomas Ruiz leads infra");
   const notice = page.locator("[data-notice]").filter({ hasText: "Updated people.md" });
   await expect(notice).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await release();
+  await reef.release();
   await expect(bot(page, "Noted.")).toBeVisible();
   await expect(notice).toHaveCount(1);
 
@@ -136,9 +137,10 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page 
 
 test("chat.32 while a chat run works the chat shows three dots in the bot's own colour with the status line", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const res = await page.request.post(new URL("/api/bots", reefUrl).href, {
+  await open(page, reef);
+  const res = await page.request.post(new URL("/api/bots", reef.url).href, {
     data: { name: "Tide", look: "octopus", colour: "sky" },
   });
   expect(res.status()).toBe(201);
@@ -163,15 +165,16 @@ test("chat.32 while a chat run works the chat shows three dots in the bot's own 
     "Checking your notes",
   );
   await page.screenshot({ path: "test-results/chat-thinking.png" });
-  await release();
+  await reef.release();
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   await expect(status).toHaveCount(0);
 });
 
 test("claude.9 while runs are blocked a thin banner above the chat says why, with Check again, and it goes once claude works", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const banner = page.getByRole("alert").filter({ hasText: "Bots are paused" });
   const box = page.getByRole("textbox", { name: "Message" });
   await expect(banner).toContainText("Bots are paused: Claude Code is too old.");
@@ -179,14 +182,14 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
   await page.screenshot({ path: "test-results/claude-banner.png" });
 
-  await fetch(`${process.env.REEF_HOOK}?state=missing`);
+  await reef.hook("missing");
   await banner.getByRole("button", { name: "Check again" }).click();
   await expect(banner).toContainText("Bots are paused: Claude Code isn't installed.");
   await expect(banner).not.toContainText("too old");
   await expect(banner.getByRole("button", { name: "Check again" })).toBeVisible();
   await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
 
-  await fetch(`${process.env.REEF_HOOK}?state=working`);
+  await reef.hook("working");
   await banner.getByRole("button", { name: "Check again" }).click();
   await expect(banner).toHaveCount(0);
   await expect(box).toHaveAttribute("placeholder", "Message Reef");
@@ -194,14 +197,17 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
 
 test("chat.33 a notice says what was saved with an icon, and opens the file, skill or profile", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(new URL("/api/bots", reefUrl).href)
+    await page.request.get(new URL("/api/bots", reef.url).href)
   ).json();
-  const reef = bots.filter((b) => b.name === "Reef")[0].id;
+  const reefBot = bots.filter((b) => b.name === "Reef")[0].id;
   // An empty persona puts the bot in setup, where set_persona saves at once with a notice.
-  await page.request.patch(new URL(`/api/bots/${reef}`, reefUrl).href, { data: { persona: "" } });
+  await page.request.patch(new URL(`/api/bots/${reefBot}`, reef.url).href, {
+    data: { persona: "" },
+  });
   await send(page, "Tomas Ruiz leads infra");
   await expect(bot(page, "Done.")).toBeVisible();
 
@@ -234,8 +240,11 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
   await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
 });
 
-test("chat.34 a brief's status lines sit above its text with an icon each", async ({ page }) => {
-  await open(page);
+test("chat.34 a brief's status lines sit above its text with an icon each", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
   const lines = page
     .locator('[data-from="bot"]')
     .filter({ hasText: "Two PRs wait." })
@@ -255,8 +264,9 @@ test("chat.34 a brief's status lines sit above its text with an icon each", asyn
 // reply already in the chat.
 test("chat.35 a bot's message draws its formatting; headings, tables and HTML stay as typed", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await expect(owner(page, "**plain** from me")).toBeVisible();
 
   const reply = bot(page, "Here is bold");
@@ -316,8 +326,9 @@ const scrollUp = (page: Page, top = 0) =>
 
 test("chat.36 a chat opens at its latest message, from the sidebar, the profile's Back or Escape, and on reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const last = bot(page, "Answer 030");
   await expect(last).toBeInViewport({ ratio: 1 });
   expect(await log(page).evaluate((el) => el.scrollHeight > el.clientHeight * 2)).toBe(true);
@@ -327,7 +338,7 @@ test("chat.36 a chat opens at its latest message, from the sidebar, the profile'
   await expect(last).toBeInViewport({ ratio: 1 });
   await atBottom(page);
 
-  const res = await page.request.post(new URL("/api/bots", reefUrl).href, {
+  const res = await page.request.post(new URL("/api/bots", reef.url).href, {
     data: { name: "Tide", look: "octopus", colour: "sky" },
   });
   expect(res.status()).toBe(201);
@@ -355,8 +366,9 @@ test("chat.36 a chat opens at its latest message, from the sidebar, the profile'
 
 test("chat.37 sending scrolls to the owner's new message, also when scrolled up", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await atBottom(page);
   await scrollUp(page);
   expect(await fromBottom(page)).toBeGreaterThan(500);
@@ -364,15 +376,16 @@ test("chat.37 sending scrolls to the owner's new message, also when scrolled up"
   await send(page, "hello");
   await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
   await atBottom(page);
-  await release();
+  await reef.release();
   await expect(bot(page, "Got it.")).toBeVisible();
 });
 
 test("chat.49 scrolled up, a button above the composer goes to the newest message and hides at the bottom", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 760, height: 700 });
-  await open(page);
+  await open(page, reef);
   await atBottom(page);
   const down = page.getByRole("button", { name: "Go to the newest message" });
   await expect(down).toBeHidden();
@@ -394,8 +407,9 @@ test("chat.49 scrolled up, a button above the composer goes to the newest messag
 
 test("chat.50 a failed send shows a plain sentence, never a method, path or status code", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const problem = page.getByRole("alert");
   const raw = /POST|GET|\/api\/|\b(400|401|500|502)\b|Error:|invalid request/;
   const said = async (words: string) => {
@@ -447,8 +461,8 @@ test("chat.50 a failed send shows a plain sentence, never a method, path or stat
   await page.screenshot({ path: "test-results/chat-error-401.png" });
 });
 
-test("chat.51 a page opened with no session says how to get in", async ({ browser }) => {
-  const origin = new URL(reefUrl).origin;
+test("chat.51 a page opened with no session says how to get in", async ({ browser, reef }) => {
+  const origin = new URL(reef.url).origin;
   const context = await browser.newContext();
   const page = await context.newPage();
   for (const path of ["/", "/bots/1/artifacts/report.md"]) {
@@ -462,8 +476,9 @@ test("chat.51 a page opened with no session says how to get in", async ({ browse
 
 test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolled up the chat stays put", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const notices = page.locator("[data-notice]");
   await send(page, "first");
   const first = bot(page, "First reply");
@@ -474,11 +489,11 @@ test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolle
   await atBottom(page);
 
   await send(page, "second");
-  await answering(3);
+  await reef.answering(3);
   await scrollUp(page);
   await expect(owner(page, "Question 001")).toHaveCount(1);
   await scrollUp(page);
-  await release();
+  await reef.release();
   await expect(notices).toHaveCount(2);
   await expect(notices.last()).not.toBeInViewport();
   expect(await scrollTop(page)).toBe(0);
@@ -490,7 +505,7 @@ test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolle
   await page.reload();
   await expect(second).toBeInViewport({ ratio: 1 });
   await atBottom(page);
-  await fetch(process.env.REEF_HOOK ?? ""); // a card arrives after the last message, alone
+  await reef.hook(); // a card arrives after the last message, alone
   await expect(page.locator("[data-card]").filter({ hasText: "Later" })).toBeInViewport({
     ratio: 1,
   });
@@ -499,8 +514,9 @@ test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolle
 
 test("chat.44 notices with the same words in a row show as one line with a count", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const notices = page.locator("[data-notice]");
   await send(page, "Sam, Priya and Dana wait on me");
   await expect(bot(page, "Three saved.")).toBeVisible();
@@ -523,8 +539,11 @@ test("chat.44 notices with the same words in a row show as one line with a count
   await expect(notices).toHaveText(lines);
 });
 
-test("chat.45 a grouped notice opens its file, and a reload groups the same", async ({ page }) => {
-  await open(page);
+test("chat.45 a grouped notice opens its file, and a reload groups the same", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
   await send(page, "Sam, Priya and Dana wait on me");
   await expect(bot(page, "Three saved.")).toBeVisible();
   const grouped = page.locator("[data-notice]");
@@ -555,9 +574,10 @@ const olderRequests = (page: Page) => {
 
 test("chat.39 a chat opens with its last 40 messages; the top loads the 40 before, then stops", async ({
   page,
+  reef,
 }) => {
   const urls = olderRequests(page);
-  await open(page);
+  await open(page, reef);
   await expect(messages(page)).toHaveCount(40);
   await expect(owner(page, "Question 031")).toHaveCount(1);
   await expect(bot(page, "Answer 050")).toBeVisible();
@@ -581,8 +601,9 @@ test("chat.39 a chat opens with its last 40 messages; the top loads the 40 befor
 
 test("chat.40 after older messages load, the message on screen is where it was", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const read = owner(page, "Question 031");
   await expect(read).toHaveCount(1);
   let held = Promise.resolve();
@@ -609,12 +630,13 @@ test("chat.40 after older messages load, the message on screen is where it was",
 
 test("chat.40 a reply that lands while older messages load doesn't move the message on screen", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await expect(messages(page)).toHaveCount(40);
   await send(page, "hello");
   await expect(owner(page, "hello")).toBeVisible();
-  await answering(1);
+  await reef.answering(1);
   let land = () => {};
   const held = new Promise<void>((resolve) => {
     land = resolve;
@@ -627,7 +649,7 @@ test("chat.40 a reply that lands while older messages load doesn't move the mess
   await scrollUp(page, 40);
   const before = await read.evaluate((el) => el.getBoundingClientRect().top);
 
-  await release();
+  await reef.release();
   await expect(bot(page, "Got it.")).toHaveCount(1);
   land();
   await expect(messages(page)).toHaveCount(82);
@@ -638,8 +660,9 @@ test("chat.40 a reply that lands while older messages load doesn't move the mess
 
 test("chat.41 older messages come with their notices, setup questions and ended cards", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const notices = page.locator("[data-notice]").filter({ hasText: "Updated people.md" });
   const ended = page
     .locator('[data-card][data-state="done"]')
@@ -670,8 +693,8 @@ test("chat.41 older messages come with their notices, setup questions and ended 
   await expect(pending).toHaveCount(0);
 });
 
-test("chat.42 a snapshot after older messages loaded keeps them", async ({ page }) => {
-  await open(page);
+test("chat.42 a snapshot after older messages loaded keeps them", async ({ page, reef }) => {
+  await open(page, reef);
   await scrollUp(page);
   await expect(messages(page)).toHaveCount(80);
   await expect(owner(page, "Question 011")).toHaveCount(1);
@@ -686,6 +709,7 @@ test("chat.42 a snapshot after older messages loaded keeps them", async ({ page 
 
 test("chat.46 a failed load of older messages says so, and the next scroll to the top tries again", async ({
   page,
+  reef,
 }) => {
   let down = true;
   await page.route(/messages\?before=/, (route) =>
@@ -693,7 +717,7 @@ test("chat.46 a failed load of older messages says so, and the next scroll to th
       ? route.fulfill({ status: 500, json: { error: "the history is down" } })
       : route.continue(),
   );
-  await open(page);
+  await open(page, reef);
   await expect(messages(page)).toHaveCount(40);
   await scrollUp(page);
   const alert = log(page).getByRole("alert");
@@ -714,22 +738,24 @@ const tall = 12000;
 
 test("chat.47 a chat that doesn't fill the window loads older messages on its own", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1280, height: tall });
-  await open(page);
+  await open(page, reef);
   await expect(messages(page)).toHaveCount(100);
   await expect(owner(page, "Question 001")).toBeInViewport();
 });
 
 test("chat.47 a failed load in a chat that doesn't fill the window is not tried again by itself", async ({
   page,
+  reef,
 }) => {
   const urls = olderRequests(page);
   await page.route(/messages\?before=/, (route) =>
     route.fulfill({ status: 500, json: { error: "the history is down" } }),
   );
   await page.setViewportSize({ width: 1280, height: tall });
-  await open(page);
+  await open(page, reef);
   await expect(log(page).getByRole("alert")).toHaveText(
     "Couldn't load older messages: Something went wrong in Reef. Try again.",
   );
@@ -739,8 +765,8 @@ test("chat.47 a failed load in a chat that doesn't fill the window is not tried 
   expect(urls).toHaveLength(1);
 });
 
-test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page }) => {
-  await open(page);
+test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page, reef }) => {
+  await open(page, reef);
 
   const reply = bot(page, "Draft below");
   await expect(reply.locator("hr")).toHaveCount(4);

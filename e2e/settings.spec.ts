@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
@@ -8,7 +9,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 // usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/settings-${name}.png` });
 
@@ -16,13 +16,8 @@ const shot = (page: Page, name: string) =>
 const settled = (el: Locator) =>
   el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
-async function claudeIs(page: Page, state: string) {
-  const res = await page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
-  expect(res.ok()).toBe(true);
-}
-
-async function settings(page: Page, section?: string): Promise<Locator> {
-  await page.goto(reefUrl);
+async function settings(page: Page, reef: Reef, section?: string): Promise<Locator> {
+  await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   if (section) {
@@ -37,8 +32,9 @@ async function settings(page: Page, section?: string): Promise<Locator> {
 
 test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef agent, Shared memory, Usage", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page);
+  const dialog = await settings(page, reef);
   // The dialog opens from a scale of .98; measure it once open.
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await dialog.boundingBox();
@@ -62,8 +58,9 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
 
 test("settings.15 General has Your name as text beside the avatar slot with Edit, then the data folder with Show in Finder, then the version", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "General");
+  const dialog = await settings(page, reef, "General");
   await expect(dialog.getByText("Your name", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Sam", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
@@ -110,6 +107,7 @@ test("settings.15 General has Your name as text beside the avatar slot with Edit
 
 test("settings.19 In the app, General shows Open at login with its hint and a switch for the login item, still off after a reload", async ({
   page,
+  reef,
 }) => {
   // Stands in for Tauri: the login item is a value in localStorage, so it outlives a reload.
   await page.addInitScript(() => {
@@ -122,14 +120,14 @@ test("settings.19 In the app, General shows Open at login with its hint and a sw
       },
     };
   });
-  let dialog = await settings(page, "General");
+  let dialog = await settings(page, reef, "General");
   await expect(dialog.getByText("Open at login", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Routines only run while Reef is running.")).toBeVisible();
   const toggle = () => dialog.getByRole("switch", { name: "Open at login" });
   await expect(toggle()).toHaveAttribute("aria-checked", "true");
   await toggle().click();
   await expect(toggle()).toHaveAttribute("aria-checked", "false");
-  dialog = await settings(page, "General");
+  dialog = await settings(page, reef, "General");
   await expect(toggle()).toHaveAttribute("aria-checked", "false");
   await shot(page, "open-at-login");
 });
@@ -179,15 +177,16 @@ async function updater(page: Page, found = "", failWith = "") {
 }
 
 const updates = (page: Page) => page.evaluate(() => window.updater);
-const busy = async (page: Page) =>
-  (await page.request.get(new URL("/api/busy", reefUrl).href)).json();
+const busy = async (page: Page, reef: Reef) =>
+  (await page.request.get(new URL("/api/busy", reef.url).href)).json();
 
 test("settings.20 In the app, the Version row says Up to date and when it checked; a check runs at start and every 24 h, and Check now checks again", async ({
   page,
+  reef,
 }) => {
   await updater(page);
   await page.clock.install();
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await expect.poll(async () => (await updates(page)).checks).toBe(1);
   await page.clock.fastForward(24 * 60 * 60 * 1000);
   await expect.poll(async () => (await updates(page)).checks).toBe(2);
@@ -207,9 +206,10 @@ test("settings.20 In the app, the Version row says Up to date and when it checke
 
 test("settings.21 A newer version shows Reef x.y.z is ready with Install; Install says Downloading… and then the app relaunches", async ({
   page,
+  reef,
 }) => {
   await updater(page, "0.2.0");
-  const dialog = await settings(page, "General");
+  const dialog = await settings(page, reef, "General");
   await expect(dialog.getByText("Reef 0.2.0 is ready")).toBeVisible();
   await dialog.getByRole("button", { name: "Install" }).click();
   await expect(dialog.getByText("Downloading…")).toBeVisible();
@@ -222,9 +222,10 @@ test("settings.21 A newer version shows Reef x.y.z is ready with Install; Instal
 
 test("settings.22 A failed check shows Couldn't check with the error, and Check now checks again", async ({
   page,
+  reef,
 }) => {
   await updater(page, "", "network unreachable");
-  const dialog = await settings(page, "General");
+  const dialog = await settings(page, reef, "General");
   await expect(dialog.getByText("Couldn't check: network unreachable")).toBeVisible();
   await shot(page, "version-failed");
   await page.evaluate(() => {
@@ -237,12 +238,13 @@ test("settings.22 A failed check shows Couldn't check with the error, and Check 
 
 test("settings.23 Install with a run and a job running asks first and names them; Cancel installs nothing and leaves them running", async ({
   page,
+  reef,
 }) => {
   await updater(page, "0.2.0");
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await page.getByRole("textbox", { name: "Message" }).fill("anything new?");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect.poll(() => busy(page)).toEqual({ runs: 1, jobs: 1 });
+  await expect.poll(() => busy(page, reef)).toEqual({ runs: 1, jobs: 1 });
 
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -254,23 +256,24 @@ test("settings.23 Install with a run and a job running asks first and names them
   await expect(confirm).toHaveCount(0);
   await expect(dialog.getByText("Reef 0.2.0 is ready")).toBeVisible();
   expect((await updates(page)).installs).toBe(0);
-  expect(await busy(page)).toEqual({ runs: 1, jobs: 1 });
+  expect(await busy(page, reef)).toEqual({ runs: 1, jobs: 1 });
 
   await dialog.getByRole("button", { name: "Install" }).click();
   await confirm.getByRole("button", { name: "Install" }).click();
   await expect(dialog.getByText("Downloading…")).toBeVisible();
   expect((await updates(page)).installs).toBe(1);
   await page.evaluate(() => window.updater.finish());
-  await fetch(process.env.REEF_RELEASE ?? "");
-  await expect.poll(() => busy(page)).toEqual({ runs: 0, jobs: 1 });
+  await reef.release();
+  await expect.poll(() => busy(page, reef)).toEqual({ runs: 0, jobs: 1 });
 });
 
 test("settings.16 Edit turns the name into a focused field, saving as they type; Enter or leaving the field shows text again", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "General");
+  const dialog = await settings(page, reef, "General");
   const owner = async () =>
-    (await (await page.request.get(new URL("/api/owner", reefUrl).href)).json()).name;
+    (await (await page.request.get(new URL("/api/owner", reef.url).href)).json()).name;
   const name = dialog.getByRole("textbox", { name: "Your name" });
   await dialog.getByRole("button", { name: "Edit" }).click();
   await expect(name).toBeFocused();
@@ -292,6 +295,7 @@ test("settings.16 Edit turns the name into a focused field, saving as they type;
 
 test("settings.3 the name saves 500 ms after typing stops and on blur, shows in the sidebar and persona, and survives a reload", async ({
   page,
+  reef,
 }) => {
   const puts: { at: number; body: { name: string; from: string } }[] = [];
   page.on("request", (req) => {
@@ -299,11 +303,11 @@ test("settings.3 the name saves 500 ms after typing stops and on blur, shows in 
       puts.push({ at: Date.now(), body: req.postDataJSON() });
     }
   });
-  await page.goto(reefUrl);
-  await page.request.patch(new URL("/api/bots/1", reefUrl).href, {
+  await page.goto(reef.url);
+  await page.request.patch(new URL("/api/bots/1", reef.url).href, {
     data: { persona: "You help Sam plan the week." },
   });
-  const dialog = await settings(page, "General");
+  const dialog = await settings(page, reef, "General");
   const name = await editName(dialog);
   const sidebar = page.getByRole("navigation", { name: "Bots" });
 
@@ -338,61 +342,62 @@ async function editName(dialog: Locator): Promise<Locator> {
   return dialog.getByRole("textbox", { name: "Your name" });
 }
 
-async function persona(page: Page): Promise<string> {
-  const res = await page.request.get(new URL("/api/bots", reefUrl).href);
+async function persona(page: Page, reef: Reef): Promise<string> {
+  const res = await page.request.get(new URL("/api/bots", reef.url).href);
   return (await res.json()).find((b: { id: number }) => b.id === 1).persona;
 }
 
-async function nameAndPersona(page: Page, text: string) {
-  const api = (path: string) => new URL(path, reefUrl).href;
-  await page.goto(reefUrl);
-  const put = await page.request.put(api("/api/owner"), { data: { name: "Sam", from: "" } });
+async function nameAndPersona(page: Page, reef: Reef, text: string) {
+  await page.goto(reef.url);
+  const put = await page.request.put(reef.api("/api/owner"), { data: { name: "Sam", from: "" } });
   expect(put.ok()).toBe(true);
-  await page.request.patch(api("/api/bots/1"), { data: { persona: text } });
+  await page.request.patch(reef.api("/api/bots/1"), { data: { persona: text } });
 }
 
 test("settings.12 a half-typed name leaves the personas alone: typing I, a pause, then an", async ({
   page,
+  reef,
 }) => {
-  await nameAndPersona(page, "You help Sam. I mean it.");
-  const dialog = await settings(page, "General");
+  await nameAndPersona(page, reef, "You help Sam. I mean it.");
+  const dialog = await settings(page, reef, "General");
   const name = await editName(dialog);
   const owner = async () =>
-    (await (await page.request.get(new URL("/api/owner", reefUrl).href)).json()).name;
+    (await (await page.request.get(new URL("/api/owner", reef.url).href)).json()).name;
 
   await name.selectText();
   await name.pressSequentially("I");
   await expect.poll(owner).toBe("I");
-  expect(await persona(page)).toBe("You help Sam. I mean it.");
+  expect(await persona(page, reef)).toBe("You help Sam. I mean it.");
   await name.pressSequentially("an");
   await expect.poll(owner).toBe("Ian");
-  expect(await persona(page)).toBe("You help Sam. I mean it.");
+  expect(await persona(page, reef)).toBe("You help Sam. I mean it.");
   await name.blur();
-  await expect.poll(() => persona(page)).toBe("You help Ian. I mean it.");
+  await expect.poll(() => persona(page, reef)).toBe("You help Ian. I mean it.");
 });
 
 test("settings.12 closing Settings with the name field focused renames the personas", async ({
   page,
+  reef,
 }) => {
-  await nameAndPersona(page, "You help Sam. Sam's week first.");
-  const dialog = await settings(page, "General");
+  await nameAndPersona(page, reef, "You help Sam. Sam's week first.");
+  const dialog = await settings(page, reef, "General");
   await (await editName(dialog)).fill("Alex");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect.poll(() => persona(page)).toBe("You help Alex. Alex's week first.");
+  await expect.poll(() => persona(page, reef)).toBe("You help Alex. Alex's week first.");
 });
 
 test("settings.17 Connections shows Slack as a card with its logo, what it reads and its state; Check again shows the new state", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Connections");
+  const dialog = await settings(page, reef, "Connections");
   const card = dialog.getByRole("region", { name: "Slack" });
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
   await expect(card.getByText("Borrowed from Claude")).toBeVisible();
   await expect(dialog.getByRole("region")).toHaveCount(2);
   const check = card.getByRole("button", { name: "Check Slack again" });
-  const hook = (state = "") => page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
 
   await check.click();
   await expect(card.getByText("Sign in again in Claude Code (/mcp)")).toBeVisible();
@@ -403,7 +408,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   const gate = new Promise<void>((resolve) => {
     open = resolve;
   });
-  await hook("signed-in");
+  await reef.hook("signed-in");
   await page.route("**/api/connections/refresh", async (route) => {
     await gate;
     await route.continue();
@@ -417,7 +422,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await shot(page, "connections");
   await page.unroute("**/api/connections/refresh");
 
-  await hook(); // the connector goes down
+  await reef.hook(); // the connector goes down
   await check.click();
   await expect(card.getByText("Couldn't reach Slack")).toBeVisible();
   await shot(page, "connections-unreachable");
@@ -440,8 +445,9 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
 
 test("settings.9 Shared memory opens me.md and people.md in the editor; Save writes the file with no card", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Shared memory");
+  const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("people.md")).toBeVisible();
   await expect(dialog.getByText(/Me: who the owner is .* · 1 line$/)).toBeVisible();
   await dialog.getByRole("button", { name: "Edit me.md" }).click();
@@ -487,9 +493,10 @@ test("settings.9 Shared memory opens me.md and people.md in the editor; Save wri
 
 test("memory.26 me.md opens to edit, saying who shares it and that Save leaves no card", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const dialog = await settings(page, "Shared memory");
+  const dialog = await settings(page, reef, "Shared memory");
   await dialog.getByRole("button", { name: "Edit me.md" }).click();
   const editor = page.getByRole("dialog", { name: "me.md" });
   await expect(editor.getByText("Shared by every bot")).toBeVisible();
@@ -515,14 +522,15 @@ test("memory.26 me.md opens to edit, saying who shares it and that Save leaves n
 
 test("settings.13 the editor keeps unsaved text when the file changes; Save says the file changed, and Reload shows its new text", async ({
   page,
+  reef,
 }) => {
   const head = "# Me: who the owner is and how they like things\n";
-  const dialog = await settings(page, "Shared memory");
+  const dialog = await settings(page, reef, "Shared memory");
   await dialog.getByRole("button", { name: "Edit me.md" }).click();
   const editor = page.getByRole("dialog", { name: "me.md" });
   const text = editor.getByRole("textbox", { name: "me.md" });
   await text.fill(`${head}- Mine\n`);
-  await page.request.get(process.env.REEF_HOOK ?? ""); // a bot writes me.md
+  await reef.hook(); // a bot writes me.md
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 
   await editor.getByRole("button", { name: "Save" }).click();
@@ -542,8 +550,9 @@ test("settings.13 the editor keeps unsaved text when the file changes; Save says
 
 test("settings.10 the Daily tidy row shows its time and that it hasn't run yet", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Shared memory");
+  const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("Daily tidy")).toBeVisible();
   await expect(dialog.getByText("Every night at 03:00 · Not run yet")).toBeVisible();
   await shot(page, "memory");
@@ -551,8 +560,9 @@ test("settings.10 the Daily tidy row shows its time and that it hasn't run yet",
 
 test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, with no model pickers", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Claude");
+  const dialog = await settings(page, reef, "Claude");
   await expect(dialog.getByText("Claude Code", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Signed in · API key")).toBeVisible();
   await expect(dialog.getByText("Ready")).toBeVisible();
@@ -565,13 +575,14 @@ test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, 
 
 test("claude.2 Check again in the card's menu checks claude again and shows its state, no reload", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Claude");
+  const dialog = await settings(page, reef, "Claude");
   await expect(dialog.getByRole("alert")).toContainText(
     "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer.",
   );
   await expect(dialog.getByRole("alert").getByText("claude update")).toBeVisible();
-  await claudeIs(page, "working");
+  await reef.hook("working");
   await dialog.getByRole("button", { name: "More for Claude Code" }).click();
   await dialog.getByRole("menuitem", { name: "Check again" }).click();
   await expect(dialog.getByText("Ready")).toBeVisible();
@@ -581,8 +592,9 @@ test("claude.2 Check again in the card's menu checks claude again and shows its 
 
 test("claude.3 Settings › Claude says when claude is missing, signed out, too old or couldn't be checked, with the fix", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Claude");
+  const dialog = await settings(page, reef, "Claude");
   const problem = dialog.getByRole("alert");
   const check = async () => {
     await dialog.getByRole("button", { name: "More for Claude Code" }).click();
@@ -592,13 +604,13 @@ test("claude.3 Settings › Claude says when claude is missing, signed out, too 
   await expect(problem).toContainText("Claude Code isn't installed on this Mac.");
   await expect(problem.getByText("curl -fsSL https://claude.ai/install.sh | bash")).toBeVisible();
 
-  await claudeIs(page, "signed-out");
+  await reef.hook("signed-out");
   await check();
   await expect(dialog.getByText("Signed out", { exact: true })).toBeVisible();
   await expect(problem).toContainText("Claude Code isn't signed in.");
   await expect(problem.getByText("claude auth login")).toBeVisible();
 
-  await claudeIs(page, "old");
+  await reef.hook("old");
   await check();
   await expect(problem).toContainText(
     "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer.",
@@ -606,7 +618,7 @@ test("claude.3 Settings › Claude says when claude is missing, signed out, too 
   await expect(problem.getByText("claude update", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Needs you")).toBeVisible();
 
-  await claudeIs(page, "unchecked");
+  await reef.hook("unchecked");
   await check();
   await expect(dialog.getByText("Couldn't check", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Ready")).toHaveCount(0);
@@ -616,8 +628,9 @@ test("claude.3 Settings › Claude says when claude is missing, signed out, too 
 
 test("claude.10 Settings › Claude has Ready or Needs you beside its title, Check again in the header's menu, the rows Sign-in, Version and Path, and the fix for a problem", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Claude");
+  const dialog = await settings(page, reef, "Claude");
   const title = dialog.getByRole("heading", { name: "Claude", level: 2 });
   const ready = dialog.getByText("Ready", { exact: true });
   const menu = dialog.getByRole("button", { name: "More for Claude Code" });
@@ -638,7 +651,7 @@ test("claude.10 Settings › Claude has Ready or Needs you beside its title, Che
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await shot(page, "claude");
 
-  await claudeIs(page, "old");
+  await reef.hook("old");
   await menu.click();
   await shot(page, "claude-menu");
   await dialog.getByRole("menuitem", { name: "Check again" }).click();
@@ -656,8 +669,9 @@ test("claude.10 Settings › Claude has Ready or Needs you beside its title, Che
 
 test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({
   page,
+  reef,
 }) => {
-  const dialog = await settings(page, "Usage");
+  const dialog = await settings(page, reef, "Usage");
   await expect(
     dialog.getByText(
       "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay.",
@@ -675,8 +689,8 @@ test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and
   await shot(page, "usage-plain");
 });
 
-test("usage.6 a bot's row shows its jobs' cost under its name", async ({ page }) => {
-  const dialog = await settings(page, "Usage");
+test("usage.6 a bot's row shows its jobs' cost under its name", async ({ page, reef }) => {
+  const dialog = await settings(page, reef, "Usage");
   const row = dialog.getByRole("list", { name: "Cost per bot" }).getByRole("listitem");
   await expect(row).toHaveText([/^Reef\s*Jobs \$2\.50\s*\$2\.92$/]);
   await expect(dialog.getByRole("term").filter({ hasText: "Jobs" })).toBeVisible();

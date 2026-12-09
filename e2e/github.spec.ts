@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go sets REEF_URL and names the owner (Sam) first, so the app opens on the
 // seeded bot, with the fake GitHub as reefd's GitHub (its device code is WDJB-MJHT, its owner
@@ -6,14 +7,11 @@ import { expect, type Page, test } from "@playwright/test";
 // REEF_RELEASE.
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
-const release = () => fetch(process.env.REEF_RELEASE ?? "");
-
 test("github.1 Connect GitHub shows the device code; once approved the card says Signed in as @octocat", async ({
   page,
+  reef,
 }) => {
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog
@@ -26,20 +24,20 @@ test("github.1 Connect GitHub shows the device code; once approved the card says
 
   await card.getByRole("button", { name: "Connect GitHub" }).click();
   await expect(card.getByText("WDJB-MJHT")).toBeVisible();
-  await release();
+  await reef.release();
   await expect(card.getByText("Signed in as @octocat")).toBeVisible();
   await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Sign out" })).toBeVisible();
   await page.screenshot({ path: "test-results/github-connections.png" });
 });
 
-async function signedIn(page: Page) {
-  const res = await page.request.post(api("/api/connections/github/sign-in"));
+async function signedIn(page: Page, reef: Reef) {
+  const res = await page.request.post(reef.api("/api/connections/github/sign-in"));
   expect(res.status()).toBe(200);
   await expect
     .poll(async () => {
       const all: { name: string; status: string }[] = await (
-        await page.request.get(api("/api/connections"))
+        await page.request.get(reef.api("/api/connections"))
       ).json();
       return all.find((c) => c.name === "github")?.status;
     })
@@ -48,9 +46,10 @@ async function signedIn(page: Page) {
 
 test("github.10 Profile's GitHub card shows four group switches, all on for a bot that just turned GitHub on", async ({
   page,
+  reef,
 }) => {
-  await page.goto(reefUrl);
-  await signedIn(page);
+  await page.goto(reef.url);
+  await signedIn(page, reef);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Connections" }).click();
   const card = page.getByRole("region", { name: "GitHub" });
@@ -71,8 +70,8 @@ test("github.10 Profile's GitHub card shows four group switches, all on for a bo
   await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeChecked();
 
   // Signed out, a bot that has GitHub on can still turn it and its groups off.
-  await page.request.delete(api("/api/connections/github"));
-  await page.goto(reefUrl);
+  await page.request.delete(reef.api("/api/connections/github"));
+  await page.goto(reef.url);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Connections" }).click();
   await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeEnabled();
@@ -83,7 +82,7 @@ test("github.10 Profile's GitHub card shows four group switches, all on for a bo
   await expect(card.getByRole("switch")).toHaveCount(1);
   await expect(github).toBeDisabled();
   const bots: { name: string; connections: string[] }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   expect(bots.find((b) => b.name === "Reef")?.connections).toEqual([]);
 });
