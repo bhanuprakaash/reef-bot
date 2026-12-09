@@ -386,8 +386,6 @@ func TestUI(t *testing.T) {
 		}},
 		{"motion.2", nil},
 		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
-		{"look.2", nil},
-		{"look.3", nil},
 		{"look.4", nil},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {

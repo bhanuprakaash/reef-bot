@@ -2385,19 +2385,29 @@ where the code and the design differ, the code changes (slice 11, #107).
   test ./e2e` runs without `make`; it still fails when that binary is missing. Why not "under 60 s": the e2e package took 63 s on `main` on
   the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
   the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
-  CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps five subtests in `check`, one per path a
-  change to jobs breaks without a sign elsewhere: jobs.1 (start, worktree, commit, verifier, done,
-  the repo's branch untouched), jobs.41 (the sandbox's basics), jobs.13 (stop, with the queue),
-  jobs.19 (needs input, then follow_up) and jobs.35 (explore, read only). The rest, with
-  `TestJobsPush`, run in `make e2e-jobs` (build tag `jobs`: `TestJobsMore`, `TestJobsPush`), before
-  each PR; helpers they share with the evals and the UI flows are in a file tagged `jobs || eval ||
-  ui`, so the default build has none unused. `check` is then 64 s on the Mac, as `main` was.
-  `scripts/behaviours` reads test files with `git ls-files`, not by build tag, so it needs no change:
-  an id claimed in a tagged file counts. Replaces "under 60 s" and every `TestJobs` subtest in `check`.
+  CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps eleven subtests in `check`, one per path a change to jobs breaks without a
+  sign elsewhere: jobs.1 (start, worktree, commit, verifier, done, the repo's branch untouched), jobs.41
+  (the sandbox's basics), jobs.13 (stop, with the queue), jobs.19 (needs input, then follow_up),
+  jobs.35 (explore, read only), and the security and start-less checks: web.6 (a research job's
+  tools, settings and folder), jobs.60 (no owner MCP servers or connectors in a job or its
+  verifier), jobs.10 (start's fixed description), jobs.59 (an Explore-only bot offers no code job),
+  jobs.12 (a Coding change applies from the next run) and web.5 (research refused with Web off, or
+  with Coding off and Web on only). Why: a regression in the security checks, or in the checks that
+  start no job, used to pass the gate, because they sat in the jobs-tag tests that run only before
+  a PR (#183, #229); the start-less ones cost almost nothing, and the security ones are worth their
+  few seconds. web.9 and art.6 (reading a job's output sets the outside-read flag) are unit tests in
+  `backend/run`, and settings.18 and github.1 are untagged tests, so `check` runs them too. The rest,
+  with `TestJobsPush`, run in `make e2e-jobs` (build tag `jobs`: `TestJobsMore`, `TestJobsPush`,
+  `TestJobsResearch`, `TestJobsArtifacts`), before each PR; web.6, jobs.60, web.9 and art.6 also stay
+  there, so each has a copy in `check` and one in `e2e-jobs`. `check` is then 101 s on the Mac
+  (107 s on `main` before). `scripts/behaviours` reads test files with `git ls-files`, not by build
+  tag, so it needs no change: an id claimed in a tagged file counts. Replaces "under 60 s" and every `TestJobs` subtest in `check`.
   The engine binary is a Make prerequisite, rebuilt only when `engine/` changes; the tests run that
   compiled binary, as the app does. Each Go end-to-end test runs its own reefd, home and fake, in
   parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
-  the real `claude` and fail, not skip, without it. Playwright runs outside `check` (`make e2e-ui`),
+  the real `claude` and fail, not skip, without it. look.2 and look.3 only scan `web/src`, so they are
+  Go tests (`backend/e2e/look_test.go`) that `check` runs. Why: they ran in Playwright, so a
+  `transition-all` or a stray `<svg>` passed the gate (#229). The rest of Playwright runs outside `check` (`make e2e-ui`),
   before the PR. So do the rest of the jobs tests (`make e2e-jobs`) and the sandbox probes (`make
   e2e-sandbox`, build tag `sandbox`): a job tries the
   owner's SSH key, `gh` and `az` login and git credentials, on macOS gh's token in the login keychain, the
