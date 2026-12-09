@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. avatar.3 starts with the stored
+// backend/e2e/ui_test.go names the owner Sam. avatar.3 starts with the stored
 // avatar set to "kraken", which is not one of the 12.
 const names = [
   "shell",

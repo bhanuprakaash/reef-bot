@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL. look.1's chat starts with the owner's "hello" and the bot's
+// backend/e2e/ui_test.go scripts the flows. look.1's chat starts with the owner's "hello" and the bot's
 // "Hi." (backend/e2e/ui_fixtures_test.go).
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "web", "src");
 

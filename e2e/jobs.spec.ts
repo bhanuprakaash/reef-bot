@@ -1,11 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when the
-// job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
-// lets a held job end; REEF_HOOK runs the flow's hook; REEF_ANSWERING?call=n waits until model call
+// job ends the bot says the wake line. A repo's folder is named for it. reef.release()
+// lets a held job end; reef.hook() runs the flow's hook; reef.answering(n) waits until model call
 // n has begun its reply. A code job takes six model calls up to its wake (start, "On it", commit,
 // report, verdict, wake), an explore or research job four, and one that reads Slack first one more.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
@@ -13,7 +13,7 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Your … is **done**."
 //   jobs.58: "Fix the flaky timer test" in payments-api ends with "The timer test is fixed."; then
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
-//     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
+//     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
 //   settings.18: no jobs; the repos payments-api and billing are saved in its fixture.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."

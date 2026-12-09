@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Judges one suite's run from the records scripts/gotest keeps in <dir>: go.json and each Playwright
+# Judges one suite's run from the records scripts/gotest keeps in <dir>: go.json and the run's Playwright
 # report.json. Red unless go test passed or every failed test is quarantined in
 # scripts/quarantine.txt (by package and test, whatever the suite); a panic, or any expired or
 # malformed entry, is red too. Writes the failed tests that
@@ -74,9 +74,8 @@ fi
 
 while IFS= read -r f; do
 	[ -z "$f" ] && continue
-	id=$(basename "$(dirname "$f")")
 	while IFS= read -r spec; do
-		[ -n "$spec" ] && notes+=("playwright $id: $spec")
+		[ -n "$spec" ] && notes+=("playwright: $spec")
 	done <<<"$(jq -r '.. | objects | select(has("specs")) | .specs[] | select(.ok == false)
 		| "\(.title): \([.tests[].results[].errors[]?.message] | first // "no error message" | split("\n")[0])"' "$f" |
 		sed $'s/\x1b\\[[0-9;]*m//g')"

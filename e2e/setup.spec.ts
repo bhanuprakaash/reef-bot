@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL.
+// The replies are scripted in backend/e2e/ui_test.go.
 const chips = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 // openNewBot makes a bot with no persona, Scout unless named, and opens its chat.

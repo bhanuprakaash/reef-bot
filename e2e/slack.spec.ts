@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner (Sam) first, so the app opens on the
+// backend/e2e/ui_test.go names the owner (Sam) first, so the app opens on the
 // seeded bot. The flow needs the fake Slack connected, so GET /api/connections answers
 // [{"name":"slack","status":"connected"}]; it calls no model.
 

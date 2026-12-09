@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner (Sam) first, so the app opens on the
+// backend/e2e/ui_test.go names the owner (Sam) first, so the app opens on the
 // seeded bot, with the fake GitHub as reefd's GitHub (its device code is WDJB-MJHT, its owner
-// octocat). It calls no model. github.1's sign-in is approved only once the flow fetches
-// REEF_RELEASE.
+// octocat). It calls no model. github.1's sign-in is approved only once the flow calls
+// reef.release().
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test("github.1 Connect GitHub shows the device code; once approved the card says Signed in as @octocat", async ({

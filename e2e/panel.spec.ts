@@ -1,16 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when a job
-// ends the bot says the wake line. Fetching REEF_RELEASE lets a held reply go on; REEF_HOOK runs
+// ends the bot says the wake line. reef.release() lets a held reply go on; reef.hook() runs
 // the flow's hook.
 //   panel.1: the model script of chat.28: the bot reads a note ("Checking your notes…"), then its
-//     reply "Morning. Nothing urgent today." is held until REEF_RELEASE.
+//     reply "Morning. Nothing urgent today." is held until reef.release().
 //   panel.2: no model.
 //   panel.3: "Job one" and "Job two" in payments-api end with "<goal> is done."; "Job three" works
-//     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. REEF_HOOK gives the newest job a verdict, checks and a pull
+//     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. reef.hook() gives the newest job a verdict, checks and a pull
 //     request while no job works, and checks that an engine works while one does.
 //   panel.5: call 1 is a tool call mcp__timers__schedule_followup, input {"name":"check-ravi","at":<48
 //     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",

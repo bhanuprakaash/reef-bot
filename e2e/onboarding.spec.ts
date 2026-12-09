@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and leaves the owner's name unset for these flows. bots.1,
+// backend/e2e/ui_test.go leaves the owner's name unset for these flows. bots.1,
 // firstrun.1 and firstrun.4 run the real claude, which works; firstrun.2 and firstrun.3 have a fake
-// one that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working; firstrun.5
+// one that reef.hook(state) makes missing, signed out, too old, unchecked or working; firstrun.5
 // starts it missing.
 
 async function toClaudeStep(page: Page, reef: Reef) {

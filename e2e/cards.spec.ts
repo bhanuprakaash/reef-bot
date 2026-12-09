@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, fake Slack
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, fake Slack
 // connected, the seeded Reef bot open). Both flows need the same model script:
 //   call 1: a tool call mcp__send__send_message, input {"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}
 //   call 2: the text "Card's up."
@@ -195,7 +195,7 @@ test("cards.27 an ended card's line sits centred in the chat column", async ({ p
 
 // cards.21 to cards.24 share one model script: three me.md changes (add "Likes oat milk", replace
 // "Reviews PRs at 9" with "Reviews PRs at 10", add "Prefers tea"), then a text reply. me.md starts
-// with the line "Reviews PRs at 9". cards.23 has REEF_HOOK rewrite me.md so that line is gone.
+// with the line "Reviews PRs at 9". cards.23 has reef.hook() rewrite me.md so that line is gone.
 const meHead = "# Me: who the owner is and how they like things\n";
 const day = String.raw`\d{4}-\d{2}-\d{2}`;
 

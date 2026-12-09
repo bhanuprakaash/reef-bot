@@ -1,11 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. claude.1, claude.2 and claude.3
-// have a fake claude that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working;
-// settings.17 has the fake Slack signed out; REEF_HOOK?state=signed-in signs it in, and any other
-// REEF_HOOK takes it down. None calls the model.
-// settings.23 has a job running and a held reply, so a run is open; REEF_RELEASE lets it go.
+// backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
+// have a fake claude that reef.hook(state) makes missing, signed out, too old, unchecked or working;
+// settings.17 has the fake Slack signed out; reef.hook("signed-in") signs it in, and any other
+// state takes it down. None calls the model.
+// settings.23 has a job running and a held reply, so a run is open; reef.release() lets it go.
 // usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
 test.use({ viewport: { width: 1440, height: 900 } });
 

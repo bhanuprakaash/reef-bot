@@ -2306,29 +2306,49 @@ where the code and the design differ, the code changes (slice 11, #107).
     start too, so the retries tests used 10 to 15 s and took 10.6 to 17.8 s; now each test's
     `ResetIn` covers only what it does after the 429 (2 to 5 s). Replaces a unix time computed when
     the reply was queued.
-  - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
-    starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
-    browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
-    browser has seen what it checks, not after a fixed sleep. A wait for a reply that comes after
-    other `claude` runs (a job's wake comes after the job's and its verifier's) first fetches
-    `REEF_ANSWERING?call=n` for that reply's model call, so the 10 s expect covers only drawing it.
-    Why: jobs.61's one 10 s wait spanned the job's, the verifier's and the wake's `claude` starts and
-    ran out under load (#260). Replaces a bare 10 s wait from Start to the wake. Flows run in parallel, at most half
-    the cores at once (a flow that starts jobs counts twice: its jobs, verifiers and wakes each
-    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium. A
-    flow logs how long it waited for its slot and how long its setup took before Playwright, since
-    go.json's time for a flow counts its wait: #260's "jobs.61 (42.35s)" was 26 s of waiting. The data a flow starts with is
-    its own fixture (`backend/e2e/ui_fixtures_test.go`). A flow that only checks how a chat message
+  - Playwright owns the flows; a Go test gives each its model. Playwright can't script the model,
+    so `TestUI` (`backend/e2e/ui_test.go`, build tag `ui`) runs one `bun x playwright test` for every
+    flow `-run` picks, with `--workers` as many as the flow slots and `fullyParallel`. A Go control
+    server in `TestUI` gives each Playwright test its home, reefd, fakes and model script: the test's
+    `reef` fixture (`e2e/fixtures.ts`) asks it for the test's flow (`POST /start`), and the flow's
+    Go subtest, `TestUI/<id>`, takes its slots, starts them and answers with the app's URL and
+    token, the zone, and where to call for a held reply, a wait for a model call and a hook
+    (`reef.release()`, `reef.answering(n)`, `reef.hook(state)`). When the test ends the fixture
+    reports its status and errors (`POST /finish`); the subtest fails with them unless the test
+    passed, then runs the flow's after-checks, and only then does the worker go on. An id with
+    several Playwright tests (chat.40, chat.47, settings.12, timers.27, bots.3, memory.26) gets one
+    reefd per test, one after another; chat.40's reply goes only to the test whose title starts
+    "chat.40 a reply that lands". A test has Playwright's own limit (30 s, 120 s where the spec sets
+    it), and its subtest fails if the test has not finished 2 minutes after it started. The subtests
+    are made from goroutines, not `t.Parallel()`: `-parallel` would cap how many are waiting, and
+    Playwright picks tests in file order, not theirs. The gate, the quarantine list, the diagnosis
+    rerun and `scripts/affected` keep the name `TestUI/<id>`. Why: 146 flows were 146 Playwright
+    processes, each paying for Node, the spec files and Chromium: at least 119 s of runner start
+    and stop in `make e2e-ui`; one run pays it once per worker. Replaces one Playwright process per
+    flow, each with its own `REEF_URL` and four more env variables. e2e-ui on this branch:
+    <numbers>.
+  - A held reply goes on when the flow calls `reef.release()`, once the browser has seen what it
+    checks, not after a fixed sleep. A wait for a reply that comes after other `claude` runs (a job's
+    wake comes after the job's and its verifier's) first calls `reef.answering(n)` for that reply's
+    model call, so the 10 s expect covers only drawing it. Why: jobs.61's one 10 s wait spanned the
+    job's, the verifier's and the wake's `claude` starts and ran out under load (#260). Replaces a
+    bare 10 s wait from Start to the wake. Flows run in parallel, at most half the cores at once (a
+    flow that starts jobs counts twice: its jobs, verifiers and wakes each start a `claude`, and side
+    by side they missed the wait for a job's end), each with its own home, fakes and reefd. A flow
+    logs how long it waited for its slot, how long its setup took and how long its test ran, since
+    go.json's time for a flow counts from when `TestUI` started them all: #260's "jobs.61 (42.35s)"
+    was 26 s of waiting. The data a flow starts with is its own fixture
+    (`backend/e2e/ui_fixtures_test.go`). A flow that only checks how a chat message
     looks starts with that message and its reply in its fixture, and runs no `claude` (look.1,
     chat.35, chat.48). Why: look.1 waited 10 s for a `claude` run whose only use was to draw the
     reply, and under load it ran out (#263). Replaces sending the message. settings.18 saves its two
     repos in its fixture with `seedRepo` and starts no job. Why: it ran two full sandboxed jobs
     (twelve `claude` runs, two flow slots) only so that `/api/repos` lists two repos. Replaces
-    starting a job in each repo. Each flow's Playwright output goes to its own
-    folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
-    `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
-    sibling's folder there vanished mid-walk. Why: one flow at a time
-    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
+    starting a job in each repo. The run's Playwright output goes to one folder outside `e2e/`
+    (`.test-results/e2e-ui/<time>/playwright`, a temp folder under a bare `go test`): Playwright
+    empties its output folder as it starts and walks `e2e/` for specs, so a folder there vanished
+    mid-walk. Why: one flow at a time
+    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it took
     about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
     in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
 - **Tests don't depend on the mock-up; the product prompt is the source of truth.** `TestPrompt`
@@ -2515,9 +2535,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
     hook's tail.
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
-    are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` each flow's Playwright
-    `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
-    (`bun x playwright show-trace` opens one). Under the verdict, `gate.txt` has the run's load: its
+    are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` the run's Playwright
+    `report.json`, `junit.xml`, and on failure each test's trace and screenshot under
+    `playwright/output/` (`bun x playwright show-trace` opens one). Under the verdict, `gate.txt` has the run's load: its
     seconds, its CPU seconds (user and system of `go test` and the processes it waited for, from
     bash's `times` before and after, raw in `cpu.txt`) on the machine's cores, the seconds it waited for the lock, and
     the `uptime` load averages at its start and end; the line that names the records says the same.
@@ -2539,7 +2559,7 @@ where the code and the design differ, the code changes (slice 11, #107).
     (by package and test, an entry's subtests with it, so `make hook` and `make e2e-affected` honour
     the same entries). Also red: a package that failed outside any test (build, timeout,
     `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
-    an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
+    an expired or malformed entry. It reads the run's Playwright `report.json` only to name the failed
     spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
     name an entry uses. It prints the verdict, keeps it as the first lines of `gate.txt` (the run's
     load follows, from `scripts/gotest`), and appends it to `$GITHUB_STEP_SUMMARY` when set.

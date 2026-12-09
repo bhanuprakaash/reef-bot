@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open, no model). profile.7 finds loops.md and done.md in Reef's memory folder. A flow makes its
 // bots, skills and routines through the API, with the page's own cookie.
 test.use({ viewport: { width: 1440, height: 900 } });

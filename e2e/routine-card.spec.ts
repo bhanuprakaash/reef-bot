@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts the flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts the flow (owner named Sam, the seeded Reef bot
 // open). The model script, started by the message the flow sends:
 //   call 1: a tool call mcp__routines__set_routine, input
 //           {"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}

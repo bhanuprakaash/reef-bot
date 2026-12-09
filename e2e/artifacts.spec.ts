@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open); backend/e2e/ui_artifacts_test.go makes the artifacts Reef's folder holds when the app opens.
 //   art.7: job-hunt.md, fares.csv, dashboard.html and logo.svg, in that order; the model's first call
 //     writes report.md.

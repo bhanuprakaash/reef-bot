@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open). The model scripts, started by the message the flow sends:
 //   skills.11, skills.12, skills.24 (fake Slack on): call 1 a tool call mcp__slack__slack_read_channel,
 //     call 2 mcp__skills__set_skill for status-update with line 3 changed, call 3 the text "Card's up."

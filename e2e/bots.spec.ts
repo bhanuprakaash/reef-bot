@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
+// The replies are scripted in backend/e2e/ui_test.go. reef.release()
 // lets a held reply go on. A flow makes its bots through the API, with the page's own cookie,
 // unless it tests the New bot modal.
 
