@@ -1823,13 +1823,18 @@ Each result is the tool result the model got.
   killing only the engine left `claude` running and spending tokens. Replaces aborting `query()` on
   stdin EOF, which took about 2 s: after a reefd crash, long enough for the restarted reefd to start
   the same run beside the old `claude`.
+- **Run and Connectors return once the engine's whole process group is gone,** waiting at most 2 s
+  after the kill and sending SIGKILL to the group until it is empty. Why: under load a SIGKILLed
+  `claude` could outlive its reaped parent, so a run that had ended still had a process. A group
+  that outlives the 2 s is named in the error of a call that got no answer from the engine; a call
+  that did answer keeps its result. Replaces waiting 2 s and not killing again.
 - **Stop is `interrupt`,** then stdin closed after 5 s, then the group killed after 2 s more. Why:
   the mock-up's Stop and send card both interrupt; a kill is the fallback.
 - **Stop ends the run in the store first, then tells the engine.** Replaces writing it once the
-  engine had stopped. Why: a crash in between (up to 7 s with the ladder) left the run open, and
-  recovery ran the stopped message again. A run that finishes as Stop lands keeps the stop.
-  Watchers see the stop when the engine has stopped, so the chat never shows a run ended that
-  still has processes.
+  engine had stopped. Why: a crash in between (up to 9 s with the ladder and the group's
+  kill) left the run open, and recovery ran the stopped message again. A run that finishes as Stop
+  lands keeps the stop. Watchers see the stop when the engine has stopped, so the chat never shows
+  a run ended that still has processes.
 - **The engine sits next to the `reefd` binary** (both Tauri sidecars). `REEF_ENGINE` overrides it
   for development and tests. `reefd` passes `PATH`, `HOME` and `USER` to the engine and `claude`, and
   when set `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`,
@@ -1850,8 +1855,8 @@ Each result is the tool result the model got.
   app starts anyway. Why: routines run only while the app does, and a login item the owner can't
   turn off would be wrong. Replaces on at every launch, which undid a switch-off.
 - **Quit waits for reefd at most 20 s, then kills it.** reefd's own stop is bounded at about 9 s
-  (HTTP shutdown and a run's Stop ladder, at once); the limit covers a reefd that hangs anyway. Its engines
-  then read EOF and kill their groups.
+  (HTTP shutdown and a run's Stop ladder, at once), plus up to 2 s if a group won't die; the
+  limit covers a reefd that hangs anyway. Its engines then read EOF and kill their groups.
 - **Crashes:** a run that fails on a rate limit or a server error waits and runs again (next point);
   any other failed run isn't retried; Tauri restarts a dead Go (at most 3 a minute); Go exits when
   Tauri's pipe closes.

@@ -24,7 +24,7 @@ import (
 const (
 	_closeAfter = 5 * time.Second
 	_killAfter  = 2 * time.Second
-	_reapAfter  = 5 * time.Second
+	_reapAfter  = 2 * time.Second
 	_tailBytes  = 2048
 	_runID      = 1
 )
