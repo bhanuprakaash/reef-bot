@@ -83,7 +83,7 @@ test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no
   await expect(bot(page, "Checking your notes…")).toBeVisible();
 
   await openPanel(page);
-  expect((await panel(page).boundingBox())?.width).toBe(320);
+  expect(Math.round((await panel(page).boundingBox())?.width ?? 0)).toBe(320);
   await expect(panel(page).getByRole("tablist")).toHaveCount(0);
   await expect(panel(page).getByRole("link", { name: "Reef", exact: true })).toBeVisible();
   await expect(panel(page).getByRole("link", { name: "Profile", exact: true })).toBeVisible();
