@@ -1872,9 +1872,10 @@ Each result is the tool result the model got.
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`3s`) to shorten a timer run's
-    time limit, and `REEF_JOB_STUCK` (`2s`) to shorten the 15 minutes a job may send no message
-    before it is stopped as stuck. `claude` reports a reset time only to an OAuth login, so
+    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`15s`) to shorten a timer run's
+    time limit (replaces `3s`: claude's cold start under load didn't fit in 3 s), and
+    `REEF_JOB_STUCK` (`2s`) to shorten the 15 minutes a job may send no message before it is stopped
+    as stuck. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it
     again. The waits are the mock-up's; revisit them when a real outage shows them too long or short.

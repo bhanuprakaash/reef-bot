@@ -20,10 +20,11 @@ import (
 )
 
 // Stop ladder: after interrupt, stdin is closed _closeAfter later, then the group is killed
-// _killAfter after that.
+// _killAfter after that. _reapAfter bounds how long reap waits for the group to be gone.
 const (
 	_closeAfter = 5 * time.Second
 	_killAfter  = 2 * time.Second
+	_reapAfter  = 5 * time.Second
 	_tailBytes  = 2048
 	_runID      = 1
 )
@@ -318,9 +319,10 @@ func (p *proc) send(m protocol.Message) {
 }
 
 // reap kills the group, always, even after a clean exit: claude may linger in it. It kills before
-// Wait, while the unreaped leader still holds the group id, waits for the engine, then for the rest
-// of the group to be gone (a SIGKILLed claude can outlive its reaped parent, under load by
-// a while), and returns the read and wait errors.
+// Wait, while the unreaped leader still holds the group id, waits for the engine, then kills again
+// until the group is empty (a SIGKILLed claude can outlive its reaped parent, under load by a
+// while), for at most _reapAfter. It returns the read and wait errors; the wait error also says
+// when the group outlived that.
 func (p *proc) reap() (readErr, waitErr error) {
 	pid := p.cmd.Process.Pid
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
@@ -328,7 +330,12 @@ func (p *proc) reap() (readErr, waitErr error) {
 	}
 	readErr = <-p.readDone
 	waitErr = p.cmd.Wait()
-	for end := time.Now().Add(_killAfter); syscall.Kill(-pid, 0) == nil && time.Now().Before(end); {
+	end := time.Now().Add(_reapAfter)
+	for !errors.Is(syscall.Kill(-pid, syscall.SIGKILL), syscall.ESRCH) {
+		if time.Now().After(end) {
+			err := fmt.Errorf("process group %d alive %s after kill", pid, _reapAfter)
+			return readErr, errors.Join(waitErr, err)
+		}
 		time.Sleep(time.Millisecond)
 	}
 	return readErr, waitErr
