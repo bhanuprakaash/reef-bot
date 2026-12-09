@@ -479,6 +479,7 @@ func TestUI(t *testing.T) {
 	for _, f := range flows {
 		t.Run(f.id, func(t *testing.T) {
 			t.Parallel()
+			queued := time.Now()
 			n := 1
 			if jobsFlows()[f.id].jobs != nil {
 				n = 2
@@ -488,6 +489,8 @@ func TestUI(t *testing.T) {
 				slots <- struct{}{}
 			}
 			taking.Unlock()
+			slotted := time.Now()
+			t.Logf("waited %s for a slot", slotted.Sub(queued).Round(time.Millisecond))
 			t.Cleanup(func() {
 				for range n {
 					<-slots
@@ -590,6 +593,7 @@ func TestUI(t *testing.T) {
 			}
 			cmd.Env = append(cmd.Env, "REEF_PW_DIR="+pw)
 			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
+			t.Logf("set up in %s", time.Since(slotted).Round(time.Millisecond))
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("playwright: %v", err)
 			}

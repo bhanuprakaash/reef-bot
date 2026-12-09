@@ -2291,7 +2291,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     Why: jobs.61's one 10 s wait spanned the job's, the verifier's and the wake's `claude` starts and
     ran out under load (#260). Replaces a bare 10 s wait from Start to the wake. Flows run in parallel, at most half
     the cores at once (a flow that starts jobs counts twice: its jobs, verifiers and wakes each
-    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium; the data a flow starts with is
+    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium. A
+    flow logs how long it waited for its slot and how long its setup took before Playwright, since
+    go.json's time for a flow counts its wait: #260's "jobs.61 (42.35s)" was 26 s of waiting. The data a flow starts with is
     its own fixture (`backend/e2e/ui_fixtures_test.go`). A flow that only checks how a chat message
     looks starts with that message and its reply in its fixture, and runs no `claude` (look.1,
     chat.35, chat.48). Why: look.1 waited 10 s for a `claude` run whose only use was to draw the
