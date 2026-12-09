@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	_findings = "## Status\nsuccess\n## Answer\nFares start at 4,100 rupees.\n## Sources\n- https://example.com/fares\n" +
-		"## Not confirmed\nTuesday's fare.\n## Notes\nNone."
-
 	_researchRule = "You can't change anything: you only search and read the web. Answer from what you found. " +
 		"End your final message with a report under exactly these headings: ## Status (one of: success, " +
 		"partial, blocked), ## Answer, ## Sources (a URL for each claim in the Answer), ## Not confirmed " +
@@ -45,14 +42,6 @@ func newResearcher(t *testing.T, mode string) *coder {
 	return c
 }
 
-// research queues the model's replies to the research job whose question holds marker.
-func (c *coder) research(marker string, replies ...fakeapi.Reply) {
-	for _, r := range replies {
-		r.Match = "Question: " + marker
-		c.fake.Queue(r)
-	}
-}
-
 // searches queues the research job's WebSearch and the answer claude's search call gets.
 func (c *coder) searches(marker, query string, answer fakeapi.Reply) {
 	c.research(marker, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_search_" + marker, Name: "WebSearch",
@@ -67,48 +56,6 @@ func (c *coder) fetches(marker, url string, summary fakeapi.Reply) {
 		Input: toolInput(map[string]any{"url": url, "prompt": "the fares"})}})
 	summary.Match = "Web page content:"
 	c.fake.Queue(summary)
-}
-
-func researchCall(goal string, more map[string]any) call {
-	in := map[string]any{"goal": goal, "kind": "research"}
-	for k, v := range more {
-		in[k] = v
-	}
-	return call{"mcp__jobs__start", toolInput(in)}
-}
-
-// researched waits until the research job whose question holds marker has made n model calls and
-// returns them.
-func (c *coder) researched(t *testing.T, marker string, n int) []json.RawMessage {
-	t.Helper()
-	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if reqs := c.requests("Question: " + marker); len(reqs) >= n {
-			return reqs
-		}
-	}
-	t.Fatalf("the research job %s made fewer than %d model calls", marker, n)
-	return nil
-}
-
-// folderOf is the folder a research job works in.
-func folderOf(t *testing.T, home, id string) string {
-	t.Helper()
-	real, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.Join(real, "jobs", id)
-}
-
-// folderGone waits until the folder is gone.
-func folderGone(t *testing.T, dir string) {
-	t.Helper()
-	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			return
-		}
-	}
-	t.Errorf("%s is still there", dir)
 }
 
 // briefOf is the brief the job was stored with.
@@ -136,20 +83,8 @@ func clearPersona(t *testing.T, c *coder) {
 func TestJobsResearch(t *testing.T) {
 	t.Parallel()
 
-	t.Run("web.5 start with kind research needs no repo and is refused for a bot with Web off; after an outside read it, and a follow_up to a research job, is a card", func(t *testing.T) {
+	t.Run("web.5 start with kind research needs no repo; a follow_up is refused for a bot with Web or Coding off; after an outside read, start and a follow_up are a card", func(t *testing.T) {
 		t.Parallel()
-
-		t.Run("Web off", func(t *testing.T) {
-			t.Parallel()
-			c := newCoder(t)
-			c.say("find fares", researchCall("R5off fares BLR to DEL", nil))
-			c.ended(t, 2)
-			want := "This bot can't start research jobs: its Web switch is off. Tell the owner they can turn Web on in its Profile."
-			equal(t, "start's result", c.results(t)[0], want)
-			if ids := jobIDs(t, c.home); len(ids) != 0 {
-				t.Errorf("jobs %v, want none", ids)
-			}
-		})
 
 		t.Run("no repo", func(t *testing.T) {
 			t.Parallel()
@@ -166,21 +101,6 @@ func TestJobsResearch(t *testing.T) {
 			var repos int
 			if err := openDB(t, c.home).QueryRow("SELECT count(*) FROM repos").Scan(&repos); err != nil || repos != 0 {
 				t.Errorf("repos saved: %d (%v), want none", repos, err)
-			}
-		})
-
-		t.Run("Coding off", func(t *testing.T) {
-			t.Parallel()
-			c := newResearcher(t, api.CodingOff)
-			c.say("look", exploreCall("R5x notes", c.repo), startCall("R5x change", c.repo))
-			c.ended(t, 2)
-			want := "This bot can start research jobs only. Tell the owner it can start explore or code jobs " +
-				"once its Coding is set in its Profile."
-			if got := c.results(t); !slices.Equal(got, []string{want, want}) {
-				t.Errorf("start answered %q, want %q twice", got, want)
-			}
-			if ids := jobIDs(t, c.home); len(ids) != 0 {
-				t.Errorf("jobs %v, want none", ids)
 			}
 		})
 

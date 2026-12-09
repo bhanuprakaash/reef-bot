@@ -30,9 +30,8 @@ const (
 	SendTool   = "mcp__send__send_message"
 )
 
-// Servers is the tools a bot with Slack on gets for cards: the mock-up's `send_message` plus `to`,
-// word for word otherwise. Its schema stays literal JSON so its key order reaches the model
-// unchanged.
+// Servers is the tools a bot with Slack on gets for cards: `send_message` with a `to`.
+// Its schema stays literal JSON so its key order reaches the model unchanged.
 func Servers() []protocol.Server {
 	return []protocol.Server{{Name: SendServer, Tools: []protocol.Tool{{
 		Name: "send_message",
@@ -50,8 +49,8 @@ func Servers() []protocol.Server {
 	}}}}
 }
 
-// Sentence is the status line for a call of a card tool ("send.send_message"), the mock-up's
-// words; ok is false for any other tool.
+// Sentence is the status line for a call of a card tool ("send.send_message");
+// ok is false for any other tool.
 func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
 	if tool != SendServer+".send_message" {
 		return "", false
@@ -183,7 +182,7 @@ func recipient(c store.Card) string {
 	return c.Label + " (" + c.Channel + ")"
 }
 
-// described is how a card stands, in the mock-up's words, for a card that is no longer pending.
+// described is how a card stands for a card that is no longer pending.
 func described(owner string, c store.Card) string {
 	if c.Kind != api.CardSend {
 		return describedOwn(owner, c)

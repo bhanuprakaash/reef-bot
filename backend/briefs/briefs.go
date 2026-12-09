@@ -47,7 +47,7 @@ func NewStaged(open []store.Reported) *Staged {
 	return s
 }
 
-// Servers is the tools of a timer run: the mock-up's `notify_owner`, its description word for word
+// Servers is the tools of a timer run: `notify_owner`, its description word for word
 // with {owner} filled. Its schema stays literal JSON so its key order reaches the model unchanged.
 func Servers(owner string) []protocol.Server {
 	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{

@@ -317,25 +317,6 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.10 start's description is fixed text, the same whatever repos are saved", func(t *testing.T) {
-		t.Parallel()
-		c := newCoder(t)
-		c.say("hello")
-		c.ended(t, 2)
-		seedRepo(t, c.home, "alpha", c.repo)
-		seedRepo(t, c.home, "beta", newRepo(t))
-		c.say("hello again")
-		c.ended(t, 4)
-		reqs := c.requests(_bot)
-		before, after := toolDescription(t, reqs[0], "mcp__jobs__start"), toolDescription(t, reqs[len(reqs)-1], "mcp__jobs__start")
-		if before == "" || before != after {
-			t.Errorf("start's description changed with the repos:\n%q\n%q", before, after)
-		}
-		if strings.Contains(after, "alpha") || strings.Contains(after, "beta") || strings.Contains(after, c.repo) {
-			t.Errorf("start's description names a saved repo: %q", after)
-		}
-	})
-
 	t.Run("jobs.11 a bot with Coding Off has no job tools; Explore only can't start a code job; Code can; a new bot is Off", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderOn(t, api.CodingOff)
@@ -373,58 +354,6 @@ func TestJobsMore(t *testing.T) {
 		c.ended(t, 7)
 		id := c.soleJob(t)
 		jobIn(t, c.home, id, "done")
-	})
-
-	t.Run("jobs.59 start for an Explore-only bot says it can't start code jobs and offers only an explore job; a Code bot's offers code too", func(t *testing.T) {
-		t.Parallel()
-		c := newCoderOn(t, api.CodingExplore)
-		c.say("hello")
-		c.ended(t, 2)
-		explore := c.requests(_bot)[0]
-		for _, want := range []string{
-			"This bot can start explore jobs only. It can't start code jobs or push fixes",
-			`set its Coding to "Code and explore" in its Profile`,
-		} {
-			if got := toolDescription(t, explore, "mcp__jobs__start"); !strings.Contains(got, want) {
-				t.Errorf("an Explore bot's start lacks %q:\n%s", want, got)
-			}
-		}
-		props, kinds := startSchema(t, explore)
-		equal(t, "an Explore bot's start properties", strings.Join(props, ","), "goal,kind,ref,repo")
-		equal(t, "an Explore bot's start kinds", strings.Join(kinds, ","), "explore")
-
-		c.coding(api.CodingCode)
-		c.say("hello again")
-		c.ended(t, 4)
-		reqs := c.requests(_bot)
-		code := reqs[len(reqs)-1]
-		if got := toolDescription(t, code, "mcp__jobs__start"); !strings.HasPrefix(got, "Hand a coding task to a coding agent") ||
-			strings.Contains(got, "explore jobs only") {
-			t.Errorf("a Code bot's start is not the code text:\n%s", got)
-		}
-		props, kinds = startSchema(t, code)
-		equal(t, "a Code bot's start properties", strings.Join(props, ","), "check,done_when,goal,kind,limits,paths_forbidden,ref,repo")
-		equal(t, "a Code bot's start kinds", strings.Join(kinds, ","), "code,explore")
-	})
-
-	t.Run("jobs.12 a change of a bot's Coding applies from its next run", func(t *testing.T) {
-		t.Parallel()
-		c := newCoderOn(t, api.CodingOff)
-		release := make(chan struct{})
-		c.sayUntil(release, "first")
-		answering(t, c.fake, 1)
-		c.coding(api.CodingCode)
-		close(release)
-		c.ended(t, 2)
-		c.say("second")
-		c.ended(t, 4)
-		reqs := c.requests(_bot)
-		if got := jobTools(t, reqs[0]); len(got) != 0 {
-			t.Errorf("the run open when Coding changed has the tools %v", got)
-		}
-		if got := jobTools(t, reqs[len(reqs)-1]); !slices.Equal(got, _allJobTools) {
-			t.Errorf("the next run has the tools %v, want %v", got, _allJobTools)
-		}
 	})
 
 	t.Run("jobs.14 a job silent for the stuck time is stopped and ends stuck", func(t *testing.T) {
@@ -1463,66 +1392,6 @@ func noVerifierCheckout(t *testing.T, c *coder, tmp string) {
 // limitCall is the bot's start of a code job in repo with limits.
 func limitCall(goal, repo string, limits map[string]any) call {
 	return call{"mcp__jobs__start", toolInput(map[string]any{"goal": goal, "repo": repo, "kind": "code", "limits": limits})}
-}
-
-// repoList is the repos the app lists.
-func repoList(t *testing.T, r *reefd) []api.Repo {
-	t.Helper()
-	var repos []api.Repo
-	decode(t, r.get(t, "/api/repos"), &repos)
-	return repos
-}
-
-// toolDescription is the description of the tool a request lists.
-func toolDescription(t *testing.T, req json.RawMessage, name string) string {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Name        string `json:"name"`
-			Description string `json:"description"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range body.Tools {
-		if tool.Name == name {
-			return tool.Description
-		}
-	}
-	t.Fatalf("the request has no tool %s", name)
-	return ""
-}
-
-// startSchema is the sorted property names of the start tool a request lists, and the kinds its
-// kind property allows.
-func startSchema(t *testing.T, req json.RawMessage) (props, kinds []string) {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Name   string `json:"name"`
-			Schema struct {
-				Properties map[string]struct {
-					Enum []string `json:"enum"`
-				} `json:"properties"`
-			} `json:"input_schema"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range body.Tools {
-		if tool.Name != "mcp__jobs__start" {
-			continue
-		}
-		for name := range tool.Schema.Properties {
-			props = append(props, name)
-		}
-		slices.Sort(props)
-		return props, tool.Schema.Properties["kind"].Enum
-	}
-	t.Fatal("the request has no tool mcp__jobs__start")
-	return nil, nil
 }
 
 // modelOf is the model a request asks for.

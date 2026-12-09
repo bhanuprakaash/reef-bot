@@ -6,11 +6,11 @@ lives with the evals, not here.
 ## Reading
 
 - `skills.1` A skill is the folder `bots/<id>/skills/<name>/` with its `SKILL.md`; a bot sees only its own skills.
-- `skills.2` A new session's `<known>` lists each skill as `- <name>: <description>` under the mock-up's `<skills>` line; a bot with no skills gets no block.
+- `skills.2` A new session's `<known>` lists each skill as `- <name>: <description>` inside a `<skills>` block; a bot with no skills gets no block.
 - `skills.3` The system prompt and tools are byte-identical before and after adding a skill and after editing one; `read_skill` is there before the first skill.
 - `skills.4` `read_skill` returns `SKILL.md` after `This is <owner>'s own way of doing this task. Follow it.`, or with `file` another file in the skill's folder; over 16k characters it pages.
-- `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with the mock-up's texts (`no skill X; available: …`).
-- `skills.6` `read_skill` has the mock-up's name, description and texts word for word.
+- `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with fixed texts (`no skill X; available: …`).
+- `skills.6` `read_skill` has a fixed name, description and input schema, word for word.
 
 ## Saving
 

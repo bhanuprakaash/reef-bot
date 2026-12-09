@@ -1,61 +1,65 @@
 package memory_test
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"reefbot/memory"
 )
 
-// TestServers_MockUp holds the tools to the mock-up's request: each schema byte for byte, each
-// description word for word.
-func TestServers_MockUp(t *testing.T) {
+// TestServers holds the memory and progress tools to their names, a description and an object
+// schema with the required keys, and remember and edit_memory to the me.md sentence.
+func TestServers(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../prompt/testdata/mockup-request.json")
-	if err != nil {
-		t.Fatal(err)
+	wantNames := []string{
+		"mcp__memory__remember",
+		"mcp__memory__edit_memory",
+		"mcp__memory__read_memory",
+		"mcp__progress__save_progress",
+		"mcp__progress__read_progress",
+		"mcp__progress__drop_progress",
 	}
-	var req struct {
-		Tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"input_schema"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &req); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]struct{ description, schema string }{}
-	for _, tool := range req.Tools {
-		if !strings.HasPrefix(tool.Name, "mcp__memory__") && !strings.HasPrefix(tool.Name, "mcp__progress__") {
-			continue
-		}
-		var schema bytes.Buffer
-		if err := json.Compact(&schema, tool.InputSchema); err != nil {
-			t.Fatal(err)
-		}
-		want[tool.Name] = struct{ description, schema string }{tool.Description, schema.String()}
+	wantRequired := map[string][]string{
+		"mcp__memory__remember":        {"file", "line"},
+		"mcp__memory__edit_memory":     {"file", "old", "new"},
+		"mcp__memory__read_memory":     {"file"},
+		"mcp__progress__save_progress": {"about", "text"},
+		"mcp__progress__read_progress": {"id"},
+		"mcp__progress__drop_progress": {"id"},
 	}
 
-	got := 0
+	var got []string
 	for _, server := range memory.Servers() {
 		for _, tool := range server.Tools {
-			got++
-			w, ok := want["mcp__"+server.Name+"__"+tool.Name]
-			switch {
-			case !ok:
-				t.Errorf("%s.%s is not in the mock-up", server.Name, tool.Name)
-			case tool.Description != w.description:
-				t.Errorf("%s.%s description:\n%q\nwant:\n%q", server.Name, tool.Name, tool.Description, w.description)
-			case string(tool.InputSchema) != w.schema:
-				t.Errorf("%s.%s schema:\n%s\nwant:\n%s", server.Name, tool.Name, tool.InputSchema, w.schema)
+			name := "mcp__" + server.Name + "__" + tool.Name
+			got = append(got, name)
+			if tool.Description == "" {
+				t.Errorf("%s has no description", name)
+			}
+			if tool.Name == "remember" || tool.Name == "edit_memory" {
+				if !strings.Contains(tool.Description, "On me.md, the owner's own file") {
+					t.Errorf("%s description lacks the me.md sentence: %q", name, tool.Description)
+				}
+			}
+			var schema struct {
+				Type     string   `json:"type"`
+				Required []string `json:"required"`
+			}
+			if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+				t.Errorf("%s schema is not JSON: %v", name, err)
+				continue
+			}
+			if schema.Type != "object" {
+				t.Errorf("%s schema type %q, want object", name, schema.Type)
+			}
+			if want := wantRequired[name]; !slices.Equal(schema.Required, want) {
+				t.Errorf("%s requires %v, want %v", name, schema.Required, want)
 			}
 		}
 	}
-	if got != len(want) {
-		t.Errorf("%d tools, the mock-up has %d", got, len(want))
+	if !slices.Equal(got, wantNames) {
+		t.Errorf("tools %v, want %v", got, wantNames)
 	}
 }

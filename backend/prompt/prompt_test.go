@@ -43,8 +43,8 @@ func TestResumes(t *testing.T) {
 	}
 }
 
-// TestStamp holds [Now: …] to what the mock-up's Intl.DateTimeFormat writes for the same instant
-// (Node, en-US): UTC, North American abbreviations, else GMT and the offset.
+// TestStamp holds [Now: …] to its format: "Thu, Dec 3, 2026, 16:46 UTC (UTC)", with UTC, North
+// American abbreviations (EST, PDT, HST), else GMT and the offset (GMT+5:30).
 func TestStamp(t *testing.T) {
 	t.Parallel()
 	winter := time.Date(2026, 12, 3, 16, 46, 7, 0, time.UTC)

@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -7,18 +7,6 @@ import { expect, type Page, test } from "@playwright/test";
 const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "web", "src");
-
-// sources lists web/src's code files with their text, paths relative to web/src.
-function sources(): { path: string; text: string }[] {
-  const walk = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
-    );
-  return walk(src)
-    .filter((f) => /\.(tsx?|css)$/.test(f) && !f.endsWith(".gen.ts"))
-    .map((f) => ({ path: relative(src, f), text: readFileSync(f, "utf8") }));
-}
-const count = (text: string, word: string) => text.split(word).length - 1;
 
 async function open(page: Page) {
   await page.goto(reefUrl);
@@ -98,42 +86,6 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   expect([size?.width, size?.height]).toEqual([34, 20]);
 });
 
-test("look.2 no source uses rounded-[…] or transition-all, and rounded-full only on chips, tags, avatars, dots and round buttons", () => {
-  const files = sources();
-  for (const { path, text } of files) {
-    expect(text, path).not.toMatch(/rounded-\[|transition-all|transition:\s*all/);
-  }
-  // Each file's round shapes, reviewed: chips, tags, avatars, dots, the switch, round buttons and
-  // pills. A new one fails here until it is reviewed and listed.
-  const round: Record<string, number> = {
-    "components/avatar.tsx": 2, // the avatar and its picker ring
-    "components/button.tsx": 1, // roundButton
-    "components/claude-state.tsx": 2, // state pill and its dot
-    "components/settings-ui.tsx": 2, // Tag, UsedBy avatars
-    "components/skill-chips.tsx": 1, // skill chip
-    "components/switch.tsx": 2, // track and knob
-    "components/wave.tsx": 1, // thinking dots
-    "modules/bots/components/bot-header.tsx": 1, // the island pill
-    "modules/bots/components/creature-picker.tsx": 3, // look dots, colour dots
-    "modules/bots/components/job-state.tsx": 1, // state dot
-    "modules/bots/components/routine-dialog.tsx": 1, // minute and skill chips
-    "modules/bots/components/side-panel.tsx": 2, // Profile/Routine pills, Now dot
-    "modules/bots/components/sidebar.tsx": 1, // unread dot
-    "modules/bots/components/skill-dialog.tsx": 1, // routine chip
-    "modules/chat/components/bubble.ts": 1, // brief badge chip
-    "modules/chat/components/card.tsx": 1, // the card's state tag
-    "modules/chat/components/composer.tsx": 1, // chip under the greeting
-    "modules/chat/components/setup-question.tsx": 3, // check circles
-    "modules/onboarding/components/first-run.tsx": 1, // step dots
-    "modules/settings/components/connections.tsx": 1, // GitHub's state dot
-    "modules/settings/components/page.tsx": 2, // state pill and its dot
-  };
-  const found = Object.fromEntries(
-    files.map((f) => [f.path, count(f.text, "rounded-full")]).filter(([, n]) => n),
-  );
-  expect(found).toEqual(round);
-});
-
 test("look.4 every page has a favicon, the desktop app's own icon, served with 200", async ({
   page,
   browser,
@@ -155,23 +107,6 @@ test("look.4 every page has a favicon, the desktop app's own icon, served with 2
     expect(Buffer.compare(await res.body(), icon), path).toBe(0);
   }
   await fresh.close();
-});
-
-test("look.3 every icon comes from the shared set at stroke 1.75; only creatures, logos, the crab and avatars draw their own svg", () => {
-  const own = [
-    "components/avatar.tsx",
-    "components/crab.tsx",
-    "components/creature.tsx",
-    "components/icons.tsx",
-    "components/logos.tsx",
-  ];
-  const svg = sources()
-    .filter((f) => f.text.includes("<svg"))
-    .map((f) => f.path)
-    .sort();
-  expect(svg).toEqual(own);
-  const icons = readFileSync(join(src, "components", "icons.tsx"), "utf8");
-  expect(icons.match(/strokeWidth="([\d.]+)"/g)).toEqual(['strokeWidth="1.75"']);
 });
 
 test("dialog.1 a click outside a dialog closes it as Escape does; a press that starts inside leaves it open", async ({

@@ -782,7 +782,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		startsRun := func(e Event) bool { return e.Source == "chat" || e.Source == "job" }
 		switch {
 		case kind == KindChat && slices.ContainsFunc(events, startsRun):
-			// The updates go before the messages, as the mock-up's do.
+			// The updates go before the messages.
 			slices.SortStableFunc(events, func(a, b Event) int {
 				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat", "job" after
 			})

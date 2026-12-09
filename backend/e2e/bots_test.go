@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -328,6 +329,74 @@ func TestBots(t *testing.T) {
 		}
 		if got := strings.Join(replies, ","); got != "One.,Two." && got != "Two.,One." {
 			t.Fatalf("replies %s", got)
+		}
+	})
+
+	t.Run("bots.9 rows are ordered newest activity first", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Ada here."}, fakeapi.Reply{Text: "Reef here."})
+		r := start(t, t.TempDir(), fake)
+		ada := r.as(r.create(t, "Ada"))
+		r.create(t, "Bo")
+		if got := names(r.bots(t)); got != "Bo,Ada,Reef" {
+			t.Fatalf("bots %s, want Bo,Ada,Reef", got)
+		}
+
+		ada.send(t, "m1", "hello Ada")
+		ada.watch(t).until(t, "Ada answers", committed(3))
+		if got := names(r.bots(t)); got != "Ada,Bo,Reef" {
+			t.Fatalf("bots after Ada's reply %s, want Ada,Bo,Reef", got)
+		}
+
+		r.send(t, "m1", "hello Reef")
+		r.watch(t).until(t, "Reef answers", committed(2))
+		if got := names(r.bots(t)); got != "Reef,Ada,Bo" {
+			t.Fatalf("bots after Reef's reply %s, want Reef,Ada,Bo", got)
+		}
+	})
+
+	t.Run("bots.23 pinned bots come first in pin order, then the rest; unpin moves a bot back", func(t *testing.T) {
+		t.Parallel()
+		r := start(t, t.TempDir(), fakeapi.New(t))
+		ada, bo := r.create(t, "Ada"), r.create(t, "Bo")
+		r.create(t, "Cy")
+		if got := names(r.bots(t)); got != "Cy,Bo,Ada,Reef" {
+			t.Fatalf("bots %s, want Cy,Bo,Ada,Reef", got)
+		}
+		pin := func(id int64, on bool) {
+			t.Helper()
+			res := r.patch(t, id, fmt.Sprintf(`{"pinned":%t}`, on))
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("pin %d %t: %d", id, on, res.StatusCode)
+			}
+			var b api.Bot
+			if err := json.NewDecoder(res.Body).Decode(&b); err != nil {
+				t.Fatal(err)
+			}
+			if on && b.PinnedAt == nil {
+				t.Fatalf("pin %d %t: PinnedAt is nil", id, on)
+			}
+			// Pin order is the pin's millisecond; two pins in one millisecond tie.
+			for on && time.Now().UnixMilli() <= *b.PinnedAt {
+				runtime.Gosched()
+			}
+		}
+
+		pin(r.bot, true)
+		pin(ada, true)
+		pin(bo, true)
+		if got := names(r.bots(t)); got != "Reef,Ada,Bo,Cy" {
+			t.Fatalf("bots with Reef, Ada, Bo pinned in that order %s, want Reef,Ada,Bo,Cy", got)
+		}
+		pin(r.bot, false)
+		if got := names(r.bots(t)); got != "Ada,Bo,Cy,Reef" {
+			t.Fatalf("bots with Reef unpinned %s, want Ada,Bo,Cy,Reef", got)
+		}
+		pin(ada, false)
+		pin(bo, false)
+		if got := names(r.bots(t)); got != "Cy,Bo,Ada,Reef" {
+			t.Fatalf("bots with none pinned %s, want Cy,Bo,Ada,Reef", got)
 		}
 	})
 

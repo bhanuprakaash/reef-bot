@@ -15,7 +15,7 @@ lives with the evals, not here.
 - `cards.10` A new session's first message lists the pending cards in `<cards>`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
 - `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
-- `cards.13` The same `me.md` change while one is pending, or after it was discarded, is refused with the mock-up's text.
+- `cards.13` The same `me.md` change while one is pending, or after it was discarded, is refused ("already waiting for <owner>'s answer" or "already declined this change to me.md; don't propose it again").
 - `cards.14` A memory card whose old text no longer matches at the click is stale and writes nothing.
 - `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
 - `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.

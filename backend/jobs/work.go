@@ -667,7 +667,7 @@ func (r *Runner) end(ctx context.Context, j store.Job, s *session, b Brief, res 
 	return store.JobEnd{State: store.JobFailed, Report: report}
 }
 
-// wakeLine is what the bot is told of an ended job, the mock-up's words.
+// wakeLine is what the bot is told of an ended job.
 func wakeLine(owner, id, state string) string {
 	if state == store.JobNeedsInput {
 		return fmt.Sprintf("[Job %s is waiting for %s's answer. Read it with jobs before telling %s.]", id, owner, owner)

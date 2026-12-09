@@ -551,7 +551,7 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// tidyMessage is the mock-up's tidy prompt, word for word, for this owner and these files.
+// tidyMessage is the tidy prompt, word for word, for this owner and these files.
 func tidyMessage(owner, files string) string {
 	text := "[Memory tidy. {owner} isn't in the chat and nothing you write is shown to them: the result of this\n" +
 		"run is the files themselves.]\n\n" +

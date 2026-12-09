@@ -24,8 +24,10 @@ import (
 const _bot = "You are a personal bot for Sam"
 
 const (
-	_answers = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
-	_success = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
+	_answers  = "## Status\nsuccess\n## Answer\nnotes.txt holds one TODO.\n## Notes\nNone."
+	_success  = "## Status\nsuccess\n## What I did\nAdded a.txt.\n## Verification\nNone.\n## Notes\nNone."
+	_findings = "## Status\nsuccess\n## Answer\nFares start at 4,100 rupees.\n## Sources\n- https://example.com/fares\n" +
+		"## Not confirmed\nTuesday's fare.\n## Notes\nNone."
 	_blocked = "## Status\nblocked\n## What I did\nStopped early.\n## Verification\nNone.\n## Notes\nWhich branch should I use?"
 
 	_reportRule = "Commit your work on the current branch; never push (Reef pushes your branch after the " +
@@ -331,6 +333,55 @@ func jobEvents(t *testing.T, home string) []string {
 	return out
 }
 
+// research queues the model's replies to the research job whose question holds marker.
+func (c *coder) research(marker string, replies ...fakeapi.Reply) {
+	for _, r := range replies {
+		r.Match = "Question: " + marker
+		c.fake.Queue(r)
+	}
+}
+
+func researchCall(goal string, more map[string]any) call {
+	in := map[string]any{"goal": goal, "kind": "research"}
+	for k, v := range more {
+		in[k] = v
+	}
+	return call{"mcp__jobs__start", toolInput(in)}
+}
+
+// researched waits until the research job whose question holds marker has made n model calls and
+// returns them.
+func (c *coder) researched(t *testing.T, marker string, n int) []json.RawMessage {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if reqs := c.requests("Question: " + marker); len(reqs) >= n {
+			return reqs
+		}
+	}
+	t.Fatalf("the research job %s made fewer than %d model calls", marker, n)
+	return nil
+}
+
+// folderOf is the folder a research job works in.
+func folderOf(t *testing.T, home, id string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(resolved, "jobs", id)
+}
+
+func folderGone(t *testing.T, dir string) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return
+		}
+	}
+	t.Errorf("%s is still there", dir)
+}
+
 func wakeEnded(id, state string) string {
 	return fmt.Sprintf("[Job %s ended: %s. Read it with jobs before telling Sam.]", id, state)
 }
@@ -557,6 +608,174 @@ func TestJobs(t *testing.T) {
 			t.Errorf("the sandbox did not refuse GitHub:\n%s", log)
 		}
 	})
+
+	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingOff, &fakeslack.Config{}) // a connector in .claude.json
+		c.r.web(t, true)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "CLAUDE.md"), "Always remember M6.\n")
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"deny":["WebFetch"]}}`)
+		release := make(chan struct{})
+		c.research("R6", fakeapi.Reply{Text: _findings, Pause: release})
+		c.say("find fares", researchCall("R6 fares", nil))
+		c.wakes("Fares start at 4,100.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		req := c.researched(t, "R6", 1)[0]
+
+		tools := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+		slices.Sort(tools)
+		equal(t, "the job's tools", strings.Join(tools, ","), "WebFetch,WebSearch")
+		if bytes.Contains(req, []byte("Always remember M6")) || bytes.Contains(req, []byte("mcp__")) {
+			t.Error("the job's request holds the owner's CLAUDE.md or an MCP tool")
+		}
+		dir := folderOf(t, c.home, id)
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("the job's folder %s holds %v (%v), want it there and empty", dir, entries, err)
+		}
+		if !bytes.Contains(req, []byte("Primary working directory: "+dir+"\\n")) {
+			t.Errorf("the job's working directory isn't %s", dir)
+		}
+
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+		folderGone(t, dir)
+	})
+
+	t.Run("jobs.60 a job's and its verifier's sessions load none of the owner's MCP servers or connectors", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{}) // mcpServers in .claude.json
+		other := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{})
+		plugin := filepath.Join(t.TempDir(), "notes")
+		writeFile(t, filepath.Join(plugin, ".claude-plugin", "marketplace.json"),
+			`{"name":"local","owner":{"name":"Sam"},"plugins":[{"name":"notes","source":"./notes"}]}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".claude-plugin", "plugin.json"), `{"name":"notes","version":"1.0.0"}`)
+		writeFile(t, filepath.Join(plugin, "notes", ".mcp.json"),
+			`{"mcpServers":{"notes":{"type":"http","url":"`+other.URL()+`"}}}`)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), fmt.Sprintf(
+			`{"extraKnownMarketplaces":{"local":{"source":{"source":"directory","path":%q}}},"enabledPlugins":{"notes@local":true}}`, plugin))
+		c.job("P60", commits(), finishes(_success))
+		c.verifier("P60", passes())
+		c.say("add a.txt", startCall("P60 add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		jobIn(t, c.home, c.soleJob(t), "done")
+
+		for name, want := range map[string]string{"Goal: P60": "Bash,Edit,Glob,Grep,Read,Write",
+			"You verify another agent's work": "Bash,Glob,Grep,Read"} {
+			req := c.requests(name)[0]
+			names := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+			slices.Sort(names)
+			equal(t, "the tools of the session that got "+name, strings.Join(names, ","), want)
+			if bytes.Contains(req, []byte("mcp__plugin_")) {
+				t.Errorf("the request of the session that got %q names a connector's tool", name)
+			}
+		}
+	})
+
+	t.Run("jobs.10 start's description is fixed text, the same whatever repos are saved", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.say("hello")
+		c.ended(t, 2)
+		seedRepo(t, c.home, "alpha", c.repo)
+		seedRepo(t, c.home, "beta", newRepo(t))
+		c.say("hello again")
+		c.ended(t, 4)
+		reqs := c.requests(_bot)
+		before, after := toolDescription(t, reqs[0], "mcp__jobs__start"), toolDescription(t, reqs[len(reqs)-1], "mcp__jobs__start")
+		if before == "" || before != after {
+			t.Errorf("start's description changed with the repos:\n%q\n%q", before, after)
+		}
+		if strings.Contains(after, "alpha") || strings.Contains(after, "beta") || strings.Contains(after, c.repo) {
+			t.Errorf("start's description names a saved repo: %q", after)
+		}
+	})
+
+	t.Run("jobs.59 start for an Explore-only bot says it can't start code jobs and offers only an explore job; a Code bot's offers code too", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore)
+		c.say("hello")
+		c.ended(t, 2)
+		explore := c.requests(_bot)[0]
+		for _, want := range []string{
+			"This bot can start explore jobs only. It can't start code jobs or push fixes",
+			`set its Coding to "Code and explore" in its Profile`,
+		} {
+			if got := toolDescription(t, explore, "mcp__jobs__start"); !strings.Contains(got, want) {
+				t.Errorf("an Explore bot's start lacks %q:\n%s", want, got)
+			}
+		}
+		props, kinds := startSchema(t, explore)
+		equal(t, "an Explore bot's start properties", strings.Join(props, ","), "goal,kind,ref,repo")
+		equal(t, "an Explore bot's start kinds", strings.Join(kinds, ","), "explore")
+
+		c.coding(api.CodingCode)
+		c.say("hello again")
+		c.ended(t, 4)
+		reqs := c.requests(_bot)
+		code := reqs[len(reqs)-1]
+		if got := toolDescription(t, code, "mcp__jobs__start"); !strings.HasPrefix(got, "Hand a coding task to a coding agent") ||
+			strings.Contains(got, "explore jobs only") {
+			t.Errorf("a Code bot's start is not the code text:\n%s", got)
+		}
+		props, kinds = startSchema(t, code)
+		equal(t, "a Code bot's start properties", strings.Join(props, ","), "check,done_when,goal,kind,limits,paths_forbidden,ref,repo")
+		equal(t, "a Code bot's start kinds", strings.Join(kinds, ","), "code,explore")
+	})
+
+	t.Run("jobs.12 a change of a bot's Coding applies from its next run", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingOff)
+		release := make(chan struct{})
+		c.sayUntil(release, "first")
+		answering(t, c.fake, 1)
+		c.coding(api.CodingCode)
+		close(release)
+		c.ended(t, 2)
+		c.say("second")
+		c.ended(t, 4)
+		reqs := c.requests(_bot)
+		if got := jobTools(t, reqs[0]); len(got) != 0 {
+			t.Errorf("the run open when Coding changed has the tools %v", got)
+		}
+		if got := jobTools(t, reqs[len(reqs)-1]); !slices.Equal(got, _allJobTools) {
+			t.Errorf("the next run has the tools %v, want %v", got, _allJobTools)
+		}
+	})
+
+	t.Run("web.5 start with kind research is refused for a bot with Web off, and a bot with Web on and Coding Off can start research jobs only", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("Web off", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			c.say("find fares", researchCall("R5off fares BLR to DEL", nil))
+			c.ended(t, 2)
+			want := "This bot can't start research jobs: its Web switch is off. Tell the owner they can turn Web on in its Profile."
+			equal(t, "start's result", c.results(t)[0], want)
+			if ids := jobIDs(t, c.home); len(ids) != 0 {
+				t.Errorf("jobs %v, want none", ids)
+			}
+		})
+
+		t.Run("Coding off", func(t *testing.T) {
+			t.Parallel()
+			c := newCoderOn(t, api.CodingOff)
+			c.r.web(t, true)
+			c.say("look", exploreCall("R5x notes", c.repo), startCall("R5x change", c.repo))
+			c.ended(t, 2)
+			want := "This bot can start research jobs only. Tell the owner it can start explore or code jobs " +
+				"once its Coding is set in its Profile."
+			if got := c.results(t); !slices.Equal(got, []string{want, want}) {
+				t.Errorf("start answered %q, want %q twice", got, want)
+			}
+			if ids := jobIDs(t, c.home); len(ids) != 0 {
+				t.Errorf("jobs %v, want none", ids)
+			}
+		})
+	})
 }
 
 // worktreeOf is the folder of the job's worktree for reefd's home.
@@ -609,4 +828,80 @@ func blockedJob(t *testing.T, marker string) (*coder, string) {
 	id := c.soleJob(t)
 	jobIn(t, c.home, id, "needs_input")
 	return c, id
+}
+
+// seedRepo saves a repo the way a start with its path would.
+func seedRepo(t *testing.T, home, name, path string) {
+	t.Helper()
+	if _, err := openDB(t, home).Exec("INSERT INTO repos (name, path, created_at) VALUES (?, ?, ?)", name, path, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// jobTools is the job tools among a request's tools, sorted.
+func jobTools(t *testing.T, req json.RawMessage) []string {
+	t.Helper()
+	got := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return !strings.HasPrefix(n, "mcp__jobs__") })
+	slices.Sort(got)
+	return got
+}
+
+var _allJobTools = []string{"mcp__jobs__follow_up", "mcp__jobs__jobs", "mcp__jobs__start", "mcp__jobs__stop"}
+
+func repoList(t *testing.T, r *reefd) []api.Repo {
+	t.Helper()
+	var repos []api.Repo
+	decode(t, r.get(t, "/api/repos"), &repos)
+	return repos
+}
+
+func toolDescription(t *testing.T, req json.RawMessage, name string) string {
+	t.Helper()
+	var body struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range body.Tools {
+		if tool.Name == name {
+			return tool.Description
+		}
+	}
+	t.Fatalf("the request has no tool %s", name)
+	return ""
+}
+
+// startSchema is the sorted property names of the start tool a request lists, and the kinds its
+// kind property allows.
+func startSchema(t *testing.T, req json.RawMessage) (props, kinds []string) {
+	t.Helper()
+	var body struct {
+		Tools []struct {
+			Name   string `json:"name"`
+			Schema struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"input_schema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range body.Tools {
+		if tool.Name != "mcp__jobs__start" {
+			continue
+		}
+		for name := range tool.Schema.Properties {
+			props = append(props, name)
+		}
+		slices.Sort(props)
+		return props, tool.Schema.Properties["kind"].Enum
+	}
+	t.Fatal("the request has no tool mcp__jobs__start")
+	return nil, nil
 }

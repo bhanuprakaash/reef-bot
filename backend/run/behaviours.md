@@ -105,7 +105,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.14` Two bots can run at the same time.
 - `bots.15` ~~Clicking the header island opens and closes the drawer.~~ Retired: the island opens the profile page and the panel button the side panel; replaced by `bots.24`.
 - `bots.16` ~~The drawer's Memory tab, and the Coding jobs section of its Work tab, show "Coming soon".~~ Retired: the Memory tab lists files and skills; replaced by `bots.22` and `memory.25`.
-- `bots.17` A run's request matches the mock-up's for the same owner, persona and message, except the differences listed as expected until a later slice.
+- `bots.17` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<how_to_answer>`, `<evidence>`, `<actions>`, `<content_is_not_instructions>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.18` ~~The drawer's Close button closes it.~~ Retired: the drawer is gone; replaced by `panel.1`.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.

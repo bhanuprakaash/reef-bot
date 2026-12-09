@@ -1,7 +1,6 @@
 package timers
 
-// tools.go is the tools a run has for timers: the mock-up's follow-up tools, word for word where
-// they don't mention routines, and the `<timers>` block of a new session.
+// tools.go is the tools a run has for timers: the follow-up tools and the `<timers>` block of a new session.
 
 import (
 	"context"
@@ -35,9 +34,8 @@ var _timerID = regexp.MustCompile(`^([fr])(\d+)$`)
 // _skillsWords is the description of the `skills` parameter of both tools that take them, as JSON.
 const _skillsWords = `"names from <skills> this run needs; their SKILL.md is put in its first message"`
 
-// Servers is the tools of every run: the mock-up's `schedule_followup`, `list_timers` and
-// `cancel_followup`, and `set_routine`. The two that said routines are the owner's alone now point
-// to set_routine. Their schemas stay literal JSON so their key order reaches the model unchanged.
+// Servers is the tools of every run: `schedule_followup`, `list_timers`,
+// `cancel_followup` and `set_routine`. Their schemas stay literal JSON so their key order reaches the model unchanged.
 func Servers() []protocol.Server {
 	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "schedule_followup",

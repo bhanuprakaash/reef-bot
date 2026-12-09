@@ -12,7 +12,7 @@ lives with the evals, not here.
 - `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
 - `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
 - `jobs.60` A job's and its verifier's sessions load none of the owner's MCP servers or connectors.
-- `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused with the mock-up's text, and start nothing.
+- `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused ("this run has no message from the owner"), and start nothing.
 
 ## Repos
 
@@ -42,7 +42,7 @@ lives with the evals, not here.
 
 ## Needs input and follow-ups
 
-- `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with the mock-up's waiting line.
+- `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with `[Job <id> is waiting for <owner>'s answer. Read it with jobs before telling <owner>.]`.
 - `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
 - `jobs.20` `follow_up` is refused while the job is running or queued, and for a code job whose worktree is gone.
 

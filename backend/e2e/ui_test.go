@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +20,6 @@ import (
 	"time"
 
 	"reefbot/claude"
-	"reefbot/connections"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakegithub"
 	"reefbot/internal/fakeslack"
@@ -389,8 +386,6 @@ func TestUI(t *testing.T) {
 		}},
 		{"motion.2", nil},
 		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
-		{"look.2", nil},
-		{"look.3", nil},
 		{"look.4", nil},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
@@ -619,38 +614,5 @@ func (f *fakeClaude) to(t *testing.T, state string) {
 		if err := os.Rename(script+".gone", script); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-// signedInToGitHub checks what a finished sign-in left for home: the first token the fake issued,
-// for its owner, asked for with Reef's scope.
-func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
-	t.Helper()
-	rec, err := connections.ReadGitHub(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec.AccessToken != "gho_1" || rec.RefreshToken != "ghr_1" || rec.Login != fakegithub.Login {
-		t.Errorf("the record for %s is %+v, want gho_1, ghr_1 and %s", home, rec, fakegithub.Login)
-	}
-	if rec.ExpiresAt.IsZero() {
-		t.Errorf("the record %+v has no expiry", rec)
-	}
-	if runtime.GOOS == "darwin" { // ReadGitHub read the keychain; this asks it as the owner's shell would
-		out, err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "github:"+home, "-w").Output()
-		if err != nil {
-			t.Fatalf("no keychain entry Reef, github:%s: %v", home, err)
-		}
-		held, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(out)), "go-keyring-base64:"))
-		if err != nil || !strings.Contains(string(held), `"access_token":"gho_1"`) {
-			t.Errorf("the keychain entry does not hold the token gho_1 (%v)", err)
-		}
-	}
-	i := slices.IndexFunc(gh.Requests(), func(r fakegithub.Request) bool { return r.Path == "/login/device/code" })
-	if i < 0 {
-		t.Fatal("GitHub was never asked for a device code")
-	}
-	if got := gh.Requests()[i].Form; got.Get("scope") != "repo read:org" || got.Get("client_id") != "Ov23li5N8B8tlXHi1Rza" {
-		t.Errorf("the device code was asked for with %v", got)
 	}
 }

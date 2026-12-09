@@ -162,7 +162,7 @@ func TestSkills(t *testing.T) {
 		var before string // the system prompt and the tools of the run before any skill
 		var toolsBefore string
 
-		t.Run("skills.6 read_skill has the mock-up's name, description and schema", func(t *testing.T) {
+		t.Run("skills.6 read_skill has its fixed name, description and schema, word for word", func(t *testing.T) {
 			d.ask(t, "hello")
 			req := d.fake.Requests()[0]
 			words, schema := toolDef(t, req, "mcp__skills__read_skill")

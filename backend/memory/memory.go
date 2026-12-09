@@ -406,7 +406,7 @@ func (m *Memory) drop(botID int64, in json.RawMessage, c *change) protocol.CallT
 }
 
 // known is the inside of a run's <known> block: me.md in full, then one line for each other memory
-// file, as the mock-up writes it; and apart, the block for each progress item. The lock is held.
+// file; and apart, the block for each progress item. The lock is held.
 func (m *Memory) known(botID int64) (memory, progress string, err error) {
 	names, err := m.fileNames(botID)
 	if err != nil {

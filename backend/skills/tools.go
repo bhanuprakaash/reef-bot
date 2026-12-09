@@ -31,7 +31,7 @@ const (
 
 var _digits = regexp.MustCompile(`^\d+$`)
 
-// Servers is the tools of every run. read_skill is the mock-up's, word for word, and its schema
+// Servers is the tools of every run. read_skill's schema
 // stays literal JSON so its key order reaches the model unchanged. The tools never change with the
 // skills there are: a skill is listed in `<skills>`, which is in the first message, not here.
 func Servers(owner string) []protocol.Server {
