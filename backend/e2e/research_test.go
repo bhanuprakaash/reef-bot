@@ -57,8 +57,8 @@ func (c *coder) fetches(marker, url string, summary fakeapi.Reply) {
 	c.fake.Queue(summary)
 }
 
-// briefOf is the brief the job was stored with.
-func briefOf(t *testing.T, home, id string) (limits map[string]float64) {
+// briefLimits is the brief the job was stored with.
+func briefLimits(t *testing.T, home, id string) (limits map[string]float64) {
 	t.Helper()
 	var raw string
 	if err := openDB(t, home).QueryRow("SELECT COALESCE(json_extract(brief, '$.limits'), '{}') FROM jobs WHERE id = ?", id).Scan(&raw); err != nil {
@@ -247,7 +247,7 @@ func TestJobsResearch(t *testing.T) {
 			if !regexp.MustCompile(`^No report from the job \(its cost limit was reached\)\. Last activity: .+\. This run took \d+s\.$`).MatchString(report) {
 				t.Errorf("the report %q", report)
 			}
-			if got := briefOf(t, c.home, id); got["minutes"] != 15 || got["usd"] != 1 {
+			if got := briefLimits(t, c.home, id); got["minutes"] != 15 || got["usd"] != 1 {
 				t.Errorf("limits %v, want 15 minutes and $1", got)
 			}
 			if got := userTexts(t, c.researched(t, "R7", 1)[0]); !strings.Contains(got[0], "\n\nLimits: 15 minutes, $1.\n\n") {
@@ -264,7 +264,7 @@ func TestJobsResearch(t *testing.T) {
 			c.wakes("Done.")
 			c.ended(t, 3)
 			id := c.soleJob(t)
-			if got := briefOf(t, c.home, id); len(got) != 2 || got["minutes"] != 15 || got["usd"] != 2 {
+			if got := briefLimits(t, c.home, id); len(got) != 2 || got["minutes"] != 15 || got["usd"] != 2 {
 				t.Errorf("limits %v, want the $2 the bot gave and 15 minutes", got)
 			}
 			if got := userTexts(t, c.researched(t, "R7g", 1)[0]); !strings.Contains(got[0], "\n\nLimits: 15 minutes, $2.\n\n") {
@@ -309,7 +309,7 @@ func TestJobsResearch(t *testing.T) {
 		held := c.ended(t, 7) // reading the report was an outside read, so the follow-up is a card
 		c.wakes("Tuesday is cheaper.")
 		request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot,
-			held.Cards[0].ID), `{"accept":true}`).Body.Close()
+			held.Cards[0].ID), `{"accept":true}`)
 		c.ended(t, 8)
 		jobIn(t, c.home, id, "done")
 		reqs := c.requests("Question: R8")
