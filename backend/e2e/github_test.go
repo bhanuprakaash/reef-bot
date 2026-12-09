@@ -1,9 +1,12 @@
 package e2e
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +90,24 @@ func mcpRequests(gh *fakegithub.Server) []fakegithub.Request {
 
 func TestGitHub(t *testing.T) {
 	t.Parallel()
+
+	t.Run("github.1 signing in shows the device code, and the token lands in the keychain for the home", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		gh, env := startGitHub(t, home, fakegithub.Config{})
+		r := start(t, home, fakeapi.New(t), env...)
+
+		started := r.signInGitHub(t)
+		want := api.Connection{Name: "github", Status: api.ConnectionSigningIn, Code: "WDJB-MJHT",
+			URL: gh.URL() + "/login/device"}
+		if started != want {
+			t.Fatalf("sign-in started %+v, want %+v", started, want)
+		}
+		if c := r.github(t); c.Status != api.ConnectionConnected || c.Login != fakegithub.Login {
+			t.Errorf("after the sign-in GitHub is %+v, want connected as %s", c, fakegithub.Login)
+		}
+		signedInToGitHub(t, home, gh)
+	})
 
 	t.Run("github.2 Sign out deletes the token; the bots keep their switch", func(t *testing.T) {
 		t.Parallel()
@@ -419,4 +440,37 @@ func TestGitHub(t *testing.T) {
 			t.Errorf("with every group on the message is:\n%s", texts[0])
 		}
 	})
+}
+
+// signedInToGitHub checks what a finished sign-in left for home: the first token the fake issued,
+// for its owner, asked for with Reef's scope.
+func signedInToGitHub(t *testing.T, home string, gh *fakegithub.Server) {
+	t.Helper()
+	rec, err := connections.ReadGitHub(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.AccessToken != "gho_1" || rec.RefreshToken != "ghr_1" || rec.Login != fakegithub.Login {
+		t.Errorf("the record for %s is %+v, want gho_1, ghr_1 and %s", home, rec, fakegithub.Login)
+	}
+	if rec.ExpiresAt.IsZero() {
+		t.Errorf("the record %+v has no expiry", rec)
+	}
+	if runtime.GOOS == "darwin" { // ReadGitHub read the keychain; this asks it as the owner's shell would
+		out, err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "github:"+home, "-w").Output()
+		if err != nil {
+			t.Fatalf("no keychain entry Reef, github:%s: %v", home, err)
+		}
+		held, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(out)), "go-keyring-base64:"))
+		if err != nil || !strings.Contains(string(held), `"access_token":"gho_1"`) {
+			t.Errorf("the keychain entry does not hold the token gho_1 (%v)", err)
+		}
+	}
+	i := slices.IndexFunc(gh.Requests(), func(r fakegithub.Request) bool { return r.Path == "/login/device/code" })
+	if i < 0 {
+		t.Fatal("GitHub was never asked for a device code")
+	}
+	if got := gh.Requests()[i].Form; got.Get("scope") != "repo read:org" || got.Get("client_id") != "Ov23li5N8B8tlXHi1Rza" {
+		t.Errorf("the device code was asked for with %v", got)
+	}
 }

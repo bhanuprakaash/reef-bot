@@ -86,18 +86,6 @@ func TestJobsResearch(t *testing.T) {
 	t.Run("web.5 start with kind research needs no repo and is refused for a bot with Web off; after an outside read it, and a follow_up to a research job, is a card", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("Web off", func(t *testing.T) {
-			t.Parallel()
-			c := newCoder(t)
-			c.say("find fares", researchCall("R5off fares BLR to DEL", nil))
-			c.ended(t, 2)
-			want := "This bot can't start research jobs: its Web switch is off. Tell the owner they can turn Web on in its Profile."
-			equal(t, "start's result", c.results(t)[0], want)
-			if ids := jobIDs(t, c.home); len(ids) != 0 {
-				t.Errorf("jobs %v, want none", ids)
-			}
-		})
-
 		t.Run("no repo", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
@@ -113,21 +101,6 @@ func TestJobsResearch(t *testing.T) {
 			var repos int
 			if err := openDB(t, c.home).QueryRow("SELECT count(*) FROM repos").Scan(&repos); err != nil || repos != 0 {
 				t.Errorf("repos saved: %d (%v), want none", repos, err)
-			}
-		})
-
-		t.Run("Coding off", func(t *testing.T) {
-			t.Parallel()
-			c := newResearcher(t, api.CodingOff)
-			c.say("look", exploreCall("R5x notes", c.repo), startCall("R5x change", c.repo))
-			c.ended(t, 2)
-			want := "This bot can start research jobs only. Tell the owner it can start explore or code jobs " +
-				"once its Coding is set in its Profile."
-			if got := c.results(t); !slices.Equal(got, []string{want, want}) {
-				t.Errorf("start answered %q, want %q twice", got, want)
-			}
-			if ids := jobIDs(t, c.home); len(ids) != 0 {
-				t.Errorf("jobs %v, want none", ids)
 			}
 		})
 

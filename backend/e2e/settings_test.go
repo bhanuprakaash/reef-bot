@@ -176,6 +176,59 @@ func TestShowHome(t *testing.T) {
 	})
 }
 
+func TestCodingAgent(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	r := start(t, home, fakeapi.New(t))
+	coding := func() api.CodingSettings {
+		var c api.CodingSettings
+		decode(t, r.get(t, "/api/coding"), &c)
+		return c
+	}
+	put := func(body string) int {
+		return request(t, r.client, http.MethodPut, r.url+"/api/coding", body).StatusCode
+	}
+
+	t.Run("settings.18 the job and verifier models are refused when the same, and Remove forgets a repo", func(t *testing.T) {
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus"}); got != want {
+			t.Fatalf("the models at first %+v, want %+v", got, want)
+		}
+		if got := put(`{"jobModel":"opus","verifierModel":"opus"}`); got != http.StatusBadRequest {
+			t.Errorf("the same model for both: %d, want 400", got)
+		}
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus"}); got != want {
+			t.Errorf("after the refusal the models are %+v, want %+v", got, want)
+		}
+		if got := put(`{"jobModel":"opus","verifierModel":"haiku"}`); got != http.StatusOK {
+			t.Errorf("two different models: %d, want 200", got)
+		}
+		if got, want := coding(), (api.CodingSettings{JobModel: "opus", VerifierModel: "haiku"}); got != want {
+			t.Errorf("after the change the models are %+v, want %+v", got, want)
+		}
+
+		seedRepo(t, home, "payments-api", newRepo(t))
+		seedRepo(t, home, "billing", newRepo(t))
+		repos := repoList(t, r)
+		if len(repos) != 2 {
+			t.Fatalf("repos %+v, want the two saved", repos)
+		}
+		for _, repo := range repos {
+			res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/repos/%d", r.url, repo.ID), "")
+			if res.StatusCode != http.StatusNoContent {
+				t.Errorf("DELETE %s: %d, want 204", repo.Name, res.StatusCode)
+			}
+			for _, left := range repoList(t, r) {
+				if left.ID == repo.ID {
+					t.Errorf("%s is still listed after Remove", repo.Name)
+				}
+			}
+		}
+		if got := repoList(t, r); len(got) != 0 {
+			t.Errorf("repos after both Removes: %+v, want none", got)
+		}
+	})
+}
+
 func TestSharedMemory(t *testing.T) {
 	t.Parallel()
 
