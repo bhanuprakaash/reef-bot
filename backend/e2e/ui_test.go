@@ -3,19 +3,13 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -26,19 +20,21 @@ import (
 )
 
 // TestUI runs each Playwright flow in e2e/ against its own reefd and fake API, scripted here, since
-// only Go can script the model (make e2e-ui). Playwright gets the token URL in REEF_URL and runs
-// the tests whose title starts with the flow's id. A flow lets a held reply go by fetching
-// REEF_RELEASE, once it has seen what it needs, and waits for model call n to begin its reply by
-// fetching REEF_ANSWERING?call=n. Every flow but bots.1 and the firstrun ones first sets the
-// owner's name, so the app opens on the bots; those leave it unset, to start on the first-run
-// steps. A flow in claudeFlows has a fake claude in the state it names, which REEF_HOOK?state=…
-// changes: missing, signed-out, old, unchecked or working. A
+// only Go can script the model (make e2e-ui). One Playwright run covers every flow -run picks;
+// each test's reef fixture asks the control server (ui_control_test.go) for its flow's instance, so
+// the flow's subtest sets one up, answers with the token URL, and fails with Playwright's error
+// unless the test passed, before its checks. A flow lets a held reply go by calling reef.release(),
+// once it has seen what it needs, and waits for model call n to begin its reply with
+// reef.answering(n). Every flow but bots.1 and the firstrun ones first sets the owner's name, so
+// the app opens on the bots; those leave it unset, to start on the first-run steps. A flow in
+// claudeFlows has a fake claude in the state it names, which reef.hook(state) changes: missing,
+// signed-out, old, unchecked or working. A
 // flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
 // GitHub as reefd's GitHub; its check says what the sign-in must have left. github.1's sign-in is
-// approved only once the flow fetches REEF_RELEASE, so it sees the code first. A flow that starts jobs
+// approved only once the flow calls reef.release(), so it sees the code first. A flow that starts jobs
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
-// REEF_HOOK, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
+// reef.hook, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
 // in the seeded bot's folder. A flow in uiFixtures (ui_fixtures_test.go) has
 // the data and hook its fixture names. Flows run in parallel.
 func TestUI(t *testing.T) {
@@ -184,10 +180,11 @@ func TestUI(t *testing.T) {
 	claudeFlows := map[string]string{"firstrun.2": "missing", "firstrun.3": "old", "firstrun.5": "missing", "claude.1": "working",
 		"claude.2": "old", "claude.3": "missing", "claude.9": "old", "claude.10": "working"}
 	fixtures := uiFixtures()
-	flows := []struct {
+	type flow struct {
 		id      string
 		replies func(release chan struct{}) []fakeapi.Reply
-	}{
+	}
+	flows := []flow{
 		{"chat.28", func(release chan struct{}) []fakeapi.Reply {
 			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
 			return []fakeapi.Reply{
@@ -476,141 +473,144 @@ func TestUI(t *testing.T) {
 	// job's end must reach the chat within one wait. The lock makes taking two slots one step.
 	slots := make(chan struct{}, max(2, runtime.NumCPU()/2))
 	var taking sync.Mutex
-	for _, f := range flows {
-		t.Run(f.id, func(t *testing.T) {
-			t.Parallel()
-			queued := time.Now()
-			n := 1
-			if jobsFlows()[f.id].jobs != nil {
-				n = 2
+	ui := newUIRun(t)
+	instance := func(t *testing.T, f flow, w *uiTest) {
+		answered := false
+		defer func() {
+			if !answered {
+				w.env <- uiEnv{Error: "setup of " + f.id + " failed"}
 			}
-			taking.Lock()
+			close(w.ack)
+		}()
+		queued := time.Now()
+		n := 1
+		if jobsFlows()[f.id].jobs != nil {
+			n = 2
+		}
+		taking.Lock()
+		for range n {
+			slots <- struct{}{}
+		}
+		taking.Unlock()
+		slotted := time.Now()
+		t.Logf("waited %s for a slot", slotted.Sub(queued).Round(time.Millisecond))
+		defer func() {
 			for range n {
-				slots <- struct{}{}
+				<-slots
 			}
-			taking.Unlock()
-			slotted := time.Now()
-			t.Logf("waited %s for a slot", slotted.Sub(queued).Round(time.Millisecond))
-			t.Cleanup(func() {
-				for range n {
-					<-slots
+		}()
+		fake := fakeapi.New(t)
+		w.fake = fake
+		check, slackOn := withSlack[f.id]
+		var slack *fakeslack.Server
+		if slackOn {
+			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
+		}
+		// chat.26 needs a wait long enough to see.
+		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
+		var fc *fakeClaude
+		if state, ok := claudeFlows[f.id]; ok {
+			fc = newFakeClaude(t, "2.1.340", _signedIn)
+			fc.to(t, state)
+			env[f.id] = append(env[f.id], fc.path, "HOME="+t.TempDir())
+		}
+		home := t.TempDir()
+		checkGitHub, githubOn := withGitHub[f.id]
+		var gh *fakegithub.Server
+		if githubOn {
+			var ghEnv []string
+			cfg := fakegithub.Config{}
+			if f.id == "github.1" {
+				cfg.Approve = w.release
+			}
+			gh, ghEnv = startGitHub(t, home, cfg)
+			env[f.id] = append(env[f.id], ghEnv...)
+		}
+		r := start(t, home, fake, env[f.id]...)
+		fx := fixtures[f.id]
+		if slackOn {
+			r.connect(t, `["slack"]`)
+		}
+		fake.Queue(seedArtifacts(t, r, f.id)...)
+		if f.replies != nil {
+			fake.Queue(f.replies(w.release)...)
+		}
+		jf := jobsFlows()[f.id]
+		if jf.jobs != nil {
+			queueJobs(t, fake, jf.jobs(w.release))
+		}
+		w.hook = func(state string) {
+			if jf.hook != nil {
+				jf.hook(t, r, state)
+			}
+			if fc != nil {
+				fc.to(t, state)
+			}
+			if fx.hook != nil {
+				fx.hook(t, r, slack, state)
+			}
+		}
+		if !ownerUnset[f.id] {
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("PUT /api/owner: %d", res.StatusCode)
+			}
+		}
+
+		// Last: a seeded timer fires within seconds and needs the connections and replies in place.
+		if fx.seed != nil {
+			fx.seed(t, r)
+		}
+
+		t.Logf("set up in %s", time.Since(slotted).Round(time.Millisecond))
+		w.env <- uiEnv{N: w.n, URL: r.url + "/?token=" + r.token, Zone: _zone}
+		answered = true
+		started := time.Now()
+		res := ui.finish(t, w)
+		t.Logf("ran %s", time.Since(started).Round(time.Millisecond))
+		if res.Status != "passed" {
+			t.Fatalf("playwright %s: %s", res.Status, strings.Join(res.Errors, "\n"))
+		}
+		if slackOn {
+			check(t, slack)
+		}
+		if githubOn {
+			checkGitHub(t, home, gh)
+		}
+		if f.id == "art.8" {
+			equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+filepath.Join(r.artifactsDir(), "job-hunt.md")+"\n")
+		}
+		if jf.after != nil {
+			jf.after(t, r, fake)
+		}
+	}
+	var decided, running sync.WaitGroup
+	for _, f := range flows {
+		decided.Add(1)
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			var once sync.Once
+			decide := func() { once.Do(decided.Done) }
+			defer decide()
+			t.Run(f.id, func(t *testing.T) {
+				flow, err := ui.add(t, f.id)
+				decide()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range flow.tests {
+					w, err := ui.next(flow)
+					if err != nil {
+						t.Fatal(err)
+					}
+					instance(t, f, w)
 				}
 			})
-			release := make(chan struct{})
-			var once sync.Once
-			rel := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-				once.Do(func() { close(release) })
-			}))
-			t.Cleanup(rel.Close)
-			fake := fakeapi.New(t)
-			check, slackOn := withSlack[f.id]
-			var slack *fakeslack.Server
-			if slackOn {
-				slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
-			}
-			ans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				n, err := strconv.Atoi(req.URL.Query().Get("call"))
-				if err != nil {
-					http.Error(w, err.Error(), http.StatusBadRequest)
-					return
-				}
-				select {
-				case <-fake.Answering(n):
-				case <-req.Context().Done():
-				}
-			}))
-			t.Cleanup(ans.Close)
-			// chat.26 needs a wait long enough to see.
-			env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
-			var fc *fakeClaude
-			if state, ok := claudeFlows[f.id]; ok {
-				fc = newFakeClaude(t, "2.1.340", _signedIn)
-				fc.to(t, state)
-				env[f.id] = append(env[f.id], fc.path, "HOME="+t.TempDir())
-			}
-			home := t.TempDir()
-			checkGitHub, githubOn := withGitHub[f.id]
-			var gh *fakegithub.Server
-			if githubOn {
-				var ghEnv []string
-				cfg := fakegithub.Config{}
-				if f.id == "github.1" {
-					cfg.Approve = release
-				}
-				gh, ghEnv = startGitHub(t, home, cfg)
-				env[f.id] = append(env[f.id], ghEnv...)
-			}
-			r := start(t, home, fake, env[f.id]...)
-			fx := fixtures[f.id]
-			if slackOn {
-				r.connect(t, `["slack"]`)
-			}
-			fake.Queue(seedArtifacts(t, r, f.id)...)
-			if f.replies != nil {
-				fake.Queue(f.replies(release)...)
-			}
-			jf := jobsFlows()[f.id]
-			if jf.jobs != nil {
-				queueJobs(t, fake, jf.jobs(release))
-			}
-			hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
-				if jf.hook != nil {
-					jf.hook(t, r, req.URL.Query().Get("state"))
-				}
-				if fc != nil {
-					fc.to(t, req.URL.Query().Get("state"))
-				}
-				if fx.hook != nil {
-					fx.hook(t, r, slack, req.URL.Query().Get("state"))
-				}
-			}))
-			t.Cleanup(hook.Close)
-			if !ownerUnset[f.id] {
-				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-					t.Fatalf("PUT /api/owner: %d", res.StatusCode)
-				}
-			}
-
-			// Last: a seeded timer fires within seconds and needs the connections and replies in place.
-			if fx.seed != nil {
-				fx.seed(t, r)
-			}
-
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "bun", "x", "playwright", "test", "--grep", " "+regexp.QuoteMeta(f.id)+" ")
-			// A hung run is killed; its browsers exit when it does.
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-			cmd.Dir = "../../e2e"
-			cmd.Env = append(os.Environ(), "REEF_URL="+r.url+"/?token="+r.token, "REEF_RELEASE="+rel.URL, "REEF_ANSWERING="+ans.URL,
-				"REEF_HOOK="+hook.URL, "REEF_ZONE="+_zone)
-			// Playwright empties its output folder as it starts and walks e2e/ for specs, so each flow
-			// has its own folder outside e2e/; a bare go test keeps no records.
-			pw := t.TempDir()
-			if res := os.Getenv("REEF_TEST_RESULTS"); res != "" {
-				pw = filepath.Join(res, "playwright", f.id)
-			}
-			cmd.Env = append(cmd.Env, "REEF_PW_DIR="+pw)
-			cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
-			t.Logf("set up in %s", time.Since(slotted).Round(time.Millisecond))
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("playwright: %v", err)
-			}
-			if slackOn {
-				check(t, slack)
-			}
-			if githubOn {
-				checkGitHub(t, home, gh)
-			}
-			if f.id == "art.8" {
-				equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+filepath.Join(r.artifactsDir(), "job-hunt.md")+"\n")
-			}
-			if jf.after != nil {
-				jf.after(t, r, fake)
-			}
-		})
+		}()
 	}
+	decided.Wait()
+	ui.play(t, cap(slots))
+	running.Wait()
 }
 
 // to puts claude in a state: missing, signed-out, old, unchecked or working.
