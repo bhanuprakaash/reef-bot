@@ -87,7 +87,7 @@ flaky() {
 	body=$(printf 'Failed in `%s`, then passed on one rerun with no edit (`scripts/gotest`).\n\nCommit: %s%s\nLoad at the failure: `%s`\nRecords: `%s`\n\nOutput of the failed run:\n\n```\n%s\n```\n' \
 		"$suite" "$(git rev-parse --short HEAD)" "$dirty" "$3" "$dir" "$out")
 	gh label create flaky --color d93f0b --description "Failed, then passed on a rerun with no edit" >/dev/null 2>&1 </dev/null
-	num=$(gh issue list --label flaky --state open --search "in:title $title" --json number,title </dev/null |
+	num=$(gh issue list --label flaky --state open --limit 1000 --json number,title </dev/null |
 		jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -1)
 	if [ -n "$num" ]; then
 		filed=$(gh issue comment "$num" --body "$body" </dev/null)

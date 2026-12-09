@@ -2483,7 +2483,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     the run's summary page: **Flaky** with its issue's link (re-run the job), or **Real failure**
     (fix it), so the owner needn't read the log. If the rerun passes, `gh` opens a `flaky` issue with
     the failed run's output and the `uptime` load as that run ended, or comments on the open one for
-    that test. The verdict is fixed before the rerun, so it never turns a run green.
+    that test, found by its exact title among every open `flaky` issue. Replaces GitHub's title
+    search, which finds nothing for a title with `(`, `'` or `,`, so one memory.23 flake opened #255,
+    #257 and #258. The verdict is fixed before the rerun, so it never turns a run green.
   - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
     (`check`, `e2e-ui`, `e2e-jobs` or `e2e-sandbox`) is the one `make stress` runs it in. A
     quarantined test still runs and is reported; its failure alone doesn't fail the gate. Entries
