@@ -251,11 +251,12 @@ test("chat.34 a brief's status lines sit above its text with an icon each", asyn
   await expect(failed.locator("svg path")).toHaveAttribute("d", /^M9\.5 4L7\.5 20/);
 });
 
+// backend/e2e/ui_fixtures_test.go starts chat.35 and chat.48 with the owner's message and the bot's
+// reply already in the chat.
 test("chat.35 a bot's message draws its formatting; headings, tables and HTML stay as typed", async ({
   page,
 }) => {
   await open(page);
-  await send(page, "**plain** from me");
   await expect(owner(page, "**plain** from me")).toBeVisible();
 
   const reply = bot(page, "Here is bold");
@@ -740,7 +741,6 @@ test("chat.47 a failed load in a chat that doesn't fill the window is not tried 
 
 test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page }) => {
   await open(page);
-  await send(page, "draft it");
 
   const reply = bot(page, "Draft below");
   await expect(reply.locator("hr")).toHaveCount(4);

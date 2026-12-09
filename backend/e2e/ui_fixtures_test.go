@@ -35,6 +35,14 @@ func uiFixtures() map[string]uiFixture {
 	chat := func(pairs int) func(*testing.T, *reefd) {
 		return func(t *testing.T, r *reefd) { seedChat(t, r.home, r.bot, pairs) }
 	}
+	// said gives the bot one owner message and its reply, as a run that answered it leaves them.
+	said := func(message, reply string) func(*testing.T, *reefd) {
+		return func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			exec(t, r, `UPDATE events SET payload = json_object('text', ?) WHERE source_id = 'm1'`, message)
+			exec(t, r, `UPDATE outbox SET reply = ? WHERE prompt = 'm1'`, reply)
+		}
+	}
 	// spent is a run of the seeded bot today that cost 0.42.
 	spent := func(t *testing.T, r *reefd) {
 		now := time.Now().UnixMilli()
@@ -66,6 +74,14 @@ func uiFixtures() map[string]uiFixture {
 			'{"goal":"How late runs are skipped"}', '/tmp/x', 'running', '', '', ?, ?, ?)`, r.bot, now, now, now)
 	}
 	return map[string]uiFixture{
+		"look.1": {seed: said("hello", "Hi.")},
+		"chat.35": {seed: said("**plain** from me", "Here is **bold**, *italic* and `inline code`.\n"+
+			"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n"+
+			"Hard  \nbreak\n\n"+
+			"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n"+
+			"```go\nfmt.Println(\"fenced\")\n```\n\n"+
+			"# Not a heading\n| a | b |\n|---|---|\n<b>raw</b> <img src=x onerror=alert(1)>")},
+		"chat.48": {seed: said("draft it", "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd")},
 		"chat.36": {seed: chat(30)},
 		"chat.49": {seed: chat(30)},
 		"chat.37": {seed: chat(30)},

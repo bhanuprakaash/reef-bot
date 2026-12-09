@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL.
+// backend/e2e/ui_test.go sets REEF_URL. look.1's chat starts with the owner's "hello" and the bot's
+// "Hi." (backend/e2e/ui_fixtures_test.go).
 const reefUrl = process.env.REEF_URL ?? "";
 const api = (path: string) => new URL(path, reefUrl).href;
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "web", "src");
@@ -24,8 +25,6 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
 
-  await page.getByRole("textbox", { name: "Message" }).fill("hello");
-  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator('[data-from="owner"] p').first()).toBeVisible();
   await expect(page.locator('[data-from="bot"]').filter({ hasText: "Hi." })).toBeVisible();
   expect(await css(page, '[data-from="owner"] p', "border-radius", "font-size")).toEqual([

@@ -195,17 +195,8 @@ func TestUI(t *testing.T) {
 			}
 		}},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
-		{"chat.35", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "Here is **bold**, *italic* and `inline code`.\n" +
-				"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n" +
-				"Hard  \nbreak\n\n" +
-				"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n" +
-				"```go\nfmt.Println(\"fenced\")\n```\n\n" +
-				"# Not a heading\n| a | b |\n|---|---|\n<b>raw</b> <img src=x onerror=alert(1)>"}}
-		}},
-		{"chat.48", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd"}}
-		}},
+		{"chat.35", nil},
+		{"chat.48", nil},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}
 		}},
@@ -397,7 +388,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
 		}},
 		{"motion.2", nil},
-		{"look.1", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
+		{"look.1", nil},
 		{"look.4", nil},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
