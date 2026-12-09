@@ -274,8 +274,7 @@ func TestTidyCodePass(t *testing.T) {
 	writeFile(t, filepath.Join(oldFolder, "loops.md"), "old\n")
 	writeFile(t, filepath.Join(newFolder, "loops.md"), "new\n")
 	b.wake(t)
-	feed := b.r.watch(t)
-	snap := feed.until(t, "the first snapshot", first)
+	snap := b.r.watch(t).until(t, "the first snapshot", first)
 
 	archive := func(month string, lines ...string) string {
 		return "# Done in " + month + ": closed loops archived from done.md\n" + strings.Join(lines, "\n") + "\n"
@@ -347,16 +346,17 @@ func TestTidyCodePass(t *testing.T) {
 			}
 			return out
 		}
-		if got := cards(snap); len(got) != 1 || got[0] != wantCard {
+		waiting := b.r.watch(t).until(t, "the snapshot", first)
+		if got := cards(waiting); len(got) != 1 || got[0] != wantCard {
 			t.Fatalf("cards %+v, want %+v", got, wantCard)
 		}
 		equal(t, "me.md", readFile(t, b.shared("me.md")), me)
-		// The first night's card still waits; the second night made none.
-		if got := cards(feed.until(t, "the snapshot", first)); len(got) != 1 {
-			t.Errorf("cards after the second night %+v, want the one", got)
+		b.night(t)
+		if got := cards(b.r.watch(t).until(t, "the snapshot", first)); len(got) != 1 || got[0] != wantCard {
+			t.Errorf("cards after another night %+v, want the one %+v", got, wantCard)
 		}
 
-		id := snap.Cards[0].ID
+		id := waiting.Cards[0].ID
 		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, b.r.bot, id), `{"accept":false}`)
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("discard: %d", res.StatusCode)
