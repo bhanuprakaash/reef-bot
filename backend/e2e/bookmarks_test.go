@@ -431,8 +431,10 @@ func TestTimerLimit(t *testing.T) {
 		d.r.runNow(t, stuck.ID)
 		answering(t, d.fake, 1)
 		d.r.runNow(t, next.ID)
+		w := d.r.watch(t)
+		w.until(t, "the stuck run's brief shows", func(s api.Snapshot) bool { return len(briefs(s)) > 0 })
 		timerRunsEnded(t, d.home, 2)
-		got := briefs(d.r.watch(t).until(t, "both briefs show", hasBriefs(2)))
+		got := briefs(w.until(t, "both briefs show", hasBriefs(2)))
 		if got[0].Brief.Error != "Couldn't run: took too long" || got[0].Brief.Name != "Stuck" {
 			t.Errorf("first brief %+v, want Stuck's error box \"Couldn't run: took too long\"", got[0])
 		}
