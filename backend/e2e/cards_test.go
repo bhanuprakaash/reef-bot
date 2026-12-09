@@ -319,7 +319,7 @@ func TestCards(t *testing.T) {
 			}
 			calls := len(d.fake.Requests())
 			time.Sleep(500 * time.Millisecond)
-			if got := d.feed.until(t, "the latest chat", first); got.Running != nil || len(d.fake.Requests()) != calls {
+			if got := d.r.watch(t).until(t, "the latest chat", first); got.Running != nil || len(d.fake.Requests()) != calls {
 				t.Fatalf("a card's end started a run: %d model calls, was %d", len(d.fake.Requests()), calls)
 			}
 
