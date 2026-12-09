@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -93,10 +94,34 @@ func uiFixtures() map[string]uiFixture {
 		"cards.21": {seed: stacked},
 		"cards.22": {seed: stacked},
 		"cards.24": {seed: stacked},
+		// The hook with no state is a bot rewriting me.md. A write is a temp file renamed over it:
+		// a folder in the temp file's place fails the write until it is taken away.
 		"cards.23": {
 			seed: stacked,
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) { me(t, r, "Reviews PRs at noon") },
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+				tmp := filepath.Join(r.home, "memory", "me.md.tmp")
+				switch state {
+				case "break":
+					if err := os.Mkdir(tmp, 0o700); err != nil {
+						t.Error(err)
+					}
+				case "mend":
+					if err := os.Remove(tmp); err != nil {
+						t.Error(err)
+					}
+				default:
+					me(t, r, "Reviews PRs at noon")
+				}
+			},
 		},
+		"cards.5": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			// A send the click left unsure: reefd stopped before Slack answered.
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, channel, label, text, state,
+				result, created_at, updated_at) SELECT bot_id, run_id, id, 'send', 'unsure', 'eng', 'Eng team',
+				'Shipping 4.2 today', 'unsure', 'the send run ended before Slack answered; check Slack',
+				created_at + 500, created_at + 600 FROM events WHERE source_id = 'm1'`)
+		}},
 		"chat.41": {seed: func(t *testing.T, r *reefd) {
 			chat(50)(t, r)
 			// Past the snapshot's window: a notice and an ended card after m15, a pending card, and a

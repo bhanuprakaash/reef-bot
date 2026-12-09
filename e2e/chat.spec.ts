@@ -179,6 +179,13 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
   await page.screenshot({ path: "test-results/claude-banner.png" });
 
+  await fetch(`${process.env.REEF_HOOK}?state=missing`);
+  await banner.getByRole("button", { name: "Check again" }).click();
+  await expect(banner).toContainText("Bots are paused: Claude Code isn't installed.");
+  await expect(banner).not.toContainText("too old");
+  await expect(banner.getByRole("button", { name: "Check again" })).toBeVisible();
+  await expect(box).toHaveAttribute("placeholder", "Bots are paused until Claude Code works");
+
   await fetch(`${process.env.REEF_HOOK}?state=working`);
   await banner.getByRole("button", { name: "Check again" }).click();
   await expect(banner).toHaveCount(0);
@@ -417,6 +424,21 @@ test("chat.50 a failed send shows a plain sentence, never a method, path or stat
   await send(page, "hello");
   await said("Reef lost its connection. Try again.");
   await page.unroute("**/api/bots/*/messages");
+
+  // A form the owner can fix says what to change: the routine dialog refuses a blank routine.
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("button", { name: "+ New routine" })
+    .click();
+  const form = page.getByRole("dialog", { name: "New routine" });
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(form.getByRole("alert")).toHaveText(
+    "Couldn't save the routine. It needs a name, an instruction and a schedule.",
+  );
+  await expect(form.getByRole("alert")).not.toHaveText(raw);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
 
   await page.context().clearCookies();
   await send(page, "hello");

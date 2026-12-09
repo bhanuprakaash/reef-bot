@@ -448,6 +448,17 @@ test("memory.26 me.md opens to edit, saying who shares it and that Save leaves n
   await expect(editor.getByRole("button", { name: "Save" })).toBeVisible();
   await settled(editor);
   await page.screenshot({ path: "test-results/memory-file-editable.png" });
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
+
+  await dialog.getByRole("button", { name: "Edit people.md" }).click();
+  const people = page.getByRole("dialog", { name: "people.md" });
+  await expect(people.getByText("Shared by every bot")).toBeVisible();
+  await expect(people.getByText("Saved as it is, with no card.")).toBeVisible();
+  await expect(people.getByText("read-only")).toHaveCount(0);
+  await expect(people.getByRole("textbox", { name: "people.md" })).toBeEditable();
+  await expect(people.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(people.getByRole("button", { name: "Save" })).toBeVisible();
 });
 
 test("settings.13 the editor keeps unsaved text when the file changes; Save says the file changed, and Reload shows its new text", async ({

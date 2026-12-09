@@ -258,9 +258,16 @@ func TestUI(t *testing.T) {
 		{"cards.27", proposal()},
 		{"chat.32", held},
 		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
-			return append(twoCards(release), fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."},
-				fakeapi.Reply{Text: "Okay, redrafting."})
+			// A third card whose click's run sends other words than the card's: Slack is not called.
+			third := fakeapi.ToolUse{ID: "toolu_7", Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}`}
+			other := fakeapi.ToolUse{ID: "toolu_8", Name: "mcp__slack__slack_send_message",
+				Input: `{"channel_id":"eng","message":"Shipping 4.3 today"}`}
+			return append(twoCards(release), fakeapi.Reply{Tool: &third}, fakeapi.Reply{Text: "Card's up."},
+				fakeapi.Reply{Tool: &other}, fakeapi.Reply{Text: "Done."},
+				fakeapi.Reply{Tool: &personaCall}, fakeapi.Reply{Text: "Card's up."}, fakeapi.Reply{Text: "Okay, redrafting."})
 		}},
+		{"cards.5", nil},
 		{"cards.20", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Tool: &personaCall}, {Text: "Card's up."}}
 		}},

@@ -47,7 +47,7 @@ func newFakeClaudeIn(t *testing.T, dir, version, auth string) *fakeClaude {
 	writeFile(t, filepath.Join(f.dir, "claude"), `#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
---version) [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
+--version) echo version >> "$here/looks"; [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
 auth) cat "$here/auth"; grep -q '"loggedIn":true' "$here/auth" ;;
 *) echo ran >> "$here/ran"; exec `+claudePath+` "$@" ;;
 esac
@@ -73,6 +73,16 @@ func (f *fakeClaude) starts(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return strings.Count(string(b), "ran\n")
+}
+
+// looks is how many times `claude --version` has run.
+func (f *fakeClaude) looks(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.dir, "looks"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "version\n")
 }
 
 // broke makes `claude --version` exit non-zero, until the next set.
@@ -301,6 +311,13 @@ func TestClaude(t *testing.T) {
 		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != api.ClaudeOld {
 			t.Fatalf("first check: %+v", got)
 		}
+		looked := fc.looks(t)
+		looks := func() int {
+			t.Helper()
+			n := fc.looks(t) - looked
+			looked += n
+			return n
+		}
 
 		fc.broke(t)
 		r.send(t, "m1", "Morning")
@@ -309,6 +326,9 @@ func TestClaude(t *testing.T) {
 		})
 		if got := snap.Messages[0].Error; got != line {
 			t.Errorf("with a check that can't run, the message failed with %q, want %q", got, line)
+		}
+		if n := looks(); n != 1 {
+			t.Errorf("the run that found the block ran `claude --version` %d times, want 1", n)
 		}
 
 		fc.set(t, "2.1.340", _signedIn)
@@ -320,8 +340,23 @@ func TestClaude(t *testing.T) {
 		if n := len(fake.Requests()); n != 1 {
 			t.Errorf("%d model calls, want 1", n)
 		}
+		if n := looks(); n != 1 {
+			t.Errorf("the run that lifted the block ran `claude --version` %d times, want 1", n)
+		}
 		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != "" || got.Version != "2.1.340" {
 			t.Errorf("after the run: %+v, want the new check kept", got)
+		}
+		if n := looks(); n != 0 {
+			t.Errorf("reading the kept check ran `claude --version` %d times, want 0", n)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "Evening."})
+		r.send(t, "m3", "And again")
+		feed.until(t, "the next reply lands", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == "Evening."
+		})
+		if n := looks(); n != 0 {
+			t.Errorf("a run with no block ran `claude --version` %d times, want 0", n)
 		}
 	})
 

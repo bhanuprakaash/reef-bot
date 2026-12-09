@@ -107,6 +107,17 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
   await dropped.getByRole("button", { name: "Discard" }).click();
   await expect(dropped).toHaveText("Discarded");
   await expect(dropped).toHaveCSS("color", "rgb(155, 155, 155)");
+
+  // The click's run sends other words than the card's, so nothing goes out and the card ends red.
+  await ask(page);
+  await expect(card(page)).toHaveCount(3);
+  const refused = card(page).last();
+  await refused.getByRole("button", { name: "Send" }).click();
+  await expect(refused).toHaveText(
+    "Not done — the send run tried a different channel or text, or made no call; nothing was sent",
+  );
+  await expect(refused.getByRole("button")).toHaveCount(0);
+  await expect(refused).toHaveCSS("color", "rgb(241, 154, 157)");
   await page.screenshot({ path: "test-results/cards-outcomes.png" });
 
   // A persona card goes stale when the persona changes under it; Redraft asks the bot again.
@@ -129,6 +140,16 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
   await expect(
     page.locator('[data-from="bot"]').filter({ hasText: "Okay, redrafting." }),
   ).toBeVisible();
+});
+
+test("cards.5 a send reefd stopped on is shown as May have been sent, with no buttons", async ({
+  page,
+}) => {
+  await open(page);
+  const unsure = card(page);
+  await expect(unsure).toHaveText("May have been sent — check Slack");
+  await expect(unsure.getByRole("button")).toHaveCount(0);
+  await expect(unsure).toHaveCSS("color", "rgb(245, 199, 106)");
 });
 
 test("cards.20 a persona card highlights what it adds to the persona", async ({ page }) => {
@@ -254,8 +275,14 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   const held = new Promise<void>((resolve) => {
     go = resolve;
   });
+  // The clicks come one after another: me.md can't be written for the first, and can again for
+  // the last.
+  let answered = 0;
   await page.route("**/api/bots/*/cards/*", async (route) => {
     await held;
+    if (answered === 0) await page.request.get(`${process.env.REEF_HOOK}?state=break`);
+    if (answered === 2) await page.request.get(`${process.env.REEF_HOOK}?state=mend`);
+    answered++;
     await route.continue();
   });
   await stack(page).getByRole("button", { name: "Approve all" }).click();
@@ -265,14 +292,13 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   go();
 
   await expect(card(page)).toHaveCount(3);
-  await expect(card(page).nth(0)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(0)).toHaveText("Not done — me.md could not be written");
+  await expect(card(page).nth(0)).toHaveCSS("color", "rgb(241, 154, 157)");
   await expect(card(page).nth(1)).toContainText("Stale — redraft?");
   await expect(card(page).nth(2)).toHaveText("Saved to me.md");
   await expect(stack(page)).toHaveCount(0);
   expect(await meText(page)).toMatch(
-    new RegExp(
-      `^${meHead}- Reviews PRs at noon\\n- ${day}: Likes oat milk\\n- ${day}: Prefers tea\\n$`,
-    ),
+    new RegExp(`^${meHead}- Reviews PRs at noon\\n- ${day}: Prefers tea\\n$`),
   );
 });
 
