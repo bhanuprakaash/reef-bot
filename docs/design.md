@@ -2325,8 +2325,9 @@ where the code and the design differ, the code changes (slice 11, #107).
     rerun and `scripts/affected` keep the name `TestUI/<id>`. Why: 146 flows were 146 Playwright
     processes, each paying for Node, the spec files and Chromium: at least 119 s of runner start
     and stop in `make e2e-ui`; one run pays it once per worker. Replaces one Playwright process per
-    flow, each with its own `REEF_URL` and four more env variables. e2e-ui on this branch:
-    <numbers>.
+    flow, each with its own `REEF_URL` and four more env variables. The 141 flows that start no
+    job, on a 4-core Linux machine with 2 slots, two runs each in alternating order: 315.6 s and
+    279.2 s with one Playwright process per flow, 214.1 s and 213.3 s with one run (2026-12-09).
   - A held reply goes on when the flow calls `reef.release()`, once the browser has seen what it
     checks, not after a fixed sleep. A wait for a reply that comes after other `claude` runs (a job's
     wake comes after the job's and its verifier's) first calls `reef.answering(n)` for that reply's
