@@ -498,7 +498,7 @@ func TestTidyFails(t *testing.T) {
 	}{
 		{"a model error", _retryEnv, fakeapi.Reply{Status: http.StatusInternalServerError}, false, ""},
 		{"Stop", nil, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, true, "stopped"},
-		{"the time limit", []string{"REEF_TIMER_LIMIT=3s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
+		{"the time limit", []string{"REEF_TIMER_LIMIT=15s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
 	} {
 		t.Run("memory.23 a failed tidy ("+tt.name+") leaves nothing in the chat, isn't retried, and the next night's tidy runs as usual", func(t *testing.T) {
 			t.Parallel()
