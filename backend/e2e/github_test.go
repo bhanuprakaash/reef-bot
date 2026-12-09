@@ -94,7 +94,7 @@ func mcpRequests(gh *fakegithub.Server) []fakegithub.Request {
 func (r *reefd) recordEngineInput(t *testing.T) string {
 	t.Helper()
 	engine := filepath.Join(r.bin, "reef-engine")
-	real, err := os.Readlink(engine)
+	binary, err := os.Readlink(engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func (r *reefd) recordEngineInput(t *testing.T) string {
 	if err := os.Remove(engine); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, engine, "#!/bin/bash\nexec "+real+" \"$@\" < <(tee -a "+record+")\n")
+	writeFile(t, engine, "#!/bin/bash\nexec "+binary+" \"$@\" < <(tee -a "+record+")\n")
 	if err := os.Chmod(engine, 0o755); err != nil {
 		t.Fatal(err)
 	}
