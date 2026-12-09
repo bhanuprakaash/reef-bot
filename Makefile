@@ -110,7 +110,7 @@ eval: $(ENGINE)
 CHROMIUM = e2e/node_modules/.chromium
 
 $(CHROMIUM): node_modules e2e/package.json
-	cd e2e && bun x playwright install chromium
+	cd e2e && bun x playwright install --only-shell chromium
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)

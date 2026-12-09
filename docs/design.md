@@ -2629,6 +2629,11 @@ where the code and the design differ, the code changes (slice 11, #107).
     saves its own); `setup-go`'s cache is off. Why: `lint` took 83 s at the median on a cold cache and
     about 1 s on a warm one, and `setup-go`'s one key, shared by all suites, was saved once and never
     again. Replaces `setup-go`'s cache.
+  - `e2e-ui` installs only Chromium's headless shell (`playwright install --only-shell chromium`;
+    Playwright runs headless tests in it, and no flow sets `headless: false`) and caches
+    `~/Library/Caches/ms-playwright`, keyed on the `@playwright/test` version in `e2e/package.json`.
+    Why: the browser download took 9.8 to 13.2 s on every run, and the full Chromium is not used.
+    Replaces `playwright install chromium` with no cache.
   - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
     `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in

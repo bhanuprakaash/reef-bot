@@ -64,6 +64,15 @@ jobs:
       - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
         if: matrix.suite == 'e2e-jobs'
         run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
+      - name: Playwright version
+        id: playwright
+        if: matrix.suite == 'e2e-ui'
+        run: echo "version=$(node -p "require('./e2e/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: matrix.suite == 'e2e-ui'
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       # 3-5x each suite's time on the 3-core runner (#211, run 4): check's e2e package 376 s,
       # e2e-jobs 233 s, e2e-ui 476 s.
       # e2e-jobs also runs e2e-sandbox, after it, whether or not it passed: the two share a job's
