@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -53,6 +53,19 @@ async function watch(page: Page) {
 
 const seen = (page: Page) => page.evaluate(() => window.seen);
 const moves = (s: Seen[]) => s.filter((x) => x.property === "transform");
+
+// What a dialog just opened did: a fade and a scale from .98 over 180 ms, and its backdrop fading.
+function expectOpenedFromModal(s: Seen[]) {
+  const opened = s.filter((x) => x.tag === "DIALOG");
+  expect(opened.map((x) => [x.property, x.duration, x.pseudo])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180, ""],
+      ["transform", 180, ""],
+      ["opacity", 180, "::backdrop"],
+    ]),
+  );
+  expect(moves(opened).map((x) => x.from)).toContain("scale(0.98)");
+}
 
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
@@ -180,10 +193,30 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
     await expect(dialog).toBeHidden();
   }
 
-  // The panel is open from the loop above: close it, then open it again and watch it slide in.
+  // A memory file opens from Settings in the same modal.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(settings).toBeVisible();
+  await settings
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Shared memory" })
+    .click();
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  await settings.getByRole("button", { name: "Edit me.md" }).click();
+  const file = page.getByRole("dialog", { name: "me.md" });
+  await expect(file).toBeVisible();
+  await expect(file).toHaveClass(/\bmodal\b/);
+  expectOpenedFromModal(await seen(page));
+  await page.keyboard.press("Escape");
+  await expect(file).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+
+  // The panel is open from the loop above: close it, and it is gone at once, with no fade out.
   const panel = page.getByRole("complementary", { name: "Reef's work" });
   await page.getByRole("button", { name: "Hide side panel" }).click();
-  await expect(panel).toHaveCount(0);
+  expect(await panel.count()).toBe(0);
   await page.evaluate(() => {
     window.seen = [];
   });
@@ -198,7 +231,19 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   );
   expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
   await page.getByRole("button", { name: "Hide side panel" }).click();
-  await expect(panel).toHaveCount(0);
+  expect(await panel.count()).toBe(0);
+
+  // A skill opens from the bot's profile in the same modal.
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Skills" }).click();
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  await page.getByRole("tabpanel").getByRole("button", { name: "New skill" }).first().click();
+  const skill = page.getByRole("dialog", { name: "New skill" });
+  await expect(skill).toBeVisible();
+  await expect(skill).toHaveClass(/\bmodal\b/);
+  expectOpenedFromModal(await seen(page));
 });
 
 test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
@@ -251,6 +296,20 @@ test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and th
   expect(still.every((n) => n === 0)).toBe(true);
   await reef.release();
   await expect(bot(page, "Nothing new.")).toBeVisible();
+
+  // Usage lists the bots with their creatures, and they keep still too.
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Usage" })
+    .click();
+  const creatures = dialog.getByRole("list", { name: "Cost per bot" }).locator("svg");
+  await expect(creatures.first()).toBeVisible();
+  const kept = await creatures.evaluateAll((els) =>
+    els.map((el) => el.getAnimations({ subtree: true }).length),
+  );
+  expect(kept.every((n) => n === 0)).toBe(true);
 });
 
 test("motion.4 with reduced motion nothing moves, and everything still works", async ({
@@ -294,11 +353,24 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   reef,
 }) => {
   await open(page, reef);
+  await watch(page);
   await send(page, "tell eng we ship today");
   const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
 
-  await watch(page);
+  // The card itself arrives with the same fade and 6 px rise as a message.
+  const arrived = (await seen(page)).filter((s) => s.text.includes("Shipping 4.2 today"));
+  expect(arrived.map((s) => [s.property, s.duration])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180],
+      ["transform", 180],
+    ]),
+  );
+  expect(moves(arrived).map((s) => s.from)).toContain("translateY(6px)");
+
+  await page.evaluate(() => {
+    window.seen = [];
+  });
   await card.first().getByRole("button", { name: "Discard" }).click();
   const line = page.locator("[data-card]").filter({ hasText: "Discarded" });
   await expect(line).toBeVisible();
@@ -320,6 +392,35 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   expect(await line.evaluate(running)).toBe(0);
   await expect(saved).toBeVisible();
   expect(await saved.evaluate(running)).toBe(0);
+});
+
+test("motion.6 an error under a card and a Not done line appear with no movement", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await send(page, "tell eng we ship today");
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
+  await expect(card.getByRole("button", { name: "Send" })).toBeVisible();
+
+  // A click the server fails leaves the card as it is, with the error under it.
+  const failing = (route: Route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 500, json: { error: "database is locked" } })
+      : route.continue();
+  await page.route("**/api/bots/*/cards/*", failing);
+  await watch(page);
+  await card.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't send" })).toBeVisible();
+  expect((await seen(page)).filter((s) => s.text.includes("Couldn't send"))).toEqual([]);
+  await page.unroute("**/api/bots/*/cards/*", failing);
+
+  // The click's run, scripted to save a memory line, sends nothing, so the card ends red.
+  await card.getByRole("button", { name: "Send" }).click();
+  const failed = page.locator("[data-card]").filter({ hasText: "Not done" });
+  await expect(failed).toBeVisible();
+  const seenFailed = (await seen(page)).filter((s) => s.text.includes("Not done"));
+  expect(seenFailed.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 });
 
 test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({

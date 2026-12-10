@@ -764,3 +764,25 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(page.getByRole("link", { name: "Open Marlin Two's profile" })).toBeVisible();
 });
+
+test("profile.11 Enter on a valid name saves it and ends the edit, staying on the profile", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const reefBot = await botId(page, reef);
+  await toProfile(page);
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await expect(field).toBeFocused();
+
+  // With time stopped the 500 ms save can't fire, so only Enter can save the name.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await field.fill("Marlin");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(page).toHaveURL(profileUrl);
+  await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
+  await expect.poll(async () => (await bot(page, reef, reefBot)).name).toBe("Marlin");
+});
