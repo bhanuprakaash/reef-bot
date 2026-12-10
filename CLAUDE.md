@@ -22,7 +22,7 @@ CI or a gate script.
 
 ## Rules
 
-- Go follows `docs/go-style.md`; the web follows `docs/react-style.md`.
+- The web follows `docs/react-style.md`.
 - Each PR has a Proof section: per acceptance line, the command and what it showed. No AI
   attribution in PR text.
 - Each feature's `behaviours.md` lists what its tests must show (format in `docs/testing.md`); a
