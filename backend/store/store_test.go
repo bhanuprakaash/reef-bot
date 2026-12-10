@@ -237,72 +237,79 @@ func TestTimezone(t *testing.T) {
 
 func TestClaim(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	ctx := t.Context()
-	for _, m := range []struct{ id, text string }{{"m1", "hello"}, {"m2", "there"}} {
-		if err := s.AddMessage(ctx, bot, m.id, m.text); err != nil {
+	t.Run("chat.10 messages sent during a run wait, then go together in the next run", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		for _, m := range []struct{ id, text string }{{"m1", "hello"}, {"m2", "there"}} {
+			if err := s.AddMessage(ctx, bot, m.id, m.text); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		c, err := s.Claim(ctx, bot, KindChat)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
+		var texts []string
+		for _, e := range c.Events {
+			texts = append(texts, e.Text)
+		}
+		if want := []string{"hello", "there"}; !slices.Equal(texts, want) {
+			t.Errorf("claimed %v, want %v", texts, want)
+		}
+		if chat, err := s.Chat(ctx, bot, 10); err != nil || chat.OpenRun != c.RunID {
+			t.Errorf("open run = %d, %v, want %d", chat.OpenRun, err, c.RunID)
+		}
 
-	c, err := s.Claim(ctx, bot, KindChat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var texts []string
-	for _, e := range c.Events {
-		texts = append(texts, e.Text)
-	}
-	if want := []string{"hello", "there"}; !slices.Equal(texts, want) {
-		t.Errorf("claimed %v, want %v", texts, want)
-	}
-	if chat, err := s.Chat(ctx, bot, 10); err != nil || chat.OpenRun != c.RunID {
-		t.Errorf("open run = %d, %v, want %d", chat.OpenRun, err, c.RunID)
-	}
-
-	meta := Meta{CostUSD: 0.5, Duration: 1500 * time.Millisecond, Turns: 2}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta, Session{}); err != nil {
-		t.Fatal(err)
-	}
-	var stored string
-	err = s.db.QueryRowContext(ctx, "SELECT meta FROM outbox").Scan(&stored)
-	if want := `{"usd":0.5,"ms":1500,"turns":2}`; err != nil || stored != want {
-		t.Errorf("meta = %q, %v, want %q", stored, err, want)
-	}
-	if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta, Session{}); !errors.Is(err, ErrRunEnded) {
-		t.Errorf("second Commit error = %v, want ErrRunEnded", err)
-	}
-	if again, err := s.Claim(ctx, bot, KindChat); err != nil || again.RunID != 0 || len(again.Events) != 0 {
-		t.Errorf("Claim with nothing pending = %+v, %v, want zero", again, err)
-	}
+		meta := Meta{CostUSD: 0.5, Duration: 1500 * time.Millisecond, Turns: 2}
+		if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi", meta, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		err = s.db.QueryRowContext(ctx, "SELECT meta FROM outbox").Scan(&stored)
+		if want := `{"usd":0.5,"ms":1500,"turns":2}`; err != nil || stored != want {
+			t.Errorf("meta = %q, %v, want %q", stored, err, want)
+		}
+		if err := s.Commit(ctx, c.RunID, "hello\nthere", "hi again", meta, Session{}); !errors.Is(err, ErrRunEnded) {
+			t.Errorf("second Commit error = %v, want ErrRunEnded", err)
+		}
+		if again, err := s.Claim(ctx, bot, KindChat); err != nil || again.RunID != 0 || len(again.Events) != 0 {
+			t.Errorf("Claim with nothing pending = %+v, %v, want zero", again, err)
+		}
+	})
 }
 
 func TestFail(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	ctx := t.Context()
-	if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
-		t.Fatal(err)
-	}
-	c, err := s.Claim(ctx, bot, KindChat)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Run("chat.25 a failed run's message reads failed with the error and is not retried", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		if err := s.AddMessage(ctx, bot, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Claim(ctx, bot, KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if err := s.Fail(ctx, c.RunID, "engine crashed"); err != nil {
-		t.Fatal(err)
-	}
-	chat, err := s.Chat(ctx, bot, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(chat.Messages) != 1 || chat.Messages[0].Status != "failed" ||
-		chat.Messages[0].Error != "engine crashed" || chat.OpenRun != 0 {
-		t.Errorf("Chat = %+v, want one failed message with the error and no open run", chat)
-	}
-	if err := s.Fail(ctx, c.RunID, "again"); !errors.Is(err, ErrRunEnded) {
-		t.Errorf("second Fail error = %v, want ErrRunEnded", err)
-	}
+		if err := s.Fail(ctx, c.RunID, "engine crashed"); err != nil {
+			t.Fatal(err)
+		}
+		chat, err := s.Chat(ctx, bot, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(chat.Messages) != 1 || chat.Messages[0].Status != "failed" ||
+			chat.Messages[0].Error != "engine crashed" || chat.OpenRun != 0 {
+			t.Errorf("Chat = %+v, want one failed message with the error and no open run", chat)
+		}
+		if err := s.Fail(ctx, c.RunID, "again"); !errors.Is(err, ErrRunEnded) {
+			t.Errorf("second Fail error = %v, want ErrRunEnded", err)
+		}
+		if again, err := s.Claim(ctx, bot, KindChat); err != nil || again.RunID != 0 {
+			t.Errorf("Claim after Fail = %+v, %v, want no run", again, err)
+		}
+	})
 }
 
 func TestDefer(t *testing.T) {
@@ -404,63 +411,67 @@ func TestServerErrorWaits(t *testing.T) {
 
 func TestRecoverRuns(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	ctx := t.Context()
-	cut := func() {
-		t.Helper()
-		if _, err := s.Claim(ctx, bot, KindChat); err != nil {
+	t.Run("chat.21 a message cut off by a crash for the third time fails", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		cut := func() {
+			t.Helper()
+			if _, err := s.Claim(ctx, bot, KindChat); err != nil {
+				t.Fatal(err)
+			}
+			if err := recoverRuns(ctx, s.db); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
 			t.Fatal(err)
 		}
+		cut()
+		cut()
+		if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
+			t.Fatal(err)
+		}
+		cut()
+
+		got, err := s.Chat(ctx, bot, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type line struct{ ID, Status, Error string }
+		var lines []line
+		for _, m := range got.Messages {
+			lines = append(lines, line{m.ID, m.Status, m.Error})
+		}
+		want := []line{{"m1", "failed", "interrupted"}, {"m2", "pending", ""}}
+		if !slices.Equal(lines, want) || got.OpenRun != 0 {
+			t.Errorf("Chat = %v open %d, want %v and no open run", lines, got.OpenRun, want)
+		}
+
 		if err := recoverRuns(ctx, s.db); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := s.AddMessage(ctx, bot, "m1", "first"); err != nil {
-		t.Fatal(err)
-	}
-	cut()
-	cut()
-	if err := s.AddMessage(ctx, bot, "m2", "second"); err != nil {
-		t.Fatal(err)
-	}
-	cut()
-
-	got, err := s.Chat(ctx, bot, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	type line struct{ ID, Status, Error string }
-	var lines []line
-	for _, m := range got.Messages {
-		lines = append(lines, line{m.ID, m.Status, m.Error})
-	}
-	want := []line{{"m1", "failed", "interrupted"}, {"m2", "pending", ""}}
-	if !slices.Equal(lines, want) || got.OpenRun != 0 {
-		t.Errorf("Chat = %v open %d, want %v and no open run", lines, got.OpenRun, want)
-	}
-
-	if err := recoverRuns(ctx, s.db); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := s.Chat(ctx, bot, 10); err != nil || !reflect.DeepEqual(again, got) {
-		t.Errorf("Chat after a second recover = %+v, %v, want %+v", again, err, got)
-	}
+		if again, err := s.Chat(ctx, bot, 10); err != nil || !reflect.DeepEqual(again, got) {
+			t.Errorf("Chat after a second recover = %+v, %v, want %+v", again, err, got)
+		}
+	})
 }
 
 func TestAddMessage_sameID(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	ctx := t.Context()
-	for _, text := range []string{"hello", "hello again"} {
-		if err := s.AddMessage(ctx, bot, "m1", text); err != nil {
-			t.Fatal(err)
+	t.Run("chat.6 the same message id twice is one message", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		for _, text := range []string{"hello", "hello again"} {
+			if err := s.AddMessage(ctx, bot, "m1", text); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
 
-	chat, err := s.Chat(ctx, bot, 10)
-	if err != nil || len(chat.Messages) != 1 || chat.Messages[0].Text != "hello" {
-		t.Errorf("Chat = %+v, %v, want one message \"hello\"", chat, err)
-	}
+		chat, err := s.Chat(ctx, bot, 10)
+		if err != nil || len(chat.Messages) != 1 || chat.Messages[0].Text != "hello" {
+			t.Errorf("Chat = %+v, %v, want one message \"hello\"", chat, err)
+		}
+	})
 }
 
 func TestChat_orderMidRun(t *testing.T) {

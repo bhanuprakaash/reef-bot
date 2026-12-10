@@ -81,49 +81,53 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 
 func TestCards_clickOnce(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	c := proposed(t, s, claimed(t, s, bot, "m1", "tell eng").RunID, "A")
+	t.Run("cards.2 a second click on a card changes nothing", func(t *testing.T) {
+		s, bot := openBot(t)
+		c := proposed(t, s, claimed(t, s, bot, "m1", "tell eng").RunID, "A")
 
-	first, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "A!", "", told)
-	if err != nil || !moved || first.State != "answered" || first.Final != "A!" {
-		t.Fatalf("first click = %+v, %v, %v", first, moved, err)
-	}
-	second, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "B", "", told)
-	if err != nil || moved || second.State != "answered" || second.Final != "A!" {
-		t.Fatalf("second click = %+v, %v, %v: want the card as it is", second, moved, err)
-	}
-	if _, _, err := s.MoveCard(t.Context(), bot+1, c.ID, "pending", "discarded", "", "", told); !errors.Is(err, ErrNoCard) {
-		t.Fatalf("another bot's click = %v, want ErrNoCard", err)
-	}
-	if answered, err := s.AnsweredCards(t.Context()); err != nil || len(answered) != 1 || answered[0].Bot != bot {
-		t.Fatalf("AnsweredCards = %+v, %v", answered, err)
-	}
+		first, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "A!", "", told)
+		if err != nil || !moved || first.State != "answered" || first.Final != "A!" {
+			t.Fatalf("first click = %+v, %v, %v", first, moved, err)
+		}
+		second, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "answered", "B", "", told)
+		if err != nil || moved || second.State != "answered" || second.Final != "A!" {
+			t.Fatalf("second click = %+v, %v, %v: want the card as it is", second, moved, err)
+		}
+		if _, _, err := s.MoveCard(t.Context(), bot+1, c.ID, "pending", "discarded", "", "", told); !errors.Is(err, ErrNoCard) {
+			t.Fatalf("another bot's click = %v, want ErrNoCard", err)
+		}
+		if answered, err := s.AnsweredCards(t.Context()); err != nil || len(answered) != 1 || answered[0].Bot != bot {
+			t.Fatalf("AnsweredCards = %+v, %v", answered, err)
+		}
+	})
 }
 
 func TestCards_retryFindsItsCard(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	run := claimed(t, s, bot, "m1", "tell eng")
-	c := proposed(t, s, run.RunID, "A")
-	wait := Wait{Until: time.Now(), Reason: "server_error", ServerError: true}
-	if err := s.Defer(t.Context(), run.RunID, wait); err != nil {
-		t.Fatal(err)
-	}
-	retry, err := s.Claim(t.Context(), bot, KindChat)
-	if err != nil || retry.RunID == run.RunID {
-		t.Fatalf("Claim = %+v, %v", retry, err)
-	}
+	t.Run("cards.8 a retried run that proposes the same send finds its card", func(t *testing.T) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "tell eng")
+		c := proposed(t, s, run.RunID, "A")
+		wait := Wait{Until: time.Now(), Reason: "server_error", ServerError: true}
+		if err := s.Defer(t.Context(), run.RunID, wait); err != nil {
+			t.Fatal(err)
+		}
+		retry, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || retry.RunID == run.RunID {
+			t.Fatalf("Claim = %+v, %v", retry, err)
+		}
 
-	same, existing, err := s.AddCard(t.Context(), retry.RunID,
-		NewCard{Kind: "send", Key: "A", Channel: "eng", Text: "A"}, told)
-	if err != nil || !existing || same.ID != c.ID {
-		t.Fatalf("the retry's AddCard = %+v, %v, %v, want card %d", same, existing, err, c.ID)
-	}
-	other, existing, err := s.AddCard(t.Context(), retry.RunID,
-		NewCard{Kind: "send", Key: "B", Channel: "eng", Text: "B"}, told)
-	if err != nil || existing || other.ID == c.ID {
-		t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
-	}
+		same, existing, err := s.AddCard(t.Context(), retry.RunID,
+			NewCard{Kind: "send", Key: "A", Channel: "eng", Text: "A"}, told)
+		if err != nil || !existing || same.ID != c.ID {
+			t.Fatalf("the retry's AddCard = %+v, %v, %v, want card %d", same, existing, err, c.ID)
+		}
+		other, existing, err := s.AddCard(t.Context(), retry.RunID,
+			NewCard{Kind: "send", Key: "B", Channel: "eng", Text: "B"}, told)
+		if err != nil || existing || other.ID == c.ID {
+			t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
+		}
+	})
 }
 
 func TestChat_cardsOutlivingTheWindow(t *testing.T) {

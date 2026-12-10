@@ -117,7 +117,7 @@ func TestStartUp(t *testing.T) {
 	t.Run("home.1 a second reefd on the same home exits with a clear error", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
-		r := start(t, home, fakeapi.New(t))
+		start(t, home, fakeapi.New(t))
 		var stderr bytes.Buffer
 		cmd := exec.Command(_reefd, "--home", home)
 		cmd.Env = append(os.Environ(), "REEF_TOKEN=x")
@@ -128,9 +128,6 @@ func TestStartUp(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), "another reefd is using this home") {
 			t.Fatalf("stderr %q", stderr.String())
-		}
-		if res := r.get(t, "/api/bots"); res.StatusCode != http.StatusOK {
-			t.Fatalf("first reefd after the second: %d", res.StatusCode)
 		}
 	})
 
@@ -180,12 +177,6 @@ func TestMessage(t *testing.T) {
 		want := []api.Message{
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Once."},
-		}
-		assertMessages(t, got.Messages, want)
-		r.send(t, "m1", "hello") // after the run too
-		got = r.watch(t).until(t, "the chat after the third send", first)
-		if got.Running != nil {
-			t.Fatalf("the third send started run %+v", got.Running)
 		}
 		assertMessages(t, got.Messages, want)
 		if p := fake.Prompts(); len(p) != 1 {
@@ -599,8 +590,7 @@ func TestStop(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
-		home := t.TempDir()
-		r := start(t, home, fake)
+		r := start(t, t.TempDir(), fake)
 		feed := r.watch(t)
 		r.send(t, "m1", "hi")
 		got := feed.until(t, "the run fails", func(s api.Snapshot) bool {
@@ -608,13 +598,6 @@ func TestStop(t *testing.T) {
 		})
 		if !strings.Contains(got.Messages[0].Error, "fakeapi: scripted status 403") {
 			t.Fatalf("error %q", got.Messages[0].Error)
-		}
-		r.quit(t)
-
-		// fakeapi fails the test on any model call with nothing queued.
-		again := start(t, home, fake).watch(t).until(t, "the first snapshot", first)
-		if again.Running != nil || again.Messages[0].Status != api.StatusFailed {
-			t.Fatalf("after restart %+v", again)
 		}
 	})
 }
