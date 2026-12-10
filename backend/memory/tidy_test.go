@@ -83,6 +83,30 @@ func TestTidyCode(t *testing.T) {
 			"# Me: who the owner is and how they like things\n- Sam likes IST.\n- Sam likes IST.\n")
 	})
 
+	t.Run("memory.16 one pass fixes people.md and loops.md and rolls done.md", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		put(t, filepath.Join(home, "memory", "people.md"),
+			"# People: who's who and how to reach them\n- Priya Shah: infra lead.\n- Priya Shah: infra lead.\n")
+		put(t, filepath.Join(home, "bots", "7", "memory", "loops.md"),
+			"# Loops: open promises and people waiting\n- 2026-11-01: Kim is waiting on the budget.\n")
+		put(t, filepath.Join(home, "bots", "7", "memory", "done.md"),
+			"# Done: closed loops and how they closed\n- 2026-09-14: Sent Aiko the retry budget.\n")
+
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		same(t, "people.md", text(t, filepath.Join(home, "memory", "people.md")),
+			"# People: who's who and how to reach them\n- Priya Shah: infra lead.\n")
+		same(t, "loops.md", text(t, filepath.Join(home, "bots", "7", "memory", "loops.md")),
+			"# Loops: open promises and people waiting\n- 2026-11-01: Kim is waiting on the budget. [stale: open since 2026-11-01]\n")
+		same(t, "done.md", text(t, filepath.Join(home, "bots", "7", "memory", "done.md")),
+			"# Done: closed loops and how they closed\n")
+		same(t, "done/2026-09.md", text(t, filepath.Join(home, "bots", "7", "memory", "done", "2026-09.md")),
+			"# Done in 2026-09: closed loops archived from done.md\n- 2026-09-14: Sent Aiko the retry budget.\n")
+	})
+
 	t.Run("memory.17 done.md keeps 30 days in the bot's zone, older dated lines move to done/YYYY-MM.md, and read_memory reads it", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)

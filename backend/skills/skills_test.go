@@ -11,6 +11,22 @@ import (
 	"reefbot/skills"
 )
 
+func TestList_nothingSkippedLogsNothing(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "bots", "1", "skills", ".DS_Store"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	s := skills.New(home, slog.New(slog.NewTextHandler(&logged, nil)))
+	if _, err := s.List(1); err != nil {
+		t.Fatal(err)
+	}
+	if got := logged.String(); got != "" {
+		t.Errorf("log %q, want nothing", got)
+	}
+}
+
 func TestList_dotfilesAreNotLogged(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
