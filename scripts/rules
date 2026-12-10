@@ -3,7 +3,7 @@
 # (docs/design.md, dependency rules), a web module has no noRestrictedImports override in
 # biome.json, package.json depends on a library docs/react-style.md bans, a commit on this branch
 # has a subject that is not conventional, carries a ticket number or an AI attribution, or the
-# branch name is not <type>/<slug> (CLAUDE.md, "Rules").
+# PR's branch name is not <type>/<slug>.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -70,8 +70,9 @@ if base=$(git merge-base HEAD origin/main 2>/dev/null); then
 	done
 fi
 
-branch=${GITHUB_HEAD_REF:-$(git branch --show-current)}
-if [ -n "$branch" ] && [ "$branch" != main ] && ! [[ $branch =~ ^(feat|fix|chore|docs|test|build)/[a-z0-9.-]+$ ]]; then
+# A PR's branch only (CI sets GITHUB_HEAD_REF): agent worktrees and cloud sessions name their own.
+branch=${GITHUB_HEAD_REF:-}
+if [ -n "$branch" ] && ! [[ $branch =~ ^(feat|fix|chore|docs|test|build)/[a-z0-9.-]+$ ]]; then
 	fail "branch $branch is not <type>/<slug> (type: feat, fix, chore, docs, test, build)"
 fi
 
