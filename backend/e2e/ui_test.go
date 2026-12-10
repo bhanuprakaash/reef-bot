@@ -141,6 +141,7 @@ func TestUI(t *testing.T) {
 		"chat.31":     func(*testing.T, *fakeslack.Server) {},
 		"jobs.61":     func(*testing.T, *fakeslack.Server) {},
 		"cards.27":    func(*testing.T, *fakeslack.Server) {},
+		"motion.1":    func(*testing.T, *fakeslack.Server) {},
 		"motion.6":    func(*testing.T, *fakeslack.Server) {},
 		"chat.34":     func(*testing.T, *fakeslack.Server) {},
 		"cards.11":    func(*testing.T, *fakeslack.Server) {},
@@ -368,8 +369,9 @@ func TestUI(t *testing.T) {
 		{"avatar.2", nil},
 		{"avatar.3", nil},
 		{"usage.6", nil},
-		{"motion.1", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
+		{"motion.1", func(release chan struct{}) []fakeapi.Reply {
+			replies := append([]fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}, proposal()(release)...)
+			return append(replies, brief(release)...)
 		}},
 		{"motion.2", nil},
 		{"motion.7", nil},

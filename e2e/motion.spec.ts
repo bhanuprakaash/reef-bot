@@ -67,6 +67,17 @@ function expectOpenedFromModal(s: Seen[]) {
   expect(moves(opened).map((x) => x.from)).toContain("scale(0.98)");
 }
 
+// What an item that arrived live did: a fade and a 6 px rise over 180 ms.
+function expectFadedIn(own: Seen[]) {
+  expect(own.map((s) => [s.property, s.duration])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180],
+      ["transform", 180],
+    ]),
+  );
+  expect(moves(own).map((s) => s.from)).toContain("translateY(6px)");
+}
+
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
@@ -122,16 +133,39 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
   await expect(bot(page, "Second reply.")).toBeVisible();
   const arrived = await seen(page);
   for (const text of ["second one", "Second reply."]) {
-    const own = arrived.filter((s) => s.text.includes(text));
-    expect(own.map((s) => [s.property, s.duration])).toEqual(
-      expect.arrayContaining([
-        ["opacity", 180],
-        ["transform", 180],
-      ]),
-    );
-    expect(moves(own).map((s) => s.from)).toContain("translateY(6px)");
+    expectFadedIn(arrived.filter((s) => s.text.includes(text)));
   }
   expect(arrived.filter((s) => s.text.includes("First reply."))).toEqual([]);
+
+  // A card that arrives live fades in and rises the same way.
+  await send(page, "tell eng we ship today");
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
+  await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
+  expectFadedIn((await seen(page)).filter((s) => s.text.includes("Shipping 4.2 today")));
+  await expect(bot(page, "Card's up.")).toBeVisible();
+
+  // So does a brief that a routine's run leaves.
+  const bots: { id: number; name: string }[] = await (
+    await page.request.get(reef.api("/api/bots"))
+  ).json();
+  const reefBot = bots.filter((b) => b.name === "Reef")[0].id;
+  const routine = await page.request.post(reef.api(`/api/bots/${reefBot}/timers`), {
+    data: {
+      name: "Morning brief",
+      schedule: "weekdays 08:30",
+      prompt: "Read #eng since the last brief.",
+      paused: false,
+    },
+  });
+  expect(routine.status()).toBe(201);
+  const run = await page.request.post(
+    reef.api(`/api/bots/${reefBot}/timers/${(await routine.json()).id}/run`),
+  );
+  expect(run.status()).toBe(202);
+  await reef.release();
+  const brief = "Sam is waiting on the on-call swap.";
+  await expect(bot(page, brief)).toBeVisible();
+  expectFadedIn((await seen(page)).filter((s) => s.text.includes(brief)));
 
   // The composer grows as lines are typed, with no transition on its height.
   const box = page.getByRole("textbox", { name: "Message" });
@@ -294,6 +328,11 @@ test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and th
     .evaluateAll((els) => els.map((el) => el.getAnimations({ subtree: true }).length));
   expect(still.length).toBeGreaterThan(0);
   expect(still.every((n) => n === 0)).toBe(true);
+
+  // The crab in a job card keeps still too.
+  const crab = page.locator("[data-card]").getByRole("img", { name: "The Reef agent's crab" });
+  await expect(crab).toBeVisible();
+  expect(await crab.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
   await reef.release();
   await expect(bot(page, "Nothing new.")).toBeVisible();
 
@@ -358,16 +397,6 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
 
-  // The card itself arrives with the same fade and 6 px rise as a message.
-  const arrived = (await seen(page)).filter((s) => s.text.includes("Shipping 4.2 today"));
-  expect(arrived.map((s) => [s.property, s.duration])).toEqual(
-    expect.arrayContaining([
-      ["opacity", 180],
-      ["transform", 180],
-    ]),
-  );
-  expect(moves(arrived).map((s) => s.from)).toContain("translateY(6px)");
-
   await page.evaluate(() => {
     window.seen = [];
   });
@@ -394,7 +423,7 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   expect(await saved.evaluate(running)).toBe(0);
 });
 
-test("motion.6 an error under a card and a Not done line appear with no movement", async ({
+test("motion.6 an error under a card, a Not done line and a May have been sent line appear with no movement", async ({
   page,
   reef,
 }) => {
@@ -421,6 +450,15 @@ test("motion.6 an error under a card and a Not done line appear with no movement
   await expect(failed).toBeVisible();
   const seenFailed = (await seen(page)).filter((s) => s.text.includes("Not done"));
   expect(seenFailed.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
+
+  // A send reefd stopped on ends its card the same way.
+  await reef.hook();
+  const waiting = page.locator("[data-card]").filter({ hasText: "Ping Dana about the invoice" });
+  await expect(waiting.getByRole("button", { name: "Send" })).toBeVisible();
+  await reef.hook("unsure");
+  await expect(page.locator("[data-card]").filter({ hasText: "May have been sent" })).toBeVisible();
+  const seenUnsure = (await seen(page)).filter((s) => s.text.includes("May have been sent"));
+  expect(seenUnsure.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 });
 
 test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({

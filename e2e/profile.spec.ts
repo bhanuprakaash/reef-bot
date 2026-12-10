@@ -743,6 +743,13 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await expect(page).toHaveURL(profileUrl);
   await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
 
+  // The island on the chat shows the new name, with no reload.
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  const island = page.getByRole("link", { name: "Open Marlin's profile" });
+  await expect(island).toBeVisible();
+  await island.click();
+  await expect(page).toHaveURL(profileUrl);
+
   // A blank name is never sent; the field stays open and says why.
   await page.getByRole("button", { name: "Rename" }).click();
   await field.fill("   ");
