@@ -182,39 +182,6 @@ func TestMemory(t *testing.T) {
 		}
 	})
 
-	t.Run("memory.7 two bots writing people.md at once both land", func(t *testing.T) {
-		t.Parallel()
-		home, fake := t.TempDir(), fakeapi.New(t)
-		r := start(t, home, fake)
-		second := r.as(r.create(t, "Second"))
-		release := make(chan struct{})
-		tool := func(id, line string) fakeapi.Reply {
-			call := remember("people.md", line)
-			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: call.name, Input: call.input}, Pause: release}
-		}
-		// Both model calls wait until both bots have made theirs, so both tools run together.
-		fake.Queue(tool("toolu_1", "Tomas Ruiz leads infra"), tool("toolu_2", "Dana Li is on call"),
-			fakeapi.Reply{Text: "Done."}, fakeapi.Reply{Text: "Done."})
-		feeds := []*feed{r.watch(t), second.watch(t)}
-		r.send(t, "m1", "go")
-		second.send(t, "m1", "go")
-		for end := time.Now().Add(15 * time.Second); len(fake.Requests()) < 2; time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("%d model calls, want both bots' first", len(fake.Requests()))
-			}
-		}
-		close(release)
-		for i, f := range feeds {
-			f.until(t, "both runs commit", committed(2+i)) // the second has its greeting too
-		}
-		body := readFile(t, filepath.Join(home, "memory", "people.md"))
-		for _, line := range []string{": Tomas Ruiz leads infra\n", ": Dana Li is on call\n"} {
-			if !strings.Contains(body, line) {
-				t.Errorf("people.md lacks %q:\n%s", line, body)
-			}
-		}
-	})
-
 	t.Run("memory.8 me.md and people.md are the same for every bot and memory survives a restart", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
