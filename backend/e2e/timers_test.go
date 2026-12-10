@@ -44,10 +44,8 @@ func lateLine(slot time.Time, ran int64) string {
 
 func TestRoutinesFire(t *testing.T) {
 	t.Parallel()
-	now := thisMinute()
-	slot := now.Add(-time.Minute)
-	// fired is a shelf whose Standup routine came due while reefd was stopped and has run once.
-	fired := func(t *testing.T) (*shelf, api.Timer) {
+	// fired is a shelf whose Standup routine came due at slot while reefd was stopped and has run once.
+	fired := func(t *testing.T, slot time.Time) (*shelf, api.Timer) {
 		s := newShelf(t, fakeslack.Config{})
 		standup := s.r.newRoutine(t, api.NewRoutine{
 			Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise what changed in Slack."})
@@ -59,6 +57,8 @@ func TestRoutinesFire(t *testing.T) {
 
 	t.Run("timers.1 a due routine fires at its slot and its next slot is the one after", func(t *testing.T) {
 		t.Parallel()
+		now := thisMinute()
+		slot := now.Add(-time.Minute)
 		s := newShelf(t, fakeslack.Config{})
 		standup := s.r.newRoutine(t, api.NewRoutine{
 			Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise what changed in Slack."})
@@ -82,7 +82,8 @@ func TestRoutinesFire(t *testing.T) {
 
 	t.Run("timers.2 a slot fires once, however often it comes due or reefd starts", func(t *testing.T) {
 		t.Parallel()
-		s, standup := fired(t)
+		slot := thisMinute().Add(-time.Minute)
+		s, standup := fired(t, slot)
 		calls := len(s.fake.Requests())
 		s.asleepAt(t, standup.ID, slot) // the same slot, due again on a new start
 
@@ -106,7 +107,7 @@ func TestRoutinesFire(t *testing.T) {
 	t.Run("timers.2 a run killed mid-way is retried and posts one brief", func(t *testing.T) {
 		t.Parallel()
 		s := newShelf(t, fakeslack.Config{})
-		slot := now.Add(-2 * time.Minute)
+		slot := thisMinute().Add(-2 * time.Minute)
 		retry := s.r.newRoutine(t, api.NewRoutine{Name: "Retry", Schedule: dailyAt(slot), Prompt: "Look at Slack again."})
 		s.fake.Queue(fakeapi.Reply{Text: "Half a thought", Pause: make(chan struct{})})
 		call := len(s.fake.Requests()) + 1
