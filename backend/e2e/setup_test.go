@@ -93,6 +93,19 @@ func TestSetup(t *testing.T) {
 		if req := sentIn(t, fake.Requests()[4]); slices.Contains(req.tools, _ask) {
 			t.Errorf("a run with a persona has ask: %v", req.tools)
 		}
+		t.Run("setup.6 a persona typed in Profile ends setup", func(t *testing.T) {
+			if req := sentIn(t, fake.Requests()[0]); !req.setup() {
+				t.Fatalf("first run not in setup:\ntools %v\n%s", req.tools, req.system)
+			}
+			req := sentIn(t, fake.Requests()[4])
+			if strings.Contains(req.system, "You're new") ||
+				!strings.Contains(req.system, "<persona>\nPlan Sam's week.\n</persona>") {
+				t.Errorf("still in setup:\ntools %v\n%s", req.tools, req.system)
+			}
+			if p := fake.Prompts()[4]; !strings.Contains(p, "<recent_chat>") {
+				t.Errorf("resumed the setup session:\n%s", p)
+			}
+		})
 	})
 
 	t.Run("setup.11 an ask is stored and shows after the run's reply, also to a later watcher", func(t *testing.T) {
@@ -254,29 +267,5 @@ func TestSetup(t *testing.T) {
 			}
 			equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
 		})
-	})
-
-	t.Run("setup.6 a persona typed in Profile ends setup", func(t *testing.T) {
-		t.Parallel()
-		r, fake, feed := newBot(t)
-		fake.Queue(fakeapi.Reply{Text: "What should I do?"}, fakeapi.Reply{Text: "Sure."})
-		r.send(t, "m1", "hello")
-		feed.until(t, "the run commits", committed(3))
-		if req := sentIn(t, fake.Requests()[0]); !req.setup() {
-			t.Fatalf("first run not in setup:\ntools %v\n%s", req.tools, req.system)
-		}
-		if res := r.patch(t, r.bot, `{"persona":"Plan Sam's week."}`); res.StatusCode != http.StatusOK {
-			t.Fatalf("patch: %d", res.StatusCode)
-		}
-		r.send(t, "m2", "hello again")
-		feed.until(t, "the run commits", committed(5))
-		req := sentIn(t, fake.Requests()[1])
-		if strings.Contains(req.system, "You're new") ||
-			!strings.Contains(req.system, "<persona>\nPlan Sam's week.\n</persona>") {
-			t.Errorf("still in setup:\ntools %v\n%s", req.tools, req.system)
-		}
-		if p := fake.Prompts()[1]; !strings.Contains(p, "<recent_chat>") {
-			t.Errorf("resumed the setup session:\n%s", p)
-		}
 	})
 }

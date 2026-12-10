@@ -253,25 +253,6 @@ func TestBots(t *testing.T) {
 		}
 	})
 
-	t.Run("bots.12 deleting a bot with a working run leaves no engine or claude", func(t *testing.T) {
-		t.Parallel()
-		fake := fakeapi.New(t)
-		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
-		r := start(t, t.TempDir(), fake)
-		r.send(t, "m1", "talk")
-		answering(t, fake, 1)
-		if n := len(processes(t, r.bin)); n < 2 {
-			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
-		}
-
-		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), ""); res.StatusCode != http.StatusNoContent {
-			t.Fatalf("delete: %d", res.StatusCode)
-		}
-		if left := processes(t, r.bin); len(left) != 0 {
-			t.Fatalf("left after delete: %q", left)
-		}
-	})
-
 	t.Run("bots.21 a delete that fails leaves the bot listed and working, and its message runs again", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)

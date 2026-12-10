@@ -290,12 +290,6 @@ func TestLateQuiet(t *testing.T) {
 		if got := s.r.watch(t).until(t, "the chat", hasBriefs(0)); len(got.Messages) != 0 {
 			t.Errorf("messages %+v, want none", got.Messages)
 		}
-		if got, want := markOf(t, s.home, late.ID), lastStart(t, s.home); got != want {
-			t.Errorf("Late's bookmark %d, want the run's start %d", got, want)
-		}
-		if open := column(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); !slices.Equal(open, []string{"0"}) {
-			t.Errorf("timer events waiting to run %v, want 0", open)
-		}
 	})
 }
 

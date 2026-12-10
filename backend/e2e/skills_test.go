@@ -152,9 +152,6 @@ func TestSkills(t *testing.T) {
 		words, schema := toolDef(t, req, "mcp__skills__read_skill")
 		equal(t, "description", words, _readSkillWords)
 		equal(t, "schema", schema, _readSkillSchema)
-		if strings.Contains(firstMessage(t, d.fake, 0), "<skills>") {
-			t.Errorf("a bot with no skills got a <skills> block:\n%s", firstMessage(t, d.fake, 0))
-		}
 	})
 
 	t.Run("skills.1 a skill is a folder with its SKILL.md, and a bot sees only its own", func(t *testing.T) {

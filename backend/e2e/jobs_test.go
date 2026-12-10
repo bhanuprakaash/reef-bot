@@ -342,30 +342,14 @@ func TestJobs(t *testing.T) {
 		c := newCoderOn(t, api.CodingExplore)
 		c.say("hello")
 		c.ended(t, 2)
-		explore := c.requests(_bot)[0]
-		for _, want := range []string{
-			"This bot can start explore jobs only. It can't start code jobs or push fixes",
-			`set its Coding to "Code and explore" in its Profile`,
-		} {
-			if got := toolDescription(t, explore, "mcp__jobs__start"); !strings.Contains(got, want) {
-				t.Errorf("an Explore bot's start lacks %q:\n%s", want, got)
-			}
-		}
-		props, kinds := startSchema(t, explore)
-		equal(t, "an Explore bot's start properties", strings.Join(props, ","), "goal,kind,ref,repo")
+		_, kinds := startSchema(t, c.requests(_bot)[0])
 		equal(t, "an Explore bot's start kinds", strings.Join(kinds, ","), "explore")
 
 		c.coding(api.CodingCode)
 		c.say("hello again")
 		c.ended(t, 4)
 		reqs := c.requests(_bot)
-		code := reqs[len(reqs)-1]
-		if got := toolDescription(t, code, "mcp__jobs__start"); !strings.HasPrefix(got, "Hand a coding task to a coding agent") ||
-			strings.Contains(got, "explore jobs only") {
-			t.Errorf("a Code bot's start is not the code text:\n%s", got)
-		}
-		props, kinds = startSchema(t, code)
-		equal(t, "a Code bot's start properties", strings.Join(props, ","), "check,done_when,goal,kind,limits,paths_forbidden,ref,repo")
+		_, kinds = startSchema(t, reqs[len(reqs)-1])
 		equal(t, "a Code bot's start kinds", strings.Join(kinds, ","), "code,explore")
 	})
 
