@@ -2463,6 +2463,10 @@ where the code and the design differ, the code changes (slice 11, #107).
     touches, and a leaf that read what a sibling left behind (`cards.2` reading `cards.1`'s card)
     failed, or worse passed on stale state, when picked alone. Replaces leaves that share a variable
     or a reefd across siblings.
+    It costs time: the untagged e2e package took 206 s before and 265 s after, on a 4-core Linux
+    machine at load 2–3 (2026-12-10), most of it in `TestSkills`, `TestCards`, `TestRoutineCards`,
+    `TestFollowups` and `TestOwnCards`. A parallel subtest reads the clock after `t.Parallel()`: one
+    that waits in the queue past a minute its parent read finds its routine late (#268).
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
     a retired number is reused, or a Go test claims an id under a subtest that is not an id (it
     reads the `t.Run` nesting from the indentation, which `gofmt` fixes). Model judgement stays out;
