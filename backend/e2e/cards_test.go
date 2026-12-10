@@ -174,7 +174,7 @@ func TestCards(t *testing.T) {
 		d.heard(t, "next", "[Update: Sam discarded the message to Eng team (eng)]")
 	})
 
-	t.Run("cards.9 how a card ended reaches the bot with the owner's next message, and starts no run", func(t *testing.T) {
+	t.Run("cards.9 how a card ended reaches the bot with the owner's next message, one line to a card in the order they ended", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		a := newest(t, d.propose(t, sendCall(_ship)))

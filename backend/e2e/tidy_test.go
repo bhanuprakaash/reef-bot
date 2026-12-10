@@ -212,7 +212,7 @@ func TestTidyCodePass(t *testing.T) {
 		}
 	})
 
-	t.Run("memory.17 done.md keeps 30 days, older lines move to done/YYYY-MM.md, and a second roll the same day moves nothing", func(t *testing.T) {
+	t.Run("memory.17 the nightly roll's done/YYYY-MM.md archives show in the Memory tab after done.md", func(t *testing.T) {
 		var names []string
 		for _, f := range snap.Files {
 			names = append(names, f.Name)

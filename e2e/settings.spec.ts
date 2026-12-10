@@ -267,7 +267,7 @@ test("settings.23 Install with a run and a job running asks first and names them
   await expect.poll(() => busy(page, reef)).toEqual({ runs: 0, jobs: 1 });
 });
 
-test("settings.16 Edit turns the name into a focused field, saving as they type; Enter or leaving the field shows text again", async ({
+test("settings.16 Edit turns the name into a focused field; Enter or leaving the field shows text again", async ({
   page,
   reef,
 }) => {

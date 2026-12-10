@@ -283,7 +283,7 @@ func TestLateQuiet(t *testing.T) {
 	s.asleepAt(t, late.ID, slot)
 	runsEnded(t, s.home, 1)
 
-	t.Run("briefs.3 a late run that tells nothing leaves no message and no outbox row, moves the bookmark and the fire is done", func(t *testing.T) {
+	t.Run("briefs.3 a late run that tells nothing leaves no brief in the outbox and no message in the chat", func(t *testing.T) {
 		if rows := column(t, s.home, "SELECT count(*) FROM outbox"); !slices.Equal(rows, []string{"0"}) {
 			t.Errorf("outbox rows %v, want 0: the late line alone is no brief", rows)
 		}

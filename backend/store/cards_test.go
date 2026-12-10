@@ -181,5 +181,8 @@ func TestChat_cardsOutlivingTheWindow(t *testing.T) {
 		if chat, err = s.Chat(t.Context(), bot, 40); err != nil || len(chat.Cards) != 1 {
 			t.Fatalf("an answered card left the snapshot: %+v, %v", chat.Cards, err)
 		}
+		if got := chat.Cards[0]; got.ID != pending.ID || got.State != "answered" {
+			t.Errorf("card = %d %q, want %d answered", got.ID, got.State, pending.ID)
+		}
 	})
 }

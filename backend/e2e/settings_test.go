@@ -141,6 +141,8 @@ func TestRename_Typing(t *testing.T) {
 	})
 
 	t.Run("settings.12 the rename from the name editing began, after half-typed saves, changes the personas once", func(t *testing.T) {
+		put(`{"name":"I"}`)
+		put(`{"name":"  Ian  "}`)
 		put(`{"name":" Ian ","from":" Sam "}`)
 		if got := r.owner(t); got != "Ian" {
 			t.Errorf("owner %q", got)
