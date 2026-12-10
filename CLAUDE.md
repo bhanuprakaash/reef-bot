@@ -13,29 +13,23 @@ CI or a gate script.
 
 ## docs/design.md
 
-- Hard budget: 350 lines (`scripts/designdoc` fails `make check` over it). Most PRs don't touch
-  it: change it only to add a subsystem or change a boundary, a dependency rule, or a trust,
-  security or recovery invariant. Rewrite the line in place.
+- Most PRs don't touch it: change it only to add a subsystem or change a boundary, a dependency
+  rule, or a trust, security or recovery invariant. Rewrite the line in place.
 - Every line passes the deletion test: without it, could an agent break a boundary or repeat a
   costly mistake? A one-sentence why only where the obvious alternative is a trap.
-- Forbidden there: dates, measured timings, benchmarks, run counts, eval scores, `claude` versions,
-  "Replaces …" or other history, mock-up comparisons, slice or issue numbers, UI copy, pixels or
-  layout, code, schema, route or migration mirrors, test and CI plumbing (that is `docs/testing.md`).
-- `docs/testing.md` (150 lines) and `GLOSSARY.md` (100 lines) have their own hard caps
-  (`scripts/designdoc`) and the same ban on dates, timings, benchmarks and "Replaces …" history.
+- Never there: timings, benchmarks, eval scores, `claude` versions, UI copy, pixels or layout,
+  code, schema, route or migration mirrors, test and CI plumbing (that is `docs/testing.md`).
 
 ## Rules
 
 - Go follows `docs/go-style.md`; the web follows `docs/react-style.md`.
-- Branches `<type>/<slug>` (`feat`, `fix`, `chore`, `docs`, `test`, `build`). Conventional commits:
-  one-line subject, no ticket ids in it, no AI attribution anywhere.
-- Each PR has a Proof section: per acceptance line, the command and what it showed.
-- Behaviours: each feature's `behaviours.md` lists what its tests must show (format in
-  `docs/testing.md`). A test claims an id by its name; `scripts/behaviours` checks.
-  Never skip, retry or weaken a test to get green.
+- Each PR has a Proof section: per acceptance line, the command and what it showed. No AI
+  attribution in PR text.
+- Each feature's `behaviours.md` lists what its tests must show (format in `docs/testing.md`); a
+  test claims an id by its name. Never skip, retry or weaken a test to get green.
 - `make check` is the gate (also the Stop hook); while working, `make e2e-affected` runs the tests
-  a change touches and `make eval RUN=…` the evals it touches (`docs/testing.md`). `make gen` after
-  changing `backend/protocol` or `backend/api`; `make format` fixes formatting. Never edit a `.gen.ts`.
+  a change touches and `make eval RUN=…` the evals it touches (`docs/testing.md`). `make format`
+  fixes formatting.
 
 ## Definition of done
 

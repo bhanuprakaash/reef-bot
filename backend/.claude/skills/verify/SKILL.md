@@ -17,11 +17,3 @@ It prints each step with what it saw and ends with `VERIFY OK`, or stops at the 
 with `VERIFY FAILED: <step>`. Paste its output under Proof in the PR. It removes its temp home and
 stops every process it started, pass or fail.
 
-Steps:
-1. **A reply lands whole:** send a message; the stream shows only snapshots, the last with the
-   reply and the message `done`.
-2. **History survives a restart:** close reefd's stdin, start it again on the same home; the first
-   snapshot has the message and the reply.
-3. **Stop works:** ask for a long answer; once its engine and `claude` run, Stop; the message reads
-   `failed` with `stopped`, no reply is kept, and no engine or `claude` from the run is left (found
-   by a path only this run uses, checked to be running before Stop).
