@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs stress app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs stress app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -9,13 +9,13 @@ check:
 
 # Fail-fast, cheapest first. Prints how long it took, pass or fail: the target is about a minute.
 gate:
-	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours designdoc guard test; s=$$?; \
+	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours designdoc rules guard test; s=$$?; \
 	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
 # The Stop hook's fast subset (scripts/check --hook): the cheap stages (Biome errors only), then the
 # untagged tests the change touches (scripts/affected --quick, REEF_HOOK in scripts/gotest).
 hook: BIOME_FLAGS = --diagnostic-level=error
-hook: gen-check fmt lint typecheck behaviours designdoc guard
+hook: gen-check fmt lint typecheck behaviours designdoc rules guard
 	@REEF_HOOK=1 scripts/affected --quick
 
 # Before a PR: every suite's tests the change touches, all tags but eval (scripts/affected).
@@ -60,6 +60,9 @@ behaviours:
 
 designdoc:
 	@scripts/designdoc
+
+rules:
+	@scripts/rules
 
 # The guard runs from main, so a branch can't weaken it.
 guard:
