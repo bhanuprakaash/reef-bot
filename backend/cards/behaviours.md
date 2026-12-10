@@ -9,9 +9,9 @@ lives with the evals, not here.
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
 - `cards.5` reefd killed between answered and done: after the restart the card shows "May have been sent — check Slack" and is never sent.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
-- `cards.7` A card from a saved draft that changed before the click is stale and sends nothing; a sent card's draft is removed.
+- `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept.
 - `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
-- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself.
+- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself; a run that fails gives the line back to the next run.
 - `cards.10` A new session's first message lists the pending cards in `<cards>`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
 - `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
@@ -30,3 +30,6 @@ lives with the evals, not here.
 - `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.
 - `cards.26` A held card's result names what the session read, in this order: Slack, GitHub, a research job's report, a file a job made, a web search ("this run has read Slack and searched the web"); a source read in an earlier run of the session counts.
 - `cards.27` Every ended card's line ("Saved to me.md", "Discarded" and the rest of `cards.19`) sits centred in the chat column.
+- `cards.28` A pending card stays in the chat after its message leaves the last 40, and can still be answered; once answered it stays, with its outcome.
+- `cards.29` A newer `set_persona` replaces the older pending persona card; an equal one is refused ("This persona is already waiting for <owner>'s answer.").
+- `cards.30` A persona the owner discarded is refused ("<owner> already declined this persona; don't propose it again."); a pending persona card is stale once the persona changed, and sets nothing.

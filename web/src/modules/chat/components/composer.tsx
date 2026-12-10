@@ -5,7 +5,7 @@ import { TextArea } from "@/components/text-field";
 import { said, sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 
-const accent = "motion-state bg-accent text-accent-ink hover:bg-white";
+const accent = "bg-accent text-accent-ink hover:bg-white";
 
 const listItem = /^(\s*)(?:[-*+]|(\d+)([.)]))( \[[ xX]\])? /;
 

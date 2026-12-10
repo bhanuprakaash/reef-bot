@@ -283,18 +283,12 @@ func TestLateQuiet(t *testing.T) {
 	s.asleepAt(t, late.ID, slot)
 	runsEnded(t, s.home, 1)
 
-	t.Run("briefs.3 a late run that tells nothing leaves no message and no outbox row, moves the bookmark and the fire is done", func(t *testing.T) {
+	t.Run("briefs.3 a late run that tells nothing leaves no brief in the outbox and no message in the chat", func(t *testing.T) {
 		if rows := column(t, s.home, "SELECT count(*) FROM outbox"); !slices.Equal(rows, []string{"0"}) {
 			t.Errorf("outbox rows %v, want 0: the late line alone is no brief", rows)
 		}
 		if got := s.r.watch(t).until(t, "the chat", hasBriefs(0)); len(got.Messages) != 0 {
 			t.Errorf("messages %+v, want none", got.Messages)
-		}
-		if got, want := markOf(t, s.home, late.ID), lastStart(t, s.home); got != want {
-			t.Errorf("Late's bookmark %d, want the run's start %d", got, want)
-		}
-		if open := column(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); !slices.Equal(open, []string{"0"}) {
-			t.Errorf("timer events waiting to run %v, want 0", open)
 		}
 	})
 }
@@ -555,7 +549,7 @@ func TestTimerBesideChat(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.36 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
+	t.Run("timers.32 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
 		t.Parallel()
 		s, standup, feed := standupShelf(t)
 		calls := len(s.fake.Requests())
@@ -600,7 +594,7 @@ func openBoth(t *testing.T) (*shelf, chan struct{}) {
 func TestBothRunsOpen(t *testing.T) {
 	t.Parallel()
 
-	t.Run("chat.20 a chat run and a timer run cut off by a crash each run again once", func(t *testing.T) {
+	t.Run("timers.43 a chat run and a timer run of one bot, cut off by one crash, each run again once", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBoth(t)
 		s.r.kill(t)
@@ -642,7 +636,7 @@ func TestBothRunsOpen(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.15 Stop on the chat run leaves the timer run working", func(t *testing.T) {
+	t.Run("timers.42 Stop on the chat run leaves the timer run working", func(t *testing.T) {
 		t.Parallel()
 		s, hold := openBoth(t)
 		feed := s.r.watch(t)

@@ -156,7 +156,8 @@ outside effect.
 - **A card ends only by a click, a newer card that replaces it, or as stale.** No chat reply resolves
   it and none expires; the snapshot always carries every pending card, so none scrolls out of reach.
 - **A retried run finds its own card** by kind, key and a shared owner message, never by
-  `tool_use_id`. An ended card stores a `card` event that rides the next owner message.
+  `tool_use_id`. An ended card stores a `card` event that rides the next owner message; a run that
+  fails gives it back to the next run.
 - **A Send run is narrow, on a cheap model:** only Slack, no resume, and `canUseTool` allows one
   `slack_send_message` whose input equals the card's. Why a model run: reefd holds no Slack token.
 - **A send card shows the recipient id beside the model's label,** since the id is what goes out.
@@ -222,6 +223,8 @@ can carry instructions: after an outside read, actions the bot could take alone 
 - **Bookmarks are per routine and source,** and move only on a clean, complete read, in the
   transaction that commits the brief. A failed or half read keeps the bookmark and says so.
 - **The ledger is per bot,** so one bot's open items never reach another's runs.
+- **The routine dialog's Save sends only the fields the owner changed,** so an edit made elsewhere
+  while it was open (a card, another tab) stays.
 
 ### Skills
 

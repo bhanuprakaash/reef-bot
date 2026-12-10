@@ -18,6 +18,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `motion.4` With reduced motion on nothing moves: the dialogs, side panel, messages, island arrow and dots have no transform transition or animation, and everything still works.
 - `motion.5` ~~A card's buttons turn into its outcome line by a cross-fade that holds its height; error, "Not done" and "may have been sent" lines appear with no movement.~~ Retired: an ended card shrinks to its line; replaced by `motion.6`.
 - `motion.6` A card that ends live fades into its outcome line, with no movement; error, "Not done" and "may have been sent" lines appear with no movement.
+- `motion.7` Pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales.
 
 ## Dialogs
 

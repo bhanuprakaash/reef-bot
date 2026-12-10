@@ -123,19 +123,22 @@ func TestBriefs(t *testing.T) {
 		if open := column(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); !slices.Equal(open, []string{"0"}) {
 			t.Errorf("timer events waiting to run %v, want 0", open)
 		}
-		// The routine's run saw what the last brief told: briefs.7, for a timer run.
-		want := "(Routine \"Standup\")\nYou: " + told
-		if texts := userTexts(t, s.fake.Requests()[3]); !strings.Contains(texts[0], want) {
-			t.Errorf("the quiet run's first message %q lacks %q", texts[0], want)
-		}
 	})
 
 	t.Run("briefs.7 the recent chat includes briefs", func(t *testing.T) {
 		t.Parallel()
-		s, _, _ := toldShelf(t)
+		s, standup, _ := toldShelf(t)
+		s.quiet()
+		s.r.runNow(t, standup.ID)
+		runsEnded(t, s.home, 2)
+		want := "(Routine \"Standup\")\nYou: " + told
+		if texts := userTexts(t, s.fake.Requests()[3]); !strings.Contains(texts[0], want) {
+			t.Errorf("the routine run's first message %q lacks %q", texts[0], want)
+		}
+
 		c := newChat(t, s.r, s.fake)
 		texts := c.ask(t, "What's new?", fakeapi.Reply{Text: "Not much."})
-		want := "<recent_chat>\nThe last messages of this chat:\n\n(Routine \"Standup\")\nYou: " + told +
+		want = "<recent_chat>\nThe last messages of this chat:\n\n(Routine \"Standup\")\nYou: " + told +
 			"\n</recent_chat>\n\n"
 		if !strings.Contains(texts[0], want) {
 			t.Errorf("the first message %q lacks %q", texts[0], want)
@@ -222,23 +225,16 @@ func TestRoutineSlackDown(t *testing.T) {
 			if got := markOf(t, s.home, routine.ID); got != _mark.UnixMilli() {
 				t.Errorf("bookmark %d, want it unmoved at %d", got, _mark.UnixMilli())
 			}
-		})
 
-		t.Run("briefs.5 a routine whose Slack is "+c.name+" and whose model says nothing: the brief is the failed-read line alone", func(t *testing.T) {
-			t.Parallel()
-			fake := fakeapi.New(t)
-			if c.slack != nil {
-				fakeslack.New(t, fake, *c.slack)
-			}
-			s := newShelfOn(t, fake)
-			routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-			s.quiet()
-			from := time.Now()
-			s.r.runNow(t, routine.ID)
+			t.Run("briefs.5 a routine whose Slack is "+c.name+" and whose model says nothing: the brief is the failed-read line alone", func(t *testing.T) {
+				s.quiet()
+				from := time.Now()
+				s.r.runNow(t, routine.ID)
 
-			got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
-			wantBrief(t, briefs(got)[0], from, "", api.Brief{Timer: routine.ID,
-				Kind: api.TimerRoutine, Name: "Standup", Lines: []string{_failedLine}})
+				got := s.r.watch(t).until(t, "the second brief shows", hasBriefs(2))
+				wantBrief(t, briefs(got)[1], from, "", api.Brief{Timer: routine.ID,
+					Kind: api.TimerRoutine, Name: "Standup", Lines: []string{_failedLine}})
+			})
 		})
 	}
 }

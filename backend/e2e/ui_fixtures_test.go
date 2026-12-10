@@ -197,7 +197,33 @@ func uiFixtures() map[string]uiFixture {
 			seedRepo(t, r.home, "payments-api", filepath.Join(root, "payments-api"))
 			seedRepo(t, r.home, "billing", filepath.Join(root, "billing"))
 		}},
-		"motion.3":    {seed: running},
+		// A job card waits after m1, with the crab and no Send button.
+		"motion.3": {seed: func(t *testing.T, r *reefd) {
+			running(t, r)
+			chat(1)(t, r)
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, channel, text, input, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'job', 'start', 'payments-api', 'Fix the payments retry backoff',
+				'{"brief":{"kind":"code","goal":"Fix the payments retry backoff"},"events":[],"repo":"payments-api","path":"/tmp/payments-api"}',
+				'pending', created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`)
+		}},
+		// The hook with state unsure ends the card the hook with no state made, as a send reefd stopped
+		// on; either wakes the open chat.
+		"motion.6": {
+			seed: chat(1),
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+				if state == "unsure" {
+					exec(t, r, `UPDATE cards SET state = 'unsure', updated_at = updated_at + 100 WHERE key = 'later'`)
+				} else {
+					exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, channel, label, text, state,
+						created_at, updated_at) SELECT bot_id, run_id, id, 'send', 'later', 'eng', 'Dana',
+						'Ping Dana about the invoice', 'pending', created_at + 500, created_at + 500
+						FROM events WHERE source_id = 'm1'`)
+				}
+				if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+					t.Errorf("PUT /api/owner: %d", res.StatusCode)
+				}
+			},
+		},
 		"settings.23": {seed: running},
 		"usage.1":     {seed: spent},
 		"usage.6": {seed: func(t *testing.T, r *reefd) {

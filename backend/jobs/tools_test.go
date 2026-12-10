@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,18 @@ func TestServers(t *testing.T) {
 	t.Run("jobs.59 start's description tells an Explore-only bot it can't start code jobs, and a Code bot it can", func(t *testing.T) {
 		start := func(mode string) string {
 			return Servers(Access{Coding: mode})[0].Tools[0].Description
+		}
+		schema := func(mode string) (props, kinds string) {
+			var body struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			}
+			if err := json.Unmarshal(Servers(Access{Coding: mode})[0].Tools[0].InputSchema, &body); err != nil {
+				t.Fatalf("the schema isn't JSON: %v", err)
+			}
+			names := slices.Sorted(maps.Keys(body.Properties))
+			return strings.Join(names, ","), strings.Join(body.Properties["kind"].Enum, ",")
 		}
 		explore, code := start(api.CodingExplore), start(api.CodingCode)
 		for _, want := range []string{
@@ -28,6 +41,14 @@ func TestServers(t *testing.T) {
 		}
 		if !strings.HasPrefix(code, "Hand a coding task to a coding agent") {
 			t.Errorf("code description changed:\n%s", code)
+		}
+		for _, tt := range []struct{ mode, props, kinds string }{
+			{api.CodingExplore, "goal,kind,ref,repo", "explore"},
+			{api.CodingCode, "check,done_when,goal,kind,limits,paths_forbidden,ref,repo", "code,explore"},
+		} {
+			if props, kinds := schema(tt.mode); props != tt.props || kinds != tt.kinds {
+				t.Errorf("%s start has properties %q, kinds %q; want %q, %q", tt.mode, props, kinds, tt.props, tt.kinds)
+			}
 		}
 	})
 }

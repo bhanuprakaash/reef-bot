@@ -75,6 +75,7 @@ func TestSafeName(t *testing.T) {
 		{"a leading colon and dash", ":-x.md", "x.md"},
 		{"nothing left", "...", "file"},
 		{"too long keeps its extension", strings.Repeat("a", 150) + ".md", strings.Repeat("a", 97) + ".md"},
+		{"too long keeps an extension of 16 bytes", strings.Repeat("a", 120) + ".123456789012345", strings.Repeat("a", 84) + ".123456789012345"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

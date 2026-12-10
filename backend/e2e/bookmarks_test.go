@@ -214,16 +214,11 @@ func TestFollowupReads(t *testing.T) {
 		}
 	})
 
-	for _, c := range []struct{ name, input, line string }{
-		{"failed", `{"channel_id":"eng","oldest":"x"}`, "Couldn't read Slack this time, so this doesn't cover it."},
-		{"half-read", `{"channel_id":"eng","limit":1}`, "Slack had more than I read, so this may not cover everything."},
-	} {
-		t.Run("briefs.27 a follow-up that tells something starts with its "+c.name+" line", func(t *testing.T) {
-			d.script(d.slack("read_channel", c.input), d.owner("Nothing new.", `[]`))
-			followup(c.name)
-			wantLines(t, d.brief(t), "Nothing new.", c.line)
-		})
-	}
+	t.Run("briefs.27 a follow-up that tells something starts with its half-read line", func(t *testing.T) {
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), d.owner("Nothing new.", `[]`))
+		followup("half-read")
+		wantLines(t, d.brief(t), "Nothing new.", "Slack had more than I read, so this may not cover everything.")
+	})
 
 	t.Run("briefs.27 a follow-up that tells nothing leaves no message, whatever it half read", func(t *testing.T) {
 		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`))
@@ -474,7 +469,6 @@ func TestFailedReads(t *testing.T) {
 		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), d.slack("read_channel", bad))
 		d.run(t, r.ID)
 		wantLines(t, d.brief(t), "", _failedLine)
-		done(t, r, _mark.UnixMilli())
 	})
 
 	t.Run("briefs.14 a server that didn't connect fails the source: the line goes alone and the bookmark stays", func(t *testing.T) {

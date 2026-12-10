@@ -163,11 +163,11 @@ func TestCall_failureSavesNothing(t *testing.T) {
 func TestRetire(t *testing.T) {
 	t.Parallel()
 
-	t.Run("memory.11 a bot deleted twice in one second keeps both folders", func(t *testing.T) {
+	t.Run("memory.11 a bot deleted three times in one second keeps all three folders", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
 		at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-		for _, line := range []string{"first bot", "second bot"} {
+		for _, line := range []string{"first bot", "second bot", "third bot"} {
 			call(m, 7, "memory", "remember", fmt.Sprintf(`{"file":"loops.md","line":%q}`, line))
 			if err := m.Retire(7, at); err != nil {
 				t.Fatalf("Retire: %v", err)
@@ -175,7 +175,7 @@ func TestRetire(t *testing.T) {
 		}
 
 		for dir, want := range map[string]string{
-			"7-20261204T100000Z": "first bot", "7-20261204T100000Z-2": "second bot",
+			"7-20261204T100000Z": "first bot", "7-20261204T100000Z-2": "second bot", "7-20261204T100000Z-3": "third bot",
 		} {
 			body, err := os.ReadFile(filepath.Join(home, "deleted", dir, "loops.md"))
 			if err != nil || !strings.Contains(string(body), ": "+want+"\n") {

@@ -304,6 +304,21 @@ func TestArtifacts(t *testing.T) {
 		if reloaded := r.watch(t).until(t, "the first snapshot", first); len(reloaded.Notices) != 2 {
 			t.Errorf("a new stream shows %d notices, want 2", len(reloaded.Notices))
 		}
+	})
+
+	t.Run("art.16 the artifact routes answer the list, the detail with History, the content and Show in Finder, and 404 an unknown name or version", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		path := filepath.Join(dir, "job-hunt.md")
+
+		talk.say(t,
+			writeFileCall(path, "# Job hunt\n\n| Company | Status |\n| Acme | applied |\n"),
+			editFileCall(path, "| Acme | applied |", "| Acme | interview |"),
+		)
+		talk.feed.until(t, "two notices", func(s api.Snapshot) bool { return len(s.Notices) == 2 })
 
 		var list []api.Artifact
 		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", r.bot)), &list)

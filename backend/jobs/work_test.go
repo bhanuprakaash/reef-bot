@@ -100,6 +100,34 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 	})
 }
 
+func TestKeep_sizeLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("art.4 a file of exactly 25 MB is saved; one byte more is skipped", func(t *testing.T) {
+		r, art := keeper(t)
+		j := store.Job{ID: "j3", Bot: 1, Kind: KindCode}
+		from := r.files(j.ID)
+		if err := os.MkdirAll(from, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, size := range map[string]int64{"fits.bin": artifacts.MaxFile, "over.bin": artifacts.MaxFile + 1} {
+			if err := os.WriteFile(filepath.Join(from, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(filepath.Join(from, name), size); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+		if want := "Done.\n\nArtifacts added: fits.bin.\nSkipped over.bin: over 25 MB."; end.Report != want {
+			t.Errorf("report %q, want %q", end.Report, want)
+		}
+		if got, want := names(t, art), []string{"fits.bin"}; !slices.Equal(got, want) {
+			t.Errorf("the bot's artifacts %v, want %v", got, want)
+		}
+	})
+}
+
 func TestKeep_researchReportOnce(t *testing.T) {
 	t.Parallel()
 	r, art := keeper(t)

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -43,7 +44,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		return s, bot, r
 	}
 
-	t.Run("a slot that comes due while its fire waits unclaimed makes no second fire", func(t *testing.T) {
+	t.Run("timers.47 a slot that comes due while its fire waits unclaimed makes no second fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		later := now.Add(31 * time.Minute) // the run waits out a rate limit past the next slot
@@ -62,7 +63,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("pausing a routine drops its queued fire", func(t *testing.T) {
+	t.Run("timers.48 pausing a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		paused := true
@@ -74,7 +75,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("deleting a routine drops its queued fire", func(t *testing.T) {
+	t.Run("timers.48 deleting a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		if err := s.DeleteTimer(t.Context(), bot, r.ID); err != nil {
@@ -85,7 +86,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
+	t.Run("timers.48 a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
 		t.Parallel()
 		for _, drop := range []string{"pause", "delete"} {
 			s, bot, r := routine(t)
@@ -273,4 +274,65 @@ func TestChat_briefsWithOneSeq(t *testing.T) {
 			t.Errorf("preview %q, want the brief written last, %q", bots[0].Preview, "Brief 1.")
 		}
 	})
+}
+
+func TestUpdateRoutine_returnsTheRoutine(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	r, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+		Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused := true
+	got, err := s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused})
+	if err != nil || got.ID != r.ID || got.Name != "Poll" || !got.Paused {
+		t.Errorf("UpdateRoutine = %+v, %v, want the paused routine %d", got, err, r.ID)
+	}
+}
+
+func TestDeleteTimer(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	at := time.Now().Add(time.Hour)
+	r, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := s.AddFollowup(ctx, claimed(t, s, bot, "m1", "ask Ravi").RunID,
+		NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: at, Key: "ravi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func() []string {
+		t.Helper()
+		timers, err := s.Timers(ctx, bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, tm := range timers {
+			out = append(out, tm.Name)
+		}
+		return out
+	}
+	if got, want := names(), []string{"Poll", "check-ravi"}; !slices.Equal(got, want) {
+		t.Fatalf("timers %q, want %q", got, want)
+	}
+	if err := s.DeleteTimer(ctx, bot, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := names(), []string{"check-ravi"}; !slices.Equal(got, want) {
+		t.Errorf("after deleting the routine: timers %q, want %q", got, want)
+	}
+	if err := s.DeleteTimer(ctx, bot, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); len(got) != 0 {
+		t.Errorf("after cancelling the follow-up: timers %q, want none", got)
+	}
+	if err := s.DeleteTimer(ctx, bot, 9999); !errors.Is(err, ErrNoTimer) {
+		t.Errorf("DeleteTimer of an unknown id = %v, want ErrNoTimer", err)
+	}
 }

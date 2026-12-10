@@ -339,7 +339,7 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
   // Every tab's content starts there too, and Change look and Edit end 20 px in on the right.
   await page.goto(reef.api(`/bots/${octopus}/profile`));
   const bar = page.getByRole("tablist", { name: "Profile sections" });
-  for (const name of ["General", "Connections", "Memory", "Skills"]) {
+  for (const name of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
     await bar.getByRole("tab", { name }).click();
     const e = await edges();
     expect(e.sections.length, name).toBeGreaterThan(0);
@@ -585,6 +585,12 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(dialog).toBeHidden();
+  await panel.getByRole("button", { name: /^loops.md/ }).click();
+  const loops = page.getByRole("dialog", { name: "loops.md" });
+  await expect(loops).toContainText("Reef · read-only");
+  await expect(loops.getByRole("textbox")).toHaveCount(0);
+  await loops.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(loops).toBeHidden();
 
   // A bot always has loops.md and done.md, so a bot with none is a snapshot made up here.
   const scout = await makeBot(page, reef, { name: "Scout", look: "seal" });
@@ -737,6 +743,13 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await expect(page).toHaveURL(profileUrl);
   await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
 
+  // The island on the chat shows the new name, with no reload.
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  const island = page.getByRole("link", { name: "Open Marlin's profile" });
+  await expect(island).toBeVisible();
+  await island.click();
+  await expect(page).toHaveURL(profileUrl);
+
   // A blank name is never sent; the field stays open and says why.
   await page.getByRole("button", { name: "Rename" }).click();
   await field.fill("   ");
@@ -757,4 +770,26 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await expect(page.getByRole("heading", { name: "Marlin Two", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(page.getByRole("link", { name: "Open Marlin Two's profile" })).toBeVisible();
+});
+
+test("profile.11 Enter on a valid name saves it and ends the edit, staying on the profile", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const reefBot = await botId(page, reef);
+  await toProfile(page);
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await expect(field).toBeFocused();
+
+  // With time stopped the 500 ms save can't fire, so only Enter can save the name.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await field.fill("Marlin");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(page).toHaveURL(profileUrl);
+  await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
+  await expect.poll(async () => (await bot(page, reef, reefBot)).name).toBe("Marlin");
 });

@@ -549,6 +549,7 @@ test("chat.45 a grouped notice opens its file, and a reload groups the same", as
   await grouped.click();
   const file = page.getByRole("dialog", { name: "loops.md" });
   await expect(file).toContainText("Dana waits on the offsite list");
+  await expect(file.getByRole("textbox")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(file).toHaveCount(0);
 

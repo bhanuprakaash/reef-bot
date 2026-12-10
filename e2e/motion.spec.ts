@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -53,6 +53,30 @@ async function watch(page: Page) {
 
 const seen = (page: Page) => page.evaluate(() => window.seen);
 const moves = (s: Seen[]) => s.filter((x) => x.property === "transform");
+
+// What a dialog just opened did: a fade and a scale from .98 over 180 ms, and its backdrop fading.
+function expectOpenedFromModal(s: Seen[]) {
+  const opened = s.filter((x) => x.tag === "DIALOG");
+  expect(opened.map((x) => [x.property, x.duration, x.pseudo])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180, ""],
+      ["transform", 180, ""],
+      ["opacity", 180, "::backdrop"],
+    ]),
+  );
+  expect(moves(opened).map((x) => x.from)).toContain("scale(0.98)");
+}
+
+// What an item that arrived live did: a fade and a 6 px rise over 180 ms.
+function expectFadedIn(own: Seen[]) {
+  expect(own.map((s) => [s.property, s.duration])).toEqual(
+    expect.arrayContaining([
+      ["opacity", 180],
+      ["transform", 180],
+    ]),
+  );
+  expect(moves(own).map((s) => s.from)).toContain("translateY(6px)");
+}
 
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
@@ -109,16 +133,39 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
   await expect(bot(page, "Second reply.")).toBeVisible();
   const arrived = await seen(page);
   for (const text of ["second one", "Second reply."]) {
-    const own = arrived.filter((s) => s.text.includes(text));
-    expect(own.map((s) => [s.property, s.duration])).toEqual(
-      expect.arrayContaining([
-        ["opacity", 180],
-        ["transform", 180],
-      ]),
-    );
-    expect(moves(own).map((s) => s.from)).toContain("translateY(6px)");
+    expectFadedIn(arrived.filter((s) => s.text.includes(text)));
   }
   expect(arrived.filter((s) => s.text.includes("First reply."))).toEqual([]);
+
+  // A card that arrives live fades in and rises the same way.
+  await send(page, "tell eng we ship today");
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
+  await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
+  expectFadedIn((await seen(page)).filter((s) => s.text.includes("Shipping 4.2 today")));
+  await expect(bot(page, "Card's up.")).toBeVisible();
+
+  // So does a brief that a routine's run leaves.
+  const bots: { id: number; name: string }[] = await (
+    await page.request.get(reef.api("/api/bots"))
+  ).json();
+  const reefBot = bots.filter((b) => b.name === "Reef")[0].id;
+  const routine = await page.request.post(reef.api(`/api/bots/${reefBot}/timers`), {
+    data: {
+      name: "Morning brief",
+      schedule: "weekdays 08:30",
+      prompt: "Read #eng since the last brief.",
+      paused: false,
+    },
+  });
+  expect(routine.status()).toBe(201);
+  const run = await page.request.post(
+    reef.api(`/api/bots/${reefBot}/timers/${(await routine.json()).id}/run`),
+  );
+  expect(run.status()).toBe(202);
+  await reef.release();
+  const brief = "Sam is waiting on the on-call swap.";
+  await expect(bot(page, brief)).toBeVisible();
+  expectFadedIn((await seen(page)).filter((s) => s.text.includes(brief)));
 
   // The composer grows as lines are typed, with no transition on its height.
   const box = page.getByRole("textbox", { name: "Message" });
@@ -180,10 +227,30 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
     await expect(dialog).toBeHidden();
   }
 
-  // The panel is open from the loop above: close it, then open it again and watch it slide in.
+  // A memory file opens from Settings in the same modal.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(settings).toBeVisible();
+  await settings
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Shared memory" })
+    .click();
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  await settings.getByRole("button", { name: "Edit me.md" }).click();
+  const file = page.getByRole("dialog", { name: "me.md" });
+  await expect(file).toBeVisible();
+  await expect(file).toHaveClass(/\bmodal\b/);
+  expectOpenedFromModal(await seen(page));
+  await page.keyboard.press("Escape");
+  await expect(file).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+
+  // The panel is open from the loop above: close it, and it is gone at once, with no fade out.
   const panel = page.getByRole("complementary", { name: "Reef's work" });
   await page.getByRole("button", { name: "Hide side panel" }).click();
-  await expect(panel).toHaveCount(0);
+  expect(await panel.count()).toBe(0);
   await page.evaluate(() => {
     window.seen = [];
   });
@@ -198,7 +265,19 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   );
   expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
   await page.getByRole("button", { name: "Hide side panel" }).click();
-  await expect(panel).toHaveCount(0);
+  expect(await panel.count()).toBe(0);
+
+  // A skill opens from the bot's profile in the same modal.
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Skills" }).click();
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  await page.getByRole("tabpanel").getByRole("button", { name: "New skill" }).first().click();
+  const skill = page.getByRole("dialog", { name: "New skill" });
+  await expect(skill).toBeVisible();
+  await expect(skill).toHaveClass(/\bmodal\b/);
+  expectOpenedFromModal(await seen(page));
 });
 
 test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
@@ -249,8 +328,27 @@ test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and th
     .evaluateAll((els) => els.map((el) => el.getAnimations({ subtree: true }).length));
   expect(still.length).toBeGreaterThan(0);
   expect(still.every((n) => n === 0)).toBe(true);
+
+  // The crab in a job card keeps still too.
+  const crab = page.locator("[data-card]").getByRole("img", { name: "The Reef agent's crab" });
+  await expect(crab).toBeVisible();
+  expect(await crab.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
   await reef.release();
   await expect(bot(page, "Nothing new.")).toBeVisible();
+
+  // Usage lists the bots with their creatures, and they keep still too.
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Usage" })
+    .click();
+  const creatures = dialog.getByRole("list", { name: "Cost per bot" }).locator("svg");
+  await expect(creatures.first()).toBeVisible();
+  const kept = await creatures.evaluateAll((els) =>
+    els.map((el) => el.getAnimations({ subtree: true }).length),
+  );
+  expect(kept.every((n) => n === 0)).toBe(true);
 });
 
 test("motion.4 with reduced motion nothing moves, and everything still works", async ({
@@ -294,11 +392,14 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   reef,
 }) => {
   await open(page, reef);
+  await watch(page);
   await send(page, "tell eng we ship today");
   const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();
 
-  await watch(page);
+  await page.evaluate(() => {
+    window.seen = [];
+  });
   await card.first().getByRole("button", { name: "Discard" }).click();
   const line = page.locator("[data-card]").filter({ hasText: "Discarded" });
   await expect(line).toBeVisible();
@@ -320,4 +421,113 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   expect(await line.evaluate(running)).toBe(0);
   await expect(saved).toBeVisible();
   expect(await saved.evaluate(running)).toBe(0);
+});
+
+test("motion.6 an error under a card, a Not done line and a May have been sent line appear with no movement", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await send(page, "tell eng we ship today");
+  const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
+  await expect(card.getByRole("button", { name: "Send" })).toBeVisible();
+
+  // A click the server fails leaves the card as it is, with the error under it.
+  const failing = (route: Route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 500, json: { error: "database is locked" } })
+      : route.continue();
+  await page.route("**/api/bots/*/cards/*", failing);
+  await watch(page);
+  await card.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't send" })).toBeVisible();
+  expect((await seen(page)).filter((s) => s.text.includes("Couldn't send"))).toEqual([]);
+  await page.unroute("**/api/bots/*/cards/*", failing);
+
+  // The click's run, scripted to save a memory line, sends nothing, so the card ends red.
+  await card.getByRole("button", { name: "Send" }).click();
+  const failed = page.locator("[data-card]").filter({ hasText: "Not done" });
+  await expect(failed).toBeVisible();
+  const seenFailed = (await seen(page)).filter((s) => s.text.includes("Not done"));
+  expect(seenFailed.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
+
+  // A send reefd stopped on ends its card the same way.
+  await reef.hook();
+  const waiting = page.locator("[data-card]").filter({ hasText: "Ping Dana about the invoice" });
+  await expect(waiting.getByRole("button", { name: "Send" })).toBeVisible();
+  await reef.hook("unsure");
+  await expect(page.locator("[data-card]").filter({ hasText: "May have been sent" })).toBeVisible();
+  const seenUnsure = (await seen(page)).filter((s) => s.text.includes("May have been sent"));
+  expect(seenUnsure.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
+});
+
+test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const pill = page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("button", { name: "Routine", exact: true });
+  const island = page.getByRole("link", { name: "Open Reef's profile" });
+  const send = page.getByRole("button", { name: "Send" });
+  const pressed = "matrix(0.97, 0, 0, 0.97, 0, 0)";
+
+  // hold presses the button's centre; the function it returns lets go off the button, so nothing is clicked.
+  const hold = async (button: Locator) => {
+    const box = await button.boundingBox();
+    if (!box) throw new Error("the button has no box");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    return async () => {
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    };
+  };
+  const pressTime = (button: Locator) =>
+    button.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return s.transitionDuration.split(", ")[
+        s.transitionProperty.split(", ").indexOf("transform")
+      ];
+    });
+  const moving = (button: Locator) =>
+    button.evaluate((el) => [
+      getComputedStyle(el).transform,
+      el.getAnimations().filter((a) => (a as CSSTransition).transitionProperty === "transform")
+        .length,
+    ]);
+
+  const letGoOfPill = await hold(pill);
+  await expect(pill).toHaveCSS("transform", pressed);
+  expect(await pressTime(pill)).toBe("0.09s");
+  await letGoOfPill();
+  await expect(pill).toHaveCSS("transform", "none");
+
+  const letGoOfIsland = await hold(island);
+  await expect(island).toHaveCSS("transform", pressed);
+  expect(await pressTime(island)).toBe("0.09s");
+  await letGoOfIsland();
+  await expect(island).toHaveCSS("transform", "none");
+
+  await expect(send).toBeDisabled();
+  const letGoOfDisabled = await hold(send);
+  expect(await moving(send)).toEqual(["none", 0]);
+  await letGoOfDisabled();
+
+  await page.getByRole("textbox", { name: "Message" }).fill("hello");
+  await expect(send).toBeEnabled();
+  const letGoOfSend = await hold(send);
+  await expect(send).toHaveCSS("transform", pressed);
+  expect(await pressTime(send)).toBe("0.09s");
+  await letGoOfSend();
+  await expect(send).toHaveCSS("transform", "none");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const button of [pill, island, send]) {
+    const letGo = await hold(button);
+    expect(await moving(button)).toEqual(["none", 0]);
+    await letGo();
+  }
 });

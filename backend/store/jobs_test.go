@@ -150,3 +150,34 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 		t.Errorf("j2 = %+v, %v, %v, want running", j, ok, err)
 	}
 }
+
+func TestJobs_endedIsZeroUntilTheJobEnds(t *testing.T) {
+	s, bot := openBot(t)
+	job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+	if err := s.AddJob(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	ended := func() bool {
+		t.Helper()
+		j, ok, err := s.Job(t.Context(), bot, "j1")
+		if err != nil || !ok {
+			t.Fatalf("Job = %+v, %v, %v", j, ok, err)
+		}
+		return !j.Ended.IsZero()
+	}
+	if ended() {
+		t.Error("a queued job has an end time")
+	}
+	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if ended() {
+		t.Error("a running job has an end time")
+	}
+	if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+		t.Fatalf("EndJob = %v, %v", applied, err)
+	}
+	if !ended() {
+		t.Error("an ended job has no end time")
+	}
+}

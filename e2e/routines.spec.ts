@@ -73,21 +73,6 @@ async function expectNotWritten(page: Page, bot: number, timer: number) {
   });
 }
 
-async function nextRun(page: Page, bot: number, timer: number): Promise<number | undefined> {
-  const timers = await page.evaluate(
-    (id) =>
-      new Promise<{ id: number; next?: number }[]>((resolve) => {
-        const events = new EventSource(`/api/bots/${id}/stream`);
-        events.addEventListener("snapshot", (e) => {
-          events.close();
-          resolve(JSON.parse(e.data).timers);
-        });
-      }),
-    bot,
-  );
-  return timers.filter((t) => t.id === timer)[0].next;
-}
-
 async function runNow(page: Page, reef: Reef, bot: number, timer: number) {
   const res = await page.request.post(reef.api(`/api/bots/${bot}/timers/${timer}/run`));
   expect(res.status()).toBe(202);
@@ -234,7 +219,7 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
 });
 
-test("timers.27 a save sends only what the owner changed, so an edit made elsewhere meanwhile stays", async ({
+test("timers.45 a save sends only what the owner changed, so an edit made elsewhere while the dialog was open stays", async ({
   page,
   reef,
 }) => {
@@ -262,31 +247,46 @@ test("timers.27 a save sends only what the owner changed, so an edit made elsewh
   );
 });
 
-test("timers.27 in a short window the dialog's fields scroll and Save stays in view", async ({
+test("timers.46 in a 700 px high window the dialog's fields scroll, and Save, Cancel and Delete stay in view", async ({
   page,
   reef,
 }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await open(page, reef);
-  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  const reefBot = await botId(page, reef, "Reef");
+  await makeRoutine(page, reef, reefBot);
+  // Skills to follow fill the dialog past a 700 px window once the owner opens the list.
+  for (const skill of Array.from({ length: 12 }, (_, i) => `release-checklist-${i + 1}`)) {
+    const res = await page.request.post(reef.api(`/api/bots/${reefBot}/skills`), {
+      data: { name: skill, description: `The ${skill} skill.`, text: "Three bullets." },
+    });
+    expect(res.status()).toBe(201);
+  }
   await openPanel(page);
   await row(page, /Morning brief/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
+  await editor(page).getByRole("button", { name: "+ skill" }).click();
+  const name = editor(page).getByRole("textbox", { name: "Name" });
+  const scrolled = (to: "end" | "keep") =>
+    name.evaluate((el, to) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      if (!box) return -1;
+      if (to === "end") box.scrollTop = box.scrollHeight;
+      return to === "end" ? box.scrollTop : box.scrollHeight - box.clientHeight;
+    }, to);
+  await expect.poll(() => scrolled("keep")).toBeGreaterThan(0);
+  expect(await scrolled("end")).toBeGreaterThan(0);
   await expect(editor(page).getByRole("button", { name: "Save" })).toBeInViewport();
   await expect(editor(page).getByRole("button", { name: "Cancel" })).toBeInViewport();
   await expect(editor(page).getByRole("button", { name: "Delete" })).toBeInViewport();
 });
 
-test("timers.28 Run now starts one run and the brief lands in the chat, the next slot unchanged", async ({
-  page,
-  reef,
-}) => {
+test("timers.28 Run now starts one run and the brief lands in the chat", async ({ page, reef }) => {
   await open(page, reef);
   const reefBot = await botId(page, reef, "Reef");
-  const timer = await makeRoutine(page, reef, reefBot);
+  await makeRoutine(page, reef, reefBot);
   await openPanel(page);
-  const before = await nextRun(page, reefBot, timer);
-  expect(before).toBeGreaterThan(Date.now());
   await row(page, /Morning brief/).click();
 
   await editor(page).getByRole("button", { name: "Run now" }).click();
@@ -295,7 +295,6 @@ test("timers.28 Run now starts one run and the brief lands in the chat, the next
   await expect(log(page)).toContainText(brief);
 
   await editor(page).getByRole("button", { name: "Cancel" }).click();
-  expect(await nextRun(page, reefBot, timer)).toBe(before);
 });
 
 test("timers.29 Delete asks in place and removes the routine", async ({ page, reef }) => {

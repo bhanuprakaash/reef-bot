@@ -138,6 +138,41 @@ func TestList_keptUntilTheNextChange(t *testing.T) {
 	}
 }
 
+func TestAdd_namesTaken(t *testing.T) {
+	t.Parallel()
+	t.Run("art.4 a name already there becomes name-2, then name-3, before its extension", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		for _, want := range []string{"notes.md", "notes-2.md", "notes-3.md"} {
+			if got, err := a.Add(1, "7", "notes.md", strings.NewReader("x\n")); err != nil || got != want {
+				t.Errorf("Add = %q, %v; want %q", got, err, want)
+			}
+		}
+	})
+}
+
+func TestDetail_times(t *testing.T) {
+	t.Run("art.8 an artifact's times are its commits' dates in milliseconds", func(t *testing.T) {
+		t.Setenv("GIT_COMMITTER_DATE", "2026-01-02T03:04:05Z")
+		a := New(t.TempDir())
+		if _, err := a.Add(1, "7", "a.md", strings.NewReader("a\n")); err != nil {
+			t.Fatal(err)
+		}
+		d, err := a.Detail(1, "a.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const want = 1767323045000
+		if len(d.History) != 1 || d.History[0].At != want || d.Created != want || d.Updated != want || d.Job != "7" {
+			t.Errorf("Detail = %+v, want one change at %d by job 7", d, want)
+		}
+		list, err := a.List(1)
+		if err != nil || len(list) != 1 || list[0].Created != want || list[0].Updated != want || list[0].Job != "7" {
+			t.Errorf("List = %+v, %v; want one artifact at %d by job 7", list, err, want)
+		}
+	})
+}
+
 func TestAdd_over25MB(t *testing.T) {
 	t.Parallel()
 	a := New(t.TempDir())
