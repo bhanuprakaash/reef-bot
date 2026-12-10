@@ -346,6 +346,13 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
       await page.mouse.up();
     };
   };
+  const pressTime = (button: Locator) =>
+    button.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return s.transitionDuration.split(", ")[
+        s.transitionProperty.split(", ").indexOf("transform")
+      ];
+    });
   const moving = (button: Locator) =>
     button.evaluate((el) => [
       getComputedStyle(el).transform,
@@ -355,16 +362,13 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
 
   const letGoOfPill = await hold(pill);
   await expect(pill).toHaveCSS("transform", pressed);
+  expect(await pressTime(pill)).toBe("0.09s");
   await letGoOfPill();
   await expect(pill).toHaveCSS("transform", "none");
 
   const letGoOfIsland = await hold(island);
   await expect(island).toHaveCSS("transform", pressed);
-  const duration = await island.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return s.transitionDuration.split(", ")[s.transitionProperty.split(", ").indexOf("transform")];
-  });
-  expect(duration).toBe("0.09s");
+  expect(await pressTime(island)).toBe("0.09s");
   await letGoOfIsland();
   await expect(island).toHaveCSS("transform", "none");
 
@@ -377,6 +381,7 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
   await expect(send).toBeEnabled();
   const letGoOfSend = await hold(send);
   await expect(send).toHaveCSS("transform", pressed);
+  expect(await pressTime(send)).toBe("0.09s");
   await letGoOfSend();
   await expect(send).toHaveCSS("transform", "none");
 

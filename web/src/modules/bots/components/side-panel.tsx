@@ -28,7 +28,7 @@ const ghost =
 const row =
   "motion-state flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] hover:bg-field";
 const pill =
-  "motion-press motion-state inline-flex h-7 items-center gap-1.5 rounded-full bg-selected px-3 text-[12.5px] hover:bg-button";
+  "motion-press inline-flex h-7 items-center gap-1.5 rounded-full bg-selected px-3 text-[12.5px] hover:bg-button";
 
 function Section({
   title,
