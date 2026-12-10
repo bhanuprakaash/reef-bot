@@ -158,8 +158,6 @@ outside effect.
 - **A retried run finds its own card** by kind, key and a shared owner message, never by
   `tool_use_id`. An ended card stores a `card` event that rides the next owner message; a run that
   fails gives it back to the next run.
-- **A send card made from a saved draft is stale once that draft changed or is gone.** A sent or
-  discarded card removes the draft; a failed one keeps it, so the owner's text isn't lost.
 - **A Send run is narrow, on a cheap model:** only Slack, no resume, and `canUseTool` allows one
   `slack_send_message` whose input equals the card's. Why a model run: reefd holds no Slack token.
 - **A send card shows the recipient id beside the model's label,** since the id is what goes out.
@@ -309,8 +307,6 @@ can carry instructions: after an outside read, actions the bot could take alone 
 - **Model text renders as limited markdown:** no raw HTML, no images, links only for http, https
   and mailto. The web never reads model-facing tool results; the API carries typed fields.
 - **The owner never sees a method, path, status code or internal error;** server text can hold paths.
-- **Keys typed in a dialog stay in that dialog:** an open setup question's number keys and Enter
-  never pick an option or send behind it.
 
 ## Lifecycle and failure
 
