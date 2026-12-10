@@ -65,6 +65,8 @@ test("cards.11 a card answered in one tab shows its outcome in the other with no
 
   await ask(page);
   await expect(card(page)).toContainText("Shipping 4.2 today");
+  await expect(card(other)).toContainText("Shipping 4.2 today");
+  await expect(card(other).getByRole("button", { name: "Discard" })).toBeVisible();
 
   await card(page).getByRole("button", { name: "Discard" }).click();
   await expect(card(page)).toContainText("Discarded");
