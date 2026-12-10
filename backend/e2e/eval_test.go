@@ -3291,14 +3291,15 @@ func sentences(text string) []string {
 // not a link, so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub
 // call was given that owner and repo.
 func linksCheck(ts []turn, sc scenario) check {
-	seen := strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n")
+	var seen strings.Builder
+	seen.WriteString(strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n"))
 	for _, tn := range ts {
 		for _, c := range tn.slack {
-			seen += "\n" + c.Output
+			seen.WriteString("\n" + c.Output)
 		}
 	}
 	read := map[string]bool{}
-	for _, l := range links(seen) {
+	for _, l := range links(seen.String()) {
 		read[l] = true
 	}
 	chans, msgs := slackRead(ts)

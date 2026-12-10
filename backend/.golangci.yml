@@ -25,7 +25,6 @@ linters:
           msg: use a typed atomic (atomic.Int64), docs/go-style.md
     perfsprint:
       strconcat: false
-      concat-loop: false
 formatters:
   enable:
     - goimports
