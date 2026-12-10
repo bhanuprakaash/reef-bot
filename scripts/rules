@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Fails when a rule the style docs state is broken: a Go package imports what its layer may not
-# (docs/design.md, dependency rules), a web module has no noRestrictedImports override in
-# biome.json, package.json depends on a library docs/react-style.md bans, a commit on this branch
-# has a subject that is not conventional, carries a ticket number or an AI attribution, or the
-# PR's branch name is not <type>/<slug>.
+# Fails when a repo rule is broken: a Go package imports what its layer may not (the lists below
+# are the rule), a top-level Go package is in no list, product code imports a test fake, a web
+# module has no noRestrictedImports override in biome.json, package.json depends on a banned form,
+# schema or global-store library, a commit on this branch has a subject that is not conventional,
+# carries a ticket number or an AI attribution, or the PR's branch name is not <type>/<slug>.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,6 +14,9 @@ in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 features="memory cards connections timers briefs skills jobs artifacts claude"
 shared="store engine protocol api prompt"
 edges="cards>jobs jobs>artifacts prompt>memory engine>claude"
+# The far ends of prompt>memory and engine>claude: importing back would make a layer loop.
+leaves="memory claude"
+types="feat|fix|chore|docs|test|build"
 
 # Imports of non-test code, by top-level package.
 imports=$(cd backend && go list -tags ui,jobs,sandbox,eval -f '{{.ImportPath}} {{join .Imports " "}}' ./... 2>&1) ||
@@ -21,7 +24,9 @@ imports=$(cd backend && go list -tags ui,jobs,sandbox,eval -f '{{.ImportPath}} {
 while read -r path deps; do
 	pkg=${path#reefbot/}
 	pkg=${pkg%%/*}
-	case $pkg in e2e | cmd | internal) continue ;; esac
+	case $pkg in e2e | internal) continue ;; esac
+	in_list "$pkg" "$features $shared run server cmd" ||
+		fail "package $pkg is in no list in scripts/rules: add it to features or shared"
 	for imp in $deps; do
 		case $imp in reefbot/*) ;; *) continue ;; esac
 		dep=${imp#reefbot/}
@@ -29,12 +34,13 @@ while read -r path deps; do
 			fail "$pkg imports $dep: fakes are for tests only"
 			continue
 		fi
+		[ "$pkg" = cmd ] && continue
 		dep=${dep%%/*}
 		[ "$dep" = "$pkg" ] && continue
 		in_list "$pkg>$dep" "$edges" && continue
 		if in_list "$pkg" "$features"; then
-			in_list "$dep" "$shared" && ! { [ "$pkg" = claude ] && in_list "$dep" "prompt engine"; } && continue
-			fail "feature package $pkg imports $dep: features import only shared packages ($shared) and cards>jobs, jobs>artifacts; claude never imports prompt or engine"
+			in_list "$dep" "$shared" && ! { in_list "$pkg" "$leaves" && in_list "$dep" "prompt engine"; } && continue
+			fail "feature package $pkg imports $dep: features import only shared packages ($shared) and cards>jobs, jobs>artifacts; memory and claude never import prompt or engine"
 		elif in_list "$pkg" "$shared"; then
 			in_list "$dep" "$shared" && continue
 			fail "shared package $pkg imports $dep: shared packages never import run, server or a feature package, except prompt>memory and engine>claude"
@@ -52,13 +58,13 @@ done
 for f in package.json web/package.json; do
 	for dep in zod react-hook-form formik zustand redux @reduxjs/toolkit jotai mobx; do
 		if jq -e --arg d "$dep" '[.dependencies, .devDependencies, .peerDependencies, .optionalDependencies] | any(. != null and has($d))' "$f" >/dev/null; then
-			fail "$f depends on $dep: docs/react-style.md bans it"
+			fail "$f depends on $dep: no form, schema or global-store library; use React state and TanStack Query"
 		fi
 	done
 done
 
 if base=$(git merge-base HEAD origin/main 2>/dev/null); then
-	conventional='^(feat|fix|chore|docs|test|build|refactor|ci|perf)(\([^)]+\))?!?: '
+	conventional="^($types)(\\([^)]+\\))?!?: "
 	while IFS=$'\t' read -r sha subject; do
 		[[ $subject =~ $conventional ]] || fail "commit $sha: subject is not a conventional commit: $subject"
 		[[ $subject =~ \#[0-9]+ ]] && fail "commit $sha: subject has a ticket or PR number: $subject"
@@ -72,8 +78,8 @@ fi
 
 # A PR's branch only (CI sets GITHUB_HEAD_REF): agent worktrees and cloud sessions name their own.
 branch=${GITHUB_HEAD_REF:-}
-if [ -n "$branch" ] && ! [[ $branch =~ ^(feat|fix|chore|docs|test|build)/[a-z0-9.-]+$ ]]; then
-	fail "branch $branch is not <type>/<slug> (type: feat, fix, chore, docs, test, build)"
+if [ -n "$branch" ] && ! [[ $branch =~ ^($types)/[a-z0-9.-]+$ ]]; then
+	fail "branch $branch is not <type>/<slug> (type: ${types//|/, })"
 fi
 
 exit $bad
