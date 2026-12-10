@@ -36,7 +36,7 @@ import (
 )
 
 func (r *reefd) artifactsDir() string {
-	return filepath.Join(r.home, "bots", fmt.Sprint(r.bot), "artifacts")
+	return filepath.Join(r.home, "bots", strconv.FormatInt(r.bot, 10), "artifacts")
 }
 
 // artifactsBlock is the <artifacts> block of <known> for a bot of owner with Coding off and no

@@ -39,11 +39,11 @@ var (
 	_described   = regexp.MustCompile(`(?m)^description:[ \t]*(.*)$`)
 )
 
-// Refusal is a skill that breaks a rule, or a name that is taken; its text is what the bot or the
+// RefusalError is a skill that breaks a rule, or a name that is taken; its text is what the bot or the
 // owner is told.
-type Refusal string
+type RefusalError string
 
-func (r Refusal) Error() string { return string(r) }
+func (r RefusalError) Error() string { return string(r) }
 
 // Skill is one skill: Text is what follows SKILL.md's frontmatter.
 type Skill struct {
@@ -87,23 +87,23 @@ func Parse(input json.RawMessage) Skill {
 func Validate(sk Skill) error {
 	switch {
 	case len(sk.Name) > _maxName || !_name.MatchString(sk.Name):
-		return Refusal("name must be 1-64 lowercase letters, digits and hyphens, with no hyphen " +
+		return RefusalError("name must be 1-64 lowercase letters, digits and hyphens, with no hyphen " +
 			"at either end or two in a row, e.g. writing-status-updates")
 	case strings.Contains(sk.Name, "anthropic") || strings.Contains(sk.Name, "claude"):
-		return Refusal("name can't contain anthropic or claude")
+		return RefusalError("name can't contain anthropic or claude")
 	}
 	switch d := utf8.RuneCountInString(oneLine(sk.Description)); {
 	case d == 0:
-		return Refusal("description is required: what it does and when to use it")
+		return RefusalError("description is required: what it does and when to use it")
 	case d > _maxDescription:
-		return Refusal(fmt.Sprintf("description is %s characters; keep it under %s", group(d),
+		return RefusalError(fmt.Sprintf("description is %s characters; keep it under %s", group(d),
 			group(_maxDescription)))
 	}
 	switch t := utf8.RuneCountInString(strings.TrimSpace(sk.Text)); {
 	case t == 0:
-		return Refusal("text is required: the steps, in markdown")
+		return RefusalError("text is required: the steps, in markdown")
 	case t > _maxText:
-		return Refusal(fmt.Sprintf("text is %s characters; keep it under %s", group(t), group(_maxText)))
+		return RefusalError(fmt.Sprintf("text is %s characters; keep it under %s", group(t), group(_maxText)))
 	}
 	return nil
 }
@@ -412,11 +412,11 @@ func (s *Skills) has(botID int64, name string) error {
 	return err
 }
 
-// free is a Refusal when the bot has a skill of that name; the lock is held.
+// free is a RefusalError when the bot has a skill of that name; the lock is held.
 func (s *Skills) free(botID int64, name string) error {
 	body, err := s.raw(botID, name)
 	if err == nil && body != "" {
-		return Refusal("a skill named " + name + " already exists")
+		return RefusalError("a skill named " + name + " already exists")
 	}
 	return err
 }

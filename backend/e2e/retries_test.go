@@ -1,8 +1,8 @@
 package e2e
 
 import (
-	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -67,7 +67,7 @@ func TestRetries(t *testing.T) {
 			{"no reset", nil},
 			{"past reset", map[string]string{
 				"anthropic-ratelimit-unified-status": "rejected",
-				"anthropic-ratelimit-unified-reset":  fmt.Sprint(past),
+				"anthropic-ratelimit-unified-reset":  strconv.FormatInt(past, 10),
 			}},
 		} {
 			t.Run(tt.name, func(t *testing.T) {

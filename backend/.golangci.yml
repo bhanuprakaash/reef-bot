@@ -3,10 +3,29 @@ linters:
   default: none
   enable:
     - errcheck
+    - errname
+    - errorlint
+    - forbidigo
+    - forcetypeassert
+    - gochecknoinits
     - govet
+    - musttag
+    - perfsprint
+    - predeclared
     - revive
     - staticcheck
     - unused
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^testing\.(T|B|TB)\.(Skip|SkipNow|Skipf)$
+          msg: never skip a test to get green (docs/testing.md)
+        - pattern: ^atomic\.(Add|Load|Store|Swap|CompareAndSwap)(Int32|Int64|Uint32|Uint64|Uintptr|Pointer)$
+          msg: use a typed atomic (atomic.Int64), docs/go-style.md
+    perfsprint:
+      strconcat: false
+      concat-loop: false
 formatters:
   enable:
     - goimports

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -151,7 +152,7 @@ func TestArtifacts(t *testing.T) {
 		equal(t, "the artifact", readFile(t, mine), "# Job hunt\n")
 		equal(t, "me.md", readFile(t, secret), "# Me\nSam's secret\n")
 		for _, path := range []string{filepath.Join(home, "memory", "new.md"),
-			filepath.Join(home, "bots", fmt.Sprint(r.bot), "escape.md"), filepath.Join(dir, "sub")} {
+			filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "escape.md"), filepath.Join(dir, "sub")} {
 			if _, err := os.Stat(path); err == nil {
 				t.Errorf("%s was written", path)
 			}
@@ -403,7 +404,7 @@ func TestArtifacts(t *testing.T) {
 		}
 		equal(t, "the moved artifact", readFile(t, filepath.Join(moved[0], "plan.md")), "# Plan\n")
 		equal(t, "the moved history", gitIn(t, moved[0], "log", "--format=%s"), "bot: Added plan.md")
-		if _, err := os.Stat(filepath.Join(home, "bots", fmt.Sprint(id))); err == nil {
+		if _, err := os.Stat(filepath.Join(home, "bots", strconv.FormatInt(id, 10))); err == nil {
 			t.Error("the bot's folder is still there")
 		}
 

@@ -141,7 +141,11 @@ func serve(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	bound := ln.Addr().(*net.TCPAddr).Port
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return fmt.Errorf("listen: %s is not a TCP address", ln.Addr())
+	}
+	bound := addr.Port
 	srv := &http.Server{
 		Handler:           guard(token, bound, server.Handler(w, st, *home, log), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },

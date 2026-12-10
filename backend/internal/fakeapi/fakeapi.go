@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -238,7 +239,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(k, v)
 		}
 		if reply.ResetIn > 0 {
-			w.Header().Set("anthropic-ratelimit-unified-reset", fmt.Sprint(at.Add(reply.ResetIn+time.Second-1).Unix()))
+			w.Header().Set("anthropic-ratelimit-unified-reset", strconv.FormatInt(at.Add(reply.ResetIn+time.Second-1).Unix(), 10))
 		}
 		writeError(w, reply.Status, fmt.Sprintf("scripted status %d", reply.Status))
 	default:

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestMemory(t *testing.T) {
 		want := "saved to notes.md." + _unseen
 		equal(t, "first result", got[0], want)
 		equal(t, "second result", got[1], want)
-		body := readFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "notes.md"))
+		body := readFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "notes.md"))
 		if body != "# notes\n- "+before+": Omar Haddad covers billing until 2026-12-14\n" &&
 			body != "# notes\n- "+after+": Omar Haddad covers billing until 2026-12-14\n" {
 			t.Errorf("notes.md %q, want one line dated %s", body, before)
@@ -98,7 +99,7 @@ func TestMemory(t *testing.T) {
 			fmt.Fprintf(&b, "%-70s\n", fmt.Sprintf("line %03d", i)) // 71 characters a line
 		}
 		file := b.String()
-		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "big.md"), file)
+		writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "big.md"), file)
 		more := "More follows: call this tool again with `cursor` set to next_cursor to read the rest.\n"
 
 		got := newTalk(t, r, fake).say(t,
@@ -165,7 +166,7 @@ func TestMemory(t *testing.T) {
 		for i := range want {
 			equal(t, fmt.Sprintf("result %d", i), got[i], want[i])
 		}
-		dir := filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress")
+		dir := filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "progress")
 		entries, err := os.ReadDir(dir)
 		if err != nil || len(entries) != 1 || entries[0].Name() != "p1.md" {
 			t.Fatalf("progress folder %v, %v", entries, err)
@@ -297,7 +298,7 @@ func TestMemory(t *testing.T) {
 			t.Errorf("moved loops.md %q", body)
 		}
 		equal(t, "moved progress item", readFile(t, filepath.Join(moved[0], "progress", "p1.md")), "# Draft\nHi\n")
-		if _, err := os.Stat(filepath.Join(home, "bots", fmt.Sprint(id))); err == nil {
+		if _, err := os.Stat(filepath.Join(home, "bots", strconv.FormatInt(id, 10))); err == nil {
 			t.Error("the bot's folder is still there")
 		}
 		if body := readFile(t, filepath.Join(home, "memory", "people.md")); !strings.Contains(body, ": Dana Li is on call\n") {
