@@ -98,6 +98,5 @@ gate script. The scripts' own header comments (`scripts/affected`, `scripts/gote
 - **No self-hosted runner on the owner's Mac:** it would run PR code next to `~/.reef`.
 - **A branch can't weaken its own judge:** `scripts/guard` (run from `origin/main`) fails a branch
   that touches a file it lists; the owner changes those by hand.
-- **Verify skills sit next to their package** (`backend/.claude/skills/verify/`): the real model on
-  a temp home.
+- **`backend/.claude/skills/verify/verify.sh`** proves reefd against the real model on a temp home.
 - **A miss seen in two or more PRs becomes a check or a `REVIEW.md` rule**, with the owner's approval.
