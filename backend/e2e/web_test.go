@@ -12,26 +12,6 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// _searchType is the server tool claude's WebSearch makes its one extra model call with.
-const _searchType = "web_search_20250305"
-
-func (r *reefd) web(t *testing.T, on bool) {
-	t.Helper()
-	if res := r.patch(t, r.bot, fmt.Sprintf(`{"web":%t}`, on)); res.StatusCode != http.StatusOK {
-		t.Fatalf("web %t: %d", on, res.StatusCode)
-	}
-}
-
-// search has the scripted model call WebSearch next, and claude's search call answer result. Queue
-// what follows it (say's calls and answer) after.
-func (c *talk) search(query, result string) {
-	c.fake.Queue(
-		fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_web_%d", c.n+1), Name: "WebSearch",
-			Input: fmt.Sprintf(`{"query":%q}`, query)}},
-		fakeapi.Reply{Match: _searchType, Text: result},
-	)
-}
-
 func TestWeb(t *testing.T) {
 	t.Parallel()
 
@@ -67,7 +47,9 @@ func TestWeb(t *testing.T) {
 		}
 
 		fake.Queue(fakeapi.Reply{Text: "Nothing new."})
+		r.quit(t)
 		addFollowup(t, r.home, r.bot, "fares", "Check fares.", thisMinute().Add(-time.Minute))
+		r = start(t, r.home, fake)
 		runsEnded(t, r.home, 4)
 		reqs = fake.Requests()
 		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {

@@ -1,8 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -33,44 +31,33 @@ const _notifyWords = "Tell Sam something from a routine or follow-up run: the br
 	"timeout, an error) is reported for you in a line after it, so leave it out; if that's all there is " +
 	"to say, don't call this."
 
-// toolDef is the description and input schema of a tool in a model request.
-func toolDef(t *testing.T, req json.RawMessage, name string) (description, schema string) {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"input_schema"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	for _, tl := range body.Tools {
-		if tl.Name == name {
-			return tl.Description, string(tl.InputSchema)
-		}
-	}
-	t.Fatalf("no tool %s", name)
-	return "", ""
-}
-
-// notify is a model call that calls notify_owner.
-func notify(id, text, items string) fakeapi.ToolUse {
-	input, _ := json.Marshal(text)
-	return fakeapi.ToolUse{ID: id, Name: "mcp__owner__notify_owner",
-		Input: fmt.Sprintf(`{"text":%s,"items":%s}`, input, items)}
-}
-
 func TestBriefs(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-	feed := s.r.watch(t)
-	feed.until(t, "the first snapshot", first)
 	const told = "First part.\n\nSecond part."
+	standupShelf := func(t *testing.T) (*shelf, api.Timer, *feed) {
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		feed := s.r.watch(t)
+		feed.until(t, "the first snapshot", first)
+		return s, standup, feed
+	}
+	// toldShelf is a standupShelf whose first run has told the owner told.
+	toldShelf := func(t *testing.T) (*shelf, api.Timer, *feed) {
+		s, standup, feed := standupShelf(t)
+		one, two := notify("toolu_n1", "  First part.\n", "[]"), notify("toolu_n2", "Second part.",
+			`[{"id":"slack:C_ENG:2026-11-25T11:05","summary":"review the retry-loop PR","status":"open"}]`)
+		s.fake.Queue(
+			fakeapi.Reply{Tool: &one},
+			fakeapi.Reply{Text: "One more.", Tool: &two},
+			fakeapi.Reply{Text: "THIS REPLY MUST NOT SHOW"})
+		s.r.runNow(t, standup.ID)
+		feed.until(t, "the brief shows", hasBriefs(1))
+		return s, standup, feed
+	}
 
 	t.Run("briefs.1 only notify_owner's text reaches the owner, word for word; the run's own reply never shows", func(t *testing.T) {
+		t.Parallel()
+		s, standup, feed := standupShelf(t)
 		hold := make(chan struct{})
 		one, two := notify("toolu_n1", "  First part.\n", "[]"), notify("toolu_n2", "Second part.",
 			`[{"id":"slack:C_ENG:2026-11-25T11:05","summary":"review the retry-loop PR","status":"open"}]`)
@@ -100,6 +87,8 @@ func TestBriefs(t *testing.T) {
 	})
 
 	t.Run("notify_owner has its fixed description and input schema, word for word", func(t *testing.T) {
+		t.Parallel()
+		s, _, _ := toldShelf(t)
 		words, schema := toolDef(t, s.fake.Requests()[0], "mcp__owner__notify_owner")
 		if words != _notifyWords {
 			t.Errorf("description %q, want %q", words, _notifyWords)
@@ -110,6 +99,8 @@ func TestBriefs(t *testing.T) {
 	})
 
 	t.Run("briefs.3 a quiet day leaves no message and no outbox row, moves the bookmark of what it read, and the fire is done", func(t *testing.T) {
+		t.Parallel()
+		s, standup, _ := toldShelf(t)
 		read := fakeapi.ToolUse{ID: "toolu_q1", Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`}
 		s.fake.Queue(fakeapi.Reply{Tool: &read})
 		s.quiet()
@@ -140,6 +131,8 @@ func TestBriefs(t *testing.T) {
 	})
 
 	t.Run("briefs.7 the recent chat includes briefs", func(t *testing.T) {
+		t.Parallel()
+		s, _, _ := toldShelf(t)
 		c := newChat(t, s.r, s.fake)
 		texts := c.ask(t, "What's new?", fakeapi.Reply{Text: "Not much."})
 		want := "<recent_chat>\nThe last messages of this chat:\n\n(Routine \"Standup\")\nYou: " + told +
@@ -152,14 +145,21 @@ func TestBriefs(t *testing.T) {
 
 func TestRoutineSlackOff(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	s.r.connect(t, `[]`)
-	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Plan", Schedule: "weekdays 09:00", Prompt: "Remind me to plan my day."})
-	s.tell(nil, "Plan your day.")
-	from := time.Now()
-	s.r.runNow(t, routine.ID)
+	// ranOff is a shelf whose bot has Slack off and whose routine has run once.
+	ranOff := func(t *testing.T) (*shelf, api.Timer, time.Time) {
+		s := newShelf(t, fakeslack.Config{})
+		s.r.connect(t, `[]`)
+		routine := s.r.newRoutine(t, api.NewRoutine{Name: "Plan", Schedule: "weekdays 09:00", Prompt: "Remind me to plan my day."})
+		s.tell(nil, "Plan your day.")
+		from := time.Now()
+		s.r.runNow(t, routine.ID)
+		timerRunsEnded(t, s.home, s.fake, 1)
+		return s, routine, from
+	}
 
 	t.Run("briefs.5 a routine whose bot has Slack off runs without it: the model is called and the brief has no status line", func(t *testing.T) {
+		t.Parallel()
+		s, routine, from := ranOff(t)
 		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
 		wantBrief(t, briefs(got)[0], from, "Plan your day.",
 			api.Brief{Timer: routine.ID, Kind: api.TimerRoutine, Name: "Plan", Lines: []string{}})
@@ -169,6 +169,8 @@ func TestRoutineSlackOff(t *testing.T) {
 	})
 
 	t.Run("briefs.23 a routine reads only its bot's connections: Slack off gives no <bookmarks> line and no bookmark", func(t *testing.T) {
+		t.Parallel()
+		s, routine, _ := ranOff(t)
 		if text := userTexts(t, s.fake.Requests()[0])[0]; strings.Contains(text, "<bookmarks>") {
 			t.Errorf("the first message has <bookmarks>, want none with Slack off: %q", text)
 		}
@@ -178,12 +180,13 @@ func TestRoutineSlackOff(t *testing.T) {
 	})
 
 	t.Run("briefs.23 turned on later, a source's first window is 24 hours before that run", func(t *testing.T) {
-		timerRunsEnded(t, s.home, 1)
+		t.Parallel()
+		s, routine, _ := ranOff(t)
 		s.r.connect(t, `["slack"]`)
 		s.tell(nil, "Plan your day again.")
 		calls := len(s.fake.Requests())
 		s.r.runNow(t, routine.ID)
-		timerRunsEnded(t, s.home, 2)
+		timerRunsEnded(t, s.home, s.fake, 2)
 		wantMarks(t, userTexts(t, s.fake.Requests()[calls])[0], markLine(lastStart(t, s.home)-_day.Milliseconds()))
 	})
 }

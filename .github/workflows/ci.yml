@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [check, e2e-ui, e2e-jobs, e2e-sandbox]
+        suite: [check, e2e-ui, e2e-jobs]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +32,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          cache: false
+      - name: Go cache paths
+        id: gopaths
+        working-directory: backend
+        run: |
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      # One cache per suite, saved on every run: the key ends in the commit, so a later run restores
+      # the newest one by prefix and saves its own.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.gopaths.outputs.gocache }}
+            ${{ steps.gopaths.outputs.gomod }}
+            ~/Library/Caches/golangci-lint
+          key: go-${{ matrix.suite }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ matrix.suite }}-${{ hashFiles('backend/go.sum') }}-
+            go-${{ matrix.suite }}-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -44,18 +62,36 @@ jobs:
       - name: git identity for the jobs tests
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
-        if: matrix.suite == 'e2e-sandbox'
+        if: matrix.suite == 'e2e-jobs'
         run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
+      - name: Playwright version
+        id: playwright
+        if: matrix.suite == 'e2e-ui'
+        run: echo "version=$(node -p "require('./e2e/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: matrix.suite == 'e2e-ui'
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       # 3-5x each suite's time on the 3-core runner (#211, run 4): check's e2e package 376 s,
       # e2e-jobs 233 s, e2e-ui 476 s.
-      - run: make ${{ matrix.suite }} TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m
+      # e2e-jobs also runs e2e-sandbox, after it, whether or not it passed: the two share a job's
+      # setup, and each keeps its own records and gate.
+      - run: |
+          suites=${{ matrix.suite }}
+          [ "$suites" = e2e-jobs ] && suites="e2e-jobs e2e-sandbox"
+          status=0
+          for s in $suites; do
+            make "$s" TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m || status=1
+          done
+          exit $status
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.suite }}
-          path: .test-results/
+          path: .test-results/*/2*
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore

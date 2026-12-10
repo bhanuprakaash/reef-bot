@@ -1,15 +1,16 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when a job
-// ends the bot says the wake line. Fetching REEF_RELEASE lets a held reply go on; REEF_HOOK runs
+// ends the bot says the wake line. reef.release() lets a held reply go on; reef.hook() runs
 // the flow's hook.
 //   panel.1: the model script of chat.28: the bot reads a note ("Checking your notes…"), then its
-//     reply "Morning. Nothing urgent today." is held until REEF_RELEASE.
+//     reply "Morning. Nothing urgent today." is held until reef.release().
 //   panel.2: no model.
 //   panel.3: "Job one" and "Job two" in payments-api end with "<goal> is done."; "Job three" works
-//     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. REEF_HOOK gives the newest job a verdict, checks and a pull
+//     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. reef.hook() gives the newest job a verdict, checks and a pull
 //     request while no job works, and checks that an engine works while one does.
 //   panel.5: call 1 is a tool call mcp__timers__schedule_followup, input {"name":"check-ravi","at":<48
 //     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",
@@ -17,35 +18,36 @@ import { expect, type Page, test } from "@playwright/test";
 //     them.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
-const release = () => fetch(process.env.REEF_RELEASE ?? "");
-const hook = () => fetch(process.env.REEF_HOOK ?? "");
-const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
 const crab = { name: "The Reef agent's crab" };
 const profileUrl = /\/bots\/\d+\/profile$/;
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-async function botId(page: Page): Promise<number> {
+async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   return bots.filter((b) => b.name === "Reef")[0].id;
 }
 
-async function allowCoding(page: Page) {
-  const res = await page.request.patch(api(`/api/bots/${await botId(page)}`), {
+async function allowCoding(page: Page, reef: Reef) {
+  const res = await page.request.patch(reef.api(`/api/bots/${await botId(page, reef)}`), {
     data: { coding: "code" },
   });
   expect(res.status()).toBe(200);
 }
 
-async function makeRoutine(page: Page, name: string, schedule: string, paused: boolean) {
-  const res = await page.request.post(api(`/api/bots/${await botId(page)}/timers`), {
+async function makeRoutine(
+  page: Page,
+  reef: Reef,
+  name: string,
+  schedule: string,
+  paused: boolean,
+) {
+  const res = await page.request.post(reef.api(`/api/bots/${await botId(page, reef)}/timers`), {
     data: { name, schedule, prompt: "Read #eng since the last brief.", paused },
   });
   expect(res.status()).toBe(201);
@@ -59,10 +61,16 @@ async function send(page: Page, text: string) {
 const bot = (page: Page, text: string) =>
   page.locator('[data-from="bot"]').filter({ hasText: text });
 
-async function startJob(page: Page, goal: string, wake?: string) {
+// startJob has the bot start the job whose goal it says and, when the job ends, say the wake line in
+// its model call. The wake comes after the job's and the verifier's claude runs, so the wait for it
+// starts once that call has begun.
+async function startJob(page: Page, reef: Reef, goal: string, wake?: [line: string, call: number]) {
   await send(page, `Please do this: ${goal}`);
   await expect(bot(page, `On it: ${goal}.`)).toBeVisible();
-  if (wake) await expect(bot(page, wake)).toBeVisible();
+  if (wake) {
+    await reef.answering(wake[1]);
+    await expect(bot(page, wake[0])).toBeVisible();
+  }
 }
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Reef's work" });
@@ -77,8 +85,9 @@ async function openPanel(page: Page) {
 
 test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no status line under the name while the bot runs", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await send(page, "anything urgent?");
   await expect(bot(page, "Checking your notes…")).toBeVisible();
 
@@ -117,15 +126,16 @@ test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no
   await expect(panel(page)).not.toContainText("Working");
   await page.screenshot({ path: "test-results/panel-running.png" });
 
-  await release();
+  await reef.release();
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   await expect(panel(page)).not.toContainText("Morning");
 });
 
 test("panel.2 Profile in the side panel opens the profile page, and Routine opens the routine dialog", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await openPanel(page);
   await panel(page).getByRole("button", { name: "Routine", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New routine" });
@@ -139,15 +149,21 @@ test("panel.2 Profile in the side panel opens the profile page, and Routine open
 
 test("panel.3 Now shows a running job with a pulsing dot, its title, its step and Stop; View all jobs lists every job newest first and a row opens it", async ({
   page,
+  reef,
 }) => {
   test.setTimeout(120_000);
-  await open(page);
-  await allowCoding(page);
+  await open(page, reef);
+  await allowCoding(page, reef);
   await expect(section(page, "Now")).toHaveCount(0);
-  for (const goal of ["Job one", "Job two"]) await startJob(page, goal, `${goal} is done.`);
-  await hook();
-  await startJob(page, "Job three");
-  await answering(16);
+  for (const [goal, call] of [
+    ["Job one", 6],
+    ["Job two", 12],
+  ] as const) {
+    await startJob(page, reef, goal, [`${goal} is done.`, call]);
+  }
+  await reef.hook();
+  await startJob(page, reef, "Job three");
+  await reef.answering(16);
 
   await openPanel(page);
   const now = section(page, "Now");
@@ -160,7 +176,7 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
   await expect(now.getByRole("button", { name: "Stop job Job three" })).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "View all jobs (3) →" })).toBeVisible();
   await page.screenshot({ path: "test-results/panel-now.png" });
-  await hook();
+  await reef.hook();
 
   await panel(page).getByRole("button", { name: "View all jobs (3) →" }).click();
   const all = section(page, "All jobs");
@@ -206,15 +222,16 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
 
 test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up's menu cancels it, and none says Nothing scheduled", async ({
   page,
+  reef,
 }) => {
   test.setTimeout(120_000);
-  await open(page);
-  await allowCoding(page);
-  await makeRoutine(page, "Morning brief", "weekdays 08:30", false);
-  await makeRoutine(page, "Evening wrap-up", "daily 18:00", true);
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await makeRoutine(page, reef, "Morning brief", "weekdays 08:30", false);
+  await makeRoutine(page, reef, "Evening wrap-up", "daily 18:00", true);
   await send(page, "Check on Ravi in two days");
   await expect(bot(page, "Follow-up's set.")).toBeVisible();
-  for (const goal of ["Job A", "Job B", "Job C", "Job D"]) await startJob(page, goal);
+  for (const goal of ["Job A", "Job B", "Job C", "Job D"]) await startJob(page, reef, goal);
   await openPanel(page);
 
   const next = section(page, "Up next");
@@ -244,7 +261,7 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
     "Nothing scheduled. Ask Reef in the chat to remind you of something.",
   );
 
-  await answering(16); // each running job is held in its report call, so stopping it leaves no reply unasked
+  await reef.answering(16); // each running job is held in its report call, so stopping it leaves no reply unasked
   const stops = section(page, "Now").getByRole("button", { name: /^Stop job/ });
   for (let n = 3; n > 0; n--) {
     await expect(stops).toHaveCount(n);

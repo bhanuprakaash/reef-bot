@@ -8,9 +8,11 @@
 //	gh.Requests()                                 // every request, in order
 //	gh.Calls()                                    // every tool call, in order
 //
-// POST /login/device/code answers a device code with a one second interval, so a test is fast. The
-// first POST /login/oauth/access_token of a device code answers authorization_pending, the next a
-// token pair; a refresh_token grant answers a new pair, or bad_refresh_token with
+// POST /login/device/code answers a device code with a zero interval, so reefd polls again at once
+// and a test is fast; with Config.Approve the interval is one second, so the held sign-in isn't
+// polled in a tight loop. The first POST /login/oauth/access_token of a device code answers
+// authorization_pending, the next a token pair; with Config.Approve, each answers authorization_pending until it is closed. A
+// refresh_token grant answers a new pair, or bad_refresh_token with
 // Config.BadRefresh. Tokens are gho_1, gho_2, … with refresh tokens ghr_1, ghr_2, …; GET /user
 // answers login "octocat" for a token the fake issued and 401 for any other. Revoke makes every
 // token issued so far one GitHub no longer accepts.
@@ -54,6 +56,9 @@ type Config struct {
 	// MCPFails makes the MCP server answer every request 500, while GET /user still accepts the
 	// tokens the fake issued.
 	MCPFails bool
+	// Approve, when set, holds the device sign-in until it is closed, so a test sees the code
+	// before the sign-in ends.
+	Approve <-chan struct{}
 }
 
 // Request is one request the fake received.
@@ -132,9 +137,13 @@ func (s *Server) Requests() []Request {
 }
 
 func (s *Server) deviceCode(w http.ResponseWriter, _ *http.Request) {
+	interval := 0
+	if s.cfg.Approve != nil {
+		interval = 1
+	}
 	reply(w, http.StatusOK, map[string]any{
 		"device_code": "device-1", "user_code": "WDJB-MJHT", "verification_uri": s.srv.URL + "/login/device",
-		"expires_in": 900, "interval": 1,
+		"expires_in": 900, "interval": interval,
 	})
 }
 
@@ -148,7 +157,15 @@ func (s *Server) accessToken(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		s.polls++
-		if s.polls == 1 {
+		held := false
+		if s.cfg.Approve != nil {
+			select {
+			case <-s.cfg.Approve:
+			default:
+				held = true
+			}
+		}
+		if s.polls == 1 || held {
 			reply(w, http.StatusOK, map[string]any{"error": "authorization_pending"})
 			return
 		}

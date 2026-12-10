@@ -18,56 +18,6 @@ import (
 
 const _signIn = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
 
-// startSlack starts reefd with a fake Slack registered as Claude Code's Slack connector, and the
-// seeded bot's Slack turned on.
-func startSlack(t *testing.T, cfg fakeslack.Config) (*reefd, *fakeapi.Server, *fakeslack.Server) {
-	t.Helper()
-	fake := fakeapi.New(t)
-	slack := fakeslack.New(t, fake, cfg)
-	r := start(t, t.TempDir(), fake)
-	r.connect(t, `["slack"]`)
-	return r, fake, slack
-}
-
-// connect sets the seeded bot's connections and wants 200.
-func (r *reefd) connect(t *testing.T, names string) {
-	t.Helper()
-	if res := r.patch(t, r.bot, `{"connections":`+names+`}`); res.StatusCode != http.StatusOK {
-		t.Fatalf("connections %s: %d", names, res.StatusCode)
-	}
-}
-
-func (r *reefd) connections(t *testing.T, method string) []api.Connection {
-	t.Helper()
-	path := "/api/connections"
-	if method == http.MethodPost {
-		path += "/refresh"
-	}
-	var got []api.Connection
-	decode(t, request(t, r.client, method, r.url+path, ""), &got)
-	return got
-}
-
-func slackCall(tool string, input string) call { return call{"mcp__slack__slack_" + tool, input} }
-
-// toolNames is the name of each tool in a model request.
-func toolNames(t *testing.T, req json.RawMessage) []string {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, tool := range body.Tools {
-		names = append(names, tool.Name)
-	}
-	return names
-}
-
 func slackTools(names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
 		return !strings.HasPrefix(n, "mcp__slack__")

@@ -1,12 +1,11 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open, no model). profile.7 finds loops.md and done.md in Reef's memory folder. A flow makes its
 // bots, skills and routines through the API, with the page's own cookie.
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
 const profileUrl = /\/bots\/\d+\/profile$/;
 const described = "Writes Sam's weekly status update.";
 
@@ -41,26 +40,26 @@ const board: Record<string, string> = {
   pink: "radial-gradient(60% 140% at 15% 0%, rgba(241,123,179,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(238,97,164,0.14) 0%, transparent 65%), linear-gradient(115deg, #5d2741 0%, #3e1f2e 50%, #24181e 100%)",
 };
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-async function makeBot(page: Page, data: Record<string, string>): Promise<number> {
-  const res = await page.request.post(api("/api/bots"), { data });
+async function makeBot(page: Page, reef: Reef, data: Record<string, string>): Promise<number> {
+  const res = await page.request.post(reef.api("/api/bots"), { data });
   expect(res.status()).toBe(201);
   return (await res.json()).id;
 }
 
-async function botId(page: Page, name = "Reef"): Promise<number> {
+async function botId(page: Page, reef: Reef, name = "Reef"): Promise<number> {
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   return bots.filter((b) => b.name === name)[0].id;
 }
 
-async function bot(page: Page, id: number) {
-  const bots = await (await page.request.get(api("/api/bots"))).json();
+async function bot(page: Page, reef: Reef, id: number) {
+  const bots = await (await page.request.get(reef.api("/api/bots"))).json();
   return bots.find((b: { id: number }) => b.id === id);
 }
 
@@ -76,9 +75,10 @@ const cover = (page: Page) => page.locator("[data-cover]");
 
 test("profile.1 the island, the panel's Profile and a row's Open profile open the profile page; a reload stays on it; Back and Escape return to the chat", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const id = await botId(page);
+  await open(page, reef);
+  const id = await botId(page, reef);
   const chat = new RegExp(`/bots/${id}$`);
   const heading = page.getByRole("heading", { name: "Reef", level: 1 });
 
@@ -132,15 +132,16 @@ test("profile.1 the island, the panel's Profile and a row's Open profile open th
 
 test("profile.2 the cover is computed from the bot's colour by the formula, for all nine colours; nothing about it is stored", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const ids: Record<string, number> = {};
   for (const colour of colours) {
-    ids[colour] = await makeBot(page, { name: `Bot ${colour}`, look: "octopus", colour });
+    ids[colour] = await makeBot(page, reef, { name: `Bot ${colour}`, look: "octopus", colour });
   }
 
   for (const colour of colours) {
-    await page.goto(api(`/bots/${ids[colour]}/profile`));
+    await page.goto(reef.api(`/bots/${ids[colour]}/profile`));
     await expect(cover(page)).toBeVisible();
     const { got, want } = await page.evaluate((c) => {
       const token = getComputedStyle(document.documentElement)
@@ -186,15 +187,15 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
   }
 
   // A colour change shows at once, with nothing stored but the colour.
-  await page.goto(api(`/bots/${ids.orange}/profile`));
+  await page.goto(reef.api(`/bots/${ids.orange}/profile`));
   await expect(cover(page)).toBeVisible();
-  const res = await page.request.patch(api(`/api/bots/${ids.orange}`), {
+  const res = await page.request.patch(reef.api(`/api/bots/${ids.orange}`), {
     data: { colour: "pink" },
   });
   expect(res.ok()).toBe(true);
-  expect(Object.keys(await bot(page, ids.orange)).filter((k) => /cover|gradient/i.test(k))).toEqual(
-    [],
-  );
+  expect(
+    Object.keys(await bot(page, reef, ids.orange)).filter((k) => /cover|gradient/i.test(k)),
+  ).toEqual([]);
   await expect
     .poll(() => cover(page).evaluate((el) => getComputedStyle(el).backgroundImage))
     .toContain("rgb(93, 39, 65)");
@@ -202,8 +203,9 @@ test("profile.2 the cover is computed from the bot's colour by the formula, for 
 
 test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts, 38 px with one underline under the active tab; there is no Lately, thinking status or Open chat", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await toProfile(page);
   const bar = page.getByRole("tablist", { name: "Profile sections" });
   const tabs = bar.getByRole("tab");
@@ -239,10 +241,11 @@ test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts,
 
 test("profile.4 the creature on the cover's edge has its own silhouette behind it; its body, the name, the first tab and every section start at one left edge", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const octopus = await makeBot(page, { name: "Inky", look: "octopus", colour: "purple" });
-  await page.goto(api(`/bots/${octopus}/profile`));
+  await open(page, reef);
+  const octopus = await makeBot(page, reef, { name: "Inky", look: "octopus", colour: "purple" });
+  await page.goto(reef.api(`/bots/${octopus}/profile`));
   await expect(cover(page)).toBeVisible();
   const mascot = page.locator("[data-mascot]");
 
@@ -323,8 +326,8 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
       };
     });
   for (const look of looks) {
-    const id = await makeBot(page, { name: `Look ${look}`, look, colour: "teal" });
-    await page.goto(api(`/bots/${id}/profile`));
+    const id = await makeBot(page, reef, { name: `Look ${look}`, look, colour: "teal" });
+    await page.goto(reef.api(`/bots/${id}/profile`));
     await expect(cover(page)).toBeVisible();
     const e = await edges();
     expect(e.body - e.cover, `${look} body`).toBeGreaterThan(18.5);
@@ -334,7 +337,7 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
   }
 
   // Every tab's content starts there too, and Change look and Edit end 20 px in on the right.
-  await page.goto(api(`/bots/${octopus}/profile`));
+  await page.goto(reef.api(`/bots/${octopus}/profile`));
   const bar = page.getByRole("tablist", { name: "Profile sections" });
   for (const name of ["General", "Connections", "Memory", "Skills"]) {
     await bar.getByRole("tab", { name }).click();
@@ -352,10 +355,11 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
 
 test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone, Coding and Web in one label column, then Delete; each saves", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const id = await botId(page);
-  const set = await page.request.patch(api(`/api/bots/${id}`), {
+  await open(page, reef);
+  const id = await botId(page, reef);
+  const set = await page.request.patch(reef.api(`/api/bots/${id}`), {
     data: { persona: "Keeps the tide table." },
   });
   expect(set.ok()).toBe(true);
@@ -458,12 +462,12 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(webSwitch).toHaveAttribute("aria-checked", "true");
   await expect
     .poll(async () => {
-      const b = await bot(page, id);
+      const b = await bot(page, reef, id);
       return [b.persona, b.model, b.effort, b.timezone, b.coding];
     })
     .toEqual(["Keeps the tides and the moon.", "opus", "high", "Pacific/Auckland", "explore"]);
   await page.reload();
-  expect((await bot(page, id)).web).toBe(true);
+  expect((await bot(page, reef, id)).web).toBe(true);
   const after = page.getByRole("tabpanel");
   await expect(after.getByText("Keeps the tides and the moon.")).toBeVisible();
   await expect(after.getByRole("button", { name: "Model: Opus" })).toBeVisible();
@@ -475,18 +479,19 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
 
 test("profile.6 Skills lists the skills with the routines that use each; + New skill opens an empty dialog that writes nothing until Create; with none it says No skills yet", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const id = await botId(page);
+  await open(page, reef);
+  const id = await botId(page, reef);
   const make = async (name: string, description: string) => {
-    const res = await page.request.post(api(`/api/bots/${id}/skills`), {
+    const res = await page.request.post(reef.api(`/api/bots/${id}/skills`), {
       data: { name, description, text: "Three bullets." },
     });
     expect(res.status()).toBe(201);
   };
   await make("status-update", described);
   await make("delegate-code", "When to start a job, and the brief.");
-  const routine = await page.request.post(api(`/api/bots/${id}/timers`), {
+  const routine = await page.request.post(reef.api(`/api/bots/${id}/timers`), {
     data: {
       name: "Morning brief",
       schedule: "weekdays 08:30",
@@ -542,8 +547,8 @@ test("profile.6 Skills lists the skills with the routines that use each; + New s
   expect(await skills()).toContain("weekly-notes");
 
   // With none: one line and the one action.
-  await makeBot(page, { name: "Scout", look: "seal" });
-  await page.goto(api(`/bots/${await botId(page, "Scout")}/profile`));
+  await makeBot(page, reef, { name: "Scout", look: "seal" });
+  await page.goto(reef.api(`/bots/${await botId(page, reef, "Scout")}/profile`));
   await page.getByRole("tab", { name: "Skills" }).click();
   const empty = page.getByRole("tabpanel");
   await expect(empty.getByText("No skills yet")).toBeVisible();
@@ -555,8 +560,9 @@ test("profile.6 Skills lists the skills with the routines that use each; + New s
 
 test("profile.7 Memory lists the bot's files with neutral icons, each opening read-only; with none it says Scout writes them as it learns, with no New file", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const panel = await toProfile(page, "Reef", "Memory");
   await expect(panel.getByRole("heading", { name: "2 files" })).toBeVisible();
   await expect(panel.getByRole("button", { name: /^loops.md/ })).toContainText(
@@ -581,14 +587,14 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
   await expect(dialog).toBeHidden();
 
   // A bot always has loops.md and done.md, so a bot with none is a snapshot made up here.
-  const scout = await makeBot(page, { name: "Scout", look: "seal" });
+  const scout = await makeBot(page, reef, { name: "Scout", look: "seal" });
   await page.route(`**/api/bots/${scout}/stream`, (route) =>
     route.fulfill({
       contentType: "text/event-stream",
       body: `event: snapshot\ndata: ${JSON.stringify({ messages: [], notices: [], questions: [], cards: [], timers: [], jobs: [], skills: [], files: [] })}\n\n`,
     }),
   );
-  await page.goto(api(`/bots/${scout}/profile`));
+  await page.goto(reef.api(`/bots/${scout}/profile`));
   await page.getByRole("tab", { name: "Memory" }).click();
   const empty = page.getByRole("tabpanel");
   await expect(
@@ -600,14 +606,15 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
 
 test("profile.8 Connections shows the Settings card with this bot's switch; one that isn't connected shows its state and a disabled switch", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const id = await botId(page);
+  await open(page, reef);
+  const id = await botId(page, reef);
   const state = (status: string) =>
     page.route("**/api/connections", (route) =>
       route.fulfill({ json: [{ name: "slack", status }] }),
     );
-  await page.request.patch(api(`/api/bots/${id}`), { data: { connections: ["slack"] } });
+  await page.request.patch(reef.api(`/api/bots/${id}`), { data: { connections: ["slack"] } });
 
   await state("needs-auth");
   const panel = await toProfile(page, "Reef", "Connections");
@@ -656,7 +663,7 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
   await expect(card.getByText("Connected")).toHaveCount(0);
   await slack.click();
   await expect(slack).not.toBeChecked();
-  await expect.poll(async () => (await bot(page, id)).connections).toEqual([]);
+  await expect.poll(async () => (await bot(page, reef, id)).connections).toEqual([]);
   await page.screenshot({ path: "test-results/profile-connections.png" });
 
   // The search narrows the cards.
@@ -666,16 +673,17 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
 
 test("profile.10 a long job and voice folds to four lines with Show more and Show less, its hard-wrapped lines read as one paragraph", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-  const reef = await botId(page);
+  await open(page, reef);
+  const reefBot = await botId(page, reef);
   const persona =
     "You keep Sam on top of Slack: what they missed, who is waiting on\nthem, and what they promised.\n\n" +
     "When they ask what they missed, read the channels first. Lead with what needs them, then\nwhat's useful to know.\n\n" +
     "Keep track of promises Sam made and people waiting on them, until each is done.\n\n" +
     "Your tone is a calm colleague: direct, no cheerleading.";
-  const res = await page.request.patch(api(`/api/bots/${reef}`), { data: { persona } });
+  const res = await page.request.patch(reef.api(`/api/bots/${reefBot}`), { data: { persona } });
   expect(res.status()).toBe(200);
   const panel = await toProfile(page);
 
@@ -698,26 +706,29 @@ test("profile.10 a long job and voice folds to four lines with Show more and Sho
 
   await panel.getByRole("button", { name: "Show less" }).click();
   expect((await body.boundingBox())?.height ?? 0).toBeLessThanOrEqual(4 * line + 1);
-  expect((await bot(page, reef)).persona).toBe(persona);
+  expect((await bot(page, reef, reefBot)).persona).toBe(persona);
 
   // A short one shows whole, with no Show more.
-  await page.request.patch(api(`/api/bots/${reef}`), { data: { persona: "Short and plain." } });
+  await page.request.patch(reef.api(`/api/bots/${reefBot}`), {
+    data: { persona: "Short and plain." },
+  });
   await expect(panel.getByText("Short and plain.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
 
 test("profile.11 Rename turns the name into a field that saves as you type and on blur; a blank name is never sent", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const reef = await botId(page);
+  await open(page, reef);
+  const reefBot = await botId(page, reef);
   await toProfile(page);
   await page.getByRole("button", { name: "Rename" }).click();
   const field = page.getByRole("textbox", { name: "Name" });
   await expect(field).toBeFocused();
 
   await field.fill("Marlin");
-  await expect.poll(async () => (await bot(page, reef)).name).toBe("Marlin");
+  await expect.poll(async () => (await bot(page, reef, reefBot)).name).toBe("Marlin");
   const nav = page.getByRole("navigation", { name: "Bots" });
   await expect(nav.getByRole("link").filter({ hasText: "Marlin" })).toBeVisible();
 
@@ -733,7 +744,7 @@ test("profile.11 Rename turns the name into a field that saves as you type and o
   await expect(page.getByRole("alert")).toHaveText("A bot needs a name.");
   await expect(field).toBeVisible();
   await page.waitForTimeout(700);
-  expect((await bot(page, reef)).name).toBe("Marlin");
+  expect((await bot(page, reef, reefBot)).name).toBe("Marlin");
 
   // With time stopped the 500 ms save can't fire, so only the blur can save the name.
   await page.clock.install();

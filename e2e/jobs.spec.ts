@@ -1,49 +1,48 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and scripts each flow (owner named Sam, the seeded Reef bot
+// backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open) and backend/e2e/ui_jobs_test.go the jobs it starts. Each message the flow sends
 // makes the bot start the next job, whatever the message says, and say "On it: <goal>."; when the
-// job ends the bot says the wake line. A repo's folder is named for it. Fetching REEF_RELEASE
-// lets a held job end; REEF_HOOK runs the flow's hook.
+// job ends the bot says the wake line. A repo's folder is named for it. reef.release()
+// lets a held job end; reef.hook() runs the flow's hook; reef.answering(n) waits until model call
+// n has begun its reply. A code job takes six model calls up to its wake (start, "On it", commit,
+// report, verdict, wake), an explore or research job four, and one that reads Slack first one more.
 //   jobs.57: "Fix the payments retry backoff" in payments-api; the bot ends with
 //     "Your retry fix is **done**."; then an explore job and a research job, each ending with its own
 //     "Your … is **done**."
 //   jobs.58: "Fix the flaky timer test" in payments-api ends with "The timer test is fixed."; then
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
-//     "Job E" are queued behind them. REEF_HOOK?state=done|failed|needs_input|stuck|stopped has the
+//     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
-//   settings.18: "Fix the payments retry backoff" in payments-api, "Add a dry-run flag" in billing.
+//   settings.18: no jobs; the repos payments-api and billing are saved in its fixture.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."
 test.use({ viewport: { width: 1280, height: 1200 } });
 
-const reefUrl = process.env.REEF_URL ?? "";
-const hook = (state: string) => fetch(`${process.env.REEF_HOOK}?state=${state}`);
-const answering = (call: number) => fetch(`${process.env.REEF_ANSWERING}?call=${call}`);
-const api = (path: string) => new URL(path, reefUrl).href;
 const crab = { name: "The Reef agent's crab" };
 const sameModel = "Checks the work needs a different model than Does the work.";
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-async function botId(page: Page): Promise<number> {
+async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
-    await page.request.get(api("/api/bots"))
+    await page.request.get(reef.api("/api/bots"))
   ).json();
   return bots.filter((b) => b.name === "Reef")[0].id;
 }
 
-async function allowCoding(page: Page) {
-  const res = await page.request.patch(api(`/api/bots/${await botId(page)}`), {
+async function allowCoding(page: Page, reef: Reef) {
+  const res = await page.request.patch(reef.api(`/api/bots/${await botId(page, reef)}`), {
     data: { coding: "code" },
   });
   expect(res.status()).toBe(200);
 }
 
-async function allowWeb(page: Page) {
-  const res = await page.request.patch(api(`/api/bots/${await botId(page)}`), {
+async function allowWeb(page: Page, reef: Reef) {
+  const res = await page.request.patch(reef.api(`/api/bots/${await botId(page, reef)}`), {
     data: { web: true },
   });
   expect(res.status()).toBe(200);
@@ -57,11 +56,16 @@ async function send(page: Page, text: string) {
 const bot = (page: Page, text: string) =>
   page.locator('[data-from="bot"]').filter({ hasText: text });
 
-// startJob has the bot start the job whose goal it says and, when the job ends, say wake.
-async function startJob(page: Page, goal: string, wake?: string) {
+// startJob has the bot start the job whose goal it says and, when the job ends, say the wake line in
+// its model call. The wake comes after the job's and the verifier's claude runs, so the wait for it
+// starts once that call has begun.
+async function startJob(page: Page, reef: Reef, goal: string, wake?: [line: string, call: number]) {
   await send(page, `Please do this: ${goal}`);
   await expect(bot(page, `On it: ${goal}.`)).toBeVisible();
-  if (wake) await expect(bot(page, wake)).toBeVisible();
+  if (wake) {
+    await reef.answering(wake[1]);
+    await expect(bot(page, wake[0])).toBeVisible();
+  }
 }
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Reef's work" });
@@ -75,16 +79,17 @@ async function settings(page: Page): Promise<Locator> {
   return dialog;
 }
 
-async function coding(page: Page) {
-  return (await page.request.get(api("/api/coding"))).json();
+async function coding(page: Page, reef: Reef) {
+  return (await page.request.get(reef.api("/api/coding"))).json();
 }
 
 test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab, which opens the job in the side panel", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
 
   const reply = bot(page, "Your retry fix is done.");
   await expect(reply.locator("strong")).toHaveText("done");
@@ -100,12 +105,12 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   await expect(detail.getByRole("img", crab)).toBeVisible();
   await page.screenshot({ path: "test-results/jobs-badge.png" });
 
-  await allowWeb(page);
-  for (const [kind, goal, wake] of [
-    ["Explore", "Explore the payments retry code", "Your exploring is done."],
-    ["Research", "Research retry backoff advice", "Your research is done."],
-  ]) {
-    await startJob(page, goal, wake);
+  await allowWeb(page, reef);
+  for (const [kind, goal, wake, call] of [
+    ["Explore", "Explore the payments retry code", "Your exploring is done.", 10],
+    ["Research", "Research retry backoff advice", "Your research is done.", 14],
+  ] as const) {
+    await startJob(page, reef, goal, [wake, call]);
     const other = bot(page, wake).getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
     await expect(other).toHaveText(new RegExp(`^${kind} j[0-9a-f]{6} · done$`));
     await expect(other.getByRole("img", crab)).toBeVisible();
@@ -121,10 +126,11 @@ const column = (page: Page) => page.getByRole("log", { name: "Messages" }).locat
 
 test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in the bot's own colour", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "Your retry fix is done.");
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
 
   const badge = bot(page, "Your retry fix is done.").getByRole("button", {
     name: /^Open job j[0-9a-f]{6}$/,
@@ -143,9 +149,10 @@ test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in 
 
 test("jobs.61 a job card names its kind with the crab and Start, and Start starts the job", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await allowCoding(page);
+  await open(page, reef);
+  await allowCoding(page, reef);
   await send(page, "Please do this: Fix the payments retry backoff");
   const card = page.locator("article[data-card]");
   await expect(card).toContainText("Fix the payments retry backoff");
@@ -155,6 +162,7 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await page.screenshot({ path: "test-results/jobs-card.png" });
 
   await card.getByRole("button", { name: "Start" }).click();
+  await reef.answering(7);
   await expect(bot(page, "The retry fix is done.")).toBeVisible();
   const ended = page.locator('[data-card][data-state="done"]');
   await expect(ended).toHaveText(/^Started Code j[0-9a-f]{6}$/);
@@ -163,7 +171,7 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
     bot(page, "The retry fix is done.").getByRole("button", { name: `Open job ${id}` }),
   ).toBeVisible();
 
-  await allowWeb(page);
+  await allowWeb(page, reef);
   await send(page, "Please do this: Research retry backoff advice");
   const pending = page.locator('article[data-card][data-state="pending"]');
   await expect(pending).toContainText("Research retry backoff advice");
@@ -175,8 +183,11 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await expect(ended).toHaveCount(1);
 });
 
-test("jobs.62 a follow-up card says it continues its research job, with Send", async ({ page }) => {
-  await open(page);
+test("jobs.62 a follow-up card says it continues its research job, with Send", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
   const pending = page.locator('article[data-card][data-state="pending"]');
   await expect(pending.getByText("Follow-up to Research jabc125", { exact: true })).toBeVisible();
   await expect(pending.getByRole("img", crab)).toBeVisible();
@@ -198,14 +209,15 @@ const colours = {
 
 test("jobs.58 a job open in the side panel shows its state: queued with how many ahead, needs your answer, failed, stuck, stopped or done, with the crab still; Stop stops a queued or running job, and there is no push card", async ({
   page,
+  reef,
 }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-  await allowCoding(page);
+  await open(page, reef);
+  await allowCoding(page, reef);
   const goal = "Fix the flaky timer test";
-  await startJob(page, goal, "The timer test is fixed.");
-  for (const g of ["Job A", "Job B", "Job C", "Job D", "Job E"]) await startJob(page, g);
+  await startJob(page, reef, goal, ["The timer test is fixed.", 6]);
+  for (const g of ["Job A", "Job B", "Job C", "Job D", "Job E"]) await startJob(page, reef, g);
 
   const side = panel(page);
   const section = (name: string) => side.getByRole("region", { name, exact: true });
@@ -263,7 +275,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await job.getByRole("button", { name: "Reef", exact: true }).click();
 
   // Running: the step it is on, and Stop.
-  await answering(22); // each running job is held in its report call, so stopping it leaves no reply unasked
+  await reef.answering(22); // each running job is held in its report call, so stopping it leaves no reply unasked
   await section("Now")
     .getByRole("button", { name: /^Open job Job A/ })
     .click();
@@ -344,7 +356,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
     },
   ];
   for (const e of ended) {
-    await hook(e.state);
+    await reef.hook(e.state);
     await page.reload();
     await openPanel();
     await side.getByRole("button", { name: /^View all jobs/ }).click();
@@ -363,7 +375,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
     await noPush();
     await page.screenshot({ path: `test-results/jobs-${e.state}.png` });
   }
-  await hook("done");
+  await reef.hook("done");
   await page.reload();
   await openPanel();
   await side.getByRole("button", { name: /^View all jobs/ }).click();
@@ -376,12 +388,10 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
 
 test("settings.18 Reef agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-  await allowCoding(page);
-  await startJob(page, "Fix the payments retry backoff", "The retry fix is done.");
-  await startJob(page, "Add a dry-run flag", "The dry-run flag is done.");
+  await open(page, reef);
 
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();
@@ -401,7 +411,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(sameModel);
   await expect(job.getByRole("radio", { name: "Sonnet" })).toBeChecked();
-  expect(await coding(page)).toEqual({ jobModel: "sonnet", verifierModel: "opus" });
+  expect(await coding(page, reef)).toEqual({ jobModel: "sonnet", verifierModel: "opus" });
   await page.screenshot({ path: "test-results/settings-coding-agent-refused.png" });
 
   await verifier.getByRole("radio", { name: "Haiku" }).click();
@@ -409,10 +419,10 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(job.getByRole("radio", { name: "Opus" })).toBeChecked();
   await expect(dialog.getByRole("alert")).toBeHidden();
-  expect(await coding(page)).toEqual({ jobModel: "opus", verifierModel: "haiku" });
+  expect(await coding(page, reef)).toEqual({ jobModel: "opus", verifierModel: "haiku" });
 
   const repos: { name: string; path: string }[] = await (
-    await page.request.get(api("/api/repos"))
+    await page.request.get(reef.api("/api/repos"))
   ).json();
   expect(repos.map((r) => r.name).sort()).toEqual(["billing", "payments-api"]);
   const lines = dialog.getByRole("listitem");
@@ -435,14 +445,15 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await dialog.getByRole("button", { name: "More for payments-api" }).click();
   await dialog.getByRole("menuitem", { name: "Remove" }).click();
   await expect(dialog.getByText("None yet")).toBeVisible();
-  expect(await (await page.request.get(api("/api/repos"))).json()).toEqual([]);
+  expect(await (await page.request.get(reef.api("/api/repos"))).json()).toEqual([]);
   await page.screenshot({ path: "test-results/settings-coding-agent-empty.png" });
 });
 
 test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its next run", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await send(page, "hello");
   await expect(bot(page, "Hi.")).toBeVisible();
 

@@ -47,7 +47,7 @@ format: node_modules
 	$(BIN)/biome check --write .
 
 lint: node_modules
-	cd backend && go vet ./... && go tool golangci-lint run ./...
+	cd backend && go vet -tags ui,jobs,sandbox,eval ./... && go tool golangci-lint run --build-tags ui,jobs,sandbox,eval ./...
 	$(BIN)/biome lint $(BIOME_FLAGS) .
 
 typecheck: node_modules
@@ -110,7 +110,7 @@ eval: $(ENGINE)
 CHROMIUM = e2e/node_modules/.chromium
 
 $(CHROMIUM): node_modules e2e/package.json
-	cd e2e && bun x playwright install chromium
+	cd e2e && bun x playwright install --only-shell chromium
 	@touch $@
 
 e2e-ui: $(UI) $(ENGINE) $(CHROMIUM)

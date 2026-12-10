@@ -1,11 +1,9 @@
 package e2e
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,264 +14,7 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
-	"reefbot/prompt"
 )
-
-const (
-	_howToReach = " isn't in the chat: call notify_owner only when there is something worth telling " +
-		"them; if nothing changed, finish without calling it.]\n"
-	_queued = "queued for Sam: it reaches them when this run ends."
-)
-
-// shelf is a bot with Slack on and the owner Sam, on a home a test can stop and start again: reefd
-// not running is the Mac asleep.
-type shelf struct {
-	t    *testing.T // the test that made it: a reefd's cleanup is tied to its test, which a subtest's end would trigger
-	r    *reefd
-	home string
-	fake *fakeapi.Server
-	tool int // notify_owner calls scripted so far
-}
-
-func newShelf(t *testing.T, cfg fakeslack.Config, env ...string) *shelf {
-	t.Helper()
-	fake := fakeapi.New(t)
-	fakeslack.New(t, fake, cfg)
-	return newShelfOn(t, fake, env...)
-}
-
-// newShelfOn is a shelf on this fake API, with whatever connector it has.
-func newShelfOn(t *testing.T, fake *fakeapi.Server, env ...string) *shelf {
-	t.Helper()
-	s := &shelf{t: t, home: t.TempDir(), fake: fake}
-	s.r = start(t, s.home, fake, env...)
-	s.r.connect(t, `["slack"]`)
-	if res := request(t, s.r.client, http.MethodPut, s.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("set owner: %d", res.StatusCode)
-	}
-	return s
-}
-
-// asleepAt is a routine that comes due at slot while reefd isn't running, and reefd running again.
-func (s *shelf) asleepAt(t *testing.T, id int64, slot time.Time) {
-	t.Helper()
-	s.r.quit(t)
-	setNext(t, s.home, id, slot)
-	s.r = start(s.t, s.home, s.fake)
-}
-
-// restart quits reefd and starts it again on the same home.
-func (s *shelf) restart(t *testing.T) {
-	t.Helper()
-	s.r.quit(t)
-	s.r = start(s.t, s.home, s.fake)
-}
-
-// tell scripts a timer run that calls notify_owner with each text, then ends with a reply no one
-// sees. A release holds the run's first model call until it is closed.
-func (s *shelf) tell(release <-chan struct{}, texts ...string) {
-	for i, text := range texts {
-		s.tool++
-		input, _ := json.Marshal(map[string]any{"text": text, "items": []any{}})
-		reply := fakeapi.Reply{Tool: &fakeapi.ToolUse{
-			ID: fmt.Sprintf("toolu_notify_%d", s.tool), Name: "mcp__owner__notify_owner", Input: string(input)}}
-		if i == 0 && release != nil {
-			reply.Text, reply.Pause = "Reading Slack.", release
-		}
-		s.fake.Queue(reply)
-	}
-	s.fake.Queue(fakeapi.Reply{Text: "That is everything."})
-}
-
-// quiet scripts a timer run that finds nothing worth telling.
-func (s *shelf) quiet() { s.fake.Queue(fakeapi.Reply{Text: "Nothing new."}) }
-
-func setNext(t *testing.T, home string, id int64, at time.Time) {
-	t.Helper()
-	res, err := openDB(t, home).Exec("UPDATE timers SET next_run_at = ? WHERE id = ?", at.UnixMilli(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		t.Fatalf("set the slot of %d timers, want 1", n)
-	}
-}
-
-// nextRun is the timer's next_run_at in the database, 0 when NULL.
-func nextRun(t *testing.T, home string, id int64) int64 {
-	t.Helper()
-	var next sql.NullInt64
-	if err := openDB(t, home).QueryRow("SELECT next_run_at FROM timers WHERE id = ?", id).Scan(&next); err != nil {
-		t.Fatal(err)
-	}
-	return next.Int64
-}
-
-// timerEvents are the source ids of the timer events, oldest first.
-func timerEvents(t *testing.T, home string) []string {
-	t.Helper()
-	return column(t, home, "SELECT source_id FROM events WHERE source = 'timer' ORDER BY id")
-}
-
-// eventsOf are the timer events of one timer.
-func eventsOf(t *testing.T, home string, id int64) []string {
-	t.Helper()
-	prefix := fmt.Sprintf("%d:", id)
-	return slices.DeleteFunc(timerEvents(t, home), func(e string) bool { return !strings.HasPrefix(e, prefix) })
-}
-
-func column(t *testing.T, home, query string) []string {
-	t.Helper()
-	rows, err := openDB(t, home).Query(query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var v sql.NullString
-		if err := rows.Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, v.String)
-	}
-	return out
-}
-
-// addFollowup stores a follow-up straight in the database, at a time a test chooses.
-func addFollowup(t *testing.T, home string, bot int64, name, prompt string, next time.Time) int64 {
-	t.Helper()
-	res, err := openDB(t, home).Exec(`INSERT INTO timers (bot_id, kind, name, prompt, next_run_at,
-		created_at, updated_at) VALUES (?, 'followup', ?, ?, ?, ?, ?)`,
-		bot, name, prompt, next.UnixMilli(), time.Now().UnixMilli(), time.Now().UnixMilli())
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, _ := res.LastInsertId()
-	return id
-}
-
-// runsEnded waits until n runs have ended.
-func runsEnded(t *testing.T, home string, n int) {
-	t.Helper()
-	db := openDB(t, home)
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		var got int
-		if err := db.QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got == n {
-			return
-		}
-		if got > n || time.Now().After(end) {
-			t.Fatalf("%d runs have ended, want %d", got, n)
-		}
-	}
-}
-
-// newRoutine makes a routine over the API and wants 201.
-func (r *reefd) newRoutine(t *testing.T, req api.NewRoutine) api.Timer {
-	t.Helper()
-	body, _ := json.Marshal(req)
-	res := r.timerCall(t, http.MethodPost, "", string(body))
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("create %q: %d", req.Name, res.StatusCode)
-	}
-	var tm api.Timer
-	if err := json.NewDecoder(res.Body).Decode(&tm); err != nil {
-		t.Fatal(err)
-	}
-	return tm
-}
-
-// timerCall calls the bot's timers: path is "" for the collection, else "/<id>" or "/<id>/run".
-func (r *reefd) timerCall(t *testing.T, method, path, body string) *http.Response {
-	t.Helper()
-	return request(t, r.client, method, fmt.Sprintf("%s/api/bots/%d/timers%s", r.url, r.bot, path), body)
-}
-
-func (r *reefd) patchTimer(t *testing.T, id int64, body string) *http.Response {
-	t.Helper()
-	return r.timerCall(t, http.MethodPatch, fmt.Sprintf("/%d", id), body)
-}
-
-func (r *reefd) runNow(t *testing.T, id int64) {
-	t.Helper()
-	if res := r.timerCall(t, http.MethodPost, fmt.Sprintf("/%d/run", id), ""); res.StatusCode != http.StatusAccepted {
-		t.Fatalf("run now %d: %d", id, res.StatusCode)
-	}
-}
-
-// refused wants a 400 whose error says want.
-func refused(t *testing.T, res *http.Response, want string) {
-	t.Helper()
-	var e api.Error
-	if err := json.NewDecoder(res.Body).Decode(&e); err != nil {
-		t.Fatal(err)
-	}
-	if res.StatusCode != http.StatusBadRequest || !strings.Contains(e.Error, want) {
-		t.Fatalf("got %d %q, want 400 saying %q", res.StatusCode, e.Error, want)
-	}
-}
-
-// timers is the Work list the chat's stream carries.
-func (r *reefd) timers(t *testing.T) []api.Timer {
-	t.Helper()
-	return r.watch(t).until(t, "the first snapshot", first).Timers
-}
-
-// briefs are the messages a timer run left, oldest first.
-func briefs(s api.Snapshot) []api.Message {
-	return slices.DeleteFunc(slices.Clone(s.Messages), func(m api.Message) bool { return m.Brief == nil })
-}
-
-func hasBriefs(n int) func(api.Snapshot) bool {
-	return func(s api.Snapshot) bool { return s.Running == nil && len(briefs(s)) == n }
-}
-
-// wantBrief wants the message to be a bot message saying text, under this badge; its Ran must be
-// between from and now.
-func wantBrief(t *testing.T, m api.Message, from time.Time, text string, want api.Brief) {
-	t.Helper()
-	if m.From != api.FromBot || m.Text != text || m.Brief == nil {
-		t.Fatalf("message %+v, want a bot message saying %q with a brief", m, text)
-	}
-	got := *m.Brief
-	if got.Ran < from.UnixMilli() || got.Ran > time.Now().UnixMilli() {
-		t.Errorf("ran %d, want it between %d and now", got.Ran, from.UnixMilli())
-	}
-	got.Ran = 0
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("brief %+v, want %+v", got, want)
-	}
-}
-
-// _zone is the bot's zone in these tests (reefd runs with TZ set to it): of these zones, one per
-// hour with no summer time and all in the browser's list, the one nearest noon when the tests start.
-// No test then crosses the bot's midnight, where a new date starts a new session; a fixed
-// Asia/Tokyo did, at 15:00 UTC (#250, #251).
-var _zone = middayZone(time.Now())
-
-func middayZone(now time.Time) string {
-	best, gap := "", 24*time.Hour
-	for _, name := range []string{"Pacific/Kiritimati", "Pacific/Tongatapu", "Pacific/Tarawa",
-		"Pacific/Noumea", "Australia/Brisbane", "Asia/Tokyo", "Asia/Shanghai", "Asia/Bangkok", "Asia/Dhaka",
-		"Asia/Karachi", "Asia/Dubai", "Europe/Istanbul", "Africa/Johannesburg", "Africa/Lagos",
-		"Africa/Abidjan", "Atlantic/Cape_Verde", "America/Noronha", "America/Sao_Paulo",
-		"America/Santo_Domingo", "America/Panama", "America/Guatemala", "America/Phoenix",
-		"Pacific/Pitcairn", "Pacific/Gambier", "Pacific/Honolulu", "Pacific/Niue"} {
-		loc, err := time.LoadLocation(name)
-		if err != nil {
-			panic(err)
-		}
-		local := now.In(loc)
-		noon := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, loc)
-		if d := local.Sub(noon).Abs(); d < gap {
-			best, gap = name, d
-		}
-	}
-	return best
-}
 
 func TestMiddayZone(t *testing.T) {
 	t.Parallel()
@@ -291,24 +32,6 @@ func TestMiddayZone(t *testing.T) {
 	}
 }
 
-// zone is _zone, loaded.
-func zone() *time.Location {
-	loc, err := time.LoadLocation(_zone)
-	if err != nil {
-		panic(err)
-	}
-	return loc
-}
-
-// botTime is at as the bot reads times: "Mon, Jan 2, 2006, 15:04 GMT+9 (Asia/Tokyo)".
-func botTime(at time.Time) string { return prompt.Stamp(at, zone()) }
-
-// zoneTail is what botTime writes after the clock time: " GMT+9 (Asia/Tokyo)".
-func zoneTail() string {
-	now := time.Now()
-	return strings.TrimPrefix(botTime(now), now.In(zone()).Format("Mon, Jan 2, 2006, 15:04"))
-}
-
 // dailyAt is the schedule `daily HH:MM` whose slot is at, in the bot's zone.
 func dailyAt(at time.Time) string { return "daily " + at.In(zone()).Format("15:04") }
 
@@ -319,30 +42,25 @@ func lateLine(slot time.Time, ran int64) string {
 		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
 }
 
-// thisMinute is the start of this minute: the slots in a test are minutes before it.
-func thisMinute() time.Time { return time.Now().Truncate(time.Minute) }
-
-// claudeEnvs is the environment of each engine and claude process of this reefd, as ps shows it.
-func claudeEnvs(t *testing.T, bin string) string {
-	t.Helper()
-	var all strings.Builder
-	for _, p := range processes(t, bin) {
-		pid, _, _ := strings.Cut(p, " ")
-		out, _ := exec.Command("ps", "eww", "-p", pid).Output()
-		all.Write(out)
-	}
-	return all.String()
-}
-
 func TestRoutinesFire(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	now := thisMinute()
-	slot := now.Add(-time.Minute)
-	var standup api.Timer
+	// fired is a shelf whose Standup routine came due at slot while reefd was stopped and has run once.
+	fired := func(t *testing.T, slot time.Time) (*shelf, api.Timer) {
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{
+			Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise what changed in Slack."})
+		s.tell(nil, "Two PRs wait for you.")
+		s.asleepAt(t, standup.ID, slot)
+		s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
+		return s, standup
+	}
 
 	t.Run("timers.1 a due routine fires at its slot and its next slot is the one after", func(t *testing.T) {
-		standup = s.r.newRoutine(t, api.NewRoutine{
+		t.Parallel()
+		now := thisMinute()
+		slot := now.Add(-time.Minute)
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{
 			Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise what changed in Slack."})
 		wantNext := slot.Add(24 * time.Hour).UnixMilli()
 		if standup.Next == nil || *standup.Next != wantNext {
@@ -363,6 +81,9 @@ func TestRoutinesFire(t *testing.T) {
 	})
 
 	t.Run("timers.2 a slot fires once, however often it comes due or reefd starts", func(t *testing.T) {
+		t.Parallel()
+		slot := thisMinute().Add(-time.Minute)
+		s, standup := fired(t, slot)
 		calls := len(s.fake.Requests())
 		s.asleepAt(t, standup.ID, slot) // the same slot, due again on a new start
 
@@ -384,7 +105,9 @@ func TestRoutinesFire(t *testing.T) {
 	})
 
 	t.Run("timers.2 a run killed mid-way is retried and posts one brief", func(t *testing.T) {
-		slot := now.Add(-2 * time.Minute)
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
+		slot := thisMinute().Add(-2 * time.Minute)
 		retry := s.r.newRoutine(t, api.NewRoutine{Name: "Retry", Schedule: dailyAt(slot), Prompt: "Look at Slack again."})
 		s.fake.Queue(fakeapi.Reply{Text: "Half a thought", Pause: make(chan struct{})})
 		call := len(s.fake.Requests()) + 1
@@ -394,10 +117,10 @@ func TestRoutinesFire(t *testing.T) {
 		s.r.kill(t)
 		s.tell(nil, "Looked twice.")
 		s.r = start(s.t, s.home, s.fake)
-		got := s.r.watch(t).until(t, "the retried run's brief shows", hasBriefs(2))
+		got := s.r.watch(t).until(t, "the retried run's brief shows", hasBriefs(1))
 		bs := briefs(got)
-		if bs[1].Text != "Looked twice." || bs[1].Brief.Name != "Retry" {
-			t.Fatalf("briefs %+v, want Standup's, then Retry's once", bs)
+		if bs[0].Text != "Looked twice." || bs[0].Brief.Name != "Retry" {
+			t.Fatalf("briefs %+v, want Retry's once", bs)
 		}
 		reqs := s.fake.Requests()
 		asked := func(i int) string { return said(userTexts(t, reqs[i]))[len(userTexts(t, reqs[i]))-1] }
@@ -576,14 +299,6 @@ func TestLateQuiet(t *testing.T) {
 	})
 }
 
-func timerIDs(ts []api.Timer) []int64 {
-	ids := make([]int64, len(ts))
-	for i, t := range ts {
-		ids[i] = t.ID
-	}
-	return ids
-}
-
 func TestClockJump(t *testing.T) {
 	t.Parallel()
 
@@ -592,39 +307,55 @@ func TestClockJump(t *testing.T) {
 		s := newShelf(t, fakeslack.Config{})
 		slot := thisMinute().Add(-time.Minute)
 		routine := s.r.newRoutine(t, api.NewRoutine{Name: "Jumpy", Schedule: dailyAt(slot), Prompt: "Look."})
+		quiet := s.r.newRoutine(t, api.NewRoutine{Name: "Quiet", Schedule: dailyAt(slot), Prompt: "Look."})
+		s.quiet()
 		s.quiet()
 
-		wrote := time.Now() // reefd keeps running: only the stored slot moves
-		setNext(t, s.home, routine.ID, slot)
+		// Creating a routine wakes the bot, so the poll under test starts when its loop goes idle after
+		// a run, the one thing that ends with no wake after it.
+		s.r.runNow(t, quiet.ID)
+		runsEnded(t, s.home, 1)
+		idle := time.UnixMilli(number(t, s.home, "SELECT max(ended_at) FROM runs"))
+
+		// reefd keeps running: only the stored slot moves. The slot is a moment ahead, so the loop, which
+		// may not have reached its idle yet, can't fire it before the poll does.
+		setNext(t, s.home, routine.ID, time.Now().Add(2*time.Second))
 		var fired int64
 		for end := time.Now().Add(20 * time.Second); fired == 0; time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("the routine never fired")
 			}
-			if rows := column(t, s.home, "SELECT created_at FROM events WHERE source = 'timer'"); len(rows) == 1 {
+			rows := column(t, s.home, fmt.Sprintf("SELECT created_at FROM events WHERE source = 'timer' AND source_id LIKE '%d:%%'", routine.ID))
+			if len(rows) == 1 {
 				_, _ = fmt.Sscan(rows[0], &fired)
 			}
 		}
-		if after := time.UnixMilli(fired).Sub(wrote); after > 11*time.Second {
-			t.Errorf("fired %s after its slot was written, want at most 10 s", after)
+		if after := time.UnixMilli(fired).Sub(idle); after < 10*time.Second || after > 11*time.Second {
+			t.Errorf("fired %s after the loop went idle, want its poll, 10 s", after)
 		}
-		runsEnded(t, s.home, 1)
+		runsEnded(t, s.home, 2)
 	})
 }
 
 func TestTimerRuns(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-	c := newChat(t, s.r, s.fake)
 	const (
 		cache  = "CLAUDE_CODE_PROMPT_CACHE_TTL=5m"
 		cache2 = "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m"
 	)
 	want := `[Routine "Standup".` + " Sam" + _howToReach + "Summarise Slack."
-	newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+	// chatted is a shelf with a Standup routine and a chat that has had its first exchange.
+	chatted := func(t *testing.T) (*shelf, api.Timer, *chat) {
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		c := newChat(t, s.r, s.fake)
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		return s, standup, c
+	}
 
 	t.Run("timers.4 a timer run starts a new session with the 5-minute cache and the next message resumes the chat's own", func(t *testing.T) {
+		t.Parallel()
+		s, standup, c := chatted(t)
 		release := make(chan struct{})
 		s.tell(release, "Standup is quiet today.")
 		call := len(s.fake.Requests()) + 1
@@ -659,6 +390,8 @@ func TestTimerRuns(t *testing.T) {
 	})
 
 	t.Run("timers.5 a routine run doesn't end the chat's session: idle rollover counts chat runs only", func(t *testing.T) {
+		t.Parallel()
+		s, standup, c := chatted(t)
 		// The chat's last run ended 59 minutes ago, then a routine ran: the chat still resumes.
 		res, err := openDB(t, s.home).Exec(`UPDATE runs SET ended_at = ended_at - ?
 			WHERE id = (SELECT max(id) FROM runs WHERE kind = 'chat' AND ended_at IS NOT NULL)`,
@@ -671,16 +404,21 @@ func TestTimerRuns(t *testing.T) {
 		}
 		s.quiet()
 		s.r.runNow(t, standup.ID)
-		runsEnded(t, s.home, 4)
+		runsEnded(t, s.home, 2)
 
-		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 2, "third")
 		kinds := column(t, s.home, "SELECT kind FROM runs ORDER BY id")
-		if !slices.Equal(kinds, []string{"chat", "timer", "chat", "timer", "chat"}) {
+		if !slices.Equal(kinds, []string{"chat", "timer", "chat"}) {
 			t.Errorf("runs %v", kinds)
 		}
 	})
 
 	t.Run("briefs.2 notify_owner exists only in timer runs: a chat run has no owner server", func(t *testing.T) {
+		t.Parallel()
+		s, standup, _ := chatted(t)
+		s.quiet()
+		s.r.runNow(t, standup.ID)
+		runsEnded(t, s.home, 2)
 		reqs := s.fake.Requests()
 		const notify = "mcp__owner__notify_owner"
 		for i, req := range reqs {
@@ -694,14 +432,19 @@ func TestTimerRuns(t *testing.T) {
 
 func TestClaimOrder(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-	digest := s.r.newRoutine(t, api.NewRoutine{Name: "Digest", Schedule: "weekdays 17:00", Prompt: "Write the digest."})
-	lunch := s.r.newRoutine(t, api.NewRoutine{Name: "Lunch", Schedule: "weekdays 12:00", Prompt: "Check lunch."})
-	feed := s.r.watch(t)
-	feed.until(t, "the first snapshot", first)
+	routines := func(t *testing.T) (s *shelf, standup, digest, lunch api.Timer, feed *feed) {
+		s = newShelf(t, fakeslack.Config{})
+		standup = s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		digest = s.r.newRoutine(t, api.NewRoutine{Name: "Digest", Schedule: "weekdays 17:00", Prompt: "Write the digest."})
+		lunch = s.r.newRoutine(t, api.NewRoutine{Name: "Lunch", Schedule: "weekdays 12:00", Prompt: "Check lunch."})
+		feed = s.r.watch(t)
+		feed.until(t, "the first snapshot", first)
+		return s, standup, digest, lunch, feed
+	}
 
 	t.Run("timers.3 owner messages are claimed together, never with a fire; fires go one at a time, oldest first", func(t *testing.T) {
+		t.Parallel()
+		s, standup, digest, lunch, feed := routines(t)
 		holdChat, holdFire := make(chan struct{}), make(chan struct{})
 		s.fake.Queue(fakeapi.Reply{Text: "One.", Pause: holdChat},
 			fakeapi.Reply{Text: "Nothing new.", Pause: holdFire},
@@ -739,6 +482,8 @@ func TestClaimOrder(t *testing.T) {
 	})
 
 	t.Run("timers.32 a brief sits after the owner messages that came after its fire, and their replies", func(t *testing.T) {
+		t.Parallel()
+		s, standup, _, _, feed := routines(t)
 		calls := len(s.fake.Requests())
 		holdChat, holdFire := make(chan struct{}), make(chan struct{})
 		told := notify("toolu_c1", "All quiet.", "[]")
@@ -751,9 +496,9 @@ func TestClaimOrder(t *testing.T) {
 		answering(t, s.fake, calls+2)
 		s.r.send(t, "m5", "five")
 		close(holdChat)
-		feed.until(t, "both messages are answered", committed(9))
+		feed.until(t, "both messages are answered", committed(4))
 		close(holdFire)
-		runsEnded(t, s.home, 8)
+		runsEnded(t, s.home, 3)
 
 		var texts []string
 		for _, m := range s.r.watch(t).until(t, "the chat", first).Messages {
@@ -770,10 +515,13 @@ func TestClaimOrder(t *testing.T) {
 
 func TestTimerBesideChat(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
-	standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
-	feed := s.r.watch(t)
-	feed.until(t, "the first snapshot", first)
+	standupShelf := func(t *testing.T) (*shelf, api.Timer, *feed) {
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		feed := s.r.watch(t)
+		feed.until(t, "the first snapshot", first)
+		return s, standup, feed
+	}
 	chatTexts := func(snap api.Snapshot) []string {
 		var texts []string
 		for _, m := range snap.Messages {
@@ -781,11 +529,13 @@ func TestTimerBesideChat(t *testing.T) {
 		}
 		return texts
 	}
-	openRuns := func(kind string) int64 {
+	openRuns := func(s *shelf, kind string) int64 {
 		return number(t, s.home, "SELECT count(*) FROM runs WHERE kind = ? AND ended_at IS NULL", kind)
 	}
 
 	t.Run("timers.36 an owner message gets its reply while a timer run of the bot is open; the brief comes after it", func(t *testing.T) {
+		t.Parallel()
+		s, standup, feed := standupShelf(t)
 		hold := make(chan struct{})
 		told := notify("toolu_b1", "All quiet.", "[]")
 		s.fake.Queue(fakeapi.Reply{Text: "Reading Slack.", Tool: &told, Pause: hold},
@@ -795,7 +545,7 @@ func TestTimerBesideChat(t *testing.T) {
 		s.r.send(t, "m1", "hello")
 
 		feed.until(t, "the reply lands while the timer run works", committed(2))
-		if n := openRuns("timer"); n != 1 {
+		if n := openRuns(s, "timer"); n != 1 {
 			t.Errorf("%d timer runs open when the reply landed, want the one still working", n)
 		}
 		close(hold)
@@ -806,26 +556,28 @@ func TestTimerBesideChat(t *testing.T) {
 	})
 
 	t.Run("timers.36 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
+		t.Parallel()
+		s, standup, feed := standupShelf(t)
 		calls := len(s.fake.Requests())
 		hold := make(chan struct{})
 		told := notify("toolu_b2", "Still quiet.", "[]")
 		s.fake.Queue(fakeapi.Reply{Text: "Sure.", Pause: hold},
 			fakeapi.Reply{Tool: &told}, fakeapi.Reply{Text: "Told."})
-		s.r.send(t, "m2", "again")
+		s.r.send(t, "m1", "again")
 		answering(t, s.fake, calls+1)
 		s.r.runNow(t, standup.ID)
 		got := feed.until(t, "the brief shows while the chat run works", func(snap api.Snapshot) bool {
-			return snap.Running != nil && len(briefs(snap)) == 2
+			return snap.Running != nil && len(briefs(snap)) == 1
 		})
-		if n := openRuns("chat"); n != 1 {
+		if n := openRuns(s, "chat"); n != 1 {
 			t.Errorf("%d chat runs open when the brief landed, want the one still working", n)
 		}
-		if want := []string{"hello", "Hi Sam.", "All quiet.", "again", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
+		if want := []string{"again", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
 			t.Errorf("the chat says %q, want %q", chatTexts(got), want)
 		}
 		close(hold)
-		got = feed.until(t, "the reply lands", committed(6))
-		if want := []string{"hello", "Hi Sam.", "All quiet.", "again", "Sure.", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
+		got = feed.until(t, "the reply lands", committed(3))
+		if want := []string{"again", "Sure.", "Still quiet."}; !slices.Equal(chatTexts(got), want) {
 			t.Errorf("the chat says %q, want %q", chatTexts(got), want)
 		}
 	})
@@ -953,13 +705,12 @@ func TestTimerTools(t *testing.T) {
 
 func TestWork(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, fakeslack.Config{})
 	now := thisMinute()
 	slot := now.Add(-time.Minute)
 
-	var standup api.Timer
-
 	t.Run("timers.26 a routine is written only by Create: a refused one writes nothing", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
 		if got := s.r.timers(t); len(got) != 0 {
 			t.Fatalf("a fresh bot has timers %+v", got)
 		}
@@ -975,7 +726,7 @@ func TestWork(t *testing.T) {
 		if got := s.r.timers(t); len(got) != 0 {
 			t.Fatalf("refused routines left timers %+v", got)
 		}
-		standup = s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Look."})
+		s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Look."})
 		refused(t, s.r.timerCall(t, http.MethodPost, "",
 			`{"name":"STANDUP","schedule":"daily 10:00","prompt":"Look."}`), "already has a routine of that name")
 		if got := s.r.timers(t); len(got) != 1 {
@@ -984,6 +735,9 @@ func TestWork(t *testing.T) {
 	})
 
 	t.Run("panel.4 the stream lists each routine, by name, with its schedule, next run and pause", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
+		standup := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Look."})
 		from := time.Now()
 		evening := s.r.newRoutine(t, api.NewRoutine{Name: "evening", Schedule: "daily 18:00", Prompt: "Wrap up.", Paused: true})
 		poll := s.r.newRoutine(t, api.NewRoutine{Name: "Poll", Schedule: "every 45m", Prompt: "Poll."})
@@ -1010,7 +764,10 @@ func TestWork(t *testing.T) {
 	})
 
 	t.Run("timers.27 a save writes at once; a blank name is refused with its text and saves nothing", func(t *testing.T) {
-		poll := s.r.timers(t)[1]
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
+		s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Look."})
+		poll := s.r.newRoutine(t, api.NewRoutine{Name: "Poll", Schedule: "every 45m", Prompt: "Poll."})
 		var tm api.Timer
 		decode(t, s.r.patchTimer(t, poll.ID, `{"name":"Poller"}`), &tm)
 		if tm.Name != "Poller" || tm.Prompt != "Poll." || tm.Schedule != "every 45m" {
@@ -1047,6 +804,8 @@ func TestWork(t *testing.T) {
 	})
 
 	t.Run("timers.28 Run now starts one run at once and leaves the next slot unchanged", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
 		digest := s.r.newRoutine(t, api.NewRoutine{Name: "Digest", Schedule: dailyAt(slot), Prompt: "Write the digest."})
 		s.tell(nil, "Digest ready.")
 		from := time.Now()
@@ -1065,6 +824,8 @@ func TestWork(t *testing.T) {
 	})
 
 	t.Run("timers.29 Delete routine removes it, and it never fires again", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
 		ghost := s.r.newRoutine(t, api.NewRoutine{Name: "Ghost", Schedule: dailyAt(slot), Prompt: "Boo."})
 		if res := s.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", ghost.ID), ""); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("delete: %d, want 204", res.StatusCode)
@@ -1089,6 +850,8 @@ func TestWork(t *testing.T) {
 	})
 
 	t.Run("timers.31 a routine changed in one tab shows in every open tab", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
 		tabA, tabB := s.r.watch(t), s.r.watch(t)
 		tabA.until(t, "the first snapshot", first)
 		tabB.until(t, "the first snapshot", first)
@@ -1135,5 +898,5 @@ func TestTimerRunInBackground(t *testing.T) {
 		}
 	})
 	close(hold)
-	timerRunsEnded(t, d.home, 1)
+	timerRunsEnded(t, d.home, d.fake, 1)
 }

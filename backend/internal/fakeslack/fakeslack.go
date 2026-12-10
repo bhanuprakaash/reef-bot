@@ -30,8 +30,9 @@
 //
 // Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
 // a connector whose sign-in expired. On macOS claude keeps that state in the login Keychain, in an
-// entry named for the config dir: SignIn clears it and the test's end removes it. Channels are listed
-// in id order.
+// entry named for the config dir: SignIn clears it and the test's end removes it. RecordKeychain
+// lists it too, and the next ForgetLeftovers removes it when the test was killed first. Channels are
+// listed in id order.
 package fakeslack
 
 import (
@@ -54,6 +55,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -208,6 +210,7 @@ func NewIn(t testing.TB, dir string, cfg Config) *Server {
 	t.Cleanup(s.srv.Close)
 	if runtime.GOOS == "darwin" {
 		t.Logf("fakeslack: this config dir's Keychain service is %q", keychainService(dir))
+		RecordKeychain(t, keychainService(dir), "")
 		t.Cleanup(func() { forgetKeychain(t, dir) })
 	}
 	if err := register(dir, s.URL()); err != nil {
@@ -270,12 +273,86 @@ func keychainService(dir string) string {
 // without a suffix is the owner's own login.
 func forgetKeychain(t testing.TB, dir string) {
 	t.Helper()
-	service := keychainService(dir)
-	out, err := exec.Command("security", "delete-generic-password", "-s", service).CombinedOutput()
+	if err := deleteKeychain(keychainService(dir), ""); err != nil {
+		t.Errorf("fakeslack: %v", err)
+	}
+}
+
+// deleteKeychain deletes the login Keychain entry of service and account, of service alone when
+// account is "". One that isn't there is no error.
+func deleteKeychain(service, account string) error {
+	args := []string{"delete-generic-password", "-s", service}
+	if account != "" {
+		args = append(args, "-a", account)
+	}
+	out, err := exec.Command("security", args...).CombinedOutput()
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != _keychainNotFound) {
-		t.Errorf("fakeslack: delete Keychain entry %q: %v: %s", service, err, out)
+		return fmt.Errorf("delete Keychain entry %q %q: %v: %s", service, account, err, out)
 	}
+	return nil
+}
+
+// leftovers is where RecordKeychain lists entries: in this checkout, one file per test process.
+func leftovers() string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..", "..", ".dev", "test", "keychain")
+}
+
+// RecordKeychain lists a login Keychain entry the test makes, so that when the test process is
+// killed before its cleanup runs, the next ForgetLeftovers deletes it. account "" is any account.
+func RecordKeychain(t testing.TB, service, account string) {
+	t.Helper()
+	err := os.MkdirAll(leftovers(), 0o700)
+	var f *os.File
+	if err == nil {
+		f, err = os.OpenFile(filepath.Join(leftovers(), strconv.Itoa(os.Getpid())),
+			os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	}
+	if err == nil {
+		_, err = fmt.Fprintf(f, "%s\t%s\n", service, account)
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		t.Fatalf("fakeslack: %v", err)
+	}
+}
+
+// ForgetLeftovers deletes the entries RecordKeychain listed for test processes that have exited,
+// then their lists. A process that still runs keeps its entries and its list.
+func ForgetLeftovers() error {
+	files, err := os.ReadDir(leftovers())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if pid, err := strconv.Atoi(f.Name()); err != nil || syscall.Kill(pid, 0) != syscall.ESRCH {
+			continue
+		}
+		path := filepath.Join(leftovers(), f.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for line := range strings.Lines(string(data)) {
+			// A line cut short could name the owner's own entry, so only whole lines count.
+			line, whole := strings.CutSuffix(line, "\n")
+			service, account, tab := strings.Cut(line, "\t")
+			if !whole || !tab || service == "" {
+				continue
+			}
+			if err := deleteKeychain(service, account); err != nil {
+				return err
+			}
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) signedOut() bool {

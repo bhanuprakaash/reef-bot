@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,99 +16,13 @@ import (
 	"reefbot/internal/fakeslack"
 )
 
-const (
-	_signedIn  = `{"loggedIn":true,"authMethod":"api_key"}`
-	_signedOut = `{"loggedIn":false,"authMethod":"none"}`
-	_tooOld    = "2.1.300"
-)
-
-// fakeClaude is a `claude` that says its version and sign-in as its files hold, and hands every
-// other call to the real one, noting it in its ran file. path is a PATH that finds it and not the
-// real one.
-type fakeClaude struct {
-	dir  string
-	path string
-}
-
-func newFakeClaude(t *testing.T, version, auth string) *fakeClaude {
+// startBelowMinimum is a reefd whose claude is older than the minimum, with its chat watched.
+func startBelowMinimum(t *testing.T) (*fakeapi.Server, *fakeClaude, *reefd, *feed) {
 	t.Helper()
-	return newFakeClaudeIn(t, t.TempDir(), version, auth)
-}
-
-func newFakeClaudeIn(t *testing.T, dir, version, auth string) *fakeClaude {
-	t.Helper()
-	claudePath, err := exec.LookPath("claude")
-	if err != nil {
-		t.Fatal("claude is not on PATH")
-	}
-	f := &fakeClaude{dir: dir}
-	f.path = "PATH=" + f.dir + ":/usr/bin:/bin"
-	writeFile(t, filepath.Join(f.dir, "claude"), `#!/bin/sh
-here=$(dirname "$0")
-case "$1" in
---version) echo version >> "$here/looks"; [ -e "$here/broken" ] && { echo "disk on fire" >&2; exit 1; }; echo "$(cat "$here/version") (Claude Code)"; exit 0 ;;
-auth) cat "$here/auth"; grep -q '"loggedIn":true' "$here/auth" ;;
-*) echo ran >> "$here/ran"; exec `+claudePath+` "$@" ;;
-esac
-`)
-	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f.set(t, version, auth)
-	return f
-}
-
-// ran is whether an engine started this claude.
-func (f *fakeClaude) ran() bool {
-	_, err := os.Stat(filepath.Join(f.dir, "ran"))
-	return err == nil
-}
-
-// starts is how many times an engine has started this claude.
-func (f *fakeClaude) starts(t *testing.T) int {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.dir, "ran"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(b), "ran\n")
-}
-
-// looks is how many times `claude --version` has run.
-func (f *fakeClaude) looks(t *testing.T) int {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.dir, "looks"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(b), "version\n")
-}
-
-// broke makes `claude --version` exit non-zero, until the next set.
-func (f *fakeClaude) broke(t *testing.T) {
-	t.Helper()
-	writeFile(t, filepath.Join(f.dir, "broken"), "")
-}
-
-// set is `claude` updated, or signed in or out, while reefd runs.
-func (f *fakeClaude) set(t *testing.T, version, auth string) {
-	t.Helper()
-	if err := os.Remove(filepath.Join(f.dir, "broken")); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(f.dir, "version"), version+"\n")
-	writeFile(t, filepath.Join(f.dir, "auth"), auth+"\n")
-}
-
-func (r *reefd) claude(t *testing.T, method, path string) api.Claude {
-	t.Helper()
-	var c api.Claude
-	res := request(t, r.client, method, r.url+path, "")
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("%s %s: %d", method, path, res.StatusCode)
-	}
-	decode(t, res, &c)
-	return c
+	fake := fakeapi.New(t)
+	fc := newFakeClaude(t, _tooOld, _signedIn)
+	r := start(t, t.TempDir(), fake, fc.path)
+	return fake, fc, r, r.watch(t)
 }
 
 func TestClaude(t *testing.T) {
@@ -180,59 +93,58 @@ func TestClaude(t *testing.T) {
 		}
 	})
 
-	t.Run("below the minimum", func(t *testing.T) {
+	t.Run("claude.4 a message and a routine start no claude, and say which version is needed", func(t *testing.T) {
 		t.Parallel()
-		fake := fakeapi.New(t)
-		fc := newFakeClaude(t, _tooOld, _signedIn)
-		r := start(t, t.TempDir(), fake, fc.path)
-		feed := r.watch(t)
+		fake, fc, r, feed := startBelowMinimum(t)
 		const line = "Reef needs Claude Code 2.1.332 or newer. This Mac has 2.1.300: run `claude update`."
 
-		t.Run("claude.4 a message and a routine start no claude, and say which version is needed", func(t *testing.T) {
-			r.send(t, "m1", "Morning")
-			snap := feed.until(t, "the message fails", func(s api.Snapshot) bool {
-				return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Error != ""
-			})
-			if got := snap.Messages[0].Error; got != line {
-				t.Errorf("the message failed with %q, want %q", got, line)
-			}
-			tm := r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 08:30",
-				Prompt: "Read #eng."})
-			r.runNow(t, tm.ID)
-			snap = feed.until(t, "the routine ends", hasBriefs(1))
-			if got := briefs(snap)[0].Brief.Error; got != "Couldn't run: "+line {
-				t.Errorf("the routine's error box says %q", got)
-			}
-			if reqs := fake.Requests(); len(reqs) != 0 {
-				t.Errorf("%d model calls, want none", len(reqs))
-			}
-			want := []api.Connection{{Name: "slack", Status: api.ConnectionFailed, Error: line},
-				{Name: "github", Status: api.ConnectionMissing}}
-			if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
-				t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
-			}
-			if fc.ran() {
-				t.Error("an engine started claude")
-			}
+		r.send(t, "m1", "Morning")
+		snap := feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Error != ""
 		})
+		if got := snap.Messages[0].Error; got != line {
+			t.Errorf("the message failed with %q, want %q", got, line)
+		}
+		tm := r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 08:30",
+			Prompt: "Read #eng."})
+		r.runNow(t, tm.ID)
+		snap = feed.until(t, "the routine ends", hasBriefs(1))
+		if got := briefs(snap)[0].Brief.Error; got != "Couldn't run: "+line {
+			t.Errorf("the routine's error box says %q", got)
+		}
+		if reqs := fake.Requests(); len(reqs) != 0 {
+			t.Errorf("%d model calls, want none", len(reqs))
+		}
+		want := []api.Connection{{Name: "slack", Status: api.ConnectionFailed, Error: line},
+			{Name: "github", Status: api.ConnectionMissing}}
+		if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
+			t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
+		}
+		if fc.ran() {
+			t.Error("an engine started claude")
+		}
+	})
 
-		t.Run("claude.5 after claude is updated, Check again lifts the block and the next message runs", func(t *testing.T) {
-			fc.set(t, "2.1.340", _signedIn)
-			if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != api.ClaudeOld {
-				t.Fatalf("before Check again: %+v, want it as last checked", got)
-			}
-			if got := r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != "" || got.Version != "2.1.340" {
-				t.Fatalf("Check again: %+v", got)
-			}
-			fake.Queue(fakeapi.Reply{Text: "Morning."})
-			r.send(t, "m2", "Again")
-			snap := feed.until(t, "the reply lands", func(s api.Snapshot) bool {
-				return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == "Morning."
-			})
-			if n := len(fake.Requests()); n != 1 {
-				t.Errorf("%d model calls, want 1; chat %+v", n, snap.Messages)
-			}
+	t.Run("claude.5 after claude is updated, Check again lifts the block and the next message runs", func(t *testing.T) {
+		t.Parallel()
+		fake, fc, r, feed := startBelowMinimum(t)
+
+		r.claude(t, http.MethodGet, "/api/claude") // the first look, kept until Check again
+		fc.set(t, "2.1.340", _signedIn)
+		if got := r.claude(t, http.MethodGet, "/api/claude"); got.Problem != api.ClaudeOld {
+			t.Fatalf("before Check again: %+v, want it as last checked", got)
+		}
+		if got := r.claude(t, http.MethodPost, "/api/claude/refresh"); got.Problem != "" || got.Version != "2.1.340" {
+			t.Fatalf("Check again: %+v", got)
+		}
+		fake.Queue(fakeapi.Reply{Text: "Morning."})
+		r.send(t, "m2", "Again")
+		snap := feed.until(t, "the reply lands", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Text == "Morning."
 		})
+		if n := len(fake.Requests()); n != 1 {
+			t.Errorf("%d model calls, want 1; chat %+v", n, snap.Messages)
+		}
 	})
 
 	t.Run("claude.8 a claude outside PATH is found in ~/.local/bin, and a claude that appears later is the one every run starts", func(t *testing.T) {

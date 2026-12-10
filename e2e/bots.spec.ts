@@ -1,29 +1,27 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
+// The replies are scripted in backend/e2e/ui_test.go. reef.release()
 // lets a held reply go on. A flow makes its bots through the API, with the page's own cookie,
 // unless it tests the New bot modal.
-const reefUrl = process.env.REEF_URL ?? "";
-const release = () => fetch(process.env.REEF_RELEASE ?? "");
-const api = (path: string) => new URL(path, reefUrl).href;
 
 // Shoot a dialog once its open motion and the chips' colour transitions have ended.
 const settled = (el: Locator) =>
   el.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)));
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByText("Sam")).toBeVisible();
 }
 
-async function makeBot(page: Page, name: string): Promise<number> {
-  const res = await page.request.post(api("/api/bots"), { data: { name, look: "octopus" } });
+async function makeBot(page: Page, reef: Reef, name: string): Promise<number> {
+  const res = await page.request.post(reef.api("/api/bots"), { data: { name, look: "octopus" } });
   expect(res.status()).toBe(201);
   return (await res.json()).id;
 }
 
-async function saved(page: Page) {
-  return (await (await page.request.get(api("/api/bots"))).json()).map(
+async function saved(page: Page, reef: Reef) {
+  return (await (await page.request.get(reef.api("/api/bots"))).json()).map(
     (b: { name: string; persona: string; model: string; effort: string }) => [
       b.name,
       b.persona,
@@ -33,8 +31,8 @@ async function saved(page: Page) {
   );
 }
 
-async function tell(page: Page, id: number, text: string) {
-  const res = await page.request.post(api(`/api/bots/${id}/messages`), {
+async function tell(page: Page, reef: Reef, id: number, text: string) {
+  const res = await page.request.post(reef.api(`/api/bots/${id}/messages`), {
     data: { id: crypto.randomUUID(), text },
   });
   expect(res.status()).toBe(202);
@@ -65,11 +63,12 @@ async function rowMenu(page: Page, name: string) {
 
 test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the top in pin order, and unpins it", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await makeBot(page, "Ada");
-  await makeBot(page, "Bo");
-  await makeBot(page, "Cy");
+  await open(page, reef);
+  await makeBot(page, reef, "Ada");
+  await makeBot(page, reef, "Bo");
+  await makeBot(page, reef, "Cy");
   await expect(page.getByRole("region", { name: "Pinned" })).toHaveCount(0);
 
   let menu = await rowMenu(page, "Bo");
@@ -107,13 +106,13 @@ test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the to
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
-test("bots.9 rows are newest activity first", async ({ page }) => {
-  await open(page);
-  const ada = await makeBot(page, "Ada");
-  await makeBot(page, "Bo");
+test("bots.9 rows are newest activity first", async ({ page, reef }) => {
+  await open(page, reef);
+  const ada = await makeBot(page, reef, "Ada");
+  await makeBot(page, reef, "Bo");
   await expect(bots(page)).toHaveText(named("Bo", "Ada", "Reef"));
 
-  await tell(page, ada, "hello Ada");
+  await tell(page, reef, ada, "hello Ada");
   await expect(bots(page).first()).toContainText("Ada here.");
   await expect(bots(page)).toHaveText(named("Ada", "Bo", "Reef"));
 
@@ -123,9 +122,9 @@ test("bots.9 rows are newest activity first", async ({ page }) => {
   await expect(bots(page)).toHaveText(named("Reef", "Ada", "Bo"));
 });
 
-test("bots.10 search filters the sidebar by bot name", async ({ page }) => {
-  await open(page);
-  for (const name of ["Marlin", "Orca", "Mariner"]) await makeBot(page, name);
+test("bots.10 search filters the sidebar by bot name", async ({ page, reef }) => {
+  await open(page, reef);
+  for (const name of ["Marlin", "Orca", "Mariner"]) await makeBot(page, reef, name);
   await expect(bots(page)).toHaveText(named("Mariner", "Orca", "Marlin", "Reef"));
 
   const search = page.getByRole("textbox", { name: "Search bots" });
@@ -141,20 +140,21 @@ test("bots.10 search filters the sidebar by bot name", async ({ page }) => {
 
 test("bots.13 a reply to a bot that is not open updates its row with no reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const opened = page.url();
-  const quill = await makeBot(page, "Quill");
+  const quill = await makeBot(page, reef, "Quill");
   const row = bots(page).filter({ hasText: "Quill" });
   await expect(row).toBeVisible();
   await expect(row.getByRole("img", { name: /working/ })).toBeHidden();
 
-  await tell(page, quill, "ping Quill");
+  await tell(page, reef, quill, "ping Quill");
   await expect(row).toContainText("Working");
   await expect(row.getByRole("img", { name: /working/ })).toBeVisible();
   await expect(row).not.toContainText("Pong");
 
-  await release();
+  await reef.release();
   await expect(row).toContainText("Pong from Quill.");
   await expect(row.getByRole("img", { name: /working/ })).toBeHidden();
   await expect(page).toHaveURL(opened);
@@ -162,8 +162,9 @@ test("bots.13 a reply to a bot that is not open updates its row with no reload",
 
 test("bots.24 the header is the island, with the creature and the name only, and the panel button; the island opens the profile, the button the side panel", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await expect(island(page, "Reef")).toHaveText("Reef");
   await expect(island(page, "Reef").getByRole("img")).toHaveAccessibleName("Jellyfish, idle");
   expect((await island(page, "Reef").boundingBox())?.height).toBe(36);
@@ -182,8 +183,9 @@ test("bots.24 the header is the island, with the creature and the name only, and
 
 test("bots.25 hovering or keyboard-focusing the island shows a → after the name, otherwise it isn't there", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const arrow = island(page, "Reef").locator("[data-arrow]");
   await expect(arrow).toBeHidden();
 
@@ -207,9 +209,10 @@ test("bots.25 hovering or keyboard-focusing the island shows a → after the nam
 
 test("bots.26 the search is always an open field; typing filters, and no match says No bot called", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await makeBot(page, "Marlin");
+  await open(page, reef);
+  await makeBot(page, reef, "Marlin");
   const search = page.getByRole("textbox", { name: "Search bots" });
   await expect(search).toBeVisible();
   expect((await search.locator("xpath=..").boundingBox())?.height).toBe(34);
@@ -227,10 +230,11 @@ test("bots.26 the search is always an open field; typing filters, and no match s
 
 test("bots.27 tabbing through the sidebar shows a visible focus ring on each row", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await makeBot(page, "Ada");
-  await makeBot(page, "Bo");
+  await open(page, reef);
+  await makeBot(page, reef, "Ada");
+  await makeBot(page, reef, "Bo");
   await expect(bots(page)).toHaveCount(3);
   await page.getByRole("textbox", { name: "Search bots" }).focus();
 
@@ -252,9 +256,10 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
 
 test("bots.28 in a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   const nav = await page.getByRole("navigation", { name: "Bots" }).boundingBox();
   expect(nav?.width).toBe(272);
   const column = await page
@@ -271,10 +276,11 @@ test("bots.28 in a 1440 px window the sidebar is 272 px wide and the chat column
 
 test("bots.30 with no bots the whole window, sidebar too, says No bots yet with New bot", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  const reef = (await (await page.request.get(api("/api/bots"))).json())[0].id;
-  const res = await page.request.delete(api(`/api/bots/${reef}`));
+  await open(page, reef);
+  const reefBot = (await (await page.request.get(reef.api("/api/bots"))).json())[0].id;
+  const res = await page.request.delete(reef.api(`/api/bots/${reefBot}`));
   expect(res.status()).toBe(204);
 
   await expect(page.getByRole("heading", { name: "No bots yet" })).toBeVisible();
@@ -287,6 +293,7 @@ test("bots.30 with no bots the whole window, sidebar too, says No bots yet with 
 
 test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and Medium", async ({
   page,
+  reef,
 }) => {
   // 0.95 picks index 8 of the nine looks and of the nine colours: Seal and Pink. 0 picks index 0:
   // Jellyfish and Brown.
@@ -294,7 +301,7 @@ test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and
     (window as unknown as { draw: number }).draw = 0.95;
     Math.random = () => (window as unknown as { draw: number }).draw;
   });
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "New bot" }).click();
 
   const picked = (group: string) =>
@@ -317,8 +324,9 @@ test("bots.3 New bot opens a modal with a creature and colour chosen, Sonnet and
 
 test("bots.3 the Model menu closes on Escape without closing the dialog, and a pick sets the model", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "New bot" }).click();
   await modal(page).getByRole("textbox", { name: "Name" }).fill("Scout");
 
@@ -336,8 +344,9 @@ test("bots.3 the Model menu closes on Escape without closing the dialog, and a p
 
 test("bots.4 Create makes the bot and opens its chat, with no name it makes nothing", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "New bot" }).click();
   await modal(page).getByRole("button", { name: "Create" }).click();
   await expect(modal(page)).toBeVisible();
@@ -356,9 +365,10 @@ test("bots.4 Create makes the bot and opens its chat, with no name it makes noth
 
 test("bots.29 a refused Create shows the server's words in the footer, the dialog stays and no bot is made", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "New bot" }).click();
   await modal(page).getByRole("textbox", { name: "Name" }).fill(" ");
   await modal(page).getByRole("button", { name: "Create" }).click();
@@ -367,22 +377,23 @@ test("bots.29 a refused Create shows the server's words in the footer, the dialo
   await expect(modal(page)).toBeVisible();
   await expect(modal(page).getByRole("button", { name: "Create" })).toBeEnabled();
   await expect(bots(page)).toHaveText(named("Reef"));
-  expect(await saved(page)).toHaveLength(1);
+  expect(await saved(page, reef)).toHaveLength(1);
   await settled(modal(page));
   await page.screenshot({ path: "test-results/new-bot-error.png" });
 });
 
 test("profile.9 Change look opens the picker on the bot's look and colour; Save changes them, Cancel and Escape change nothing", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   const bot = async () => {
-    const [reef] = await (await page.request.get(api("/api/bots"))).json();
-    return { id: reef.id, look: reef.look, colour: reef.colour };
+    const [reefBot] = await (await page.request.get(reef.api("/api/bots"))).json();
+    return { id: reefBot.id, look: reefBot.look, colour: reefBot.colour };
   };
   const { id } = await bot();
-  const patch = await page.request.patch(api(`/api/bots/${id}`), {
+  const patch = await page.request.patch(reef.api(`/api/bots/${id}`), {
     data: { look: "seal", colour: "purple" },
   });
   expect(patch.ok()).toBe(true);
@@ -427,22 +438,23 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
 
 test("bots.6 a Profile change saves with no Save button and survives a reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const profile = await toProfile(page, "Reef");
   await expect(page.getByRole("button", { name: /save/i })).toHaveCount(0);
 
   await profile.getByRole("button", { name: "Edit" }).click();
   const persona = profile.getByRole("textbox", { name: "Job and voice" });
   await persona.fill("Keeps the tide table.");
-  await makeBot(page, "Cy");
+  await makeBot(page, reef, "Cy");
   await expect(bots(page).filter({ hasText: "Cy" })).toBeVisible();
   await expect(persona).toHaveValue("Keeps the tide table.");
   await profile.getByRole("button", { name: "Model: Sonnet" }).click();
   await profile.getByRole("menuitemradio", { name: "Opus" }).click();
   await profile.getByRole("radio", { name: "High" }).click();
   await expect
-    .poll(() => saved(page))
+    .poll(() => saved(page, reef))
     .toContainEqual(["Reef", "Keeps the tide table.", "opus", "high"]);
 
   await page.reload();
@@ -453,9 +465,10 @@ test("bots.6 a Profile change saves with no Save button and survives a reload", 
 
 test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
-  await makeBot(page, "Scout");
+  await open(page, reef);
+  await makeBot(page, reef, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
   const profile = await toProfile(page, "Scout");
 
@@ -474,9 +487,12 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
   await expect(bots(page)).toHaveText(named("Reef"));
 });
 
-test("bots.19 deleting a bot clears its draft for the next bot with its id", async ({ page }) => {
-  await open(page);
-  const scout = await makeBot(page, "Scout");
+test("bots.19 deleting a bot clears its draft for the next bot with its id", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const scout = await makeBot(page, reef, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
   await page.getByRole("textbox", { name: "Message" }).fill("half a thought");
   const profile = await toProfile(page, "Scout");
@@ -484,22 +500,23 @@ test("bots.19 deleting a bot clears its draft for the next bot with its id", asy
   await profile.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(bots(page)).toHaveText(named("Reef"));
 
-  expect(await makeBot(page, "Quill")).toBe(scout);
+  expect(await makeBot(page, reef, "Quill")).toBe(scout);
   await bots(page).filter({ hasText: "Quill" }).click();
   await expect(page.getByRole("textbox", { name: "Message Quill" })).toHaveValue("");
 });
 
 test("bots.20 the time zone defaults to this Mac's, saves at once, and survives a reload", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   const profile = await toProfile(page, "Reef");
 
   const zone = profile.getByRole("combobox", { name: "Time zone" });
-  await expect(zone).toHaveValue(process.env.REEF_ZONE ?? "");
+  await expect(zone).toHaveValue(reef.zone);
   await zone.selectOption("Pacific/Auckland");
   await expect
-    .poll(async () => (await (await page.request.get(api("/api/bots"))).json())[0].timezone)
+    .poll(async () => (await (await page.request.get(reef.api("/api/bots"))).json())[0].timezone)
     .toBe("Pacific/Auckland");
 
   await page.reload();

@@ -3,34 +3,26 @@
 package e2e
 
 import (
-	"bufio"
 	"bytes"
-	"cmp"
-	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
-// _reefd is the binary TestMain builds once.
-var _reefd string
-
 // TestMain builds reefd and fails, never skips, when claude or the engine binary is missing.
-// REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make.
+// REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make. reefd is
+// built to one path in the checkout, so a killed run leaves no copy behind.
 func TestMain(m *testing.M) {
 	if _, err := exec.LookPath("claude"); err != nil {
 		fmt.Println("e2e: claude is not on PATH")
@@ -48,20 +40,21 @@ func TestMain(m *testing.M) {
 		fmt.Println("e2e: REEF_ENGINE:", err, "(run make test)")
 		os.Exit(1)
 	}
-	dir, err := os.MkdirTemp("", "reefd-e2e")
-	if err != nil {
+	if err := fakeslack.ForgetLeftovers(); err != nil {
 		fmt.Println("e2e:", err)
 		os.Exit(1)
 	}
-	_reefd = filepath.Join(dir, "reefd")
+	var err error
+	if _reefd, err = filepath.Abs("../../.dev/test/reefd"); err != nil {
+		fmt.Println("e2e:", err)
+		os.Exit(1)
+	}
 	out, err := exec.Command("go", "build", "-o", _reefd, "reefbot/cmd/reefd").CombinedOutput()
 	if err != nil {
 		fmt.Printf("e2e: build reefd: %v\n%s", err, out)
 		os.Exit(1)
 	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(m.Run())
 }
 
 func TestStartUp(t *testing.T) {
@@ -673,296 +666,6 @@ func TestRecovery(t *testing.T) {
 	})
 }
 
-// reefd is one running reefd. Its stdin stays open until the test ends, as Tauri's pipe does.
-type reefd struct {
-	home   string
-	url    string
-	token  string
-	ready  string       // the first line it printed
-	bin    string       // a dir only this reefd's engine and claude run from, to find its processes
-	client *http.Client // carries the session cookie
-	bot    int64        // the seeded bot
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	exited chan struct{} // closed once reefd has exited; err is then set
-	err    error
-	killed bool // the test killed it on purpose
-}
-
-// start runs reefd on home with the fake's env, or the owner's claude login when fake is nil, and a
-// token; reads the ready line; swaps the token for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
-// of this reefd's own, so their command lines name it. Cleanup closes stdin and waits. env is added
-// last, so it wins over the rest.
-func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reefd {
-	t.Helper()
-	bin := t.TempDir()
-	claude, _ := exec.LookPath("claude")
-	for name, target := range map[string]string{"claude": claude, "reef-engine": os.Getenv("REEF_ENGINE")} {
-		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeFile(t, filepath.Join(bin, "open"), "#!/bin/sh\necho \"$@\" >> "+filepath.Join(bin, "opened")+"\n")
-	if err := os.Chmod(filepath.Join(bin, "open"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if fake != nil {
-		env = append(fake.Env(), env...)
-	}
-	token := fmt.Sprintf("%x", time.Now().UnixNano())
-	cmd := exec.Command(_reefd, "--home", home)
-	cmd.Env = append([]string{
-		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"HOME=" + os.Getenv("HOME"),
-		"TZ=" + _zone,
-		"REEF_TOKEN=" + token,
-		"REEF_ENGINE=" + filepath.Join(bin, "reef-engine"),
-	}, env...)
-	cmd.Stderr = testWriter{t}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	r := &reefd{home: home, token: token, bin: bin, cmd: cmd, stdin: stdin, exited: make(chan struct{})}
-	lines := bufio.NewScanner(stdout)
-	ok := lines.Scan()
-	go func() {
-		for lines.Scan() {
-			t.Logf("reefd stdout: %s", lines.Text())
-		}
-		r.err = cmd.Wait()
-		close(r.exited)
-	}()
-	t.Cleanup(func() {
-		_ = stdin.Close()
-		if err := r.wait(15 * time.Second); err != nil && !r.killed {
-			t.Errorf("reefd on quit: %v", err)
-		}
-	})
-	if !ok {
-		t.Fatal("reefd printed nothing")
-	}
-	r.ready = lines.Text()
-	var ready struct {
-		Port int `json:"port"`
-	}
-	if err := json.Unmarshal([]byte(r.ready), &ready); err != nil {
-		t.Fatalf("ready line %q: %v", r.ready, err)
-	}
-	r.url = fmt.Sprintf("http://127.0.0.1:%d", ready.Port)
-
-	jar, _ := cookiejar.New(nil)
-	r.client = &http.Client{Jar: jar}
-	request(t, noRedirect(jar), http.MethodGet, r.url+"/?token="+token, "")
-	var bots []api.Bot
-	decode(t, r.get(t, "/api/bots"), &bots)
-	r.bot = bots[0].ID
-	return r
-}
-
-func (r *reefd) get(t *testing.T, path string) *http.Response {
-	t.Helper()
-	return request(t, r.client, http.MethodGet, r.url+path, "")
-}
-
-// send posts a chat message and wants 202.
-func (r *reefd) send(t *testing.T, id, text string) {
-	t.Helper()
-	body, _ := json.Marshal(api.SendRequest{ID: id, Text: text})
-	res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), string(body))
-	if res.StatusCode != http.StatusAccepted {
-		t.Fatalf("send %s: %d", id, res.StatusCode)
-	}
-}
-
-// stop posts Stop for runID and wants 204.
-func (r *reefd) stop(t *testing.T, runID int64) {
-	t.Helper()
-	body, _ := json.Marshal(api.StopRequest{RunID: runID})
-	res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/stop", r.url, r.bot), string(body))
-	if res.StatusCode != http.StatusNoContent {
-		t.Fatalf("stop %d: %d", runID, res.StatusCode)
-	}
-}
-
-// quit closes stdin, as Tauri's quit does, and waits for reefd to exit cleanly.
-func (r *reefd) quit(t *testing.T) {
-	t.Helper()
-	_ = r.stdin.Close()
-	if err := r.wait(15 * time.Second); err != nil {
-		t.Fatalf("quit: %v", err)
-	}
-}
-
-// kill SIGKILLs reefd and waits for it, leaving its home as a crash would. Its engine reads stdin EOF
-// and kills its group, claude with it, at once; it fails if they outlive reefd by 1 s, as the old
-// graceful abort did (2 s), long enough for a restarted reefd to run the same message beside them.
-func (r *reefd) kill(t *testing.T) {
-	t.Helper()
-	r.killed = true
-	_ = r.cmd.Process.Signal(syscall.SIGKILL)
-	_ = r.wait(5 * time.Second)
-	for end := time.Now().Add(time.Second); len(processes(t, r.bin)) > 0; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("left 1 s after reefd was killed: %q", processes(t, r.bin))
-		}
-	}
-}
-
-// wait waits for reefd to exit; a second call returns at once.
-func (r *reefd) wait(d time.Duration) error {
-	select {
-	case <-r.exited:
-		return r.err
-	case <-time.After(d):
-		_ = r.cmd.Process.Kill()
-		return fmt.Errorf("still running after %s", d)
-	}
-}
-
-// watch opens the bot's stream; the connection closes with the test.
-func (r *reefd) watch(t *testing.T) *feed {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/bots/%d/stream", r.url, r.bot), nil)
-	res, err := r.client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("stream: %d", res.StatusCode)
-	}
-	views := make(chan api.Snapshot)
-	go func() {
-		defer func() { _ = res.Body.Close() }()
-		var view api.Snapshot
-		var event string
-		sc := bufio.NewScanner(res.Body)
-		for sc.Scan() {
-			line := sc.Text()
-			switch {
-			case strings.HasPrefix(line, "event: "):
-				event = strings.TrimPrefix(line, "event: ")
-				continue
-			case !strings.HasPrefix(line, "data: "):
-				continue
-			}
-			data := []byte(strings.TrimPrefix(line, "data: "))
-			switch event {
-			case api.EventSnapshot:
-				view = api.Snapshot{}
-				if err := json.Unmarshal(data, &view); err != nil {
-					t.Errorf("snapshot %s: %v", data, err)
-					return
-				}
-			default:
-				t.Errorf("event %q: %s, want only snapshots", event, data)
-				return
-			}
-			select {
-			case views <- view:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return &feed{views: views}
-}
-
-// feed is a client's view of a stream: the last snapshot.
-type feed struct {
-	views <-chan api.Snapshot
-	last  *api.Snapshot
-	wait  time.Duration // how long until waits; 30 s when zero
-}
-
-// until reads frames until ok holds for the current view, failing after f.wait with what and the
-// last view.
-func (f *feed) until(t *testing.T, what string, ok func(api.Snapshot) bool) api.Snapshot {
-	t.Helper()
-	if f.last != nil && ok(*f.last) {
-		return *f.last
-	}
-	wait := cmp.Or(f.wait, 30*time.Second)
-	timeout := time.After(wait)
-	for {
-		select {
-		case v := <-f.views:
-			f.last = &v
-			if ok(v) {
-				return v
-			}
-		case <-timeout:
-			t.Fatalf("waited %s for %s; last view %+v", wait, what, f.last)
-		}
-	}
-}
-
-func first(api.Snapshot) bool { return true }
-
-func running(s api.Snapshot) bool { return s.Running != nil }
-
-// answering waits until the fake's nth model call has begun its reply: the run is in that call.
-func answering(t *testing.T, fake *fakeapi.Server, n int) {
-	t.Helper()
-	select {
-	case <-fake.Answering(n):
-	case <-time.After(30 * time.Second):
-		t.Fatalf("waited 30 s for model call %d to answer", n)
-	}
-}
-
-// committed holds once no run is open and the chat has n messages.
-func committed(n int) func(api.Snapshot) bool {
-	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
-}
-
-// seedChat writes pairs owner messages, "m1" on ("Question 001"), each with its bot reply ("Answer
-// 001"), as committed runs into
-// the home's database, one second apart and ending an hour ago, with no model call. It returns the
-// message ids, oldest first, owner then reply. Call it after start, which makes the database.
-func seedChat(t *testing.T, home string, bot int64, pairs int) []string {
-	t.Helper()
-	db := openDB(t, home)
-	base := time.Now().Add(-time.Hour).Add(-time.Duration(2*pairs) * time.Second).UnixMilli()
-	var ids []string
-	for i := 1; i <= pairs; i++ {
-		at := base + int64(2*i)*1000
-		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, bot, at, at+900)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run, _ := res.LastInsertId()
-		id := fmt.Sprintf("m%d", i)
-		if _, err := db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
-			VALUES (?, 'chat', ?, ?, ?, ?)`, bot, id, fmt.Sprintf(`{"text":"Question %03d"}`, i), run, at); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
-			VALUES (?, ?, ?, ?, '{}', ?)`, bot, run, id, fmt.Sprintf("Answer %03d", i), at+900); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, id, fmt.Sprintf("r%d", run))
-	}
-	return ids
-}
-
-// before reads the page of messages before the id for the seeded bot.
-func (r *reefd) before(t *testing.T, id string) api.History {
-	t.Helper()
-	var h api.History
-	decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/messages?before=%s", r.bot, id)), &h)
-	return h
-}
-
 // assertIDs compares the messages' ids with want, in order.
 func assertIDs(t *testing.T, got []api.Message, want []string) {
 	t.Helper()
@@ -973,96 +676,4 @@ func assertIDs(t *testing.T, got []api.Message, want []string) {
 	if !slices.Equal(ids, want) {
 		t.Fatalf("message ids %q, want %q", ids, want)
 	}
-}
-
-// assertMessages compares messages ignoring At, and bot IDs (made by the server).
-func assertMessages(t *testing.T, got, want []api.Message) {
-	t.Helper()
-	norm := func(ms []api.Message) string {
-		var b strings.Builder
-		for _, m := range ms {
-			if m.From == api.FromBot {
-				m.ID = ""
-			}
-			m.At = 0
-			fmt.Fprintf(&b, "%+v\n", m)
-		}
-		return b.String()
-	}
-	if norm(got) != norm(want) {
-		t.Fatalf("messages:\n%s\nwant:\n%s", norm(got), norm(want))
-	}
-}
-
-// said is the owner's words in each model call's prompt. A new session's first message has its
-// <known>, recent chat and [Now: …] line before them.
-func said(prompts []string) []string {
-	out := make([]string, len(prompts))
-	for i, p := range prompts {
-		out[i] = p
-		if _, rest, ok := strings.Cut(p, "\n[Now: "); ok {
-			_, out[i], _ = strings.Cut(rest, "\n")
-		}
-	}
-	return out
-}
-
-// processes lists the running processes whose command line contains s.
-func processes(t *testing.T, s string) []string {
-	t.Helper()
-	// ps, not pgrep: Linux's pgrep -l prints the name alone, macOS's the whole command line.
-	out, err := exec.Command("ps", "-Ao", "pid=,args=").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ps []string
-	for _, l := range strings.Split(string(out), "\n") {
-		if l = strings.TrimSpace(l); strings.Contains(l, s) && !strings.Contains(l, "ps -Ao") {
-			ps = append(ps, l)
-		}
-	}
-	return ps
-}
-
-func noRedirect(jar http.CookieJar) *http.Client {
-	return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-func request(t *testing.T, c *http.Client, method, url, body string) *http.Response {
-	t.Helper()
-	req, err := http.NewRequest(method, url, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return do(t, c, req)
-}
-
-func do(t *testing.T, c *http.Client, req *http.Request) *http.Response {
-	t.Helper()
-	res, err := c.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = res.Body.Close() })
-	return res
-}
-
-func decode(t *testing.T, res *http.Response, v any) {
-	t.Helper()
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("%s: %d", res.Request.URL, res.StatusCode)
-	}
-	if err := json.NewDecoder(res.Body).Decode(v); err != nil {
-		t.Fatal(err)
-	}
-}
-
-type testWriter struct{ t *testing.T }
-
-func (w testWriter) Write(p []byte) (int, error) {
-	w.t.Log(strings.TrimSpace(string(p)))
-	return len(p), nil
 }

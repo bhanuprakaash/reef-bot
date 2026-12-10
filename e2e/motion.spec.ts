@@ -1,10 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL. Fetching REEF_RELEASE
+// The replies are scripted in backend/e2e/ui_test.go. reef.release()
 // lets a held reply go on.
-const reefUrl = process.env.REEF_URL ?? "";
-const release = () => fetch(process.env.REEF_RELEASE ?? "");
-const api = (path: string) => new URL(path, reefUrl).href;
 
 type Seen = {
   property: string;
@@ -56,8 +54,8 @@ async function watch(page: Page) {
 const seen = (page: Page) => page.evaluate(() => window.seen);
 const moves = (s: Seen[]) => s.filter((x) => x.property === "transform");
 
-async function open(page: Page) {
-  await page.goto(reefUrl);
+async function open(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
@@ -73,8 +71,9 @@ const running = (el: Element) => el.getAnimations({ subtree: true }).length;
 
 test("motion.1 a live message fades in with a 6px rise; old messages and the composer don't animate", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await send(page, "first one");
   await expect(bot(page, "First reply.")).toBeVisible();
 
@@ -83,7 +82,7 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
   await expect(bot(page, "First reply.")).toBeVisible();
   expect(await log(page).evaluate(running)).toBe(0);
   await expect(log(page).locator(".motion-enter")).toHaveCount(0);
-  const made = await page.request.post(api("/api/bots"), {
+  const made = await page.request.post(reef.api("/api/bots"), {
     data: {
       name: "Quill",
       persona: "",
@@ -138,9 +137,10 @@ test("motion.1 a live message fades in with a 6px rise; old messages and the com
 
 test("motion.2 dialogs open from the shared modal with a fade and a scale from .98; the side panel slides in and closes at once", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
+  await open(page, reef);
   await watch(page);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -203,8 +203,9 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
 
 test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await page.getByRole("button", { name: "Show side panel" }).click();
   const pulse = page
     .getByRole("complementary", { name: "Reef's work" })
@@ -248,13 +249,16 @@ test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and th
     .evaluateAll((els) => els.map((el) => el.getAnimations({ subtree: true }).length));
   expect(still.length).toBeGreaterThan(0);
   expect(still.every((n) => n === 0)).toBe(true);
-  await release();
+  await reef.release();
   await expect(bot(page, "Nothing new.")).toBeVisible();
 });
 
-test("motion.4 with reduced motion nothing moves, and everything still works", async ({ page }) => {
+test("motion.4 with reduced motion nothing moves, and everything still works", async ({
+  page,
+  reef,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page);
+  await open(page, reef);
   await watch(page);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -278,7 +282,7 @@ test("motion.4 with reduced motion nothing moves, and everything still works", a
       .locator("i")
       .evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName)),
   ).toEqual(["none", "none", "none"]);
-  await release();
+  await reef.release();
   await expect(bot(page, "Still here.")).toBeVisible();
 
   expect(moves(await seen(page))).toEqual([]);
@@ -287,8 +291,9 @@ test("motion.4 with reduced motion nothing moves, and everything still works", a
 
 test("motion.6 a card that ends live fades into its outcome line, with no movement", async ({
   page,
+  reef,
 }) => {
-  await open(page);
+  await open(page, reef);
   await send(page, "tell eng we ship today");
   const card = page.locator("[data-card]").filter({ hasText: "Shipping 4.2 today" });
   await expect(card.getByRole("button", { name: "Discard" })).toBeVisible();

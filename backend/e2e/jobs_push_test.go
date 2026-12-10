@@ -292,10 +292,10 @@ func TestJobsPush(t *testing.T) {
 		t.Run("stuck time passing while the PR opens keeps the push", func(t *testing.T) {
 			t.Parallel()
 			p := forgedJob(t, "S32", "https://github.com/acme/widgets.git", func(p pushed) {
-				if err := os.WriteFile(filepath.Join(p.forge, "sleep"), []byte("8"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(p.forge, "sleep"), []byte("3"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-			}, "REEF_JOB_STUCK=5s")
+			}, "REEF_JOB_STUCK=2s")
 			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
 		})
 		t.Run("pr fails", func(t *testing.T) {

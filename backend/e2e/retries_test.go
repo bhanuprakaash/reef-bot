@@ -13,7 +13,6 @@ import (
 // _retryEnv makes claude give up on the first API error, so reefd's waits are the only retries, and
 // shortens them to _retryWaits.
 var (
-	_retryEnv   = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,600ms,900ms"}
 	_retryWaits = []time.Duration{300 * time.Millisecond, 600 * time.Millisecond, 900 * time.Millisecond}
 )
 
@@ -23,19 +22,14 @@ func TestRetries(t *testing.T) {
 	t.Run("chat.23 a rate-limited run waits until the reset, isn't counted as a try, and runs again", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
+		const in = 2 * time.Second
 		// claude reports a reset time only to a subscription login, so this one has a token and no key.
 		r := start(t, t.TempDir(), fake, append(_retryEnv,
 			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
 		feed := r.watch(t)
-		// The reset must still be ahead when reefd reads it, after claude starts and calls the model:
-		// over 2.5 s under load. Whole seconds; 10 s ahead leaves at least 9 s after rounding down.
-		reset := time.Now().Add(10 * time.Second).Unix()
 		// The limit takes no try, so the three server errors after it still leave a try for the reply.
 		fake.Queue(
-			fakeapi.Reply{Status: http.StatusTooManyRequests, Header: map[string]string{
-				"anthropic-ratelimit-unified-status": "rejected",
-				"anthropic-ratelimit-unified-reset":  fmt.Sprint(reset),
-			}},
+			rateLimited(in),
 			fakeapi.Reply{Status: http.StatusInternalServerError},
 			fakeapi.Reply{Status: http.StatusInternalServerError},
 			fakeapi.Reply{Status: http.StatusInternalServerError},
@@ -46,6 +40,7 @@ func TestRetries(t *testing.T) {
 		waiting := feed.until(t, "the message waits for the reset", func(s api.Snapshot) bool {
 			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].RetryAt != 0
 		})
+		reset := resetOf(fake, in)
 		if m := waiting.Messages[0]; m.Status != api.StatusPending || m.RetryAt != reset*1000 {
 			t.Fatalf("waiting message %+v, want pending until %d", m, reset*1000)
 		}
@@ -102,15 +97,16 @@ func TestRetries(t *testing.T) {
 	t.Run("a wait survives a reefd restart", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
+		const in = 4 * time.Second // outlasts the restart
 		home := t.TempDir()
 		env := append(_retryEnv, "ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")
 		r := start(t, home, fake, env...)
 		feed := r.watch(t)
-		reset := time.Now().Add(15 * time.Second).Unix()
-		fake.Queue(rateLimited(reset), fakeapi.Reply{Text: "Back."})
+		fake.Queue(rateLimited(in), fakeapi.Reply{Text: "Back."})
 
 		r.send(t, "m1", "hello")
 		feed.until(t, "the message waits for the reset", waiting)
+		reset := resetOf(fake, in)
 		r.quit(t)
 
 		feed = start(t, home, fake, env...).watch(t)
@@ -134,14 +130,15 @@ func TestRetries(t *testing.T) {
 	t.Run("a message sent during a wait runs at once, alone, and its reply comes first", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
+		const in = 5 * time.Second // outlasts the second message's whole run
 		r := start(t, t.TempDir(), fake, append(_retryEnv,
 			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
 		feed := r.watch(t)
-		reset := time.Now().Add(10 * time.Second).Unix()
-		fake.Queue(rateLimited(reset), fakeapi.Reply{Text: "Second."}, fakeapi.Reply{Text: "First."})
+		fake.Queue(rateLimited(in), fakeapi.Reply{Text: "Second."}, fakeapi.Reply{Text: "First."})
 
 		r.send(t, "m1", "first")
 		feed.until(t, "the first message waits for the reset", waiting)
+		reset := resetOf(fake, in)
 		r.send(t, "m2", "second")
 		got := feed.until(t, "the second message is answered", func(s api.Snapshot) bool {
 			return s.Running == nil && len(s.Messages) == 3
@@ -176,15 +173,16 @@ func TestRetries(t *testing.T) {
 	t.Run("Stop does nothing to a waiting message", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
+		const in = 3 * time.Second // outlasts the Stop and a new stream
 		home := t.TempDir()
 		r := start(t, home, fake, append(_retryEnv,
 			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
 		feed := r.watch(t)
-		reset := time.Now().Add(10 * time.Second).Unix()
-		fake.Queue(rateLimited(reset), fakeapi.Reply{Text: "Back."})
+		fake.Queue(rateLimited(in), fakeapi.Reply{Text: "Back."})
 
 		r.send(t, "m1", "hello")
 		feed.until(t, "the message waits for the reset", waiting)
+		reset := resetOf(fake, in)
 		r.stop(t, number(t, home, "SELECT max(id) FROM runs WHERE kind = 'chat'"))
 		// The stream's own last view may be from before Stop; a new stream reads the store now.
 		got := r.watch(t).until(t, "the first snapshot", first)
@@ -251,12 +249,17 @@ func TestRetries(t *testing.T) {
 	})
 }
 
-// rateLimited is a 429 that resets at reset (unix s).
-func rateLimited(reset int64) fakeapi.Reply {
-	return fakeapi.Reply{Status: http.StatusTooManyRequests, Header: map[string]string{
+// rateLimited is a 429 that resets in the given time after it is answered.
+func rateLimited(in time.Duration) fakeapi.Reply {
+	return fakeapi.Reply{Status: http.StatusTooManyRequests, ResetIn: in, Header: map[string]string{
 		"anthropic-ratelimit-unified-status": "rejected",
-		"anthropic-ratelimit-unified-reset":  fmt.Sprint(reset),
 	}}
+}
+
+// resetOf is the reset (unix s) that the fake sent for model call 1: its arrival plus in, up to a
+// whole second.
+func resetOf(fake *fakeapi.Server, in time.Duration) int64 {
+	return fake.RequestTimes()[0].Add(in + time.Second - 1).Unix()
 }
 
 // waiting holds while no run is open and the first message waits to be tried again.

@@ -1,18 +1,13 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and leaves the owner's name unset for these flows. bots.1,
+// backend/e2e/ui_test.go leaves the owner's name unset for these flows. bots.1,
 // firstrun.1 and firstrun.4 run the real claude, which works; firstrun.2 and firstrun.3 have a fake
-// one that REEF_HOOK?state=… makes missing, signed out, too old, unchecked or working; firstrun.5
+// one that reef.hook(state) makes missing, signed out, too old, unchecked or working; firstrun.5
 // starts it missing.
-const reefUrl = process.env.REEF_URL ?? "";
 
-async function claudeIs(page: Page, state: string) {
-  const res = await page.request.get(`${process.env.REEF_HOOK}?state=${state}`);
-  expect(res.ok()).toBe(true);
-}
-
-async function toClaudeStep(page: Page) {
-  await page.goto(reefUrl);
+async function toClaudeStep(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await page.getByRole("textbox", { name: "Your name" }).fill("Sam");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Connect Claude" })).toBeVisible();
@@ -20,8 +15,9 @@ async function toClaudeStep(page: Page) {
 
 test("bots.1 a home with no owner name opens on the first-run name step; finishing the steps opens the app", async ({
   page,
+  reef,
 }) => {
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   const name = page.getByRole("textbox", { name: "Your name" });
   const next = page.getByRole("button", { name: "Continue" });
   await expect(page.getByRole("heading", { name: "Welcome to Reef Bot" })).toBeVisible();
@@ -51,8 +47,9 @@ test("bots.1 a home with no owner name opens on the first-run name step; finishi
 
 test("firstrun.1 first run is three steps: your name, Claude, your first bot, with no Connect Slack step", async ({
   page,
+  reef,
 }) => {
-  await toClaudeStep(page);
+  await toClaudeStep(page, reef);
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(3);
   await expect(page.getByRole("listitem", { name: "Step 2, current" })).toBeVisible();
   await expect(page.getByText(/^Claude Code \d+\.\d+\.\d+ is ready/)).toBeVisible();
@@ -66,8 +63,9 @@ test("firstrun.1 first run is three steps: your name, Claude, your first bot, wi
 
 test("firstrun.2 the Claude step says when claude is missing, signed out, too old or couldn't be checked, with the fix, and Continue stays off", async ({
   page,
+  reef,
 }) => {
-  await toClaudeStep(page);
+  await toClaudeStep(page, reef);
   const next = page.getByRole("button", { name: "Continue" });
   const check = page.getByRole("button", { name: "Check again" });
   const problem = page.getByRole("alert");
@@ -76,13 +74,13 @@ test("firstrun.2 the Claude step says when claude is missing, signed out, too ol
   await expect(problem.getByText("curl -fsSL https://claude.ai/install.sh | bash")).toBeVisible();
   await expect(next).toBeDisabled();
 
-  await claudeIs(page, "signed-out");
+  await reef.hook("signed-out");
   await check.click();
   await expect(problem).toContainText("Claude Code isn't signed in.");
   await expect(problem.getByText("claude auth login")).toBeVisible();
   await expect(next).toBeDisabled();
 
-  await claudeIs(page, "old");
+  await reef.hook("old");
   await check.click();
   await expect(problem).toContainText(
     "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer. Until then your bots can't run.",
@@ -90,7 +88,7 @@ test("firstrun.2 the Claude step says when claude is missing, signed out, too ol
   await expect(problem.getByText("claude update", { exact: true })).toBeVisible();
   await expect(next).toBeDisabled();
 
-  await claudeIs(page, "unchecked");
+  await reef.hook("unchecked");
   await check.click();
   await expect(problem).toContainText("Reef couldn't check Claude Code (exit status 1).");
   await expect(problem.getByText("claude --version", { exact: true })).toBeVisible();
@@ -98,13 +96,16 @@ test("firstrun.2 the Claude step says when claude is missing, signed out, too ol
   await expect(next).toBeDisabled();
 });
 
-test("firstrun.3 Check again after the fix turns Continue on with no reload", async ({ page }) => {
-  await toClaudeStep(page);
+test("firstrun.3 Check again after the fix turns Continue on with no reload", async ({
+  page,
+  reef,
+}) => {
+  await toClaudeStep(page, reef);
   const next = page.getByRole("button", { name: "Continue" });
   await expect(page.getByRole("alert")).toContainText("is too old");
   await expect(next).toBeDisabled();
 
-  await claudeIs(page, "working");
+  await reef.hook("working");
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByText("Claude Code 2.1.340 is ready · API key.")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -114,8 +115,9 @@ test("firstrun.3 Check again after the fix turns Continue on with no reload", as
 
 test("firstrun.4 the first bot is Catch-up with Slack on; unconnected, its Slack line points to Settings › Connections", async ({
   page,
+  reef,
 }) => {
-  await toClaudeStep(page);
+  await toClaudeStep(page, reef);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("link", { name: "Open Catch-up's profile" }).click();
@@ -136,9 +138,10 @@ test("firstrun.4 the first bot is Catch-up with Slack on; unconnected, its Slack
 
 test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, Too old or Couldn't check, each with its fix command, and Check again", async ({
   page,
+  reef,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(reefUrl);
+  await page.goto(reef.url);
   await expect(page.getByRole("listitem", { name: "Step 1, current" })).toBeVisible();
   const settled = () => expect(page.getByRole("heading").locator("..")).toHaveCSS("opacity", "1");
   await settled();
@@ -163,7 +166,7 @@ test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, To
   ];
   for (const [state, word, colour, fix] of steps) {
     if (state !== "missing") {
-      await claudeIs(page, state);
+      await reef.hook(state);
       await check.click();
     }
     const pill = page.getByText(word, { exact: true });
@@ -179,7 +182,7 @@ test("firstrun.5 the Claude step's row says Ready, Not installed, Signed out, To
     await page.screenshot({ path: `test-results/firstrun-${state}.png` });
   }
 
-  await claudeIs(page, "working");
+  await reef.hook("working");
   await check.click();
   const ready = page.getByText("Ready", { exact: true });
   await expect(ready).toBeVisible();

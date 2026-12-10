@@ -9,13 +9,6 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-func (r *reefd) avatar(t *testing.T) string {
-	t.Helper()
-	var o api.Owner
-	decode(t, r.get(t, "/api/owner"), &o)
-	return o.Avatar
-}
-
 func TestAvatar(t *testing.T) {
 	t.Parallel()
 

@@ -859,13 +859,17 @@ Brief correctness, changed where Reef keeps every bot in one database.
   (Storage), the engine, working directory and config dir are the same for every run of every bot,
   and a timer run never resumes a session. Replaces one open run per bot (`runs_open` on
   `runs(bot_id)`) and the serial claim: owner messages before a fire, a fire only when none was ready.
-- **A timer run ends after 30 minutes.** A routine or follow-up run still working then is stopped
-  like Stop does (the engine and its `claude` killed), fails with "took too long", and the chat shows
-  "Couldn't run: took too long". It is not retried: the fire is consumed and the bot's next due timer
-  runs. Chat runs have no limit. Why: 30 minutes is well above `claude`'s own 5xx retries (about 3 minutes)
-  and a routine that reads Slack (minutes), yet short enough that the next routine isn't held for
-  hours behind a hung one, since timer runs go one at a time; every minute of limit is a minute the
-  next routine may wait. Replaces no limit.
+- **A timer run ends 30 minutes after the engine's first message.** A routine or follow-up run still
+  working then is stopped like Stop does (the engine and its `claude` killed), fails with "took too
+  long", and the chat shows "Couldn't run: took too long". Until that first message one start-up limit,
+  `engine.StartLimit` (2 minutes), applies, and a run that sends none in it ends the same way. It is
+  not retried: the fire is consumed and the bot's next due timer runs. Chat runs have no limit. Why:
+  30 minutes is well above `claude`'s own 5xx retries (about 3 minutes) and a routine that reads Slack
+  (minutes), yet short enough that the next routine isn't held for hours behind a hung one, since timer
+  runs go one at a time; every minute of limit is a minute the next routine may wait. Counted from the
+  first message, the limit is the run's own work: counted from the claim it included `claude`'s cold
+  start, which a loaded machine stretches (load 16–62 missed the test limits: #235 #236 #255 #256 #257
+  #258). Replaces a limit that began when the run was claimed, and no limit before the first message.
 - **A timer run gets a new session with the 5-minute cache and is never resumed.** `LastRun` reads
   chat runs only, so a routine never ends the chat's session, and the idle rollover counts chat runs
   only. Its first message is a new session's (`<known>`, `<recent_chat>`, `[Now: …]`), then the
@@ -1287,8 +1291,13 @@ mock-up's skills (`read_skill`, `skillsBlock`, `skillLead`), changed where the b
   fails that job; the report names the ref, and the owner starts it again. Open: compare branches
   and tags only, which the owner's fetch doesn't touch. A cheaper rule can't tell the two apart without a sandbox that denies the refs.
   Replaces trusting the sandbox with the repo's refs.
-- **Stuck, limits and stop.** A job that sends no message for 15 minutes is stopped and ends
-  `stuck`; tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`). A job past its minutes
+- **Stuck, limits and stop.** A job that sends no message for 15 minutes after its first is stopped
+  and ends `stuck`; so is one that sends no first message in `engine.StartLimit` (2 minutes), and the
+  verifier's session has the same wait for its first message. The minutes limit counts from the first
+  message too. Why: `claude`'s cold start under load used up the stuck time and the minutes of a test
+  that set them short (`2s` didn't fit, so tests used `10s` and `5s`; flakes #235 #236 #255 #256 #257
+  #258); counted from messages, tests set `REEF_JOB_STUCK` (`2s`, read like `REEF_TIMER_LIMIT`) and
+  minutes of `0.03`. Replaces both counted from the session's start. A job past its minutes
   ends `limited`, as does one whose cost passes its dollars (the SDK's own budget stop) or that hit a
   rate limit. `stop` works on a queued or running job: the store write is conditional on that state, so
   nothing later (the engine's own end) overwrites `stopped`; it stores no event and wakes no one.
@@ -1871,9 +1880,9 @@ Each result is the tool result the model got.
     <time>"; it has no run, so Stop does nothing to it.
   - `claude` keeps its own 5xx retries (about 3 minutes); Go's waits come after it gives up. Tests set
     `CLAUDE_CODE_MAX_RETRIES=0` to switch those off, and `REEF_RETRY_WAITS` (`300ms,600ms,900ms`,
-    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`15s`) to shorten a timer run's
-    time limit (replaces `3s`: claude's cold start under load didn't fit in 3 s), and
-    `REEF_JOB_STUCK` (`2s`) to shorten the 15 minutes a job may send no message before it is stopped
+    read like `REEF_ENGINE`) to shorten Go's, `REEF_TIMER_LIMIT` (`2s`) to shorten a timer run's
+    time limit (counted from the engine's first message, so claude's cold start doesn't use it up), and
+    `REEF_JOB_STUCK` (`2s`, see Coding) to shorten the 15 minutes a job may send no message before it is stopped
     as stuck. `claude` reports a reset time only to an OAuth login, so
     a test that needs one sets `CLAUDE_CODE_OAUTH_TOKEN` and an empty `ANTHROPIC_API_KEY`.
   - Why: a limit or an outage ends by itself; failing the message would make the owner type it
@@ -2230,9 +2239,15 @@ where the code and the design differ, the code changes (slice 11, #107).
 
 ## Verification
 
-- **End-to-end first:** the real Go binary, engine and `claude` against a temp `~/.reef` and a fake
-  Anthropic API, driven over HTTP and SSE; a few Playwright flows per feature. Unit and property tests
-  only for fiddly rules. Why: end-to-end tests are hard to fool.
+- **Each behaviour is proven at the cheapest layer that can fail for it:** unit or property tests for
+  boundaries, orderings, races and pure rules; end-to-end tests for wiring and one path per feature:
+  the real Go binary, engine and `claude` against a temp `~/.reef` and a fake Anthropic API, driven
+  over HTTP and SSE, and a few Playwright flows per feature. A test counts for a behaviour when
+  breaking that behaviour's code makes it fail. Why: the #213 review broke the code under 23
+  behaviours and the end-to-end tests that claimed them still passed; memory.7's passed with the write
+  lock removed, and only its unit test failed. And an end-to-end test pays about 1 s for each `claude`
+  it starts, while the whole `store` package runs in about 1 s. Replaces "end-to-end first; unit and
+  property tests only for fiddly rules, because end-to-end tests are hard to fool".
 - **The model is faked at the API, scripted per test; no recordings.** Why: atoll's recordings broke
   whenever a prompt changed.
   - `backend/internal/fakeslack`: Claude's Slack connector, faked as an MCP server over HTTP and
@@ -2253,14 +2268,27 @@ where the code and the design differ, the code changes (slice 11, #107).
     neither list, `slack_pin_message`, so the "denied" path can be tested. On macOS `claude` keeps a
     config dir's MCP sign-in in the login Keychain, in the entry "Claude Code-credentials-" and the
     first 8 hex digits of the SHA-256 of the dir's path; the fake deletes that one entry when the
-    owner signs in again and when the test ends, so no test leaves one behind.
+    owner signs in again and when the test ends. A test killed first (a `-timeout` panic, Ctrl-C)
+    runs no cleanup, so the fake also lists the entry's exact name in `.dev/test/keychain/<pid>`, one
+    file per test process, as `startGitHub` does for `Reef`/`github:<home>`; the e2e `TestMain`
+    deletes the entries of every listed process that has exited, by exact name, then the file. Why:
+    killed runs had left 15 `Claude Code-credentials-` and about 20 `github:` entries in the owner's
+    login keychain. Whether the process is alive decides, not whether its temp dir exists: a kill
+    skips `t.TempDir`'s removal too. Replaces "so no test leaves one behind", which held only for runs
+    that ended.
   - `backend/internal/fakegithub`: GitHub, faked for provided connections: the device sign-in,
     `GET /user`, the token refresh, and an HTTP MCP server with the 15 tools that filters
     `tools/list` by the `X-MCP-Tools` header, as GitHub's server does. reefd reads `REEF_GITHUB_URL`
     (for `github.com` and `api.github.com`) and `REEF_GITHUB_MCP_URL` (for
     `https://api.githubcopilot.com/mcp/`; reefd appends `readonly`), and the fake's address goes
-    into both. One test per behaviour id, no more: no unit tests for what an end-to-end test
-    already shows.
+    into both. The sign-in is approved at reefd's second poll, or, for a test that must see the code
+    first, only once the test lets it (`Config.Approve`; github.1 fetches `REEF_RELEASE`). Why: the
+    second poll came 2 s after Connect, and under load the card asked for the connection only after
+    that, so github.1 never saw the code (#264). Replaces approval at the second poll for every test.
+    The device code comes with a zero interval, so the second poll follows at once; with `Approve` it
+    is one second, so a held sign-in isn't polled in a tight loop. Why: one second meant two
+    seconds of waiting in each of the sign-ins in `check`; github.2 and github.7 went from 3.85 s to
+    2.48 s on average over 5 runs each. Replaces a one-second interval for every test.
   - `backend/internal/fakeapi`: an httptest server for streaming `POST /v1/messages`, the only
     request `claude` makes with the engine's options and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     (measured on 2.1.325; `title` set stops the title request). A test queues replies in order; every
@@ -2268,18 +2296,62 @@ where the code and the design differ, the code changes (slice 11, #107).
     a 403. Why 403: `claude` retries 400, 422, 401 and 5xx, which drains the queue. Its env gives
     `claude` a dummy `ANTHROPIC_API_KEY` and points `HTTPS_PROXY`/`HTTP_PROXY` at the fake, so an
     off-host call fails the test instead of reaching the internet. Replaces the `/api/hello` and
-    no-tools cases, which `claude` doesn't send.
-  - Playwright can't script the model, so a Go test (`backend/e2e/ui_test.go`, build tag `ui`)
-    starts reefd and the fake for each flow and runs Playwright for that flow alone, killed with its
-    browsers after 2 minutes. A held reply goes on when the flow fetches `REEF_RELEASE`, once the
-    browser has seen what it checks, not after a fixed sleep. Flows run in parallel, at most half
-    the cores at once (a flow that starts jobs counts twice: its jobs, verifiers and wakes each
-    start a `claude`, and side by side they missed the wait for a job's end), each with its own home, fakes and Chromium; the data a flow starts with is
-    its own fixture (`backend/e2e/ui_fixtures_test.go`). Each flow's Playwright output goes to its own
-    folder outside `e2e/` (`.test-results/e2e-ui/<time>/playwright/<id>`, a temp folder under a bare
-    `go test`): Playwright empties its output folder as it starts and walks `e2e/` for specs, so a
-    sibling's folder there vanished mid-walk. Why: one flow at a time
-    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it takes
+    no-tools cases, which `claude` doesn't send. A Go test's wait on the bot's stream (`until`)
+    fails after 30 s with no new snapshot and no new model call, however long it has waited in all.
+    Why: a job's chain of `claude` runs was still moving when a fixed 30 s ran out under load (#256,
+    #262), and a wait that stops moving still fails at 30 s. Replaces a fixed 30 s for the whole
+    wait. A 429's reset is set with `Reply.ResetIn`: the fake writes the header when the call
+    arrives, as that time plus `ResetIn` up to a whole second, and the test reads it back as
+    `RequestTimes()[0]` plus `ResetIn`. Why: a reset fixed at queue time had to cover `claude`'s cold
+    start too, so the retries tests used 10 to 15 s and took 10.6 to 17.8 s; now each test's
+    `ResetIn` covers only what it does after the 429 (2 to 5 s). Replaces a unix time computed when
+    the reply was queued.
+  - Playwright owns the flows; a Go test gives each its model. Playwright can't script the model,
+    so `TestUI` (`backend/e2e/ui_test.go`, build tag `ui`) runs one `bun x playwright test` for every
+    flow `-run` picks, with `--workers` as many as the flow slots and `fullyParallel`. A Go control
+    server in `TestUI` gives each Playwright test its home, reefd, fakes and model script: the test's
+    `reef` fixture (`e2e/fixtures.ts`) asks it for the test's flow (`POST /start`), and the flow's
+    Go subtest, `TestUI/<id>`, takes its slots, starts them and answers with the app's URL and
+    token, the zone, and where to call for a held reply, a wait for a model call and a hook
+    (`reef.release()`, `reef.answering(n)`, `reef.hook(state)`). When the test ends the fixture
+    reports its status and errors (`POST /finish`); the subtest fails with them unless the test
+    passed, then runs the flow's after-checks, and only then does the worker go on. An id with
+    several Playwright tests (chat.40, chat.47, settings.12, timers.27, bots.3, memory.26) gets one
+    reefd per test, one after another; chat.40's reply goes only to the test whose title starts
+    "chat.40 a reply that lands". A test has Playwright's own limit (30 s, 120 s where the spec sets
+    it), and its subtest fails if the test has not finished 2 minutes after it started. The subtests
+    are made from goroutines, not `t.Parallel()`: `-parallel` would cap how many are waiting, and
+    Playwright picks tests in file order, not theirs. The gate, the quarantine list, the diagnosis
+    rerun and `scripts/affected` keep the name `TestUI/<id>`. Why: 146 flows were 146 Playwright
+    processes, each paying for Node, the spec files and Chromium: at least 119 s of runner start
+    and stop in `make e2e-ui`; one run pays it once per worker. Replaces one Playwright process per
+    flow, each with its own `REEF_URL` and four more env variables. The 141 flows that start no
+    job, on a 4-core Linux machine with 2 slots, two runs each in alternating order: 315.6 s and
+    279.2 s with one Playwright process per flow, 214.1 s and 213.3 s with one run (2026-12-09).
+    On macOS CI, `make e2e-ui` (148 tests) took 508, 557 and 656 s in the three runs before and
+    343 s with one run (2026-12-10).
+  - A held reply goes on when the flow calls `reef.release()`, once the browser has seen what it
+    checks, not after a fixed sleep. A wait for a reply that comes after other `claude` runs (a job's
+    wake comes after the job's and its verifier's) first calls `reef.answering(n)` for that reply's
+    model call, so the 10 s expect covers only drawing it. Why: jobs.61's one 10 s wait spanned the
+    job's, the verifier's and the wake's `claude` starts and ran out under load (#260). Replaces a
+    bare 10 s wait from Start to the wake. Flows run in parallel, at most half the cores at once (a
+    flow that starts jobs counts twice: its jobs, verifiers and wakes each start a `claude`, and side
+    by side they missed the wait for a job's end), each with its own home, fakes and reefd. A flow
+    logs how long it waited for its slot, how long its setup took and how long its test ran, since
+    go.json's time for a flow counts from when `TestUI` started them all: #260's "jobs.61 (42.35s)"
+    was 26 s of waiting. The data a flow starts with is its own fixture
+    (`backend/e2e/ui_fixtures_test.go`). A flow that only checks how a chat message
+    looks starts with that message and its reply in its fixture, and runs no `claude` (look.1,
+    chat.35, chat.48). Why: look.1 waited 10 s for a `claude` run whose only use was to draw the
+    reply, and under load it ran out (#263). Replaces sending the message. settings.18 saves its two
+    repos in its fixture with `seedRepo` and starts no job. Why: it ran two full sandboxed jobs
+    (twelve `claude` runs, two flow slots) only so that `/api/repos` lists two repos. Replaces
+    starting a job in each repo. The run's Playwright output goes to one folder outside `e2e/`
+    (`.test-results/e2e-ui/<time>/playwright`, a temp folder under a bare `go test`): Playwright
+    empties its output folder as it starts and walks `e2e/` for specs, so a folder there vanished
+    mid-walk. Why: one flow at a time
+    grew `make e2e-ui` from 3 s to 462 s in four days, 770 s on 2026-12-08; in parallel it took
     about 3 min (#208). Replaces running the flows one after another, with every flow's data set up
     in one shared block of `if id == …` checks and one shared `e2e/test-results/output`.
 - **Tests don't depend on the mock-up; the product prompt is the source of truth.** `TestPrompt`
@@ -2339,6 +2411,10 @@ where the code and the design differ, the code changes (slice 11, #107).
   compares the branch with its merge-base on `origin/main`, plus uncommitted and untracked files.
   - A file under a folder with a `behaviours.md` selects that file's id prefixes.
   - A test file selects the ids it claims.
+  - The e2e helpers that more than one test file uses live in `backend/e2e/helpers_test.go`, which
+    claims no id and sits under no `behaviours.md`, so a change to it selects every suite. Why: a
+    helper left in a claimed file selected only that file's ids when it changed, though other files'
+    tests call it. Replaces shared helpers kept in whichever test file defined them first.
   - `IDS=` adds ids by hand, such as an issue's acceptance lines.
   - Shared code, or a file no feature owns, selects every suite: `store`, `protocol`, `api`, `engine`,
     `internal`, `server`, `cmd`, `prompt`, `web/src` outside a feature module, the e2e config, the
@@ -2347,15 +2423,16 @@ where the code and the design differ, the code changes (slice 11, #107).
     untracked guide at the root made the Stop hook run every test on every turn.
 
   It runs that package's unit tests, then `go test -run '^(TestA|TestB)$/^(id prefixes)'` over
-  `./e2e` with tags `ui,jobs,sandbox`. `TestUI` names each flow's subtest by its id, so the same
-  filter picks the Playwright flows. Only the top-level tests that hold a selected id run, because
+  `./e2e` with tags `ui,jobs,sandbox`. The filter matches the second level of the test's name only,
+  so every claimed subtest sits there (`behaviours.md`, above). `TestUI` names each flow's subtest by
+  its id, so the same filter picks the Playwright flows. Only the top-level tests that hold a selected id run, because
   one that holds none still runs its own setup: a `briefs` change first ran 61 top-level tests,
   48 of them for nothing, and with the top-level filter it ran 13. `make hook` is the Stop hook's
   subset: the cheap stages, then `scripts/affected --quick`, with untagged tests only.
 
   Why from the diff, when evals are picked by hand: CI runs every suite on each PR (#211), so a
-  miss here is caught there; evals have no such net and cost tokens. Until CI runs, every suite
-  still runs before each PR. Replaces running whole suites while working.
+  miss here is caught there; evals have no such net and cost tokens. Replaces running whole suites
+  while working.
 - **Run the evals a change touches, not all of them:** `make eval RUN=<name start>` runs only those
   scenarios (`RUN=setup`, `RUN=routine_card`, `RUN=115_`), about 30 minutes for all of them against
   a few for a group. By what changed: `core.md` or anything in every prompt, the full `make eval`;
@@ -2371,8 +2448,29 @@ where the code and the design differ, the code changes (slice 11, #107).
   - Line: ``- `chat.3` Reload keeps the history.`` Id `<feature>.<n>`, never reused. A retired line
     stays, struck, with its reason: ``- `chat.2` ~~old text~~ Retired: replaced by `chat.5`.``
   - A test claims an id by its name (`t.Run("chat.3 …")`, a Playwright title); several may claim one.
+    When two tests fail on the same broken code, the cheaper one keeps the claim, and the end-to-end
+    test keeps only what the cheaper one can't see (the wiring). Why: "one test per id, no unit test
+    for what an end-to-end test already shows" sent overlap removal (#228) toward deleting the fast
+    test and keeping the slow one, and it contradicted "several may claim one". Replaces "one test per
+    behaviour id, no more".
+  - A Go test claims an id at the second level: `t.Run("chat.3 …")` straight under its `Test…`
+    func, or a case under another id's subtest, never under a subtest that is not an id. Why:
+    `scripts/affected` filters subtests by id at the second level only, so 70 ids under 15 group
+    subtests (`TestSkills`' "reading", `TestCards`' "drafts" and others) were skipped whenever a
+    change picked them by id. Replaces grouping ids under a subtest named for the feature.
+  - A claimed subtest builds its own state (its own shelf, deck, bot or diary, from a helper the
+    test calls), so it passes when it runs alone. Why: `scripts/affected` runs only the ids a change
+    touches, and a leaf that read what a sibling left behind (`cards.2` reading `cards.1`'s card)
+    failed, or worse passed on stale state, when picked alone. Replaces leaves that share a variable
+    or a reefd across siblings.
+    It costs time: the untagged e2e package took 206 s before and 265 s after, on a 4-core Linux
+    machine at load 2–3 (2026-12-10), most of it in `TestSkills`, `TestCards`, `TestRoutineCards`,
+    `TestFollowups` and `TestOwnCards`. A parallel subtest reads the clock after `t.Parallel()`: one
+    that waits in the queue past a minute its parent read finds its routine late (#268).
   - `scripts/behaviours` fails when an active id has no test, a test names an unknown or retired id,
-    or a retired number is reused. Model judgement stays out; it lives with the evals.
+    a retired number is reused, or a Go test claims an id under a subtest that is not an id (it
+    reads the `t.Run` nesting from the indentation, which `gofmt` fixes). Model judgement stays out;
+    it lives with the evals.
 - **`check`, about a minute, with a 300 s timeout on the tests,** fail-fast, cheapest first: generated
   types stale, format, lint and vet, typecheck, `scripts/behaviours`, the guard, then `go test
   -shuffle=on` (unit and Go end-to-end). The hard limit is a safety net at about 3–5× normal runtime;
@@ -2380,9 +2478,16 @@ where the code and the design differ, the code changes (slice 11, #107).
   `make test` keeps its records (below). Why: across 1,135 recorded
   runs the e2e package took 43 s at the median and up to 121 s on runs that passed, so a 120 s kill
   failed healthy runs on a busy Mac and was the most common failure. Replaces "a 120 s timeout on the
-  tests". The Stop hook keeps its own 120 s timeout (below), so a slow run still fails there. The Go
+  tests". The Stop hook gives its tests 240 s (below), so a slow run still fails there. Lint and vet run with every build tag
+  (`ui`, `jobs`, `sandbox`, `eval`), so a test file only a tagged suite builds is checked too. Why:
+  those files were never vetted or linted, and chat.34's unused parameter sat in one. Replaces vet
+  and lint on the untagged files alone. The Go
   end-to-end `TestMain` defaults `REEF_ENGINE` to `engine/dist/reef-engine` when it is unset, so `go
-  test ./e2e` runs without `make`; it still fails when that binary is missing. Why not "under 60 s": the e2e package took 63 s on `main` on
+  test ./e2e` runs without `make`; it still fails when that binary is missing. It builds reefd to
+  `.dev/test/reefd` in the checkout, which the next run overwrites. Why: it built into a new
+  `reefd-e2e*` temp dir removed only when the run ended, so killed runs had left 139 of them (2 GB);
+  one path per checkout, not per machine, as worktrees run at once. Not `.test-results/`: CI uploads
+  it. Why not "under 60 s": the e2e package took 63 s on `main` on
   the Mac (8 cores), and 120 s with all of `TestJobs` (about 45 subtests, each starting the bot's run,
   the job, its verifier and the wake run, 5 to 18 s each); the tests run in parallel, so it is
   CPU-bound (4 cores took 170 to 260 s). `TestJobs` keeps eleven subtests in `check`, one per path a change to jobs breaks without a
@@ -2398,13 +2503,16 @@ where the code and the design differ, the code changes (slice 11, #107).
   few seconds. web.9 and art.6 (reading a job's output sets the outside-read flag) are unit tests in
   `backend/run`, and settings.18 and github.1 are untagged tests, so `check` runs them too. The rest,
   with `TestJobsPush`, run in `make e2e-jobs` (build tag `jobs`: `TestJobsMore`, `TestJobsPush`,
-  `TestJobsResearch`, `TestJobsArtifacts`), before each PR; web.6, jobs.60, web.9 and art.6 also stay
-  there, so each has a copy in `check` and one in `e2e-jobs`. `check` is then 101 s on the Mac
+  `TestJobsResearch`, `TestJobsArtifacts`), before each PR; web.9 and art.6 also stay there, where
+  they prove the whole path that the unit tests in `check` don't. jobs.60 and web.6 (done) were the
+  same test, line for line, in both suites, so they run in `check` only; web.6 (stopped) stays in
+  `e2e-jobs`. Replaces a copy of each in both suites. `check` is then 101 s on the Mac
   (107 s on `main` before). `scripts/behaviours` reads test files with `git ls-files`, not by build
   tag, so it needs no change: an id claimed in a tagged file counts. Replaces "under 60 s" and every `TestJobs` subtest in `check`.
   The engine binary is a Make prerequisite, rebuilt only when `engine/` changes; the tests run that
   compiled binary, as the app does. Each Go end-to-end test runs its own reefd, home and fake, in
-  parallel (one round trip is about 0.3 s, mostly `claude` starting). End-to-end tests use
+  parallel (a run is about 1 s, mostly the engine and `claude` starting, and each further model call
+  in it about 0.2 s: chat.6 and chat.28 over 19 `check` runs, 2026-12-09). End-to-end tests use
   the real `claude` and fail, not skip, without it. look.2 and look.3 only scan `web/src`, so they are
   Go tests (`backend/e2e/look_test.go`) that `check` runs. Why: they ran in Playwright, so a
   `transition-all` or a stray `<svg>` passed the gate (#229). The rest of Playwright runs outside `check` (`make e2e-ui`),
@@ -2419,7 +2527,9 @@ where the code and the design differ, the code changes (slice 11, #107).
   command, as `security` finds the login keychain only there. The mock-up found that token readable
   inside claude's sandbox, and the Mac confirmed it: the sandbox now denies reads of the keychain
   folder, and the probe fails without that. A flaky test is fixed, deleted with a reason, or quarantined
-  (below); never skipped, and never retried to get green.
+  (below); never skipped, and never retried to get green. A flake seen only under heavy load is still
+  one of these three: closing its issue with no change is not an outcome. Why: #256 was closed as
+  "only under artificial load", and the same 30 s wait failed again as #262.
 - **The e2e tests run the bot in a midday zone:** reefd gets `TZ` set to the zone, from a list with one
   per hour and no summer time, where it is nearest noon when the tests start (`middayZone` in
   `backend/e2e/timers_test.go`). Tests read the zone from `_zone` and write the bot's times with
@@ -2429,27 +2539,45 @@ where the code and the design differ, the code changes (slice 11, #107).
   fixed `Asia/Tokyo`, `sessions.3` and `slack.6` failed in CI at 15:02 UTC, and the rerun passed, so
   the gate called them flaky (#250, #251). Noon leaves about 12 hours. Replaces a fixed
   `TZ=Asia/Tokyo`.
+- **A test that needs a timer due writes the slot while reefd is stopped, then starts it again; only
+  timers.12 waits for the poll.** A slot written into a running reefd wakes nothing, so the bot found
+  it at its next 10 s poll, 0 to 10 s later (timers.14 took 13 s, web.1 11.6 s). timers.12 is the
+  poll's own test. It first runs a second, quiet routine, because a run's end is the one point the
+  loop goes idle with no wake after it, then writes the slot 2 s ahead, so a loop that hasn't yet
+  reached its idle can't fire it, and checks that it fired 10 to 11 s after that run ended. Why:
+  creating a routine wakes the loop, so the test fired in 0.9 to 2.7 s in 7 of 19 runs, without the
+  poll it claims. Replaces writing a due slot into a live reefd, and timers.12 measuring from the
+  write.
 - **Every Go suite runs through `scripts/gotest`:** `make test` (as `check`), `e2e-ui`, `e2e-jobs` and
   `e2e-sandbox`. It does three things the same way for each:
   - **One heavy suite at a time on this Mac.** A `mkdir` lock in the common git dir, so worktrees
     share it, since macOS has no `flock`. A suite that finds the lock held says which suite holds it
-    and waits; a lock whose process is gone is taken over. The Stop hook (`make hook`) doesn't wait: it
-    skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
+    and waits; a lock whose process is gone is taken over by one waiter: it claims the lock with a
+    `mkdir` inside it, checks the owner again, then renames it away and removes it (a waiter killed
+    between the claim and the rename leaves the lock held until it is removed by hand). Replaces a check
+    then `rm -rf`, which let two waiters both take over (one could remove the lock the other had just
+    taken), and a failed read of the owner that reused the last pid. The Stop hook (`make hook`)
+    doesn't wait: it skips its tests and says so, as CI runs them. Why: a hook queued behind another session's e2e-ui
     run made every turn end minutes late, or at the hook's 300 s limit.
   - **gotestsum** shows the package lines and then each failed test's output, so a failure is in the
     hook's tail.
   - **Records in `.test-results/<suite>/<time>/`** (gitignored, `latest` links the newest, the last 20
-    are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` each flow's Playwright
-    `report.json`, `junit.xml`, and on failure its trace and screenshot under `playwright/<id>/`
-    (`bun x playwright show-trace` opens one).
+    are kept): `go test -json` in `go.json`, `junit.xml`, and for `e2e-ui` the run's Playwright
+    `report.json`, `junit.xml`, and on failure each test's trace and screenshot under
+    `playwright/output/` (`bun x playwright show-trace` opens one). Under the verdict, `gate.txt` has the run's load: its
+    seconds, its CPU seconds (user and system of `go test` and the processes it waited for, from
+    bash's `times` before and after, raw in `cpu.txt`) on the machine's cores, the seconds it waited for the lock, and
+    the `uptime` load averages at its start and end; the line that names the records says the same.
+    Why: the records held none of these, so a failure under load could not be told from a slow test.
+    Replaces a line with the run's seconds alone; the load was only in a flaky issue.
 
   Limits are a safety net at 3–5× normal runtime: `e2e-ui` 10m (its flows run in parallel in
   about 3 min, #208; 30m while they ran one at a time), `e2e-jobs` 5m, `e2e-sandbox` 2m. `eval` keeps its own target. A failed run stays red;
   the one rerun below only diagnoses. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
   suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
   failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
-  14 ad-hoc ones. No Playwright HTML report: one per flow adds up to hundreds of MB per run, and
-  the trace holds what it shows. Replaces running suites side by side, `.test/go-test.json`, and
+  14 ad-hoc ones. No Playwright HTML report: the trace holds what it shows, and the gate reads the
+  JSON report. Replaces running suites side by side, `.test/go-test.json`, and
   `e2e-ui` with no limit.
 - **Flaky tests: a diagnosis rerun, a quarantine list, one gate script.** After each suite,
   `scripts/gotest` runs `scripts/testgate`, so CI and the Mac judge a run the same way:
@@ -2458,39 +2586,59 @@ where the code and the design differ, the code changes (slice 11, #107).
     (by package and test, an entry's subtests with it, so `make hook` and `make e2e-affected` honour
     the same entries). Also red: a package that failed outside any test (build, timeout,
     `TestMain`), a panic (later tests never ran), a test that never finished, a missing record, and
-    an expired or malformed entry. It reads each Playwright `report.json` only to name the failed
+    an expired or malformed entry. It reads the run's Playwright `report.json` only to name the failed
     spec and its error: the flow's Go subtest (`TestUI/<id>`) already fails with it, so that is the
-    name an entry uses. It prints the verdict, keeps it in `gate.txt`, and appends it to
-    `$GITHUB_STEP_SUMMARY` when set.
+    name an entry uses. It prints the verdict, keeps it as the first lines of `gate.txt` (the run's
+    load follows, from `scripts/gotest`), and appends it to `$GITHUB_STEP_SUMMARY` when set.
   - **Diagnosis rerun:** each failed test that isn't quarantined is rerun once, alone, with no
     change (up to 3; more means a real break). In CI each rerun's verdict goes under the gate's on
     the run's summary page: **Flaky** with its issue's link (re-run the job), or **Real failure**
     (fix it), so the owner needn't read the log. If the rerun passes, `gh` opens a `flaky` issue with
     the failed run's output and the `uptime` load as that run ended, or comments on the open one for
-    that test. The verdict is fixed before the rerun, so it never turns a run green.
+    that test, found by its exact title among every open `flaky` issue. Replaces GitHub's title
+    search, which finds nothing for a title with `(`, `'` or `,`, so one memory.23 flake opened #255,
+    #257 and #258. The verdict is fixed before the rerun, so it never turns a run green.
   - **`scripts/quarantine.txt`:** `<suite> <./package> <test> <#issue> <YYYY-MM-DD>`; the suite
     (`check`, `e2e-ui`, `e2e-jobs` or `e2e-sandbox`) is the one `make stress` runs it in. A
     quarantined test still runs and is reported; its failure alone doesn't fail the gate. Entries
     change only through a PR the owner approves, and each expires on its date.
   - **Weekly, `make stress`** runs each entry 20 times through its suite's target (`REEF_STRESS=1`
     in `scripts/gotest`) and says per entry what the PR is: remove the entry (20 of 20 passed), or
-    fix the test or the code. Until CI (#211) runs it on a schedule, it runs by hand each Monday.
+    fix the test or the code. `stress.yml` runs it every Monday at 03:00 UTC.
 
   Why: the audit found 46 flaky failures, all caught only by an agent rerunning by hand, and none
   recorded. A silent retry hides them; a rerun that only diagnoses records them without making a red
   run green. Replaces "Flaky tests are fixed or deleted with a reason, never skipped or retried".
 - **CI runs every suite on each PR, on macOS** (`.github/workflows/ci.yml`): `check`, `e2e-ui`,
-  `e2e-jobs` and `e2e-sandbox` as four jobs on `macos-latest`, each uploading its `.test-results/` for
-  14 days. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
+  and `e2e-jobs` followed by `e2e-sandbox` as three jobs on `macos-latest`, each uploading its
+  `.test-results/` for 14 days. The `e2e-jobs` job runs `e2e-sandbox` after it whether or not it
+  passed, and each keeps its own records and gate. Why: the sandbox suite is short (its limit is 2 min), and
+  as its own job it paid a runner's start, checkout, toolchain and `claude` install again. Replaces
+  `e2e-sandbox` as a fourth job. With `GH_TOKEN`, the diagnosis rerun opens `flaky` issues from CI too. `stress.yml` runs
   `make stress` weekly. The `claude` CLI is pinned, and the tests reach the fake API only. The
-  sandbox job plants a dummy `gh:github.com` keychain item, so the keychain probe has something to
-  find outside the sandbox. All four are the required check on
+  `e2e-jobs` job plants a dummy `gh:github.com` keychain item, so the sandbox's keychain probe has
+  something to find outside the sandbox. All three are the required check on
   `main`: the merge gate. The 3-core runner is slower than this Mac (`check`'s e2e package 376 s,
   e2e-jobs 233 s, e2e-ui 476 s), so CI passes its own limits at 3-5x those.
   - Why macOS only: jobs need Seatbelt and the login keychain, and the app is a Mac app. On a hosted
     Ubuntu runner, `claude`'s Linux sandbox can't create its nested user namespace ("caller must
     provide CAP_SYS_ADMIN"), so every job failed there (#211). Replaces Linux for the OS-neutral
     suites.
+  - Each suite caches Go's build cache, its module cache and golangci-lint's cache (`actions/cache`,
+    key `go-<suite>-<hash of go.sum>-<commit>`, restoring the newest of that suite by prefix, so every run
+    saves its own); `setup-go`'s cache is off. Why: `lint` took 83 s at the median on a cold cache and
+    about 1 s on a warm one, and `setup-go`'s one key, shared by all suites, was saved once and never
+    again. Replaces `setup-go`'s cache.
+  - `e2e-ui` installs only Chromium's headless shell (`playwright install --only-shell chromium`;
+    Playwright runs headless tests in it, and no flow sets `headless: false`) and caches
+    `~/Library/Caches/ms-playwright`, keyed on the `@playwright/test` version in `e2e/package.json`.
+    Why: the browser download took 9.8 to 13.2 s on every run, and the full Chromium is not used.
+    Replaces `playwright install chromium` with no cache.
+  - A job uploads each run's folder (`.test-results/*/2*`), not the `latest` link beside it, and
+    Playwright captures no git commit or diff (`captureGitInfo` off in `e2e/playwright.config.ts`).
+    Why: on CI Playwright put the PR's whole diff in `report.json` (330 KB against 8 KB without it),
+    and the link made the artifact hold every record twice: `e2e-ui`'s was 95 MB. Replaces
+    uploading `.test-results/` whole.
   - No self-hosted runner on the owner's Mac: it would bring back the load and run PR code next to
     `~/.reef`.
 - **The `Stop` hook lives in the repo:** an entry in `.claude/settings.json`, the logic in
@@ -2535,8 +2683,6 @@ where the code and the design differ, the code changes (slice 11, #107).
 - **No testing doc yet:** an example test and the fake API's doc comment teach it, and `CLAUDE.md`
   points at them. Write `docs/testing.md` only if agents keep getting it wrong.
 - **A miss seen in two or more PRs becomes a check or a `REVIEW.md` rule**, with the owner's approval.
-- **No CI yet.** Get `check` stable locally, then run it in one CI job. Why: atoll's CI went 39 of 60
-  runs red and stopped meaning anything.
 
 ## Distribution
 

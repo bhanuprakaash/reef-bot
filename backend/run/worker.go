@@ -12,6 +12,7 @@ package run
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -131,7 +132,8 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A timer run still working after limit is ended. home is where GitHub's
+// waits, then fails. A timer run still working limit after the engine's first message, or with no
+// message in engine.StartLimit, is ended. home is where GitHub's
 // sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
@@ -520,9 +522,12 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	first := func(json.RawMessage) {}
 	if c.Timer != nil {
-		t := time.AfterFunc(wk.limit, func() { stop(errTooLong) })
+		t := time.AfterFunc(engine.StartLimit, func() { stop(errTooLong) })
 		defer t.Stop()
+		once := sync.OnceFunc(func() { t.Reset(wk.limit) })
+		first = func(json.RawMessage) { once() }
 	}
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
@@ -531,7 +536,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		return wk.finish(ctx, runCtx, b, c, errors.New(why), nil)
 	}
 	if tidying(c) {
-		return wk.finish(ctx, runCtx, b, c, wk.tidy(runCtx, b, c), func(ctx context.Context) error {
+		return wk.finish(ctx, runCtx, b, c, wk.tidy(runCtx, b, c, first), func(ctx context.Context) error {
 			return wk.store.CommitTimer(ctx, c.RunID, "", nil, store.Wrote{}, store.Meta{})
 		})
 	}
@@ -556,7 +561,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
-		res, err = engine.Run(runCtx, wk.engineFor(c), wk.spec(ctx, b, c, pl, tools, &outside, names),
+		spec := wk.spec(ctx, b, c, pl, tools, &outside, names)
+		spec.Message = first
+		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
 			func(u engine.Update) { b.update(c.RunID, u, names) })
 		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
 	}

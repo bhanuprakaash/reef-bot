@@ -1,31 +1,33 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go, which sets REEF_URL.
-const reefUrl = process.env.REEF_URL ?? "";
-const api = (path: string) => new URL(path, reefUrl).href;
+// The replies are scripted in backend/e2e/ui_test.go.
 const chips = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 // openNewBot makes a bot with no persona, Scout unless named, and opens its chat.
-async function openNewBot(page: Page, name = "Scout") {
-  await page.goto(reefUrl);
+async function openNewBot(page: Page, reef: Reef, name = "Scout") {
+  await page.goto(reef.url);
   await expect(page.getByText("Sam")).toBeVisible();
-  const res = await page.request.post(api("/api/bots"), { data: { name } });
+  const res = await page.request.post(reef.api("/api/bots"), { data: { name } });
   expect(res.status()).toBe(201);
-  await page.goto(api(`/bots/${(await res.json()).id}`));
+  await page.goto(reef.api(`/bots/${(await res.json()).id}`));
 }
 
 const log = (page: Page) => page.getByRole("log", { name: "Messages" });
 
-test("setup.1 a new bot's chat opens with the greeting and category chips", async ({ page }) => {
-  await openNewBot(page);
+test("setup.1 a new bot's chat opens with the greeting and category chips", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
   await expect(log(page)).toHaveText("Hi, I'm Scout. What should I do for you?");
   for (const name of chips) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
 });
 
-test("setup.2 a chip sends its word as the owner's message", async ({ page }) => {
-  await openNewBot(page);
+test("setup.2 a chip sends its word as the owner's message", async ({ page, reef }) => {
+  await openNewBot(page, reef);
   await page.getByRole("button", { name: "Writing", exact: true }).click();
   await expect(log(page).locator('[data-from="owner"]')).toHaveText("Writing");
   await expect(log(page)).toContainText("What do you write most?");
@@ -43,12 +45,13 @@ const chip = (page: Page, name: string) => page.getByRole("button", { name, exac
 
 test("setup.17 the greeting's chips show until the bot asks a setup question or the owner sends, then stay gone", async ({
   page,
+  reef,
 }) => {
-  await openNewBot(page);
+  await openNewBot(page, reef);
   await page.reload();
   for (const name of chips) await expect(chip(page, name)).toBeVisible();
 
-  await fetch(`${process.env.REEF_HOOK}?state=ask`);
+  await reef.hook("ask");
   await page.reload();
   await expect(card(page, 1)).toBeVisible();
   await expect(owner(page)).toHaveCount(0);
@@ -66,7 +69,7 @@ test("setup.17 the greeting's chips show until the bot asks a setup question or 
   await expect(answered(page)).toHaveCount(1);
   for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
 
-  await openNewBot(page, "Ada");
+  await openNewBot(page, reef, "Ada");
   await chip(page, "Writing").click();
   await expect(log(page)).toContainText("Got it.");
   await page.reload();
@@ -76,8 +79,9 @@ test("setup.17 the greeting's chips show until the bot asks a setup question or 
 
 test("setup.11 an ask shows as a setup question under the bot's message, also after a reload", async ({
   page,
+  reef,
 }) => {
-  await openNewBot(page);
+  await openNewBot(page, reef);
   await chip(page, "Writing").click();
   for (const reload of [false, true]) {
     if (reload) await page.reload();
@@ -123,8 +127,9 @@ test("setup.11 an ask shows as a setup question under the bot's message, also af
 
 test("setup.12 an option and Next send its words and fold the question; number keys and Enter do the same", async ({
   page,
+  reef,
 }) => {
-  await openNewBot(page);
+  await openNewBot(page, reef);
   await chip(page, "Writing").click();
   const q1 = card(page, 1);
   await q1.getByRole("button", { name: /Slack replies/ }).click();
@@ -175,8 +180,9 @@ test("setup.12 an option and Next send its words and fold the question; number k
 
 test("setup.13 Something else sends the typed words, Skip sends Skip, the composer answers too", async ({
   page,
+  reef,
 }) => {
-  await openNewBot(page);
+  await openNewBot(page, reef);
   await chip(page, "Writing").click();
   await card(page, 1).getByRole("textbox", { name: "Something else" }).fill("Weekly digests");
   await card(page, 1).getByRole("button", { name: "Next" }).click();
@@ -197,8 +203,11 @@ test("setup.13 Something else sends the typed words, Skip sends Skip, the compos
   await expect(page.getByRole("heading", { name: "Anything else?" })).toBeVisible();
 });
 
-test("setup.14 Change and Back reopen a question; Next sends the new answer", async ({ page }) => {
-  await openNewBot(page);
+test("setup.14 Change and Back reopen a question; Next sends the new answer", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
   await chip(page, "Writing").click();
   await card(page, 1)
     .getByRole("button", { name: /Emails/ })

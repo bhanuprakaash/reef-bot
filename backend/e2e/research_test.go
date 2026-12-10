@@ -17,7 +17,6 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
-	"reefbot/internal/fakeslack"
 )
 
 const (
@@ -58,8 +57,8 @@ func (c *coder) fetches(marker, url string, summary fakeapi.Reply) {
 	c.fake.Queue(summary)
 }
 
-// briefOf is the brief the job was stored with.
-func briefOf(t *testing.T, home, id string) (limits map[string]float64) {
+// briefLimits is the brief the job was stored with.
+func briefLimits(t *testing.T, home, id string) (limits map[string]float64) {
 	t.Helper()
 	var raw string
 	if err := openDB(t, home).QueryRow("SELECT COALESCE(json_extract(brief, '$.limits'), '{}') FROM jobs WHERE id = ?", id).Scan(&raw); err != nil {
@@ -211,40 +210,6 @@ func TestJobsResearch(t *testing.T) {
 	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("done", func(t *testing.T) {
-			t.Parallel()
-			c := newCoderWith(t, api.CodingOff, &fakeslack.Config{}) // a connector in .claude.json
-			c.r.web(t, true)
-			writeFile(t, filepath.Join(c.fake.ConfigDir(), "CLAUDE.md"), "Always remember M6.\n")
-			writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"deny":["WebFetch"]}}`)
-			release := make(chan struct{})
-			c.research("R6", fakeapi.Reply{Text: _findings, Pause: release})
-			c.say("find fares", researchCall("R6 fares", nil))
-			c.wakes("Fares start at 4,100.")
-			c.ended(t, 2)
-			id := c.soleJob(t)
-			req := c.researched(t, "R6", 1)[0]
-
-			tools := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
-			slices.Sort(tools)
-			equal(t, "the job's tools", strings.Join(tools, ","), "WebFetch,WebSearch")
-			if bytes.Contains(req, []byte("Always remember M6")) || bytes.Contains(req, []byte("mcp__")) {
-				t.Error("the job's request holds the owner's CLAUDE.md or an MCP tool")
-			}
-			dir := folderOf(t, c.home, id)
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-				t.Errorf("the job's folder %s holds %v (%v), want it there and empty", dir, entries, err)
-			}
-			if !bytes.Contains(req, []byte("Primary working directory: "+dir+"\\n")) {
-				t.Errorf("the job's working directory isn't %s", dir)
-			}
-
-			close(release)
-			c.ended(t, 3)
-			jobIn(t, c.home, id, "done")
-			folderGone(t, dir)
-		})
-
 		t.Run("stopped", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
@@ -282,7 +247,7 @@ func TestJobsResearch(t *testing.T) {
 			if !regexp.MustCompile(`^No report from the job \(its cost limit was reached\)\. Last activity: .+\. This run took \d+s\.$`).MatchString(report) {
 				t.Errorf("the report %q", report)
 			}
-			if got := briefOf(t, c.home, id); got["minutes"] != 15 || got["usd"] != 1 {
+			if got := briefLimits(t, c.home, id); got["minutes"] != 15 || got["usd"] != 1 {
 				t.Errorf("limits %v, want 15 minutes and $1", got)
 			}
 			if got := userTexts(t, c.researched(t, "R7", 1)[0]); !strings.Contains(got[0], "\n\nLimits: 15 minutes, $1.\n\n") {
@@ -299,7 +264,7 @@ func TestJobsResearch(t *testing.T) {
 			c.wakes("Done.")
 			c.ended(t, 3)
 			id := c.soleJob(t)
-			if got := briefOf(t, c.home, id); len(got) != 2 || got["minutes"] != 15 || got["usd"] != 2 {
+			if got := briefLimits(t, c.home, id); len(got) != 2 || got["minutes"] != 15 || got["usd"] != 2 {
 				t.Errorf("limits %v, want the $2 the bot gave and 15 minutes", got)
 			}
 			if got := userTexts(t, c.researched(t, "R7g", 1)[0]); !strings.Contains(got[0], "\n\nLimits: 15 minutes, $2.\n\n") {
@@ -344,7 +309,7 @@ func TestJobsResearch(t *testing.T) {
 		held := c.ended(t, 7) // reading the report was an outside read, so the follow-up is a card
 		c.wakes("Tuesday is cheaper.")
 		request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot,
-			held.Cards[0].ID), `{"accept":true}`).Body.Close()
+			held.Cards[0].ID), `{"accept":true}`)
 		c.ended(t, 8)
 		jobIn(t, c.home, id, "done")
 		reqs := c.requests("Question: R8")

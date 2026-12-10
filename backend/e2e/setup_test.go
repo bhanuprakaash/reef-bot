@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -13,37 +12,6 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 )
-
-const _setPersona = "mcp__setup__set_persona"
-
-// sent is what a model request carried: its system prompt and its tools' names.
-type sent struct {
-	system string
-	tools  []string
-}
-
-func sentIn(t *testing.T, req json.RawMessage) sent {
-	t.Helper()
-	var body struct {
-		System []block `json:"system"`
-		Tools  []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(req, &body); err != nil {
-		t.Fatal(err)
-	}
-	s := sent{system: body.System[len(body.System)-1].Text}
-	for _, tool := range body.Tools {
-		s.tools = append(s.tools, tool.Name)
-	}
-	return s
-}
-
-func (s sent) setup() bool {
-	return strings.Contains(s.system, "<persona>\nYou're new, and Sam hasn't told you your job yet.") &&
-		slices.Contains(s.tools, _setPersona)
-}
 
 func TestSetup(t *testing.T) {
 	t.Parallel()
@@ -301,16 +269,4 @@ func TestSetup(t *testing.T) {
 			t.Errorf("resumed the setup session:\n%s", p)
 		}
 	})
-}
-
-// persona is the bot's persona as the bot list gives it.
-func persona(t *testing.T, r *reefd) string {
-	t.Helper()
-	for _, b := range r.bots(t) {
-		if b.ID == r.bot {
-			return b.Persona
-		}
-	}
-	t.Fatalf("bot %d not listed", r.bot)
-	return ""
 }

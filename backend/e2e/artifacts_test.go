@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,29 +14,6 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 )
-
-func (r *reefd) artifactsDir() string {
-	return filepath.Join(r.home, "bots", fmt.Sprint(r.bot), "artifacts")
-}
-
-// artifactsBlock is the <artifacts> block of <known> for a bot of owner with Coding off and no
-// artifacts yet, with its leading newline.
-func (r *reefd) artifactsBlock(owner string) string {
-	return "\n<artifacts>\nThe files you made for " + owner + ", in " + r.artifactsDir() + ". Read, Edit, Write and " +
-		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. Make small " +
-		"text artifacts yourself; you can't start a job, so say so for anything bigger.\n</artifacts>"
-}
-
-func useTool(name string, input map[string]string) call {
-	b, _ := json.Marshal(input)
-	return call{name, string(b)}
-}
-
-func readFileCall(path string) call { return useTool("Read", map[string]string{"file_path": path}) }
-
-func writeFileCall(path, content string) call {
-	return useTool("Write", map[string]string{"file_path": path, "content": content})
-}
 
 func editFileCall(path, from, to string) call {
 	return useTool("Edit", map[string]string{"file_path": path, "old_string": from, "new_string": to})

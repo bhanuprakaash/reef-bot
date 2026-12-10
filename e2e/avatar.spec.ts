@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, type Reef, test } from "./fixtures";
 
-// backend/e2e/ui_test.go sets REEF_URL and names the owner Sam. avatar.3 starts with the stored
+// backend/e2e/ui_test.go names the owner Sam. avatar.3 starts with the stored
 // avatar set to "kraken", which is not one of the 12.
-const reefUrl = process.env.REEF_URL ?? "";
 const names = [
   "shell",
   "drop",
@@ -18,8 +18,8 @@ const names = [
   "island",
 ];
 
-async function openGeneral(page: Page) {
-  await page.goto(reefUrl);
+async function openGeneral(page: Page, reef: Reef) {
+  await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(dialog.getByRole("heading", { name: "General", level: 2 })).toBeVisible();
@@ -31,8 +31,9 @@ const footer = (page: Page) =>
 
 test("avatar.2 the picker shows the 12 in order, a pick saves at once, and the footer and Your name row update", async ({
   page,
+  reef,
 }) => {
-  const dialog = await openGeneral(page);
+  const dialog = await openGeneral(page, reef);
   const picker = dialog.getByRole("radiogroup", { name: "Avatar" });
   await expect(picker.getByRole("radio")).toHaveText(names.map(() => ""));
   expect(await picker.getByRole("radio").evaluateAll((els) => els.map((e) => e.ariaLabel))).toEqual(
@@ -49,15 +50,18 @@ test("avatar.2 the picker shows the 12 in order, a pick saves at once, and the f
   await expect(footer(page)).toHaveAttribute("data-avatar", pick);
   await expect(nameRow.locator("[data-avatar]")).toHaveAttribute("data-avatar", pick);
 
-  const saved = await page.request.get(new URL("/api/owner", reefUrl).href);
+  const saved = await page.request.get(new URL("/api/owner", reef.url).href);
   expect((await saved.json()).avatar).toBe(pick);
   await page.reload();
   await expect(footer(page)).toHaveAttribute("data-avatar", pick);
 });
 
-test("avatar.3 a stored avatar that isn't one of the 12 shows as the shell", async ({ page }) => {
-  const dialog = await openGeneral(page);
-  const stored = await page.request.get(new URL("/api/owner", reefUrl).href);
+test("avatar.3 a stored avatar that isn't one of the 12 shows as the shell", async ({
+  page,
+  reef,
+}) => {
+  const dialog = await openGeneral(page, reef);
+  const stored = await page.request.get(new URL("/api/owner", reef.url).href);
   expect((await stored.json()).avatar).toBe("kraken");
   await expect(footer(page)).toHaveAttribute("data-avatar", "shell");
   await expect(dialog.getByRole("radio", { name: "shell" })).toBeChecked();

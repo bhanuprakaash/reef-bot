@@ -3,6 +3,7 @@
 //
 //	api := fakeapi.New(t)
 //	api.Queue(fakeapi.Reply{Text: "Hi."})   // the next model call streams "Hi."
+//	api.Queue(fakeapi.Reply{Status: 429, ResetIn: 2 * time.Second}) // a limit that resets 2 s after the call arrives
 //	cmd.Env = append(cmd.Env, api.Env()...) // point reefd (and so claude) at it
 //	…
 //	api.Prompts()                           // []string{"hello"}: what each model call was asked
@@ -53,6 +54,10 @@ type Reply struct {
 	Status int
 	// Header is added to a Status answer, e.g. retry-after on a 429.
 	Header map[string]string
+	// ResetIn, when set on a Status answer, sets anthropic-ratelimit-unified-reset to the request's
+	// arrival (RequestTimes) plus this, up to a whole second. It is written when the fake answers, so
+	// claude's start before the call doesn't use it up, as a reset fixed at queue time would.
+	ResetIn time.Duration
 	// Tool, when set, answers with one tool_use block, after Text's block when Text is set too.
 	Tool *ToolUse
 	// Usage adds token counts to the reply's usage, e.g. {"cache_read_input_tokens": 41000}. The
@@ -207,8 +212,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.unexpected(w, "%s %s: read body: %v", r.Method, r.RequestURI, err)
 		return
 	}
+	at := time.Now()
 	s.mu.Lock()
-	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body, at: time.Now()})
+	s.log = append(s.log, request{method: r.Method, path: r.URL.Path, body: body, at: at})
 	id := fmt.Sprintf("msg_fake_%d", len(s.log))
 	var reply Reply
 	var began chan struct{}
@@ -230,6 +236,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case reply.Status != 0:
 		for k, v := range reply.Header {
 			w.Header().Set(k, v)
+		}
+		if reply.ResetIn > 0 {
+			w.Header().Set("anthropic-ratelimit-unified-reset", fmt.Sprint(at.Add(reply.ResetIn+time.Second-1).Unix()))
 		}
 		writeError(w, reply.Status, fmt.Sprintf("scripted status %d", reply.Status))
 	default:

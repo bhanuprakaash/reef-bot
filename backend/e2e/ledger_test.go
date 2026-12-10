@@ -39,11 +39,13 @@ func TestLedger(t *testing.T) {
 		}
 		return at.UnixMilli()
 	}
-	// reported sets when a brief first and last reported the item.
-	reported := func(id, first, last string) {
+	// reported writes an item of the bot's ledger that a brief first and last reported on those days.
+	reported := func(id, summary, status, first, last string) {
 		t.Helper()
-		_, err := openDB(t, d.home).Exec("UPDATE ledger SET first_reported = ?, last_reported = ? WHERE id = ?",
-			day(first), day(last), id)
+		_, err := openDB(t, d.home).Exec(`INSERT INTO ledger (bot_id, id, summary, status, first_reported,
+			last_reported) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET
+			first_reported = excluded.first_reported, last_reported = excluded.last_reported`,
+			d.r.bot, id, summary, status, day(first), day(last))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,17 +82,17 @@ func TestLedger(t *testing.T) {
 		d.fake.Queue(fakeapi.Reply{Tool: &o}, fakeapi.Reply{Status: http.StatusForbidden})
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 		if got := rows(); !slices.Equal(got, before) {
 			t.Errorf("ledger %q after a failed run, want it as before: %q", got, before)
 		}
 	})
 
 	t.Run("briefs.19 a run's <ledger> lists its bot's open items, with when each was asked", func(t *testing.T) {
-		reported(lena, "2026-11-30", "2026-12-03")
-		reported(iso, "2026-12-01", "2026-12-03")
-		reported(ts, "2026-12-02", "2026-12-03")
-		reported(ops, "2026-11-30", "2026-12-03") // resolved: left out
+		reported(lena, "Lena waits for the invoice", "open", "2026-11-30", "2026-12-03")
+		reported(iso, "review the retry-loop PR", "open", "2026-12-01", "2026-12-03")
+		reported(ts, "p99 on /charge", "open", "2026-12-02", "2026-12-03")
+		reported(ops, "deploy froze", "resolved", "2026-11-30", "2026-12-03") // resolved: left out
 		_, err := openDB(t, d.home).Exec(`INSERT INTO ledger (bot_id, id, summary, status, first_reported,
 			last_reported) VALUES (?, 'slack:C_ENG:2026-11-20T10:00', 'Scout only', 'open', ?, ?)`,
 			scout, day("2026-11-20"), day("2026-11-21"))
@@ -102,7 +104,7 @@ func TestLedger(t *testing.T) {
 		calls := len(d.fake.Requests())
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 
 		text := userTexts(t, d.fake.Requests()[calls])[0]
 		want := "\n</bookmarks>\n<ledger>\nOpen items earlier runs reported:\n" +
@@ -137,7 +139,7 @@ func TestLedger(t *testing.T) {
 		calls := len(d.fake.Requests())
 		d.r.runNow(t, standup.ID)
 		d.ended++
-		timerRunsEnded(t, d.home, d.ended)
+		timerRunsEnded(t, d.home, d.fake, d.ended)
 
 		reqs := d.fake.Requests()[calls:]
 		words, schema := toolDef(t, reqs[0], "mcp__owner__resolve_item")
@@ -161,6 +163,7 @@ func TestLedger(t *testing.T) {
 	})
 
 	t.Run("briefs.20 an item reported again keeps its first-reported date and updates its last-reported date", func(t *testing.T) {
+		reported(iso, "review the retry-loop PR", "open", "2026-12-01", "2026-12-03")
 		d.script(d.owner("Still waiting on the review.", `[{"id":"`+iso+`","summary":"review the retry-loop PR, due Thursday","status":"open"}]`))
 		d.run(t, standup.ID)
 

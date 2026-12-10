@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,114 +15,6 @@ import (
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
 )
-
-const (
-	_meHead     = "# Me: who the owner is and how they like things\n"
-	_peopleHead = "# People: who's who and how to reach them\n"
-	_loopsHead  = "# Loops: open promises and people waiting\n"
-	_doneHead   = "# Done: closed loops and how they closed\n"
-)
-
-// tidyBot is the seeded bot with the owner Sam, on a home a test can stop and start again: reefd not
-// running is the Mac asleep, and a tidy that comes due meanwhile runs when reefd wakes.
-type tidyBot struct {
-	t      *testing.T
-	home   string
-	fake   *fakeapi.Server
-	env    []string
-	r      *reefd
-	nights int       // tidies woken so far
-	base   time.Time // each night's slot is a minute before the last one's, so no two share a fire key
-}
-
-func newTidyBot(t *testing.T, env ...string) *tidyBot {
-	t.Helper()
-	fake := fakeapi.New(t)
-	b := &tidyBot{t: t, home: t.TempDir(), fake: fake, env: env, base: thisMinute()}
-	b.r = start(t, b.home, fake, env...)
-	if res := request(t, b.r.client, http.MethodPut, b.r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("set owner: %d", res.StatusCode)
-	}
-	return b
-}
-
-// sleep stops reefd.
-func (b *tidyBot) sleep(t *testing.T) {
-	t.Helper()
-	b.r.quit(t)
-}
-
-// rouse starts reefd with the bot's tidy due, its slot a minute earlier each night.
-func (b *tidyBot) rouse(t *testing.T) {
-	t.Helper()
-	b.nights++
-	timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
-	setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
-	b.r = start(b.t, b.home, b.fake, b.env...)
-}
-
-// finished waits until the tidy has ended.
-func (b *tidyBot) finished(t *testing.T) {
-	t.Helper()
-	timerRunsEnded(t, b.home, b.nights)
-}
-
-// wake is a night: reefd starts with the tidy due and the tidy runs to its end.
-func (b *tidyBot) wake(t *testing.T) {
-	t.Helper()
-	b.rouse(t)
-	b.finished(t)
-}
-
-// night is reefd stopped, then woken with the tidy due.
-func (b *tidyBot) night(t *testing.T) {
-	t.Helper()
-	b.sleep(t)
-	b.wake(t)
-}
-
-func (b *tidyBot) shared(name string) string { return filepath.Join(b.home, "memory", name) }
-
-func (b *tidyBot) own(name string) string {
-	return filepath.Join(b.home, "bots", strconv.FormatInt(b.r.bot, 10), "memory", name)
-}
-
-// tidied is the last tidy having left these files as they are now: the memory folders' .tidy.json,
-// a SHA-256 for each file.
-func (b *tidyBot) tidied(t *testing.T, names ...string) {
-	t.Helper()
-	marks := map[string]map[string]string{}
-	for _, name := range names {
-		path := b.own(name)
-		if name == "me.md" || name == "people.md" {
-			path = b.shared(name)
-		}
-		dir := filepath.Dir(path)
-		if marks[dir] == nil {
-			marks[dir] = map[string]string{}
-		}
-		marks[dir][name] = fmt.Sprintf("%x", sha256.Sum256([]byte(readFile(t, path))))
-	}
-	for dir, saved := range marks {
-		body, _ := json.Marshal(saved)
-		writeFile(t, filepath.Join(dir, ".tidy.json"), string(body))
-	}
-}
-
-// nothingInChat wants the chat to show nothing of the tidy: no message, notice or unread mark, and no
-// outbox row.
-func (b *tidyBot) nothingInChat(t *testing.T, snap api.Snapshot) {
-	t.Helper()
-	if len(snap.Messages) != 0 || len(snap.Notices) != 0 {
-		t.Errorf("the chat has messages %+v and notices %+v, want none", snap.Messages, snap.Notices)
-	}
-	if n := number(t, b.home, "SELECT count(*) FROM outbox"); n != 0 {
-		t.Errorf("%d outbox rows, want none", n)
-	}
-	if bots := b.r.bots(t); bots[0].LastBrief != 0 || bots[0].Preview != "" {
-		t.Errorf("the bot list shows %+v, want no unread mark and no preview", bots[0])
-	}
-}
 
 // nextThree is the first 03:00 in zone after at, in unix ms.
 func nextThree(zone string, at time.Time) int64 {
@@ -154,10 +45,10 @@ func tidySlot(t *testing.T, home string, bot int64) (int64, string) {
 
 func TestTidyTimer(t *testing.T) {
 	t.Parallel()
-	b := newTidyBot(t)
-	before := time.Now()
 
 	t.Run("memory.15 no list shows it and no tool or request changes or cancels it", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
 		id := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot)
 		slot, _ := tidySlot(t, b.home, b.r.bot)
 		feed := b.r.watch(t)
@@ -204,6 +95,9 @@ func TestTidyTimer(t *testing.T) {
 	})
 
 	t.Run("memory.15 each bot has a system tidy timer at 03:00 in its zone, new bots at create and bots from before when reefd starts, and a zone change moves it", func(t *testing.T) {
+		t.Parallel()
+		before := time.Now()
+		b := newTidyBot(t)
 		next, schedule := tidySlot(t, b.home, b.r.bot)
 		if after := time.Now(); schedule != "daily 03:00" ||
 			!slices.Contains([]int64{nextThree(_zone, before), nextThree(_zone, after)}, next) {
@@ -233,15 +127,19 @@ func TestTidyTimer(t *testing.T) {
 	})
 
 	t.Run("memory.15 reefd starts when a bot's tidy timer can't be made", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		b.r.create(t, "Second")
+		bad := b.r.bot
 		b.sleep(t)
 		if _, err := openDB(t, b.home).Exec("DELETE FROM timers WHERE kind = 'system'"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", b.r.bot); err != nil {
+		if _, err := openDB(t, b.home).Exec("UPDATE bots SET timezone = 'Nowhere/Land' WHERE id = ?", bad); err != nil {
 			t.Fatal(err)
 		}
 		b.r = start(t, b.home, b.fake)
-		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", b.r.bot); n != 0 {
+		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system' AND bot_id = ?", bad); n != 0 {
 			t.Errorf("%d system timers for the bot whose zone is none, want 0", n)
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM timers WHERE kind = 'system'"); n != 1 {
@@ -498,7 +396,7 @@ func TestTidyFails(t *testing.T) {
 	}{
 		{"a model error", _retryEnv, fakeapi.Reply{Status: http.StatusInternalServerError}, false, ""},
 		{"Stop", nil, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, true, "stopped"},
-		{"the time limit", []string{"REEF_TIMER_LIMIT=15s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
+		{"the time limit", []string{"REEF_TIMER_LIMIT=2s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
 	} {
 		t.Run("memory.23 a failed tidy ("+tt.name+") leaves nothing in the chat, isn't retried, and the next night's tidy runs as usual", func(t *testing.T) {
 			t.Parallel()

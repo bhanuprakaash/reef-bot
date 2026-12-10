@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -20,24 +19,8 @@ const (
 		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 )
 
-func quote(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
-}
-
-func editMe(old, with string) call {
-	return call{"mcp__memory__edit_memory", `{"file":"me.md","old":` + quote(old) + `,"new":` + quote(with) + `}`}
-}
-
 func setPersona(text string) call {
 	return call{_setPersona, `{"text":` + quote(text) + `}`}
-}
-
-// results is the tool results of the model's latest turn.
-func (d *deck) results(t *testing.T) []string {
-	t.Helper()
-	reqs := d.fake.Requests()
-	return toolResults(t, reqs[len(reqs)-1])
 }
 
 // meDay is the day a line a card writes is dated: today in the bot's zone.
@@ -46,206 +29,216 @@ func meDay() string { return time.Now().In(zone()).Format(time.DateOnly) }
 func TestOwnCards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("me.md", func(t *testing.T) {
+	t.Run("cards.12 remember on me.md makes a card and writes nothing; Approve writes the dated line", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		me := filepath.Join(d.home, "memory", "me.md")
-		var line, edit api.Card
 		before := meDay()
+		snap := d.ask(t, "I like oat milk", remember("Me.md", "- Likes oat milk"),
+			remember("me", "Likes  oat milk"))
+		line := newest(t, snap)
+		if len(snap.Cards) != 1 || line.Kind != api.CardMemory || line.State != api.CardPending ||
+			line.File != "me.md" || line.Old != "" || line.Text != "Likes oat milk" || line.After != "m1" {
+			t.Errorf("cards %+v", snap.Cards)
+		}
+		got := d.results(t)
+		equal(t, "the answer", got[0], _meHeld+_unseen)
+		equal(t, "an equal one", got[1], "This change to me.md is already waiting for Sam's answer.")
+		equal(t, "me.md before the click", readFile(t, me), _meStarter)
 
-		t.Run("cards.12 remember on me.md makes a card and writes nothing; Approve writes the dated line", func(t *testing.T) {
-			snap := d.ask(t, "I like oat milk", remember("Me.md", "- Likes oat milk"),
-				remember("me", "Likes  oat milk"))
-			line = newest(t, snap)
-			if len(snap.Cards) != 1 || line.Kind != api.CardMemory || line.State != api.CardPending ||
-				line.File != "me.md" || line.Old != "" || line.Text != "Likes oat milk" || line.After != "m1" {
-				t.Errorf("cards %+v", snap.Cards)
-			}
-			got := d.results(t)
-			equal(t, "the answer", got[0], _meHeld+_unseen)
-			equal(t, "an equal one", got[1], "This change to me.md is already waiting for Sam's answer.")
-			equal(t, "me.md before the click", readFile(t, me), _meStarter)
-
-			_, done := d.click(t, line.ID, `{"accept":true}`)
-			if done.State != api.CardDone || done.Final != "Likes oat milk" {
-				t.Fatalf("click: %+v", done)
-			}
-			after := meDay()
-			if got := readFile(t, me); got != _meStarter+"- "+before+": Likes oat milk\n" &&
-				got != _meStarter+"- "+after+": Likes oat milk\n" {
-				t.Errorf("me.md %q, want the line dated %s", got, before)
-			}
-			if _, again := d.click(t, line.ID, `{"accept":true}`); again.State != api.CardDone ||
-				strings.Count(readFile(t, me), "Likes oat milk") != 1 {
-				t.Errorf("a second click: %+v, me.md %q", again, readFile(t, me))
-			}
-		})
-
-		t.Run("cards.12 edit_memory on me.md makes a card; Edit first writes the owner's text", func(t *testing.T) {
-			snap := d.ask(t, "no sugar", editMe("Likes oat milk", "Likes oat milk, no sugar"))
-			d.heard(t, "no sugar", `[Update: Sam approved your change to me.md: "Likes oat milk"]`)
-			edit = newest(t, snap)
-			if len(snap.Cards) != 2 || edit.Kind != api.CardMemory || edit.State != api.CardPending ||
-				edit.Old != "Likes oat milk" || edit.Text != "Likes oat milk, no sugar" {
-				t.Errorf("cards %+v", snap.Cards)
-			}
-			equal(t, "the answer", d.results(t)[0], _meHeld+_unseen)
-			if body := readFile(t, me); !strings.Contains(body, "Likes oat milk\n") {
-				t.Errorf("me.md written before the click: %q", body)
-			}
-
-			_, done := d.click(t, edit.ID, `{"accept":true,"text":"Likes oat milk and honey"}`)
-			if done.State != api.CardDone || done.Text != "Likes oat milk, no sugar" || done.Final != "Likes oat milk and honey" {
-				t.Fatalf("click: %+v", done)
-			}
-			if got := readFile(t, me); !strings.HasSuffix(got, ": Likes oat milk and honey\n") ||
-				strings.Count(got, "\n") != 2 {
-				t.Errorf("me.md %q", got)
-			}
-		})
-
-		t.Run("cards.12 an edit whose old text does not match exactly once is refused, with no card", func(t *testing.T) {
-			snap := d.ask(t, "oops", editMe("nobody", "x"), editMe("", "x"))
-			d.heard(t, "oops", `[Update: Sam edited and approved your change to me.md: "Likes oat milk and honey"]`)
-			want := `"old" matched 0 times in me.md; it must match exactly once`
-			if got := d.results(t); len(got) != 2 || got[0] != want || got[1] != want || len(snap.Cards) != 2 {
-				t.Errorf("answers %q, cards %+v", got, snap.Cards)
-			}
-		})
-
-		t.Run("cards.13 the same change while one is pending, or after it was discarded, is refused", func(t *testing.T) {
-			// Whitespace aside, the second is the first.
-			snap := d.ask(t, "tea", remember("me.md", "Prefers tea"), remember("me.md", "Prefers   tea "))
-			tea := newest(t, snap)
-			equal(t, "while pending", d.results(t)[1], "This change to me.md is already waiting for Sam's answer.")
-			if len(snap.Cards) != 3 {
-				t.Errorf("cards %+v, want one new", snap.Cards)
-			}
-
-			if _, got := d.click(t, tea.ID, `{"accept":false}`); got.State != api.CardDiscarded {
-				t.Fatalf("discard: %+v", got)
-			}
-			snap = d.ask(t, "tea again", remember("me.md", "Prefers tea"), remember("me.md", "Prefers coffee"))
-			d.heard(t, "tea again", `[Update: Sam discarded your change to me.md: "Prefers tea"]`)
-			got := d.results(t)
-			equal(t, "after a discard", got[0], "Sam already declined this change to me.md; don't propose it again.")
-			equal(t, "another change", got[1], _meHeld+_unseen)
-			if len(snap.Cards) != 4 || newest(t, snap).Text != "Prefers coffee" {
-				t.Errorf("cards %+v, want only the other change added", snap.Cards)
-			}
-			if body := readFile(t, me); strings.Contains(body, "tea") || strings.Contains(body, "coffee") {
-				t.Errorf("me.md %q", body)
-			}
-		})
-
-		t.Run("cards.14 a card whose old text no longer matches at the click is stale and writes nothing", func(t *testing.T) {
-			coffee := newest(t, d.feed.until(t, "the chat", first))
-			c := newest(t, d.ask(t, "honey", editMe("Likes oat milk and honey", "Likes honey")))
-
-			// A new session's first message lists both pending cards.
-			ageLastRun(t, d.home, 2*time.Hour)
-			d.ask(t, "what's open?")
-			day := time.Now().UTC().Format(time.DateOnly)
-			want := "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
-				"- card waiting for Sam's answer since " + day + `: change me.md to "Prefers coffee"` + "\n" +
-				"- card waiting for Sam's answer since " + day +
-				`: change me.md ("Likes oat milk and honey") to "Likes honey"` + "\n</cards>\n</known>"
-			if got := lastPrompt(t, d.fake); !strings.Contains(got, want) {
-				t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
-			}
-
-			d.click(t, coffee.ID, `{"accept":false}`)
-			rewritten := _meStarter + "- Rewritten by hand\n"
-			writeFile(t, me, rewritten)
-
-			_, got := d.click(t, c.ID, `{"accept":true}`)
-			if got.State != api.CardStale || readFile(t, me) != rewritten {
-				t.Errorf("card %+v, me.md %q", got, readFile(t, me))
-			}
-			d.ask(t, "what happened?")
-			d.heard(t, "what happened?", `[Update: Sam discarded your change to me.md: "Prefers coffee"]`,
-				"[Update: your change to me.md was stale (the file changed since), nothing written]")
-		})
+		_, done := d.click(t, line.ID, `{"accept":true}`)
+		if done.State != api.CardDone || done.Final != "Likes oat milk" {
+			t.Fatalf("click: %+v", done)
+		}
+		after := meDay()
+		if got := readFile(t, me); got != _meStarter+"- "+before+": Likes oat milk\n" &&
+			got != _meStarter+"- "+after+": Likes oat milk\n" {
+			t.Errorf("me.md %q, want the line dated %s", got, before)
+		}
+		if _, again := d.click(t, line.ID, `{"accept":true}`); again.State != api.CardDone ||
+			strings.Count(readFile(t, me), "Likes oat milk") != 1 {
+			t.Errorf("a second click: %+v, me.md %q", again, readFile(t, me))
+		}
 	})
 
-	t.Run("persona", func(t *testing.T) {
+	t.Run("cards.12 edit_memory on me.md makes a card; Edit first writes the owner's text", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
-		var proposed, second api.Card
+		me := filepath.Join(d.home, "memory", "me.md")
+		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk\n")
+		snap := d.ask(t, "no sugar", editMe("Likes oat milk", "Likes oat milk, no sugar"))
+		d.heard(t, "no sugar")
+		edit := newest(t, snap)
+		if len(snap.Cards) != 1 || edit.Kind != api.CardMemory || edit.State != api.CardPending ||
+			edit.Old != "Likes oat milk" || edit.Text != "Likes oat milk, no sugar" {
+			t.Errorf("cards %+v", snap.Cards)
+		}
+		equal(t, "the answer", d.results(t)[0], _meHeld+_unseen)
+		if body := readFile(t, me); !strings.Contains(body, "Likes oat milk\n") {
+			t.Errorf("me.md written before the click: %q", body)
+		}
 
-		t.Run("cards.15 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
-			was := persona(t, d.r)
-			snap := d.ask(t, "new job", setPersona("  Plan Sam's week. Be brief.  "), setPersona("Plan Sam's week.  Be brief."))
-			proposed = newest(t, snap)
-			if len(snap.Cards) != 1 || proposed.Kind != api.CardPersona || proposed.State != api.CardPending ||
-				proposed.Text != "Plan Sam's week. Be brief." {
-				t.Errorf("cards %+v", snap.Cards)
-			}
-			got := d.results(t)
-			equal(t, "the answer", got[0], _personaHeld)
-			equal(t, "an equal one", got[1], "This persona is already waiting for Sam's answer.")
+		_, done := d.click(t, edit.ID, `{"accept":true,"text":"Likes oat milk and honey"}`)
+		if done.State != api.CardDone || done.Text != "Likes oat milk, no sugar" || done.Final != "Likes oat milk and honey" {
+			t.Fatalf("click: %+v", done)
+		}
+		if got := readFile(t, me); !strings.HasSuffix(got, ": Likes oat milk and honey\n") ||
+			strings.Count(got, "\n") != 2 {
+			t.Errorf("me.md %q", got)
+		}
+	})
 
-			snap = d.ask(t, "or this", setPersona("Run Sam's inbox."))
-			second = newest(t, snap)
-			if got := tail(snap.Cards, 2); !slices.Equal(got, []string{api.CardReplaced, api.CardPending}) {
-				t.Errorf("states %v, want the older replaced", got)
-			}
-			equal(t, "the persona before the click", persona(t, d.r), was)
-		})
+	t.Run("cards.12 an edit whose old text does not match exactly once is refused, with no card", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		snap := d.ask(t, "oops", editMe("nobody", "x"), editMe("", "x"))
+		d.heard(t, "oops")
+		want := `"old" matched 0 times in me.md; it must match exactly once`
+		if got := d.results(t); len(got) != 2 || got[0] != want || got[1] != want || len(snap.Cards) != 0 {
+			t.Errorf("answers %q, cards %+v", got, snap.Cards)
+		}
+	})
 
-		t.Run("cards.15 Set with the owner's edit replaces the persona, and the next run starts a new session", func(t *testing.T) {
-			_, done := d.click(t, second.ID, `{"accept":true,"text":"Run Sam's inbox, briefly."}`)
-			if done.State != api.CardDone || done.Final != "Run Sam's inbox, briefly." {
-				t.Fatalf("click: %+v", done)
-			}
-			equal(t, "persona", persona(t, d.r), "Run Sam's inbox, briefly.")
+	t.Run("cards.13 the same change while one is pending, or after it was discarded, is refused", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		me := filepath.Join(d.home, "memory", "me.md")
+		// Whitespace aside, the second is the first.
+		snap := d.ask(t, "tea", remember("me.md", "Prefers tea"), remember("me.md", "Prefers   tea "))
+		tea := newest(t, snap)
+		equal(t, "while pending", d.results(t)[1], "This change to me.md is already waiting for Sam's answer.")
+		if len(snap.Cards) != 1 {
+			t.Errorf("cards %+v, want one new", snap.Cards)
+		}
 
-			d.ask(t, "hello")
-			d.heard(t, "hello", "[Update: the persona card was replaced by a newer one]",
-				`[Update: Sam edited and set your persona: "Run Sam's inbox, briefly."]`)
-			reqs := d.fake.Requests()
-			if system := sentIn(t, reqs[len(reqs)-1]).system; !strings.Contains(system,
-				"<persona>\nRun Sam's inbox, briefly.\n</persona>") {
-				t.Errorf("the next run's system prompt:\n%s", system)
-			}
-			if p := d.fake.Prompts(); !strings.Contains(p[len(p)-1], "<recent_chat>") {
-				t.Errorf("the next run resumed the session:\n%s", p[len(p)-1])
-			}
-		})
+		if _, got := d.click(t, tea.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+			t.Fatalf("discard: %+v", got)
+		}
+		snap = d.ask(t, "tea again", remember("me.md", "Prefers tea"), remember("me.md", "Prefers coffee"))
+		d.heard(t, "tea again", `[Update: Sam discarded your change to me.md: "Prefers tea"]`)
+		got := d.results(t)
+		equal(t, "after a discard", got[0], "Sam already declined this change to me.md; don't propose it again.")
+		equal(t, "another change", got[1], _meHeld+_unseen)
+		if len(snap.Cards) != 2 || newest(t, snap).Text != "Prefers coffee" {
+			t.Errorf("cards %+v, want only the other change added", snap.Cards)
+		}
+		if body := readFile(t, me); strings.Contains(body, "tea") || strings.Contains(body, "coffee") {
+			t.Errorf("me.md %q", body)
+		}
+	})
 
-		t.Run("cards.15 a discarded persona is not proposed again, and a card is stale once the persona changed", func(t *testing.T) {
-			d.ask(t, "again", setPersona("Answer in haiku."))
-			discarded := newest(t, d.feed.until(t, "the chat", first))
-			if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
-				t.Fatalf("discard: %+v", got)
-			}
-			snap := d.ask(t, "once more", setPersona("Answer  in haiku."), setPersona("Answer in limericks."))
-			d.heard(t, "once more", "[Update: Sam discarded your persona change]")
-			equal(t, "after a discard", d.results(t)[0], "Sam already declined this persona; don't propose it again.")
-			stale := newest(t, snap)
-			if stale.Text != "Answer in limericks." || stale.State != api.CardPending {
-				t.Fatalf("cards %+v", snap.Cards)
-			}
+	t.Run("cards.14 a card whose old text no longer matches at the click is stale and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		me := filepath.Join(d.home, "memory", "me.md")
+		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk and honey\n")
+		coffee := newest(t, d.ask(t, "coffee", remember("me.md", "Prefers coffee")))
+		c := newest(t, d.ask(t, "honey", editMe("Likes oat milk and honey", "Likes honey")))
 
-			ageLastRun(t, d.home, 2*time.Hour)
-			d.ask(t, "what's open?")
-			if got, want := lastPrompt(t, d.fake), `: change the persona to "Answer in limericks."`+"\n</cards>"; !strings.Contains(got, want) {
-				t.Errorf("first message:\n%s\nwant it to hold %q", got, want)
-			}
+		// A new session's first message lists both pending cards.
+		ageLastRun(t, d.home, 2*time.Hour)
+		d.ask(t, "what's open?")
+		day := time.Now().UTC().Format(time.DateOnly)
+		want := "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
+			"- card waiting for Sam's answer since " + day + `: change me.md to "Prefers coffee"` + "\n" +
+			"- card waiting for Sam's answer since " + day +
+			`: change me.md ("Likes oat milk and honey") to "Likes honey"` + "\n</cards>\n</known>"
+		if got := lastPrompt(t, d.fake); !strings.Contains(got, want) {
+			t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
+		}
 
-			if res := d.r.patch(t, d.r.bot, `{"persona":"Typed in Profile."}`); res.StatusCode != http.StatusOK {
-				t.Fatalf("patch: %d", res.StatusCode)
-			}
-			if _, got := d.click(t, stale.ID, `{"accept":true}`); got.State != api.CardStale {
-				t.Fatalf("click: %+v", got)
-			}
-			equal(t, "persona", persona(t, d.r), "Typed in Profile.")
-			d.ask(t, "done?")
-			// The persona changed, so this is a new session and its recent chat holds the earlier lines.
-			if got, want := lastPrompt(t, d.fake), "[Update: your persona change was stale "+
-				"(the persona changed since), nothing set]\n\ndone?"; !strings.HasSuffix(got, want) {
-				t.Errorf("the message was %q, want it to end %q", got, want)
-			}
-		})
+		d.click(t, coffee.ID, `{"accept":false}`)
+		rewritten := _meStarter + "- Rewritten by hand\n"
+		writeFile(t, me, rewritten)
+
+		_, got := d.click(t, c.ID, `{"accept":true}`)
+		if got.State != api.CardStale || readFile(t, me) != rewritten {
+			t.Errorf("card %+v, me.md %q", got, readFile(t, me))
+		}
+		d.ask(t, "what happened?")
+		d.heard(t, "what happened?", `[Update: Sam discarded your change to me.md: "Prefers coffee"]`,
+			"[Update: your change to me.md was stale (the file changed since), nothing written]")
+	})
+
+	t.Run("cards.15 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		was := persona(t, d.r)
+		snap := d.ask(t, "new job", setPersona("  Plan Sam's week. Be brief.  "), setPersona("Plan Sam's week.  Be brief."))
+		proposed := newest(t, snap)
+		if len(snap.Cards) != 1 || proposed.Kind != api.CardPersona || proposed.State != api.CardPending ||
+			proposed.Text != "Plan Sam's week. Be brief." {
+			t.Errorf("cards %+v", snap.Cards)
+		}
+		got := d.results(t)
+		equal(t, "the answer", got[0], _personaHeld)
+		equal(t, "an equal one", got[1], "This persona is already waiting for Sam's answer.")
+
+		snap = d.ask(t, "or this", setPersona("Run Sam's inbox."))
+		if got := tail(snap.Cards, 2); !slices.Equal(got, []string{api.CardReplaced, api.CardPending}) {
+			t.Errorf("states %v, want the older replaced", got)
+		}
+		equal(t, "the persona before the click", persona(t, d.r), was)
+	})
+
+	t.Run("cards.15 Set with the owner's edit replaces the persona, and the next run starts a new session", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "new job", setPersona("Plan Sam's week. Be brief."))
+		second := newest(t, d.ask(t, "or this", setPersona("Run Sam's inbox.")))
+		_, done := d.click(t, second.ID, `{"accept":true,"text":"Run Sam's inbox, briefly."}`)
+		if done.State != api.CardDone || done.Final != "Run Sam's inbox, briefly." {
+			t.Fatalf("click: %+v", done)
+		}
+		equal(t, "persona", persona(t, d.r), "Run Sam's inbox, briefly.")
+
+		d.ask(t, "hello")
+		d.heard(t, "hello", "[Update: the persona card was replaced by a newer one]",
+			`[Update: Sam edited and set your persona: "Run Sam's inbox, briefly."]`)
+		reqs := d.fake.Requests()
+		if system := sentIn(t, reqs[len(reqs)-1]).system; !strings.Contains(system,
+			"<persona>\nRun Sam's inbox, briefly.\n</persona>") {
+			t.Errorf("the next run's system prompt:\n%s", system)
+		}
+		if p := d.fake.Prompts(); !strings.Contains(p[len(p)-1], "<recent_chat>") {
+			t.Errorf("the next run resumed the session:\n%s", p[len(p)-1])
+		}
+	})
+
+	t.Run("cards.15 a discarded persona is not proposed again, and a card is stale once the persona changed", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "again", setPersona("Answer in haiku."))
+		discarded := newest(t, d.feed.until(t, "the chat", first))
+		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+			t.Fatalf("discard: %+v", got)
+		}
+		snap := d.ask(t, "once more", setPersona("Answer  in haiku."), setPersona("Answer in limericks."))
+		d.heard(t, "once more", "[Update: Sam discarded your persona change]")
+		equal(t, "after a discard", d.results(t)[0], "Sam already declined this persona; don't propose it again.")
+		stale := newest(t, snap)
+		if stale.Text != "Answer in limericks." || stale.State != api.CardPending {
+			t.Fatalf("cards %+v", snap.Cards)
+		}
+
+		ageLastRun(t, d.home, 2*time.Hour)
+		d.ask(t, "what's open?")
+		if got, want := lastPrompt(t, d.fake), `: change the persona to "Answer in limericks."`+"\n</cards>"; !strings.Contains(got, want) {
+			t.Errorf("first message:\n%s\nwant it to hold %q", got, want)
+		}
+
+		if res := d.r.patch(t, d.r.bot, `{"persona":"Typed in Profile."}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+		if _, got := d.click(t, stale.ID, `{"accept":true}`); got.State != api.CardStale {
+			t.Fatalf("click: %+v", got)
+		}
+		equal(t, "persona", persona(t, d.r), "Typed in Profile.")
+		d.ask(t, "done?")
+		// The persona changed, so this is a new session and its recent chat holds the earlier lines.
+		if got, want := lastPrompt(t, d.fake), "[Update: your persona change was stale "+
+			"(the persona changed since), nothing set]\n\ndone?"; !strings.HasSuffix(got, want) {
+			t.Errorf("the message was %q, want it to end %q", got, want)
+		}
 	})
 }

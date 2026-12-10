@@ -32,6 +32,7 @@ var (
 	// The causes a job's session is cancelled for.
 	errStopped = errors.New("stopped")
 	errStuck   = errors.New("stuck")
+	errNoStart = errors.New("no first message")
 	errLimited = errors.New("limited")
 
 	// ErrNoJob is returned for a job id that is not the bot's.
@@ -44,7 +45,7 @@ type Runner struct {
 	cfg   engine.Config
 	home  string
 	art   *artifacts.Artifacts
-	stuck time.Duration // how long a job may send no message before it is stopped
+	stuck time.Duration // how long a job may send no message, after its first, before it is stopped
 	// blocked is why no job may start claude now, "" when one may.
 	blocked func(context.Context) string
 	log     *slog.Logger

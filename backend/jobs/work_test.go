@@ -8,6 +8,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	"reefbot/artifacts"
 	"reefbot/engine"
@@ -112,5 +113,43 @@ func TestKeep_researchReportOnce(t *testing.T) {
 	}
 	if got, want := names(t, art), []string{"fares-to-delhi.md"}; !slices.Equal(got, want) {
 		t.Errorf("the bot's artifacts %v, want %v", got, want)
+	}
+}
+
+func TestOverdue(t *testing.T) {
+	r := &Runner{stuck: 10 * time.Second}
+	now := time.Now()
+	for _, tt := range []struct {
+		name    string
+		heard   bool
+		first   time.Duration // how long ago the first message came
+		last    time.Duration // how long ago the latest message came, or the wait began
+		minutes float64
+		want    error
+	}{
+		{"jobs.14 no message yet, within the start-up limit", false, 0, engine.StartLimit - time.Second, 0, nil},
+		{"jobs.14 no message yet, past the start-up limit", false, 0, engine.StartLimit + time.Second, 0, errNoStart},
+		{"jobs.14 a cold start longer than the stuck time is not stuck", false, 0, r.stuck + time.Minute, 0, nil},
+		{"jobs.14 silent past the stuck time after a message", true, time.Hour, r.stuck + time.Second, 0, errStuck},
+		{"jobs.14 silent within the stuck time after a message", true, time.Hour, r.stuck - time.Second, 0, nil},
+		{"jobs.15 past the minutes limit since the first message", true, 2*time.Minute + time.Second, time.Second, 2, errLimited},
+		{"jobs.15 within the minutes limit since the first message", true, 2*time.Minute - time.Second, time.Second, 2, nil},
+		{"jobs.15 no first message, so the minutes limit hasn't begun", false, 0, time.Minute, 0.01, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var p pulse
+			p.last.Store(now.Add(-tt.last).UnixNano())
+			p.heard.Store(tt.heard)
+			if tt.heard {
+				p.first.Store(now.Add(-tt.first).UnixNano())
+			}
+			var b Brief
+			if tt.minutes > 0 {
+				b.Limits = &Limits{Minutes: tt.minutes}
+			}
+			if got := r.overdue(&p, b, now); got != tt.want {
+				t.Errorf("overdue = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

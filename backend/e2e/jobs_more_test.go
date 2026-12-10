@@ -414,8 +414,7 @@ func TestJobsMore(t *testing.T) {
 
 	t.Run("jobs.14 a job silent for the stuck time is stopped and ends stuck", func(t *testing.T) {
 		t.Parallel()
-		// claude's startup must land inside the stuck time, or the job ends before its held call.
-		c := newCoder(t, "REEF_JOB_STUCK=10s")
+		c := newCoder(t, "REEF_JOB_STUCK=2s")
 		c.job("T14", held())
 		c.say("go", startCall("T14 x", c.repo))
 		c.ended(t, 2)
@@ -427,7 +426,7 @@ func TestJobsMore(t *testing.T) {
 		)
 		c.ended(t, 3)
 		report := jobIn(t, c.home, id, "stuck")
-		if !regexp.MustCompile(`^No report from the job \(no message for 10s, so it was stopped\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+		if !regexp.MustCompile(`^No report from the job \(no message for 2s, so it was stopped\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
 			t.Errorf("the report %q", report)
 		}
 		if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "stuck")}) {
@@ -445,14 +444,13 @@ func TestJobsMore(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
 			c.job("L15", held())
-			// claude's startup must land inside the limit, or the job ends before its held call.
-			c.say("go", limitCall("L15 x", c.repo, map[string]any{"minutes": 0.2}))
+			c.say("go", limitCall("L15 x", c.repo, map[string]any{"minutes": 0.03}))
 			c.wakes("It ran out of time.")
 			c.jobCalled(t, "L15", 1)
 			c.ended(t, 3)
 			id := c.soleJob(t)
 			report := jobIn(t, c.home, id, "limited")
-			if !regexp.MustCompile(`^No report from the job \(its 0\.2 minute limit passed\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+			if !regexp.MustCompile(`^No report from the job \(its 0\.03 minute limit passed\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
 				t.Errorf("the report %q", report)
 			}
 			if events := jobEvents(t, c.home); !slices.Equal(events, []string{id + ":1 " + wakeEnded(id, "limited")}) {
@@ -1031,37 +1029,6 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.60 a job's and its verifier's sessions load none of the owner's MCP servers or connectors", func(t *testing.T) {
-		t.Parallel()
-		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{}) // mcpServers in .claude.json
-		other := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{})
-		plugin := filepath.Join(t.TempDir(), "notes")
-		writeFile(t, filepath.Join(plugin, ".claude-plugin", "marketplace.json"),
-			`{"name":"local","owner":{"name":"Sam"},"plugins":[{"name":"notes","source":"./notes"}]}`)
-		writeFile(t, filepath.Join(plugin, "notes", ".claude-plugin", "plugin.json"), `{"name":"notes","version":"1.0.0"}`)
-		writeFile(t, filepath.Join(plugin, "notes", ".mcp.json"),
-			`{"mcpServers":{"notes":{"type":"http","url":"`+other.URL()+`"}}}`)
-		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), fmt.Sprintf(
-			`{"extraKnownMarketplaces":{"local":{"source":{"source":"directory","path":%q}}},"enabledPlugins":{"notes@local":true}}`, plugin))
-		c.job("P60", commits(), finishes(_success))
-		c.verifier("P60", passes())
-		c.say("add a.txt", startCall("P60 add a.txt", c.repo))
-		c.wakes("It is done.")
-		c.ended(t, 3)
-		jobIn(t, c.home, c.soleJob(t), "done")
-
-		for name, want := range map[string]string{"Goal: P60": "Bash,Edit,Glob,Grep,Read,Write",
-			"You verify another agent's work": "Bash,Glob,Grep,Read"} {
-			req := c.requests(name)[0]
-			names := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
-			slices.Sort(names)
-			equal(t, "the tools of the session that got "+name, strings.Join(names, ","), want)
-			if bytes.Contains(req, []byte("mcp__plugin_")) {
-				t.Errorf("the request of the session that got %q names a connector's tool", name)
-			}
-		}
-	})
-
 	t.Run("jobs.56 a job can't write the Claude Code settings its next session would load", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
@@ -1431,13 +1398,14 @@ func TestJobsMore(t *testing.T) {
 			timer := number(t, c.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", c.r.bot)
 			setNext(t, c.home, timer, slot)
 			c.r = start(t, c.home, c.fake)
-			timerRunsEnded(t, c.home, ran)
+			timerRunsEnded(t, c.home, c.fake, ran)
 		}
-		night(3*24*time.Hour-time.Hour, thisMinute().Add(-time.Minute), 1)
+		base := thisMinute() // one base: a second read in the next minute gave the second night the first's slot, which fires no event
+		night(3*24*time.Hour-time.Hour, base.Add(-time.Minute), 1)
 		if _, err := os.Stat(tree); err != nil {
 			t.Errorf("the worktree of a job that ended 2 days 23 hours ago: %v, want it kept", err)
 		}
-		night(3*24*time.Hour+time.Hour, thisMinute().Add(-2*time.Minute), 2)
+		night(3*24*time.Hour+time.Hour, base.Add(-2*time.Minute), 2)
 		if _, err := os.Stat(tree); !os.IsNotExist(err) {
 			t.Errorf("the worktree of a job that ended 3 days 1 hour ago: %v, want it removed", err)
 		}
