@@ -2576,8 +2576,8 @@ where the code and the design differ, the code changes (slice 11, #107).
   the one rerun below only diagnoses. Why: across 1,135 recorded runs, `check` failed 24% of the time alone and 68% with one other
   suite running; 86% of runs read output through `grep`, `tail` or `head`, and 7 of 12 TestConnectors
   failures left no message; `e2e-ui` had no limit, so Go's 10-minute default killed it and agents set
-  14 ad-hoc ones. No Playwright HTML report: one per flow adds up to hundreds of MB per run, and
-  the trace holds what it shows. Replaces running suites side by side, `.test/go-test.json`, and
+  14 ad-hoc ones. No Playwright HTML report: the trace holds what it shows, and the gate reads the
+  JSON report. Replaces running suites side by side, `.test/go-test.json`, and
   `e2e-ui` with no limit.
 - **Flaky tests: a diagnosis rerun, a quarantine list, one gate script.** After each suite,
   `scripts/gotest` runs `scripts/testgate`, so CI and the Mac judge a run the same way:
