@@ -1,6 +1,6 @@
 # Artifacts behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 - `art.1` A bot's `Read`, `Edit`, `Write` and `Glob` are allowed only inside its own `artifacts/` folder; any other path is denied.

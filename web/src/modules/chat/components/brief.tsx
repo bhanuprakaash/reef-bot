@@ -8,7 +8,7 @@ import { clock } from "@/utils/time";
 const couldnt = /^Couldn't run: ([\s\S]*)$/;
 
 // A timer run's message: a line in the bot's colour that opens the routine, then the bubble with
-// the status lines above its text, or the error box of a run that couldn't run.
+// the brief status lines above its text, or the error box of a run that couldn't run.
 export function Brief({
   brief,
   text,

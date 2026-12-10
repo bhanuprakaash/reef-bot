@@ -157,7 +157,7 @@ func TestRoutineSlackOff(t *testing.T) {
 		return s, routine, from
 	}
 
-	t.Run("briefs.5 a routine whose bot has Slack off runs without it: the model is called and the brief has no status line", func(t *testing.T) {
+	t.Run("briefs.5 a routine whose bot has Slack off runs without it: the model is called and the brief has no brief status line", func(t *testing.T) {
 		t.Parallel()
 		s, routine, from := ranOff(t)
 		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))

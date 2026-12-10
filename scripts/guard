@@ -3,7 +3,7 @@
 # `make check` runs the copy on origin/main, so a branch can't weaken it. The owner changes and
 # merges these files by hand.
 set -eu
-guarded='.claude/settings.json scripts/check scripts/guard REVIEW.md'
+guarded='.claude/settings.json scripts/check scripts/guard scripts/designdoc .claude/agents/reviewer.md REVIEW.md'
 base=$(git merge-base HEAD origin/main)
 # shellcheck disable=SC2086
 touched=$( {

@@ -1,6 +1,6 @@
 # Side panel and profile behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 ## Side panel
@@ -14,7 +14,7 @@ lives with the evals, not here.
 ## Profile
 
 - `profile.1` The island, Profile in the side panel and Open profile in a row's menu open the bot's profile, a page beside the sidebar (`/bots/<id>/profile`); a reload stays on it, and Back or Escape returns to the bot's chat.
-- `profile.2` The cover is drawn from the bot's colour by the cover formula (`docs/design.md`), for each of the nine colours; nothing about it is stored.
+- `profile.2` The cover is drawn from the bot's colour by the cover formula (`utils/cover.ts`), for each of the nine colours; nothing about it is stored.
 - `profile.3` The tabs are General, Connections, Memory, Skills and Artifacts; there is no Lately, thinking status or Open chat.
 - `profile.4` The creature, the name, the first tab and each section start at the same left edge.
 - `profile.5` General shows Job and voice with Edit, then Model, Effort, Time zone, Coding (with its line under it) and Web in one label column, then Delete; each saves as before (`bots.6`, `bots.20`, `jobs.45`, `setup.6`).
