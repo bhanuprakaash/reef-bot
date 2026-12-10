@@ -14,7 +14,7 @@ its reason. Model judgement lives with the evals, not here.
 
 - `chat.5` A sent message is stored before any run starts and shows in the chat at once.
 - `chat.6` The same message id sent twice is one message and one run.
-- `chat.7` A message with no text, or a body that isn't JSON, is a 400 and stores nothing.
+- `chat.7` A message with no text (or only spaces), no id, or a body that isn't JSON, is a 400 and stores nothing.
 - `chat.8` ~~The reply streams in as text while the run works, then shows as the bot's message once the run ends.~~ Retired: the owner sees only the final message, so no reply text streams; replaced by `chat.28`.
 - `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
 - `chat.10` Messages sent during a chat run wait, then go together in the next chat run.
@@ -30,7 +30,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
-- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file read-only, a skill's opens its dialog, and the persona's opens the profile.
+- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog, and the persona's opens the profile.
 - `chat.34` Brief status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 - `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences, quotes and rules (a `---`, `***` or `___` line is a horizontal rule), with none of their symbols left; headings, tables and raw HTML show as typed, and the owner's messages stay plain text.
 - `chat.36` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
@@ -119,9 +119,10 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
 - `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
-- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 46 px high, with radius 16, on `#1c1c1c`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
+- `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
 
 ## Setup
 
@@ -142,3 +143,6 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.
 - `setup.16` A run that asked a setup question replies with the `answer` it gave beside the question, or with nothing; the model's own text, before or after the ask, is dropped.
 - `setup.17` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.
+- `setup.18` A second `ask` in one run is refused ("You already asked this turn. End your turn with no more text."), and so is one with fewer than 2 different options ("give 2 to 4 different options"); neither shows a question.
+- `setup.19` A later session sees each setup question in `<recent_chat>`: the bot's reply carries "I asked: <question> (a / b / c)".
+- `setup.20` While a setup question is open, keys typed in a dialog stay in the dialog: a digit types and Enter adds a line; no option is picked and nothing is sent.

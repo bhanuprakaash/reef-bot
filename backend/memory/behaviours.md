@@ -18,6 +18,7 @@ lives with the evals, not here.
 - `memory.13` A file name's `.md` suffix is lowercase whatever the model wrote.
 - `memory.14` A notice shows after the message its run answered, also when that message ran behind a newer one.
 - `memory.27` A line that starts with today's date (then `:`, `|` or a space) is saved with one date; another date stays.
+- `memory.28` The snapshot lists a bot's own memory files with what each holds and its line count; `GET /api/bots/{bot}/memory?file=` reads one, and any other name (`me.md`, `people.md`, a path outside, a missing file) is a 400.
 
 ## Nightly tidy
 

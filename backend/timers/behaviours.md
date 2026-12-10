@@ -15,7 +15,7 @@ lives with the evals, not here.
 - `timers.34` A timer run works unseen: the chat shows no dots, status or Stop for it, and the bot list doesn't show the bot running.
 - `timers.36` An owner message gets its reply while a timer run of the same bot is in progress; the brief the timer run writes sits after that message and its reply.
 - `timers.37` A timer run that hit the time limit doesn't hold up the bot's next due routine: it runs after the limit ends the first, and the failed fire is not retried.
-- `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first. Briefs written with no event between them keep the order they were written.
+- `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first. Briefs written with no event between them keep the order they were written. A reply sorts by its message, so a reply that lands after a brief written during its chat run sits above that brief.
 - `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 
 ## Mac asleep
@@ -58,3 +58,10 @@ lives with the evals, not here.
 - `timers.39` The routine dialog's Active switch is the routine's pause: off and Save pauses it (its side panel row says "Paused"), on and Save resumes it.
 - `timers.40` The routine dialog picks When as an hour with ‹ › and :00, :15, :30 or :45, and Repeat as Daily, Weekdays, Weekly (with its day) or Every (15m, 30m, 1h, 2h, 4h); a "Runs … · next …" line says what Save will set.
 - `timers.41` A routine fired more than 5 minutes after its slot shows "Late: ran at HH:MM, the Mac was asleep at HH:MM" (fired, then due, in the bot's zone) at the top of its brief.
+- `timers.42` Stop on a chat run ends that run only: a timer run of the same bot keeps working and commits.
+- `timers.43` A chat run and a timer run of one bot, both cut off by one `reefd` crash, each run again once on the next start.
+- `timers.44` A `set_routine` with a bad schedule, a blank name, or a remove or rename of a routine that doesn't exist makes no card and answers why.
+- `timers.45` The routine dialog's Save sends only the fields the owner changed, so an edit made elsewhere while it was open stays.
+- `timers.46` In a 700 px high window the routine dialog's fields scroll, and Save, Cancel and Delete stay in view.
+- `timers.47` A slot that comes due while the routine's last fire still waits unclaimed makes no second fire; the next slot moves on.
+- `timers.48` Pausing or deleting a routine drops a fire it has waiting, also one put back to wait after its first try made a card.

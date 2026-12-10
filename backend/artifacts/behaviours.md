@@ -17,3 +17,5 @@ lives with the evals, not here.
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
 - `art.13` A run goes on when the bot's artifacts folder can't be made: its `<known>` leaves out the `<artifacts>` block.
 - `art.14` A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.
+- `art.15` A job's file whose name holds a newline or a control character becomes an artifact under a safe name: each such character becomes `-`.
+- `art.16` The artifact routes answer the list, one artifact's detail with History, its content (an older one with `?version=`, sent `nosniff`), and Show in Finder (`open -R` on its file); an unknown name or version is a 404.

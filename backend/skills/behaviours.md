@@ -34,6 +34,12 @@ lives with the evals, not here.
 - `skills.26` The skill dialog is 1040×760 in a 1440×900 window: the skill's name in mono, "<bot>'s skill" and a chip per routine that uses it; Name and When to use it side by side; How to do it below, with its count "n / 8,000".
 - `skills.27` A routine chip in the skill dialog opens that routine's dialog.
 - `skills.28` `set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a "Saved skill <name>" notice, also after a reload; the next session's `<skills>` lists it.
+- `skills.29` A routine or follow-up card whose skill was deleted after it was proposed is stale ("the skill changed since") and writes nothing.
+- `skills.30` `set_routine` without `skills` keeps the routine's skills; an empty list clears them.
+- `skills.31` A `set_skill` equal to the saved skill writes nothing, leaves no notice and answers "Saved."; after an outside read it makes no card either.
+- `skills.32` Creating a skill over HTTP refuses a taken name ("a skill named <name> already exists") or one that breaks the rule, with a 400, and writes nothing.
+- `skills.33` `read_skill` sets the status line to "Opening one of your skills…", and `set_skill` to "Saving a skill…".
+- `skills.34` Deleting a bot moves its skills to `~/.reef/deleted/`; a new bot given the same id starts with none.
 
 ## Memory tab
 
