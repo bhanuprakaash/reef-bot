@@ -52,7 +52,7 @@ func TestRoutineCards(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.19 a call with nothing to propose is answered with why, and makes no card", func(t *testing.T) {
+	t.Run("timers.44 a call with nothing to propose is answered with why, and makes no card", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		snap := d.ask(t, "oops", setRoutine("Other", "sometimes 9", "x", ""),

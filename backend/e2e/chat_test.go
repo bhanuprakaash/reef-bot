@@ -193,7 +193,7 @@ func TestMessage(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.7 no text or a body that isn't JSON is a 400 and stores nothing", func(t *testing.T) {
+	t.Run("chat.7 no text, no id or a body that isn't JSON is a 400 and stores nothing", func(t *testing.T) {
 		t.Parallel()
 		r := start(t, t.TempDir(), fakeapi.New(t))
 		url := fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot)

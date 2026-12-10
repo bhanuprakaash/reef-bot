@@ -119,7 +119,7 @@ func TestSetup(t *testing.T) {
 			}
 		}
 
-		t.Run("a second ask in a run and a bad ask are refused", func(t *testing.T) {
+		t.Run("setup.18 a second ask in a run and a bad ask are refused", func(t *testing.T) {
 			fake.Queue(
 				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _ask, Input: question}},
 				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: _ask, Input: question}},
@@ -136,28 +136,38 @@ func TestSetup(t *testing.T) {
 				t.Errorf("questions %+v, want two", got.Questions)
 			}
 		})
+	})
 
-		t.Run("text written beside an ask is dropped", func(t *testing.T) {
-			fake.Queue(
-				fakeapi.Reply{Text: "Here is the brief. Is it right?", Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: _ask,
-					Input: question}},
-				fakeapi.Reply{Text: "Okay."},
-			)
-			r.send(t, "m3", "Docs")
-			got := feed.until(t, "the run commits", committed(7))
-			equal(t, "reply", got.Messages[6].Text, "")
-		})
+	t.Run("setup.16 text written beside an ask is dropped", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(
+			fakeapi.Reply{Text: "Here is the brief. Is it right?", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _ask,
+				Input: question}},
+			fakeapi.Reply{Text: "Okay."},
+		)
+		r.send(t, "m1", "Docs")
+		got := feed.until(t, "the run commits", committed(3))
+		equal(t, "reply", got.Messages[2].Text, "")
+	})
 
-		t.Run("a new session is told the questions it asked", func(t *testing.T) {
-			ageLastRun(t, r.home, 61*time.Minute)
-			fake.Queue(fakeapi.Reply{Text: "Okay."})
-			r.send(t, "m4", "Emails")
-			feed.until(t, "the run commits", committed(9))
-			if p := fake.Prompts()[8]; !strings.Contains(p, "<recent_chat>") ||
-				!strings.Contains(p, "I asked: What do you write most? (Emails / Slack replies / Docs)") {
-				t.Errorf("the new session was not told the question:\n%s", p)
-			}
-		})
+	t.Run("setup.19 a new session is told the questions it asked", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _ask, Input: question}},
+			fakeapi.Reply{Text: "Okay."},
+		)
+		r.send(t, "m1", "Writing")
+		feed.until(t, "the run commits", committed(3))
+		ageLastRun(t, r.home, 61*time.Minute)
+		fake.Queue(fakeapi.Reply{Text: "Okay."})
+		r.send(t, "m2", "Emails")
+		feed.until(t, "the run commits", committed(5))
+		if p := fake.Prompts()[2]; !strings.Contains(p, "<recent_chat>") ||
+			!strings.Contains(p, "I asked: What do you write most? (Emails / Slack replies / Docs)") {
+			t.Errorf("the new session was not told the question:\n%s", p)
+		}
 	})
 
 	t.Run("setup.16 a run that asked replies with its answer or nothing, not its own closing text", func(t *testing.T) {

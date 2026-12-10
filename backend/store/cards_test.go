@@ -35,46 +35,48 @@ func proposed(t *testing.T, s *Store, run int64, text string) Card {
 
 func TestCards_eventsRideTheNextMessage(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	run := claimed(t, s, bot, "m1", "tell eng")
-	c := proposed(t, s, run.RunID, "A")
-	if err := s.Commit(t.Context(), run.RunID, "tell eng", "Card's up.", Meta{}, Session{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "discarded", "", "", told); err != nil || !moved {
-		t.Fatalf("MoveCard = %v, %v", moved, err)
-	}
+	t.Run("cards.9 an ended card's outcome rides the next message, and a failed run gives it back", func(t *testing.T) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "tell eng")
+		c := proposed(t, s, run.RunID, "A")
+		if err := s.Commit(t.Context(), run.RunID, "tell eng", "Card's up.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "discarded", "", "", told); err != nil || !moved {
+			t.Fatalf("MoveCard = %v, %v", moved, err)
+		}
 
-	if got, err := s.Claim(t.Context(), bot, KindChat); err != nil || got.RunID != 0 {
-		t.Fatalf("a card's end alone claimed %+v, %v", got, err)
-	}
-	chat, err := s.Chat(t.Context(), bot, 40)
-	if err != nil || len(chat.Messages) != 2 || len(chat.Cards) != 1 || chat.Cards[0].After != "m1" {
-		t.Fatalf("Chat = %+v, %v: the card's event is no message, and the card follows m1", chat, err)
-	}
-	if bots, err := s.Bots(t.Context()); err != nil || bots[0].Preview != "Card's up." {
-		t.Fatalf("preview %q, %v", bots[0].Preview, err)
-	}
+		if got, err := s.Claim(t.Context(), bot, KindChat); err != nil || got.RunID != 0 {
+			t.Fatalf("a card's end alone claimed %+v, %v", got, err)
+		}
+		chat, err := s.Chat(t.Context(), bot, 40)
+		if err != nil || len(chat.Messages) != 2 || len(chat.Cards) != 1 || chat.Cards[0].After != "m1" {
+			t.Fatalf("Chat = %+v, %v: the card's event is no message, and the card follows m1", chat, err)
+		}
+		if bots, err := s.Bots(t.Context()); err != nil || bots[0].Preview != "Card's up." {
+			t.Fatalf("preview %q, %v", bots[0].Preview, err)
+		}
 
-	if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Claim(t.Context(), bot, KindChat)
-	if err != nil || len(got.Events) != 2 || got.Events[0].Source != "card" ||
-		got.Events[0].Text != "discarded A" || got.Events[1].Text != "and?" {
-		t.Fatalf("Claim = %+v, %v, want the update, then the message", got, err)
-	}
-	// A run that fails gives the update back: the bot has not heard it.
-	if err := s.Fail(t.Context(), got.RunID, "stopped"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddMessage(t.Context(), bot, "m3", "again"); err != nil {
-		t.Fatal(err)
-	}
-	got, err = s.Claim(t.Context(), bot, KindChat)
-	if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
-		t.Fatalf("Claim after a failed run = %+v, %v", got, err)
-	}
+		if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 2 || got.Events[0].Source != "card" ||
+			got.Events[0].Text != "discarded A" || got.Events[1].Text != "and?" {
+			t.Fatalf("Claim = %+v, %v, want the update, then the message", got, err)
+		}
+		// A run that fails gives the update back: the bot has not heard it.
+		if err := s.Fail(t.Context(), got.RunID, "stopped"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m3", "again"); err != nil {
+			t.Fatal(err)
+		}
+		got, err = s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
+			t.Fatalf("Claim after a failed run = %+v, %v", got, err)
+		}
+	})
 }
 
 func TestCards_clickOnce(t *testing.T) {
@@ -126,33 +128,35 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 
 func TestChat_cardsOutlivingTheWindow(t *testing.T) {
 	t.Parallel()
-	s, bot := openBot(t)
-	run := claimed(t, s, bot, "m1", "tell eng")
-	pending := proposed(t, s, run.RunID, "A")
-	ended := proposed(t, s, run.RunID, "B")
-	if err := s.Commit(t.Context(), run.RunID, "tell eng", "Cards.", Meta{}, Session{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.MoveCard(t.Context(), bot, ended.ID, "pending", "discarded", "", "", told); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 45 {
-		if err := s.AddMessage(t.Context(), bot, fmt.Sprintf("n%d", i), "more"); err != nil {
+	t.Run("cards.28 a pending card stays in the chat after its message leaves the last 40, and can still be answered", func(t *testing.T) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "tell eng")
+		pending := proposed(t, s, run.RunID, "A")
+		ended := proposed(t, s, run.RunID, "B")
+		if err := s.Commit(t.Context(), run.RunID, "tell eng", "Cards.", Meta{}, Session{}); err != nil {
 			t.Fatal(err)
 		}
-	}
+		if _, _, err := s.MoveCard(t.Context(), bot, ended.ID, "pending", "discarded", "", "", told); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 45 {
+			if err := s.AddMessage(t.Context(), bot, fmt.Sprintf("n%d", i), "more"); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-	chat, err := s.Chat(t.Context(), bot, 40)
-	if err != nil || len(chat.Messages) != 40 || chat.Messages[0].ID == "m1" {
-		t.Fatalf("Chat = %d messages, %v: want m1 scrolled out", len(chat.Messages), err)
-	}
-	if len(chat.Cards) != 1 || chat.Cards[0].ID != pending.ID {
-		t.Fatalf("cards = %+v, want only the pending card %d", chat.Cards, pending.ID)
-	}
-	if _, moved, err := s.MoveCard(t.Context(), bot, pending.ID, "pending", "answered", "", "", told); err != nil || !moved {
-		t.Fatalf("answering the scrolled-out card = %v, %v", moved, err)
-	}
-	if chat, err = s.Chat(t.Context(), bot, 40); err != nil || len(chat.Cards) != 1 {
-		t.Fatalf("an answered card left the snapshot: %+v, %v", chat.Cards, err)
-	}
+		chat, err := s.Chat(t.Context(), bot, 40)
+		if err != nil || len(chat.Messages) != 40 || chat.Messages[0].ID == "m1" {
+			t.Fatalf("Chat = %d messages, %v: want m1 scrolled out", len(chat.Messages), err)
+		}
+		if len(chat.Cards) != 1 || chat.Cards[0].ID != pending.ID {
+			t.Fatalf("cards = %+v, want only the pending card %d", chat.Cards, pending.ID)
+		}
+		if _, moved, err := s.MoveCard(t.Context(), bot, pending.ID, "pending", "answered", "", "", told); err != nil || !moved {
+			t.Fatalf("answering the scrolled-out card = %v, %v", moved, err)
+		}
+		if chat, err = s.Chat(t.Context(), bot, 40); err != nil || len(chat.Cards) != 1 {
+			t.Fatalf("an answered card left the snapshot: %+v, %v", chat.Cards, err)
+		}
+	})
 }

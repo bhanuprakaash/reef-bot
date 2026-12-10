@@ -555,7 +555,7 @@ func TestTimerBesideChat(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.36 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
+	t.Run("timers.32 a brief written during a chat run sits after that run's reply", func(t *testing.T) {
 		t.Parallel()
 		s, standup, feed := standupShelf(t)
 		calls := len(s.fake.Requests())
@@ -600,7 +600,7 @@ func openBoth(t *testing.T) (*shelf, chan struct{}) {
 func TestBothRunsOpen(t *testing.T) {
 	t.Parallel()
 
-	t.Run("chat.20 a chat run and a timer run cut off by a crash each run again once", func(t *testing.T) {
+	t.Run("timers.43 a chat run and a timer run of one bot, cut off by one crash, each run again once", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBoth(t)
 		s.r.kill(t)
@@ -642,7 +642,7 @@ func TestBothRunsOpen(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.15 Stop on the chat run leaves the timer run working", func(t *testing.T) {
+	t.Run("timers.42 Stop on the chat run leaves the timer run working", func(t *testing.T) {
 		t.Parallel()
 		s, hold := openBoth(t)
 		feed := s.r.watch(t)

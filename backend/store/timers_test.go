@@ -43,7 +43,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		return s, bot, r
 	}
 
-	t.Run("a slot that comes due while its fire waits unclaimed makes no second fire", func(t *testing.T) {
+	t.Run("timers.47 a slot that comes due while its fire waits unclaimed makes no second fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		later := now.Add(31 * time.Minute) // the run waits out a rate limit past the next slot
@@ -62,7 +62,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("pausing a routine drops its queued fire", func(t *testing.T) {
+	t.Run("timers.48 pausing a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		paused := true
@@ -74,7 +74,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("deleting a routine drops its queued fire", func(t *testing.T) {
+	t.Run("timers.48 deleting a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
 		if err := s.DeleteTimer(t.Context(), bot, r.ID); err != nil {
@@ -85,7 +85,7 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	t.Run("a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
+	t.Run("timers.48 a fire put back with a card from its first try is dropped by a pause or a delete", func(t *testing.T) {
 		t.Parallel()
 		for _, drop := range []string{"pause", "delete"} {
 			s, bot, r := routine(t)
