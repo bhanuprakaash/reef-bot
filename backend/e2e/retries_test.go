@@ -94,7 +94,7 @@ func TestRetries(t *testing.T) {
 		}
 	})
 
-	t.Run("a wait survives a reefd restart", func(t *testing.T) {
+	t.Run("chat.52 a wait survives a reefd restart", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		const in = 4 * time.Second // outlasts the restart
@@ -127,7 +127,7 @@ func TestRetries(t *testing.T) {
 		}
 	})
 
-	t.Run("a message sent during a wait runs at once, alone, and its reply comes first", func(t *testing.T) {
+	t.Run("chat.53 a message sent during a wait runs at once, alone, and its reply comes first", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		const in = 5 * time.Second // outlasts the second message's whole run
@@ -170,7 +170,7 @@ func TestRetries(t *testing.T) {
 		}
 	})
 
-	t.Run("Stop does nothing to a waiting message", func(t *testing.T) {
+	t.Run("chat.54 Stop does nothing to a waiting message", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		const in = 3 * time.Second // outlasts the Stop and a new stream

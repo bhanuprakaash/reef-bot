@@ -74,6 +74,9 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.25` Any other API error fails like Stop, with the error shown, and isn't retried.
 - `chat.26` A waiting message says when it is tried again.
 - `chat.27` Server-error waits and crash recoveries are counted apart: neither uses up the other's tries.
+- `chat.52` A waiting message stays waiting through a `reefd` restart and runs again once its reset has passed, not before.
+- `chat.53` A message sent during a wait runs at once, alone, and its reply comes before the waiting message's.
+- `chat.54` Stop does nothing to a waiting message: it has no run, and it still runs again at its reset.
 
 ## Sessions
 
