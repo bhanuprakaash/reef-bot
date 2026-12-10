@@ -339,7 +339,7 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
   // Every tab's content starts there too, and Change look and Edit end 20 px in on the right.
   await page.goto(reef.api(`/bots/${octopus}/profile`));
   const bar = page.getByRole("tablist", { name: "Profile sections" });
-  for (const name of ["General", "Connections", "Memory", "Skills"]) {
+  for (const name of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
     await bar.getByRole("tab", { name }).click();
     const e = await edges();
     expect(e.sections.length, name).toBeGreaterThan(0);
@@ -585,6 +585,12 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(dialog).toBeHidden();
+  await panel.getByRole("button", { name: /^loops.md/ }).click();
+  const loops = page.getByRole("dialog", { name: "loops.md" });
+  await expect(loops).toContainText("Reef · read-only");
+  await expect(loops.getByRole("textbox")).toHaveCount(0);
+  await loops.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(loops).toBeHidden();
 
   // A bot always has loops.md and done.md, so a bot with none is a snapshot made up here.
   const scout = await makeBot(page, reef, { name: "Scout", look: "seal" });

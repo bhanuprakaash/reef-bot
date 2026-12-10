@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -320,4 +320,70 @@ test("motion.6 a card that ends live fades into its outcome line, with no moveme
   expect(await line.evaluate(running)).toBe(0);
   await expect(saved).toBeVisible();
   expect(await saved.evaluate(running)).toBe(0);
+});
+
+test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const pill = page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("button", { name: "Routine", exact: true });
+  const island = page.getByRole("link", { name: "Open Reef's profile" });
+  const send = page.getByRole("button", { name: "Send" });
+  const pressed = "matrix(0.97, 0, 0, 0.97, 0, 0)";
+
+  // hold presses the button's centre; the function it returns lets go off the button, so nothing is clicked.
+  const hold = async (button: Locator) => {
+    const box = await button.boundingBox();
+    if (!box) throw new Error("the button has no box");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    return async () => {
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    };
+  };
+  const moving = (button: Locator) =>
+    button.evaluate((el) => [
+      getComputedStyle(el).transform,
+      el.getAnimations().filter((a) => (a as CSSTransition).transitionProperty === "transform")
+        .length,
+    ]);
+
+  const letGoOfPill = await hold(pill);
+  await expect(pill).toHaveCSS("transform", pressed);
+  await letGoOfPill();
+  await expect(pill).toHaveCSS("transform", "none");
+
+  const letGoOfIsland = await hold(island);
+  await expect(island).toHaveCSS("transform", pressed);
+  const duration = await island.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return s.transitionDuration.split(", ")[s.transitionProperty.split(", ").indexOf("transform")];
+  });
+  expect(duration).toBe("0.09s");
+  await letGoOfIsland();
+  await expect(island).toHaveCSS("transform", "none");
+
+  await expect(send).toBeDisabled();
+  const letGoOfDisabled = await hold(send);
+  expect(await moving(send)).toEqual(["none", 0]);
+  await letGoOfDisabled();
+
+  await page.getByRole("textbox", { name: "Message" }).fill("hello");
+  await expect(send).toBeEnabled();
+  const letGoOfSend = await hold(send);
+  await expect(send).toHaveCSS("transform", pressed);
+  await letGoOfSend();
+  await expect(send).toHaveCSS("transform", "none");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const button of [pill, island, send]) {
+    const letGo = await hold(button);
+    expect(await moving(button)).toEqual(["none", 0]);
+    await letGo();
+  }
 });

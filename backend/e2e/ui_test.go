@@ -245,6 +245,7 @@ func TestUI(t *testing.T) {
 		{"bots.27", nil},
 		{"bots.28", nil},
 		{"bots.30", nil},
+		{"bots.31", nil},
 		{"chat.31", proposal()},
 		{"cards.27", proposal()},
 		{"chat.32", held},
@@ -388,6 +389,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "First reply."}, {Text: "Second reply."}}
 		}},
 		{"motion.2", nil},
+		{"motion.7", nil},
 		{"look.1", nil},
 		{"look.4", nil},
 		{"dialog.1", nil},
@@ -419,6 +421,8 @@ func TestUI(t *testing.T) {
 		}},
 		{"timers.26", nil},
 		{"timers.27", nil},
+		{"timers.45", nil},
+		{"timers.46", nil},
 		{"timers.28", brief},
 		{"timers.29", nil},
 		{"timers.38", nil},
@@ -454,6 +458,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Got it."}, {Text: "Got it."}}
 		}},
 		{"setup.11", asks(write)},
+		{"setup.20", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},

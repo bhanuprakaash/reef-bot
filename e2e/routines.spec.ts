@@ -234,7 +234,7 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
 });
 
-test("timers.27 a save sends only what the owner changed, so an edit made elsewhere meanwhile stays", async ({
+test("timers.45 a save sends only what the owner changed, so an edit made elsewhere while the dialog was open stays", async ({
   page,
   reef,
 }) => {
@@ -262,16 +262,36 @@ test("timers.27 a save sends only what the owner changed, so an edit made elsewh
   );
 });
 
-test("timers.27 in a short window the dialog's fields scroll and Save stays in view", async ({
+test("timers.46 in a 700 px high window the dialog's fields scroll, and Save, Cancel and Delete stay in view", async ({
   page,
   reef,
 }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await open(page, reef);
-  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  const reefBot = await botId(page, reef, "Reef");
+  await makeRoutine(page, reef, reefBot);
+  // Skills to follow fill the dialog past a 700 px window once the owner opens the list.
+  for (const skill of Array.from({ length: 12 }, (_, i) => `release-checklist-${i + 1}`)) {
+    const res = await page.request.post(reef.api(`/api/bots/${reefBot}/skills`), {
+      data: { name: skill, description: `The ${skill} skill.`, text: "Three bullets." },
+    });
+    expect(res.status()).toBe(201);
+  }
   await openPanel(page);
   await row(page, /Morning brief/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
+  await editor(page).getByRole("button", { name: "+ skill" }).click();
+  const name = editor(page).getByRole("textbox", { name: "Name" });
+  const scrolled = (to: "end" | "keep") =>
+    name.evaluate((el, to) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      if (!box) return -1;
+      if (to === "end") box.scrollTop = box.scrollHeight;
+      return to === "end" ? box.scrollTop : box.scrollHeight - box.clientHeight;
+    }, to);
+  await expect.poll(() => scrolled("keep")).toBeGreaterThan(0);
+  expect(await scrolled("end")).toBeGreaterThan(0);
   await expect(editor(page).getByRole("button", { name: "Save" })).toBeInViewport();
   await expect(editor(page).getByRole("button", { name: "Cancel" })).toBeInViewport();
   await expect(editor(page).getByRole("button", { name: "Delete" })).toBeInViewport();

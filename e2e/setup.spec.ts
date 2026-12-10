@@ -107,6 +107,15 @@ test("setup.11 an ask shows as a setup question under the bot's message, also af
     await expect(page.getByPlaceholder("Or type your answer")).toBeVisible();
   }
   await page.screenshot({ path: "test-results/setup-question.png" });
+});
+
+test("setup.20 while a setup question is open, keys typed in a dialog stay in it: no option is picked, nothing is sent", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await expect(card(page, 1)).toBeVisible();
 
   // Keys typed in a dialog are the dialog's: a digit in an empty box types, Enter adds a line.
   await page.getByRole("button", { name: "Show side panel" }).click();
