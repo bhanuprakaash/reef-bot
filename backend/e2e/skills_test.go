@@ -479,7 +479,7 @@ func TestSkills(t *testing.T) {
 		equal(t, "SKILL.md", readFile(t, path), skillMD("status-update", "Edited by Sam.", "Sam's own words."))
 	})
 
-	t.Run("skills.14 after an outside read a set_skill equal to the current skill answers as a plain save: no card, no write, no notice", func(t *testing.T) {
+	t.Run("skills.31 after an outside read a set_skill equal to the current skill answers as a plain save: no card, no write, no notice", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		path := skillPath(d.home, d.r.bot, "status-update")
@@ -493,7 +493,7 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("skills.16 a routine or follow-up card whose skill is gone since is stale and writes nothing", func(t *testing.T) {
+	t.Run("skills.29 a routine or follow-up card whose skill is gone since is stale and writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		seedSkill(t, d.home, d.r.bot, "weekly-status", _statusDesc, _statusText)
@@ -520,7 +520,7 @@ func TestSkills(t *testing.T) {
 			`[Update: your follow-up "check-ravi" was stale (the skill changed since), nothing set]`)
 	})
 
-	t.Run("Edit first saves the edited text", func(t *testing.T) {
+	t.Run("skills.12 Edit first saves the edited text, and a blank edit is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		snap := d.ask(t, "a new one", read, setSkillCall("trip-requests", "Words Sam's trip requests. Use when asked for one.", "Dates first."))
@@ -697,7 +697,7 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("skills.16 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
+	t.Run("skills.30 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
 		t.Parallel()
 		d, _ := fridayDeck(t)
 		old := api.Routine{Name: "Friday brief", Schedule: "weekdays 16:00", Prompt: "Send my status.", Skills: []string{"status-update"}}
@@ -815,7 +815,7 @@ func TestSkills(t *testing.T) {
 		refusedWith(t, d.r.skillCall(t, http.MethodDelete, "/weekly-status", ""), http.StatusNotFound, "no such skill")
 	})
 
-	t.Run("deleting a bot moves its skills to deleted, and a bot with the same id starts with none", func(t *testing.T) {
+	t.Run("skills.34 deleting a bot moves its skills to deleted, and a bot with the same id starts with none", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
@@ -844,7 +844,7 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("a skill changed over HTTP shows on an open stream, and a rule-breaking one is refused", func(t *testing.T) {
+	t.Run("skills.24 a skill created, edited or deleted over HTTP shows on an open stream", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
@@ -863,12 +863,6 @@ func TestSkills(t *testing.T) {
 		f.until(t, "the new skill", func(s api.Snapshot) bool { return skillOf(s, "status-update") != nil })
 		equal(t, "SKILL.md", readFile(t, skillPath(home, r.bot, "status-update")), skillMD("status-update", _statusDesc, _statusText))
 
-		refusedWith(t, r.skillCall(t, http.MethodPost, "", skillBody("status-update", _statusDesc, _statusText)),
-			http.StatusBadRequest, "a skill named status-update already exists")
-		refusedWith(t, r.skillCall(t, http.MethodPost, "", skillBody("Bad_Name", _statusDesc, _statusText)),
-			http.StatusBadRequest, "name must be 1-64 lowercase letters, digits and hyphens, with no hyphen at either end or two in a row, e.g. writing-status-updates")
-		noFile(t, filepath.Dir(skillPath(home, r.bot, "Bad_Name")))
-
 		if res := r.skillCall(t, http.MethodPut, "/status-update", skillBody("status-update", "Edited.", "Edited text.")); res.StatusCode != http.StatusOK {
 			t.Fatalf("edit: %d", res.StatusCode)
 		}
@@ -882,33 +876,21 @@ func TestSkills(t *testing.T) {
 		f.until(t, "the delete", func(s api.Snapshot) bool { return len(s.Skills) == 0 })
 	})
 
-	t.Run("the Memory tab lists the bot's own files and reads one", func(t *testing.T) {
+	t.Run("skills.32 creating a skill over HTTP refuses a taken name or one that breaks the rule, with a 400, and writes nothing", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
-		talk := newTalk(t, r, fake)
-		talk.say(t, remember("loops.md", "Call Dana back"), call{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`})
-		snap := talk.feed.until(t, "the files", func(s api.Snapshot) bool { return len(s.Files) == 3 })
-		want := []api.MemoryFile{
-			{Name: "loops.md", About: "Loops: open promises and people waiting", Lines: 2},
-			{Name: "done.md", About: "Done: closed loops and how they closed", Lines: 1},
-			{Name: "progress/p1.md", About: "Draft", Lines: 2},
-		}
-		if !reflect.DeepEqual(snap.Files, want) {
-			t.Errorf("files %+v, want %+v", snap.Files, want)
-		}
-		get := func(file string) *http.Response {
-			return request(t, r.client, http.MethodGet, fmt.Sprintf("%s/api/bots/%d/memory?file=%s", r.url, r.bot, file), "")
-		}
-		var text api.MemoryText
-		decode(t, get("progress/p1.md"), &text)
-		equal(t, "progress/p1.md", text.Text, "# Draft\nHi\n")
-		for _, name := range []string{"me.md", "people.md", "../bots/1/memory/loops.md", "progress/nope.md", ""} {
-			refusedWith(t, get(name), http.StatusBadRequest, fmt.Sprintf("invalid request: %q is not one of this bot's memory files", name))
-		}
+		seedSkill(t, home, r.bot, "status-update", _statusDesc, _statusText)
+
+		refusedWith(t, r.skillCall(t, http.MethodPost, "", skillBody("status-update", _statusDesc, _statusText)),
+			http.StatusBadRequest, "a skill named status-update already exists")
+		refusedWith(t, r.skillCall(t, http.MethodPost, "", skillBody("Bad_Name", _statusDesc, _statusText)),
+			http.StatusBadRequest, "name must be 1-64 lowercase letters, digits and hyphens, with no hyphen at either end or two in a row, e.g. writing-status-updates")
+		noFile(t, filepath.Dir(skillPath(home, r.bot, "Bad_Name")))
+		equal(t, "SKILL.md", readFile(t, skillPath(home, r.bot, "status-update")), skillMD("status-update", _statusDesc, _statusText))
 	})
 
-	t.Run("each skill tool call shows its sentence", func(t *testing.T) {
+	t.Run("skills.33 each skill tool call shows its sentence", func(t *testing.T) {
 		t.Parallel()
 		for _, c := range []struct{ tool, input, want string }{
 			{"mcp__skills__read_skill", `{"name":"status-update"}`, "Opening one of your skills\u2026"},

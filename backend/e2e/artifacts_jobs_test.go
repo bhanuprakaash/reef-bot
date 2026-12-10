@@ -91,7 +91,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
-	t.Run("art.4 an explore job's files become artifacts too, a name with a newline or a control character made safe", func(t *testing.T) {
+	t.Run("art.15 an explore job's file with a newline or control character in its name becomes an artifact under a safe name", func(t *testing.T) {
 		t.Parallel()
 		c := newCoderOn(t, api.CodingExplore)
 		hold := make(chan struct{})

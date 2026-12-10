@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -310,5 +311,30 @@ func TestMemory(t *testing.T) {
 		got := newTalk(t, bot, fake).say(t, readMemory("loops.md"), readProgress("p1"))
 		equal(t, "the new bot's loops.md", got[0], "# Loops: open promises and people waiting\n")
 		equal(t, "the new bot's progress", got[1], "no item p1")
+	})
+	t.Run("memory.28 the snapshot lists the bot's own memory files and GET reads one; any other name is a 400", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		talk := newTalk(t, r, fake)
+		talk.say(t, remember("loops.md", "Call Dana back"), call{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`})
+		snap := talk.feed.until(t, "the files", func(s api.Snapshot) bool { return len(s.Files) == 3 })
+		want := []api.MemoryFile{
+			{Name: "loops.md", About: "Loops: open promises and people waiting", Lines: 2},
+			{Name: "done.md", About: "Done: closed loops and how they closed", Lines: 1},
+			{Name: "progress/p1.md", About: "Draft", Lines: 2},
+		}
+		if !reflect.DeepEqual(snap.Files, want) {
+			t.Errorf("files %+v, want %+v", snap.Files, want)
+		}
+		get := func(file string) *http.Response {
+			return request(t, r.client, http.MethodGet, fmt.Sprintf("%s/api/bots/%d/memory?file=%s", r.url, r.bot, file), "")
+		}
+		var text api.MemoryText
+		decode(t, get("progress/p1.md"), &text)
+		equal(t, "progress/p1.md", text.Text, "# Draft\nHi\n")
+		for _, name := range []string{"me.md", "people.md", "../bots/1/memory/loops.md", "progress/nope.md", ""} {
+			refusedWith(t, get(name), http.StatusBadRequest, fmt.Sprintf("invalid request: %q is not one of this bot's memory files", name))
+		}
 	})
 }

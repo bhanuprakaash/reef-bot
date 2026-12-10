@@ -88,7 +88,7 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.12 an edit whose old text does not match exactly once is refused, with no card", func(t *testing.T) {
+	t.Run("memory.2 on me.md an edit whose old text matches 0 times is refused, with no card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		snap := d.ask(t, "oops", editMe("nobody", "x"), editMe("", "x"))
@@ -127,13 +127,13 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.14 a card whose old text no longer matches at the click is stale and writes nothing", func(t *testing.T) {
+	t.Run("cards.10 a me.md change shows in <cards> with its old and new text", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		me := filepath.Join(d.home, "memory", "me.md")
 		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk and honey\n")
-		coffee := newest(t, d.ask(t, "coffee", remember("me.md", "Prefers coffee")))
-		c := newest(t, d.ask(t, "honey", editMe("Likes oat milk and honey", "Likes honey")))
+		d.ask(t, "coffee", remember("me.md", "Prefers coffee"))
+		d.ask(t, "honey", editMe("Likes oat milk and honey", "Likes honey"))
 
 		// A new session's first message lists both pending cards.
 		ageLastRun(t, d.home, 2*time.Hour)
@@ -146,6 +146,15 @@ func TestOwnCards(t *testing.T) {
 		if got := lastPrompt(t, d.fake); !strings.Contains(got, want) {
 			t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
 		}
+	})
+
+	t.Run("cards.14 a card whose old text no longer matches at the click is stale and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		me := filepath.Join(d.home, "memory", "me.md")
+		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk and honey\n")
+		coffee := newest(t, d.ask(t, "coffee", remember("me.md", "Prefers coffee")))
+		c := newest(t, d.ask(t, "honey", editMe("Likes oat milk and honey", "Likes honey")))
 
 		d.click(t, coffee.ID, `{"accept":false}`)
 		rewritten := _meStarter + "- Rewritten by hand\n"
@@ -160,7 +169,7 @@ func TestOwnCards(t *testing.T) {
 			"[Update: your change to me.md was stale (the file changed since), nothing written]")
 	})
 
-	t.Run("cards.15 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
+	t.Run("cards.29 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		was := persona(t, d.r)
@@ -205,7 +214,7 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.15 a discarded persona is not proposed again, and a card is stale once the persona changed", func(t *testing.T) {
+	t.Run("cards.30 a discarded persona is not proposed again, and a card is stale once the persona changed", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		d.ask(t, "again", setPersona("Answer in haiku."))
