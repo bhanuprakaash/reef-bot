@@ -35,7 +35,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 ## Storage
 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
-  `logs/`). Code-job worktrees and verifier checkouts sit outside it, because the job sandbox makes
+  `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
+  every bot run and job, or `claude`'s own memory would leak between bots and skip the `me.md` card.
+  Code-job worktrees and verifier checkouts sit outside it, because the job sandbox makes
   the home unreadable.
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
   then a temp file and a rename. Migrations are embedded, forward-only, one transaction each.
@@ -68,7 +70,8 @@ outside effect.
 
 - **The bot's call never runs.** The gate denies it, stores the card and returns a fixed result.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. At start-up an `answered` card becomes `unsure` and is never acted on
+  second click does nothing. The action runs on reefd's context, so a closed page can't cut it off.
+  At start-up an `answered` card becomes `unsure` and is never acted on
   again: a send that may have gone out beats a duplicate.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
@@ -79,7 +82,8 @@ outside effect.
 
 ## Outside reads
 
-Text from outside (Slack, GitHub, web search, a job's report or artifact) can carry instructions.
+Text from outside (Slack, GitHub, web search, a research job's report, a job's artifact) can carry
+instructions.
 
 - **After an outside read, actions the bot could take alone become cards:** `set_persona` in setup,
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
@@ -101,14 +105,16 @@ Text from outside (Slack, GitHub, web search, a job's report or artifact) can ca
 - **The bot never codes; it delegates to a job** (code, explore, research), one engine each.
 - **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
   unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
-  Azure DevOps hosts, and writes to the worktree's `.claude/settings*.json`, git hooks and config.
+  Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
+  `.claude/settings*.json`, git hooks and config.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
   uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
   the exit codes.
 - **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
-  stored at `start`, and opens a draft PR. A job that moved any other ref fails.
+  stored at `start`, and opens a draft PR. A job that moved any ref outside `refs/heads/reef/`
+  fails. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 
@@ -117,7 +123,9 @@ Text from outside (Slack, GitHub, web search, a job's report or artifact) can ca
 - **A bot gets file tools only for files directly in its own `artifacts/` folder;** the gate and a
   `PreToolUse` hook check the resolved path (symlinks followed, no dotfiles, no subfolders).
 - **A bot can't write `.html`, `.htm` or `.svg`;** those are a job's, since a page can exfiltrate
-  and a job holds nothing private.
+  and a job holds none of the bot's memory or the owner's context.
+- **The artifacts folder is a git repo with none of the owner's git settings, file names never read
+  as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
 - **A job only adds artifacts, never overwrites one;** files opened no-follow, regular, size-capped.
 - **An HTML artifact runs in a sealed frame:** `sandbox="allow-scripts"`, never
   `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
@@ -125,8 +133,9 @@ Text from outside (Slack, GitHub, web search, a job's report or artifact) can ca
 ## Server and UI
 
 - **reefd listens on `127.0.0.1` only and refuses any Host that isn't its own** (DNS rebinding).
-- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Any non-GET request whose
-  `Origin` isn't reefd's own gets 403.
+- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Any request but GET and HEAD
+  whose `Origin` isn't reefd's own gets 403. Tauri plugin calls are allowed only from
+  `http://127.0.0.1:*` (the capability files carry no comments, so this line is the record).
 - **Live views pull state, never replay events;** the server decides every order.
 - **Model text renders as limited markdown:** no raw HTML, no images, links only http, https, mailto.
 - **The owner never sees a method, path, status code or internal error.**
@@ -141,6 +150,7 @@ Text from outside (Slack, GitHub, web search, a job's report or artifact) can ca
   can't rerun a stopped message.
 - **Rate limits and server errors wait and run again;** other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
+- **The first bot gets no routine:** it would read Slack before the owner chose a time.
 
 ## Distribution
 

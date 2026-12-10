@@ -10,12 +10,13 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   counts only if breaking the behaviour's code makes it fail.
 - **The model is faked at the API and scripted per test (`fakeapi.Reply`); no recordings,** which
   break on every prompt change. Slack, GitHub, `WebSearch` and `WebFetch` have fakes too.
-- **Tests never touch the owner's real secrets or `~/.reef`,** and outside tools (`gh`, `az`,
+- **Tests never touch the owner's real secrets or `~/.reef`,** except the sandbox probe's keychain
+  read, which is why `make e2e-sandbox` stays out of `make check`. Outside tools (`gh`, `az`,
   `open`, pushes) are recorded, never real.
 - **Bot times are never literal:** e2e bots run near midday (`middayZone`); write times with
   `prompt.Stamp`.
 - **Shorten waits through reefd's test variables (`REEF_RETRY_WAITS`, `REEF_TIMER_LIMIT`,
-  `REEF_JOB_STUCK`), never by editing limits.** Wait on events, never sleeps.
+  `REEF_JOB_STUCK`), never by editing limits.** Playwright flows wait on events, never sleeps.
 - **To prove a process is gone,** scope the check to this test and first show it finds the process
   while it runs.
 
@@ -36,6 +37,8 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 
 ## Flakes and CI
 
+- **`make e2e-affected` runs what the diff touches, in every suite;** a change to a shared e2e helper
+  selects every suite.
 - **Read a run's records in `.test-results/<suite>/latest/`;** don't pipe test output through
   `grep`, `tail` or `head`.
 - **Flaky tests are fixed, deleted with a reason, or quarantined; never skipped or retried to get
