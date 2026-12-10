@@ -288,7 +288,7 @@ func deleteKeychain(service, account string) error {
 	out, err := exec.Command("security", args...).CombinedOutput()
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != _keychainNotFound) {
-		return fmt.Errorf("delete Keychain entry %q %q: %v: %s", service, account, err, out)
+		return fmt.Errorf("delete Keychain entry %q %q: %w: %s", service, account, err, out)
 	}
 	return nil
 }

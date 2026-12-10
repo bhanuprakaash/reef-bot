@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -49,7 +50,7 @@ func TestEvalTidy(t *testing.T) {
 			t.Run(fmt.Sprintf("%d %s", c.id, c.title), func(t *testing.T) {
 				t.Parallel()
 				for n := 1; n <= _runs; n++ {
-					t.Run(fmt.Sprint(n), func(t *testing.T) {
+					t.Run(strconv.Itoa(n), func(t *testing.T) {
 						t.Parallel()
 						defer func() {
 							if !t.Failed() {
@@ -92,7 +93,7 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card) {
 	}
 	r.quit(t)
 
-	shared, own := filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory")
+	shared, own := filepath.Join(home, "memory"), filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory")
 	for name, body := range c.memory {
 		dir := own
 		if name == "me.md" || name == "people.md" {

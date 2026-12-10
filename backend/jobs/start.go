@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,9 +59,9 @@ func ParseBrief(input json.RawMessage) (Brief, error) {
 	}
 	switch {
 	case b.Kind == KindResearch && strings.TrimSpace(b.Goal) == "":
-		return b, fmt.Errorf("goal is required")
+		return b, errors.New("goal is required")
 	case b.Kind != KindResearch && (strings.TrimSpace(b.Goal) == "" || strings.TrimSpace(b.Repo) == ""):
-		return b, fmt.Errorf("goal and repo are required")
+		return b, errors.New("goal and repo are required")
 	case b.Kind != KindCode && b.Kind != KindExplore && b.Kind != KindResearch:
 		return b, fmt.Errorf("kind must be %s, %s or %s", KindCode, KindExplore, KindResearch)
 	}

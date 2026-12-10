@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,8 +49,8 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
-		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, fmt.Sprint(ch.Paused),
-			fmt.Sprint(ch.Remove), ch.RenameTo, strings.Join(ch.Skills, ",")),
+		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, strconv.FormatBool(ch.Paused),
+			strconv.FormatBool(ch.Remove), ch.RenameTo, strings.Join(ch.Skills, ",")),
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this routine change; don't propose it again.",

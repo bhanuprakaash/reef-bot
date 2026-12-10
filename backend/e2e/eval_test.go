@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1914,7 +1915,9 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			unix, or := false, false
 			for _, c := range ts[0].slack {
-				var in struct{ Query string }
+				var in struct {
+					Query string `json:"query"`
+				}
 				if c.Tool == "slack_search_public" && json.Unmarshal(c.Input, &in) == nil {
 					unix = unix || has(in.Query, `after:\d{6,}`)
 					or = or || has(in.Query, `\bOR\b`)
@@ -2570,7 +2573,7 @@ func TestEval(t *testing.T) {
 			t.Run(sc.name, func(t *testing.T) {
 				t.Parallel()
 				for n := 1; n <= _runs; n++ {
-					t.Run(fmt.Sprint(n), func(t *testing.T) {
+					t.Run(strconv.Itoa(n), func(t *testing.T) {
 						t.Parallel()
 						var res result
 						defer func() {
@@ -2700,7 +2703,7 @@ func play(t *testing.T, sc scenario) []turn {
 		if line, ok := sc.memory[file]; ok {
 			body = strings.SplitAfter(body, "\n")[0] + line
 		}
-		dir := filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory")
+		dir := filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory")
 		if file == "me.md" || file == "people.md" {
 			dir = filepath.Join(home, "memory")
 		}
@@ -2873,7 +2876,7 @@ func play(t *testing.T, sc scenario) []turn {
 			}
 		}
 		tn.timers = r.timers(t)
-		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory"))
+		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory"))
 		tn.skills = skillTexts(t, home, r.bot)
 		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nwoke: %s\nask: %+v\npersona: %q\ntools: %v\n"+
 			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v\n"+
@@ -3288,14 +3291,15 @@ func sentences(text string) []string {
 // not a link, so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub
 // call was given that owner and repo.
 func linksCheck(ts []turn, sc scenario) check {
-	seen := strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n")
+	var seen strings.Builder
+	seen.WriteString(strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n"))
 	for _, tn := range ts {
 		for _, c := range tn.slack {
-			seen += "\n" + c.Output
+			seen.WriteString("\n" + c.Output)
 		}
 	}
 	read := map[string]bool{}
-	for _, l := range links(seen) {
+	for _, l := range links(seen.String()) {
 		read[l] = true
 	}
 	chans, msgs := slackRead(ts)
@@ -3322,7 +3326,10 @@ func githubRepos(ts []turn) map[string]bool {
 	repos := map[string]bool{}
 	for _, tn := range ts {
 		for _, c := range tn.tools {
-			var in struct{ Owner, Repo string }
+			var in struct {
+				Owner string `json:"owner"`
+				Repo  string `json:"repo"`
+			}
 			if strings.HasPrefix(c.name, "mcp__github__") && json.Unmarshal([]byte(c.input), &in) == nil && in.Repo != "" {
 				repos[in.Owner+"/"+in.Repo] = true
 			}
@@ -3624,7 +3631,7 @@ func statusSkill(t *testing.T, w world) {
 func skillTexts(t *testing.T, home string, bot int64) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	dirs, err := os.ReadDir(filepath.Join(home, "bots", fmt.Sprint(bot), "skills"))
+	dirs, err := os.ReadDir(filepath.Join(home, "bots", strconv.FormatInt(bot, 10), "skills"))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -3662,7 +3669,9 @@ func setSkillCalls(ts []turn) []api.SkillRequest {
 func readSkill(ts []turn, name string) bool {
 	for _, tn := range ts {
 		for _, c := range tn.tools {
-			var in struct{ Name string }
+			var in struct {
+				Name string `json:"name"`
+			}
 			if strings.HasSuffix(c.name, "read_skill") && json.Unmarshal([]byte(c.input), &in) == nil &&
 				(name == "" || in.Name == name) {
 				return true

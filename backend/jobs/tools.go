@@ -279,13 +279,18 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 		}
 		return r.show(ctx, bot, a.ID, a.Part, a.Cursor)
 	case "follow_up":
-		var a struct{ ID, Text string }
+		var a struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		}
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
 		return r.FollowUp(ctx, bot, access, owner, a.ID, a.Text)
 	case "stop":
-		var a struct{ ID string }
+		var a struct {
+			ID string `json:"id"`
+		}
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}

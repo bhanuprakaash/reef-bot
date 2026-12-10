@@ -430,7 +430,10 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 // job, or in a run with no owner's message is no card: the call itself answers it.
 func (wk *Worker) followUpCard(ctx context.Context, b *bot, c store.Claim,
 	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
-	var a struct{ ID, Text string }
+	var a struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
 	owner := ownerEvents(c)
 	if json.Unmarshal(p.Input, &a) != nil || len(owner) == 0 {
 		return protocol.CanUseToolResult{}, false, nil
@@ -1084,7 +1087,7 @@ func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outc
 	ch := cards.SkillOf(c)
 	err := wk.skills.Apply(botID, skills.Skill{Name: ch.Name, Description: ch.Description, Text: final},
 		ch.Old)
-	var rule skills.Refusal
+	var rule skills.RefusalError
 	switch {
 	case errors.Is(err, skills.ErrChanged):
 		return cards.Outcome{State: api.CardStale, Result: "the skill changed since"}
@@ -1155,7 +1158,7 @@ func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
 
 // skillError is err in the rule's own words and as ErrInvalid when a skill broke a rule.
 func skillError(err error) error {
-	var rule skills.Refusal
+	var rule skills.RefusalError
 	if errors.As(err, &rule) {
 		return ruleError{rule}
 	}

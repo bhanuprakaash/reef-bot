@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Real-model check of reefd on a temp home. See SKILL.md.
+# Real-model check of reefd on a temp home: a reply lands whole, history survives a restart, Stop
+# works and leaves no process. Prints VERIFY OK or VERIFY FAILED: <step>.
 set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 engine="$root/engine/dist/reef-engine"

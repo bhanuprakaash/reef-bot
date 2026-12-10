@@ -541,13 +541,16 @@ func (r *Runner) watch(ctx context.Context, s *session, b Brief, p *pulse) {
 
 // message is the part of an SDK message the runner reads.
 type message struct {
-	Type, Subtype string
-	SessionID     string   `json:"session_id"`
-	Model         string   `json:"model"`
-	Mode          string   `json:"permissionMode"`
-	Tools         []string `json:"tools"`
-	USD           float64  `json:"total_cost_usd"`
-	Message       struct{ Content json.RawMessage }
+	Type      string   `json:"type"`
+	Subtype   string   `json:"subtype"`
+	SessionID string   `json:"session_id"`
+	Model     string   `json:"model"`
+	Mode      string   `json:"permissionMode"`
+	Tools     []string `json:"tools"`
+	USD       float64  `json:"total_cost_usd"`
+	Message   struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
 }
 
 // block is a content block of a message: a tool call, or the result of one.
@@ -642,7 +645,9 @@ func resultText(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var blocks []struct{ Text string }
+	var blocks []struct {
+		Text string `json:"text"`
+	}
 	_ = json.Unmarshal(raw, &blocks)
 	var b strings.Builder
 	for _, x := range blocks {

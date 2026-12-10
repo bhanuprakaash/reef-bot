@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -245,7 +246,7 @@ func TestSessions(t *testing.T) {
 		}
 		writeFile(t, filepath.Join(home, "memory", "me.md"),
 			"# Me: who the owner is and how they like things\n- 2026-12-01: Likes short answers\n")
-		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress", "p1.md"),
+		writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "progress", "p1.md"),
 			"# Draft DM to Dana: on-call schedule\nHi Dana\n")
 		c := newChat(t, r, fake)
 
@@ -301,7 +302,7 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
 
-		writeFile(t, filepath.Join(home, "bots", fmt.Sprint(r.bot), "memory", "progress", "p1.md"),
+		writeFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "progress", "p1.md"),
 			"# Draft DM to Dana\nHi\n")
 		resumed(t, c.ask(t, "fifth", fakeapi.Reply{Text: "Five."}), 5,
 			"<known>\nChanged since you last saw them: progress/p1.md. This copy replaces the earlier one; "+

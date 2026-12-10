@@ -43,7 +43,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 - `backend/` (Go module `reefbot`, binary `cmd/reefd`; `go.mod` lives here so Go never walks
   `web/node_modules`), `engine/` (Bun, one binary), `web/` (Vite + React), `desktop/` (Tauri),
-  `e2e/` (Playwright). One root Makefile. Bun and Biome for every JS package.
+  `e2e/` (Playwright).
 - `backend/store`: the SQLite record; owns every SQL statement.
 - `backend/run`: keeps each bot live, turns pending events into runs, owns Stop and live state.
   `run/compose.go` is the one file in `run` that knows the features: tools, `<known>` blocks, the
@@ -56,14 +56,12 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 ### Package rules
 
-- **Feature packages import only the shared packages** (`store`, `engine`, `protocol`, `api`,
-  `prompt`), never `run` or `server`. Other edges: `cards` → `jobs` → `artifacts`, `prompt` →
-  `memory`, `engine` → `claude` (so those two never import `prompt` or `engine`).
+- **The import rules live in `scripts/rules`:** feature packages import only the shared ones
+  (`store`, `engine`, `protocol`, `api`, `prompt`). A new package or edge changes that script.
 - **What a click does outside the store is passed in by the caller** (`cards.Effects`).
 - **Other packages reach a bot by storing an event and waking it,** never by adding code to `run`.
   Why: `run` is the one place that knows a bot, so it would otherwise grow with every feature.
 - **The gate order and the `<known>` order live in `compose.go`, with no registry hiding them.**
-- **Go structs are the contract;** a stale `.gen.ts` fails `make check`. Nobody edits a `.gen.ts`.
 
 ### Storage
 

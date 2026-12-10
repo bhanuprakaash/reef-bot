@@ -36,7 +36,7 @@ import (
 )
 
 func (r *reefd) artifactsDir() string {
-	return filepath.Join(r.home, "bots", fmt.Sprint(r.bot), "artifacts")
+	return filepath.Join(r.home, "bots", strconv.FormatInt(r.bot, 10), "artifacts")
 }
 
 // artifactsBlock is the <artifacts> block of <known> for a bot of owner with Coding off and no
@@ -1607,9 +1607,11 @@ func toolResults(t *testing.T, req json.RawMessage) []string {
 			switch {
 			case json.Unmarshal(b.Content, &s) == nil:
 			case json.Unmarshal(b.Content, &parts) == nil:
+				var sb strings.Builder
 				for _, p := range parts {
-					s += p.Text
+					sb.WriteString(p.Text)
 				}
+				s = sb.String()
 			}
 			out = append(out, s)
 		}
@@ -1867,14 +1869,14 @@ func userTexts(t *testing.T, req json.RawMessage) []string {
 		if m.Role != "user" || json.Unmarshal(m.Content, &blocks) != nil {
 			continue
 		}
-		var text string
+		var text strings.Builder
 		for _, b := range blocks {
 			if b.Type == "text" {
-				text += b.Text
+				text.WriteString(b.Text)
 			}
 		}
-		if text != "" {
-			out = append(out, text)
+		if text.Len() > 0 {
+			out = append(out, text.String())
 		}
 	}
 	return out

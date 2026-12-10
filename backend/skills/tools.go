@@ -130,7 +130,7 @@ func (s *Skills) read(botID int64, owner string, input json.RawMessage) protocol
 func (s *Skills) set(botID int64, input json.RawMessage) (protocol.CallToolResult, string) {
 	sk := Parse(input)
 	changed, err := s.Save(botID, sk)
-	var refusal Refusal
+	var refusal RefusalError
 	switch {
 	case errors.As(err, &refusal):
 		return fail(string(refusal)), ""

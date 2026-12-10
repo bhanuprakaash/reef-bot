@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -175,7 +176,7 @@ func TestOverdue(t *testing.T) {
 			if tt.minutes > 0 {
 				b.Limits = &Limits{Minutes: tt.minutes}
 			}
-			if got := r.overdue(&p, b, now); got != tt.want {
+			if got := r.overdue(&p, b, now); !errors.Is(got, tt.want) {
 				t.Errorf("overdue = %v, want %v", got, tt.want)
 			}
 		})

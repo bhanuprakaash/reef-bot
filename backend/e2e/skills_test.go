@@ -831,7 +831,7 @@ func TestSkills(t *testing.T) {
 			t.Fatalf("deleted folders %v", moved)
 		}
 		equal(t, "moved SKILL.md", readFile(t, filepath.Join(moved[0], "status-update", "SKILL.md")), skillMD("status-update", _statusDesc, _statusText))
-		noFile(t, filepath.Join(home, "bots", fmt.Sprint(id)))
+		noFile(t, filepath.Join(home, "bots", strconv.FormatInt(id, 10)))
 
 		if again := r.create(t, "Third"); again != id {
 			t.Fatalf("new bot has id %d, want the reused %d", again, id)

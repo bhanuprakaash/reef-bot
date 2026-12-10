@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -441,7 +442,7 @@ func TestCards(t *testing.T) {
 		const text = "Draft: shipping 4.2"
 		save := call{"mcp__progress__save_progress", fmt.Sprintf(`{"about":"Draft to eng","text":%q}`, text)}
 		c := newest(t, d.propose(t, save, sendCall(fmt.Sprintf(`{"channel":"eng","to":"Eng team","text":%q}`, text))))
-		files, _ := filepath.Glob(filepath.Join(d.home, "bots", fmt.Sprint(d.r.bot), "memory", "progress", "*.md"))
+		files, _ := filepath.Glob(filepath.Join(d.home, "bots", strconv.FormatInt(d.r.bot, 10), "memory", "progress", "*.md"))
 		for _, f := range files {
 			if readFile(t, f) == "# Draft to eng\n"+text+"\n" {
 				return c, text, f
