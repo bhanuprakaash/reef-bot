@@ -1,6 +1,6 @@
 # Web behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 - `web.1` A bot with Web on has WebSearch in its chat, routine and follow-up runs; a bot without it has none; WebFetch is never in a bot's run.

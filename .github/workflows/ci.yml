@@ -1,4 +1,4 @@
-# Every suite on each PR (#211, docs/design.md Verification), all on macOS: jobs need Seatbelt and
+# Every suite on each PR (#211, docs/testing.md), all on macOS: jobs need Seatbelt and
 # the login keychain, and a hosted Linux runner can't start claude's Linux sandbox (#211). Records
 # from .test-results/ are kept 14 days.
 name: ci

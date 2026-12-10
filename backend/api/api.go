@@ -239,7 +239,7 @@ type Message struct {
 	// RetryAt is set on a pending owner message that waits to run again after a rate limit or a
 	// server error: unix ms when it is tried.
 	RetryAt int64 `json:"retryAt,omitempty"`
-	// Brief is set on a bot message a routine or follow-up run left: its badge, status lines or
+	// Brief is set on a bot message a routine or follow-up run left: its badge, brief status lines or
 	// error box. Text is "" when it couldn't run.
 	Brief *Brief `json:"brief,omitempty"`
 	// Jobs are the jobs a bot message took when they ended: its badges, "<Kind> N · <state>", each
@@ -256,7 +256,7 @@ type JobBadge struct {
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
-// time it ran, the status lines Reef adds at the top of the bubble (empty for an on-time, full
+// time it ran, the brief status lines Reef adds at the top of the bubble (empty for an on-time, full
 // brief), or the error box of a run that couldn't run.
 type Brief struct {
 	Timer int64  `json:"timer"` // the routine or follow-up; the badge opens a routine in Work

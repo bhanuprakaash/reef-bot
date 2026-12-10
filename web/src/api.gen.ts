@@ -316,7 +316,7 @@ export interface Message {
    */
   retryAt?: number /* int64 */;
   /**
-   * Brief is set on a bot message a routine or follow-up run left: its badge, status lines or
+   * Brief is set on a bot message a routine or follow-up run left: its badge, brief status lines or
    * error box. Text is "" when it couldn't run.
    */
   brief?: Brief;
@@ -337,7 +337,7 @@ export interface JobBadge {
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
- * time it ran, the status lines Reef adds at the top of the bubble (empty for an on-time, full
+ * time it ran, the brief status lines Reef adds at the top of the bubble (empty for an on-time, full
  * brief), or the error box of a run that couldn't run.
  */
 export interface Brief {

@@ -1,6 +1,6 @@
 # Claude behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 - `claude.1` Settings › Claude shows one card: the sign-in state from `claude auth status`, then the Version and Path of the `claude` Reef found. There are no model or effort pickers and no path field.

@@ -1,6 +1,6 @@
 # Home behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification).
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 
 - `home.1` A second `reefd` on the same home exits non-zero with a clear error; the first keeps serving.
 - `home.2` Each migration runs once; starting again applies nothing new.

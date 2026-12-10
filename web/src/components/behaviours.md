@@ -1,6 +1,6 @@
 # Look and motion behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). How a screen
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). How a screen
 looks beside its design board is proved by screenshots in the PR, not here.
 
 ## Look

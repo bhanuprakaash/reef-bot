@@ -240,10 +240,7 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
   await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
 });
 
-test("chat.34 a brief's status lines sit above its text with an icon each", async ({
-  page,
-  reef,
-}) => {
+test("chat.34 brief status lines sit above its text with an icon each", async ({ page, reef }) => {
   await open(page, reef);
   const lines = page
     .locator('[data-from="bot"]')

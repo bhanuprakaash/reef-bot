@@ -1,5 +1,5 @@
 // Package briefs is what a timer run tells the owner: the notify_owner tool, whose text is the only
-// thing of the run that reaches them, the status lines Reef adds to a brief, and the words of a
+// thing of the run that reaches them, the brief status lines Reef adds to a brief, and the words of a
 // routine that couldn't run.
 package briefs
 
@@ -126,7 +126,7 @@ func (s *Staged) Text() string {
 	return strings.Join(said, "\n\n")
 }
 
-// Lines are the status lines Reef puts at the top of a brief, in zone: the late line, then the
+// Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
 // failed line, then the half-read line. A follow-up's brief has no late line, and its other two say
 // nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {

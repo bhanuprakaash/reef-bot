@@ -1,6 +1,6 @@
 # Card behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 - `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.

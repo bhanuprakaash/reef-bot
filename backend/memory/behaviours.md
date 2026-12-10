@@ -1,6 +1,6 @@
 # Memory behaviours
 
-One line per behaviour a test can check (format: `docs/design.md`, Verification). Model judgement
+One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
 - `memory.1` `remember` adds a line dated in the bot's zone; the same line again adds nothing.
