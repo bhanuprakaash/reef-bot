@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -77,6 +78,24 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 			t.Fatalf("Claim after a failed run = %+v, %v", got, err)
 		}
 	})
+}
+
+func TestAddCard_input(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	run := claimed(t, s, bot, "m1", "tell eng")
+	bare := proposed(t, s, run.RunID, "A")
+	given, _, err := s.AddCard(t.Context(), run.RunID, NewCard{Kind: "send", Key: "B", Channel: "eng", Text: "B",
+		Input: json.RawMessage(`{"schedule":"daily 09:00"}`)}, told)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(bare.Input); got != `{}` {
+		t.Errorf("a card made with no input has %q, want {}", got)
+	}
+	if got := string(given.Input); got != `{"schedule":"daily 09:00"}` {
+		t.Errorf("a card made with input has %q, want it kept", got)
+	}
 }
 
 func TestCards_clickOnce(t *testing.T) {

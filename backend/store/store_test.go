@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -107,6 +108,37 @@ func TestHome(t *testing.T) {
 		}
 		if got := backupVersions(t, home); len(got) != 0 {
 			t.Errorf("backups = %v, want none", got)
+		}
+	})
+
+	t.Run("home.2 a migration the database already holds is not applied again", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBot(t)
+		current := userVersion(t, s)
+		tableMade := func(name string) int {
+			t.Helper()
+			var n int
+			err := s.db.QueryRowContext(t.Context(),
+				"SELECT count(*) FROM sqlite_master WHERE name = ?", name).Scan(&n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		for i, version := range []int{current, current - 1} {
+			name := fmt.Sprintf("again%d", i)
+			if err := apply(t.Context(), s.db, version, "CREATE TABLE "+name+" (x INTEGER)"); err != nil {
+				t.Fatal(err)
+			}
+			if n := tableMade(name); n != 0 {
+				t.Errorf("apply at version %d (user_version %d) ran the migration", version, current)
+			}
+		}
+		if err := apply(t.Context(), s.db, current+1, "CREATE TABLE next (x INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		if n, got := tableMade("next"), userVersion(t, s); n != 1 || got != current+1 {
+			t.Errorf("apply at the next version made %d tables, user_version %d, want 1 and %d", n, got, current+1)
 		}
 	})
 
@@ -233,6 +265,108 @@ func TestTimezone(t *testing.T) {
 			t.Fatalf("Claim zone = %q, %v, want %q", c.Timezone, err, zone)
 		}
 	})
+
+	t.Run("timers.33 a new zone moves the unpaused routines, and the update returns the bot in it", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		ctx := t.Context()
+		first := "Asia/Kolkata"
+		if _, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &first}, time.Now(), keepSlot); err != nil {
+			t.Fatal(err)
+		}
+		at := time.UnixMilli(1_800_000_000_000)
+		moved := time.UnixMilli(1_800_003_600_000)
+		daily, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Daily", Schedule: "daily 09:00", Prompt: "Look.", Next: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paused, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Paused", Schedule: "daily 09:00", Prompt: "Look.", Paused: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var zones []string
+		reslot := func(_ Timer, zone string, _ time.Time) (time.Time, error) {
+			zones = append(zones, zone)
+			return moved, nil
+		}
+
+		same := first
+		if _, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &same}, time.Now(), reslot); err != nil || len(zones) != 0 {
+			t.Fatalf("UpdateBot to the same zone = %v, reslotted in %v, want none", err, zones)
+		}
+
+		second := "Pacific/Auckland"
+		b, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &second}, time.Now(), reslot)
+		if err != nil || b.ID != bot || b.Timezone != second {
+			t.Fatalf("UpdateBot = %+v, %v, want bot %d in %s", b, err, bot, second)
+		}
+		if !slices.Equal(zones, []string{second}) {
+			t.Errorf("routines moved into %v, want only the unpaused one into %s", zones, second)
+		}
+		for _, want := range []struct {
+			id   int64
+			next time.Time
+		}{{daily.ID, moved}, {paused.ID, time.Time{}}} {
+			if got, err := s.Timer(ctx, bot, want.id); err != nil || !got.Next.Equal(want.next) {
+				t.Errorf("timer %d = %+v, %v, want next %v", want.id, got, err, want.next)
+			}
+		}
+	})
+
+	t.Run("timers.33 a routine that can't move leaves the zone as it was", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		ctx := t.Context()
+		first := "Asia/Kolkata"
+		if _, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &first}, time.Now(), keepSlot); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Daily", Schedule: "daily 09:00", Prompt: "Look.", Next: time.UnixMilli(1_800_000_000_000)}); err != nil {
+			t.Fatal(err)
+		}
+		stuck := errors.New("no slot")
+		reslot := func(Timer, string, time.Time) (time.Time, error) { return time.Time{}, stuck }
+
+		second := "Pacific/Auckland"
+		if _, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &second}, time.Now(), reslot); !errors.Is(err, stuck) {
+			t.Fatalf("UpdateBot error = %v, want %v", err, stuck)
+		}
+		if zone, err := s.Timezone(ctx, bot); err != nil || zone != first {
+			t.Errorf("zone = %q, %v, want %q", zone, err, first)
+		}
+	})
+}
+
+func TestLocalZone_fromTZ(t *testing.T) {
+	was := time.Local
+	t.Cleanup(func() { time.Local = was })
+	loc, err := time.LoadLocation("America/St_Johns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Local = loc
+	if got := localZone(); got != "America/St_Johns" {
+		t.Errorf("localZone = %q, want America/St_Johns", got)
+	}
+}
+
+func TestLocalZone_fromTheMacsSetting(t *testing.T) {
+	was := time.Local
+	t.Cleanup(func() { time.Local = was })
+	time.Local = time.FixedZone("Local", 0) // what time.Local says when TZ is unset
+	cmd := exec.CommandContext(t.Context(), "date", "+%z")
+	cmd.Env = []string{}
+	want, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, err := time.LoadLocation(localZone())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Now().In(loc).Format("-0700"); got != strings.TrimSpace(string(want)) {
+		t.Errorf("localZone = %q, at offset %s, want the Mac's offset %s", localZone(), got, want)
+	}
 }
 
 func TestClaim(t *testing.T) {
@@ -354,6 +488,27 @@ func TestDefer(t *testing.T) {
 		if err := s.Defer(ctx, c.RunID, past); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestClaim_nextIsTheEarliestWait(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	soon := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	for _, m := range []struct {
+		id string
+		at time.Time
+	}{{"m1", soon.Add(2 * time.Hour)}, {"m2", soon}, {"m3", soon.Add(time.Hour)}} {
+		if err := s.AddMessage(ctx, bot, m.id, m.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE events SET not_before = ? WHERE source_id = ?", m.at.UnixMilli(), m.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err := s.Claim(ctx, bot, KindChat); err != nil || c.RunID != 0 || !c.Next.Equal(soon) {
+		t.Errorf("Claim = %+v, %v, want nothing and Next %s", c, err, soon)
 	}
 }
 
@@ -525,6 +680,38 @@ func TestChat_greeting(t *testing.T) {
 			t.Errorf("Chat = %+v, %v, want the greeting alone", chat, err)
 		}
 	})
+}
+
+func TestChat_carriesTimersJobsAndZone(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	ctx := t.Context()
+	zone := "Asia/Kolkata"
+	if _, err := s.UpdateBot(ctx, bot, BotPatch{Timezone: &zone}, time.Now(), keepSlot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+	if err := s.AddJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	chat, err := s.Chat(ctx, bot, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var timers, jobs []string
+	for _, tm := range chat.Timers {
+		timers = append(timers, tm.Name)
+	}
+	for _, j := range chat.Jobs {
+		jobs = append(jobs, j.ID)
+	}
+	if !slices.Equal(timers, []string{"Poll"}) || !slices.Equal(jobs, []string{"j1"}) || chat.Timezone != zone {
+		t.Errorf("Chat has timers %v, jobs %v, zone %q, want [Poll], [j1], %q", timers, jobs, chat.Timezone, zone)
+	}
 }
 
 func TestBefore_reorderedAndBriefRows(t *testing.T) {
