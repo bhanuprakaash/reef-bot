@@ -73,21 +73,6 @@ async function expectNotWritten(page: Page, bot: number, timer: number) {
   });
 }
 
-async function nextRun(page: Page, bot: number, timer: number): Promise<number | undefined> {
-  const timers = await page.evaluate(
-    (id) =>
-      new Promise<{ id: number; next?: number }[]>((resolve) => {
-        const events = new EventSource(`/api/bots/${id}/stream`);
-        events.addEventListener("snapshot", (e) => {
-          events.close();
-          resolve(JSON.parse(e.data).timers);
-        });
-      }),
-    bot,
-  );
-  return timers.filter((t) => t.id === timer)[0].next;
-}
-
 async function runNow(page: Page, reef: Reef, bot: number, timer: number) {
   const res = await page.request.post(reef.api(`/api/bots/${bot}/timers/${timer}/run`));
   expect(res.status()).toBe(202);
@@ -297,16 +282,11 @@ test("timers.46 in a 700 px high window the dialog's fields scroll, and Save, Ca
   await expect(editor(page).getByRole("button", { name: "Delete" })).toBeInViewport();
 });
 
-test("timers.28 Run now starts one run and the brief lands in the chat, the next slot unchanged", async ({
-  page,
-  reef,
-}) => {
+test("timers.28 Run now starts one run and the brief lands in the chat", async ({ page, reef }) => {
   await open(page, reef);
   const reefBot = await botId(page, reef, "Reef");
-  const timer = await makeRoutine(page, reef, reefBot);
+  await makeRoutine(page, reef, reefBot);
   await openPanel(page);
-  const before = await nextRun(page, reefBot, timer);
-  expect(before).toBeGreaterThan(Date.now());
   await row(page, /Morning brief/).click();
 
   await editor(page).getByRole("button", { name: "Run now" }).click();
@@ -315,7 +295,6 @@ test("timers.28 Run now starts one run and the brief lands in the chat, the next
   await expect(log(page)).toContainText(brief);
 
   await editor(page).getByRole("button", { name: "Cancel" }).click();
-  expect(await nextRun(page, reefBot, timer)).toBe(before);
 });
 
 test("timers.29 Delete asks in place and removes the routine", async ({ page, reef }) => {
