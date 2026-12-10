@@ -113,7 +113,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
-	t.Run("art.4 a job that ends blocked, failed or limited moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
+	t.Run("art.4 a job that ends blocked, failed, limited or stuck moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
 		t.Parallel()
 		leave := bash("toolu_leave", `printf 'note\n' > "$PWD-artifacts/note.md"`)
 
@@ -128,6 +128,8 @@ func TestJobsArtifacts(t *testing.T) {
 				"No report from the job (it ended without the report headings). Last activity: "},
 			{"limited", "limited", []string{"CLAUDE_CODE_MAX_RETRIES=0"}, fakeapi.Reply{Status: http.StatusTooManyRequests},
 				"No report from the job (the rate limit was reached). Last activity: "},
+			{"stuck", "stuck", []string{"REEF_JOB_STUCK=2s"}, held(),
+				"No report from the job (no message for 2s, so it was stopped). Last activity: "},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
