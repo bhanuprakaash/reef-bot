@@ -311,7 +311,6 @@ can carry instructions: after an outside read, actions the bot could take alone 
 - **The owner never sees a method, path, status code or internal error;** server text can hold paths.
 - **Keys typed in a dialog stay in that dialog:** an open setup question's number keys and Enter
   never pick an option or send behind it.
-- **A dialog's buttons never scroll out of view;** in a short window its fields scroll instead.
 
 ## Lifecycle and failure
 
