@@ -29,9 +29,9 @@ var (
 	_setup string
 )
 
-// _knownKey is the name in Plan.Seen of everything in <known> after memory's; the "Changed since you
-// last saw them" line names it as it stands.
-const _knownKey = "skills, routines, cards, jobs, artifacts, Slack links and GitHub settings"
+// _knownKey is the name in Plan.Seen of what in <known> after memory's is hashed (not the jobs and
+// artifacts); the "Changed since you last saw them" line names it as it stands.
+const _knownKey = "skills, routines, cards, Slack links and GitHub settings"
 
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
@@ -53,9 +53,10 @@ type Plan struct {
 // Build plans the run that claimed events (the owner's messages, joined, or a timer's text) at now. tools says which
 // tools the run has (their definitions and the connections wired): claude keeps a resumed session's
 // first tool list, so the session is resumed only by a run with the same tools. known is the index
-// blocks the features add to <known> after memory's, each with its leading newline.
+// blocks the features add to <known> after memory's, each with its leading newline; seen is the part
+// of them whose change sends <known> again to a resumed session.
 func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64, c store.Claim,
-	events, known string, tools []byte, now time.Time) (Plan, error) {
+	events, known, seen string, tools []byte, now time.Time) (Plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return Plan{}, fmt.Errorf("time zone %q: %w", c.Timezone, err)
@@ -72,7 +73,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
 		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
-	knownSum := sha256.Sum256([]byte(known))
+	knownSum := sha256.Sum256([]byte(seen))
 	p.Seen[_knownKey] = hex.EncodeToString(knownSum[:])
 
 	if c.Timer == nil && resumes(last, now, p.Date, p.Hash) {

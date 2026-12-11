@@ -294,7 +294,7 @@ func TestSkills(t *testing.T) {
 		d.ask(t, "use my new skill")
 		last := d.fake.Requests()[len(d.fake.Requests())-1]
 		texts := userTexts(t, last)
-		wantHead := "<known>\nChanged since you last saw them: skills, routines, cards, jobs, artifacts, Slack links and GitHub settings. " +
+		wantHead := "<known>\nChanged since you last saw them: skills, routines, cards, Slack links and GitHub settings. " +
 			"This copy replaces the earlier one; read a changed file again before relying on what you read before:\n"
 		if len(texts) != 2 || !strings.HasPrefix(texts[1], wantHead) ||
 			!strings.Contains(texts[1], _skillsHead+"- status-update: "+_statusDesc+"\n</skills>") ||
