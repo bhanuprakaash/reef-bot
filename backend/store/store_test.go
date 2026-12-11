@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -208,6 +209,12 @@ func TestHome(t *testing.T) {
 		backups := filepath.Join(home, "backups")
 		saved := filepath.Join(backups, "upgrade")
 		want := []string{fmt.Sprintf("v%d.db", current)}
+		if err := os.MkdirAll(saved, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(saved, "reef.db.tmp"), []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 
 		for i := 1; i <= 4; i++ {
 			if err := upgrade(t.Context(), s.db, home, files); err == nil {
@@ -227,8 +234,8 @@ func TestHome(t *testing.T) {
 		if got := backupVersions(t, backups); !slices.Equal(got, want) {
 			t.Errorf("backups after the start that applied every migration = %v, want %v", got, want)
 		}
-		if got := backupVersions(t, saved); len(got) != 0 {
-			t.Errorf("saved backups after it = %v, want none", got)
+		if left, err := os.ReadDir(saved); err != nil || len(left) != 0 {
+			t.Errorf("%s after it = %v, %v, want empty", saved, left, err)
 		}
 	})
 
