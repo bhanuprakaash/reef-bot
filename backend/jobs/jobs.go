@@ -9,9 +9,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +31,9 @@ const _most = 3
 
 // _tidyAfter is how long a worktree stays once its job has ended.
 const _tidyAfter = 3 * 24 * time.Hour
+
+// _jobDir is a job id as newID makes it, and so the name of a job's worktree folder.
+var _jobDir = regexp.MustCompile(`^j[0-9a-f]{6}$`)
 
 var (
 	// The causes a job's session is cancelled for.
@@ -89,6 +96,9 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	if err != nil {
 		return fmt.Errorf("create jobs folder: %w", err)
 	}
+	if err := r.removeStrayWorktrees(ctx); err != nil {
+		r.log.Warn("worktrees of gone jobs not removed", "err", err)
+	}
 	r.mu.Lock()
 	r.ctx, r.abort, r.wake, r.update = ctx, abort, wake, update
 	err = r.recover()
@@ -106,6 +116,50 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 		return cause
 	}
 	return nil
+}
+
+// removeStrayWorktrees removes every worktree beside the home that no job row names, branches kept:
+// a delete that reefd left half done, or a removal that failed, leaves them. Other entries, such as
+// a job's -artifacts folder, are not job worktrees and stay. A worktree that will not go does not
+// keep the others from going.
+func (r *Runner) removeStrayWorktrees(ctx context.Context) error {
+	dirs, err := os.ReadDir(r.home + "-worktrees")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("list worktrees: %w", err)
+	}
+	ids, err := r.st.JobIDs(ctx)
+	if err != nil {
+		return err
+	}
+	repos, err := r.st.Repos(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range dirs {
+		if !d.IsDir() || !_jobDir.MatchString(d.Name()) || slices.Contains(ids, d.Name()) {
+			continue
+		}
+		dir := r.worktree(d.Name())
+		// The job could write its own .git, so its repo counts only when the owner saved it: git
+		// runs there, outside the sandbox.
+		repo := ""
+		if b, err := os.ReadFile(filepath.Join(dir, ".git")); err == nil {
+			repo, _, _ = strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:")), "/.git/worktrees/")
+		}
+		if slices.ContainsFunc(repos, func(saved store.Repo) bool { return saved.Path == repo }) {
+			err = removeWorktree(ctx, repo, dir)
+		} else {
+			r.log.Warn("worktree of a gone job has no saved repo: folder removed alone", "dir", dir)
+			err = os.RemoveAll(dir)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // recover resumes the interrupted jobs, each in its own session, or from its prompt when it never
