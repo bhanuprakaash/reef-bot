@@ -66,8 +66,8 @@
 //	                               breaks (name, description or text), or the name is the bot's
 //	PUT  /api/bots/{bot}/skills/{name}  SkillRequest -> 200 Skill; a different name renames the
 //	                               skill and the timers naming it; 400 as above; 404
-//	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
-//	                               404
+//	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
+//	                               name from every timer -> 204; 404
 //	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
 //	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 //	                               changes, newest first; 404
@@ -344,10 +344,11 @@ type Skill struct {
 }
 
 // BrokenSkill is a folder in the bot's skills folder that is no skill, and why. The bot never sees it;
-// the owner can delete it.
+// the owner can delete it. UsedBy are the names of the timers that name it.
 type BrokenSkill struct {
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
+	Name   string   `json:"name"`
+	Reason string   `json:"reason"`
+	UsedBy []string `json:"usedBy"`
 }
 
 // SkillRequest is the owner's own save of a skill, at once, with no card.

@@ -1200,8 +1200,8 @@ func (wk *Worker) UpdateSkill(ctx context.Context, botID int64, name string,
 	return wk.skill(ctx, botID, req.Name)
 }
 
-// DeleteSkill removes the bot's skill and its name from the timers that name it. ErrNoBot or
-// ErrNoSkill for no such bot or skill.
+// DeleteSkill removes the bot's skill, or a folder that is no skill, and its name from the timers
+// that name it. ErrNoBot or ErrNoSkill for no such bot or skill.
 func (wk *Worker) DeleteSkill(ctx context.Context, botID int64, name string) error {
 	b, err := wk.bot(botID)
 	if err != nil {
@@ -1281,11 +1281,7 @@ func (wk *Worker) skill(ctx context.Context, botID int64, name string) (api.Skil
 // timers that name it, the folders that are no skill, and its own memory files. ts are the bot's
 // timers.
 func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.BrokenSkill, []api.MemoryFile, error) {
-	all, err := wk.skills.List(botID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	broken, err := wk.skills.Broken(botID)
+	all, broken, err := wk.skills.ListAll(botID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1299,7 +1295,7 @@ func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.Bro
 	}
 	outBroken := make([]api.BrokenSkill, 0, len(broken))
 	for _, b := range broken {
-		outBroken = append(outBroken, api.BrokenSkill(b))
+		outBroken = append(outBroken, api.BrokenSkill{Name: b.Name, Reason: b.Reason, UsedBy: usedBy(b.Name, ts)})
 	}
 	outFiles := make([]api.MemoryFile, 0, len(files))
 	for _, f := range files {
@@ -1310,13 +1306,18 @@ func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.Bro
 
 // apiSkill is sk as the web app sees it, with the timers among ts that name it.
 func apiSkill(sk skills.Skill, ts []store.Timer) api.Skill {
-	usedBy := []string{}
+	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy(sk.Name, ts)}
+}
+
+// usedBy is the names of the timers among ts that name the skill.
+func usedBy(skill string, ts []store.Timer) []string {
+	out := []string{}
 	for _, t := range ts {
-		if slices.Contains(t.Skills, sk.Name) {
-			usedBy = append(usedBy, t.Name)
+		if slices.Contains(t.Skills, skill) {
+			out = append(out, t.Name)
 		}
 	}
-	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy}
+	return out
 }
 
 // CodingSettings are the models the coding agent runs on.

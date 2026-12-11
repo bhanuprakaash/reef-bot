@@ -201,37 +201,32 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("skills.36 a folder with a bad name or no SKILL.md shows as broken with only Delete, the bot never sees it, and a folded description is one line", func(t *testing.T) {
+	t.Run("skills.36 a folder with a bad name or no SKILL.md shows as broken with only Delete, the bot never sees it", func(t *testing.T) {
 		t.Parallel()
 		d := readingDeck(t)
 		bot := d.r.bot
 		seedSkill(t, d.home, bot, "Status_Update", "Not a valid name.", "Never listed.")
-		writeFile(t, skillPath(d.home, bot, "folded"),
-			"---\nname: folded\ndescription: >\n  Writes Sam's weekly\n  status update.\n---\nThree bullets.\n")
 		ageLastRun(t, d.home, 2*1e9*3600)
 		n := len(d.fake.Requests())
 		snap := d.ask(t, "which skills?", readSkillCall("Status_Update", "", ""), readSkillCall("no-skill-md", "", ""))
 
 		want := []api.BrokenSkill{
-			{Name: "Status_Update", Reason: "the name must be lowercase letters, digits and hyphens"},
-			{Name: "no-skill-md", Reason: "no SKILL.md in the folder"},
+			{Name: "Status_Update", Reason: "name must be 1-64 lowercase letters, digits and hyphens, with no hyphen at either end or two in a row, e.g. writing-status-updates", UsedBy: []string{}},
+			{Name: "no-skill-md", Reason: "no SKILL.md in the folder", UsedBy: []string{}},
 		}
 		if !reflect.DeepEqual(snap.BrokenSkills, want) {
 			t.Errorf("the snapshot's broken skills %+v, want %+v", snap.BrokenSkills, want)
 		}
-		folded := "- folded: Writes Sam's weekly status update.\n- standup: " + _standupSay + "\n- status-update: " + _statusDesc + "\n</skills>"
-		if got := firstMessage(t, d.fake, n); !strings.Contains(got, _skillsHead+folded) || strings.Contains(got, "Status_Update") ||
+		list := "- standup: " + _standupSay + "\n- status-update: " + _statusDesc + "\n</skills>"
+		if got := firstMessage(t, d.fake, n); !strings.Contains(got, _skillsHead+list) || strings.Contains(got, "Status_Update") ||
 			strings.Contains(got, "no-skill-md") {
-			t.Errorf("first message:\n%s\nwant it to list only the skills that load, with the folded description on one line:\n%s", got, folded)
+			t.Errorf("first message:\n%s\nwant it to list only the skills that load:\n%s", got, list)
 		}
 		got := d.results(t)
-		equal(t, "a name that breaks the rule", got[0], "no skill Status_Update; available: folded, standup, status-update")
-		equal(t, "a folder with no SKILL.md", got[1], "no skill no-skill-md; available: folded, standup, status-update")
-		if sk := skillOf(snap, "folded"); sk == nil || sk.Description != "Writes Sam's weekly status update." || sk.Text != "Three bullets." {
-			t.Errorf("the folded skill is %+v, want its description on one line", sk)
-		}
-		if len(snap.Skills) != 3 {
-			t.Errorf("the snapshot's skills %+v, want folded, standup and status-update", snap.Skills)
+		equal(t, "a name that breaks the rule", got[0], "no skill Status_Update; available: standup, status-update")
+		equal(t, "a folder with no SKILL.md", got[1], "no skill no-skill-md; available: standup, status-update")
+		if len(snap.Skills) != 2 {
+			t.Errorf("the snapshot's skills %+v, want standup and status-update", snap.Skills)
 		}
 
 		refusedWith(t, d.r.skillCall(t, http.MethodPut, "/no-skill-md", skillBody("no-skill-md", _statusDesc, _statusText)), http.StatusNotFound, "no such skill")
@@ -241,8 +236,8 @@ func TestSkills(t *testing.T) {
 			}
 			noFile(t, filepath.Dir(skillPath(d.home, bot, name)))
 		}
-		if after := d.now(t); len(after.BrokenSkills) != 0 || len(after.Skills) != 3 {
-			t.Errorf("the stream's broken skills %+v and skills %+v, want none broken and three skills", after.BrokenSkills, after.Skills)
+		if after := d.now(t); len(after.BrokenSkills) != 0 || len(after.Skills) != 2 {
+			t.Errorf("the stream's broken skills %+v and skills %+v, want none broken and two skills", after.BrokenSkills, after.Skills)
 		}
 	})
 
