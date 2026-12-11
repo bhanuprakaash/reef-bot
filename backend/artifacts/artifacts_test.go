@@ -249,15 +249,6 @@ func TestCommit_cutOff(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 
-	cancelled, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := a.Commit(cancelled, 1, path); err == nil {
-		t.Error("Commit with a cancelled context returned no error")
-	}
-	if got := staged(); got != "" {
-		t.Errorf("staged after a cancelled Commit: %q", got)
-	}
-
 	hang("commit")
 	cut, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()

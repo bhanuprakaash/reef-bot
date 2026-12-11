@@ -702,7 +702,7 @@ func TestToolCallLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		hung := filepath.Join(c.r.bin, "git")
-		writeFile(t, hung, "#!/bin/sh\nfor a; do [ \"$a\" = --show-toplevel ] && exec sleep 60; done\nexec "+gitBin+" \"$@\"\n")
+		writeFile(t, hung, "#!/bin/sh\nfor a; do [ \"$a\" = --show-toplevel ] && exec sleep 606; done\nexec "+gitBin+" \"$@\"\n")
 		if err := os.Chmod(hung, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -714,11 +714,18 @@ func TestToolCallLimit(t *testing.T) {
 		if n := len(processes(t, c.r.bin)); n < 2 {
 			t.Fatalf("found %d processes under %s while the call hangs, want the engine and claude", n, c.r.bin)
 		}
+		end := time.Now().Add(time.Second)
+		for len(processes(t, "sleep 606")) == 0 {
+			if time.Now().After(end) {
+				t.Fatal("the hung git never ran")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		got := c.feed.until(t, "the message fails", func(s api.Snapshot) bool {
 			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
 		})
 		equal(t, "the error", got.Messages[0].Error, "took too long")
-		if left := processes(t, c.r.bin); len(left) != 0 {
+		if left := append(processes(t, c.r.bin), processes(t, "sleep 606")...); len(left) != 0 {
 			t.Errorf("left after the limit: %q", left)
 		}
 	})

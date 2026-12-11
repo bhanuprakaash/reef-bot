@@ -443,6 +443,8 @@ func TestCards(t *testing.T) {
 		if sent := d.posted(); len(sent) != 0 {
 			t.Errorf("Slack was sent %v", sent)
 		}
+		got := d.ask(t, "still there?")
+		equal(t, "the bot's reply", got.Messages[len(got.Messages)-1].Text, "Card's up.")
 	})
 
 	t.Run("cards.32 a Send whose engine never answers ends at its limit: the card fails with nothing sent, and it is not sent again", func(t *testing.T) {
