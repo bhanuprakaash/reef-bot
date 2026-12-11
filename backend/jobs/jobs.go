@@ -225,7 +225,8 @@ func (r *Runner) broke(err error) {
 }
 
 // FollowUp continues a job that isn't running with the owner's words, in its own session. access is
-// what the bot may do and owner the ids of the owner's messages the run holds.
+// what the bot may do and owner the ids of the owner's messages the run holds; the same ids again
+// start nothing, so a retried run doesn't run the job twice.
 func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner []int64, id,
 	words string) protocol.CallToolResult {
 	if len(owner) == 0 {
@@ -235,11 +236,15 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
+	ids := slices.Sorted(slices.Values(owner))
+	ran := slices.IndexFunc(j.Answered, func(answered []int64) bool { return slices.Equal(answered, ids) })
 	switch {
 	case err != nil:
 		return r.failed("follow up", err)
 	case !ok:
 		return fail("no job " + id)
+	case ran >= 0: // a retried run asking again; run 1 is the start, so the first follow-up is run 2
+		return text(fmt.Sprintf("Job %s already ran with this message (run %d).", id, ran+2))
 	case j.State == store.JobRunning:
 		return fail(fmt.Sprintf("Job %s is running. Wait for it to end, or stop it first.", id))
 	case j.State == store.JobQueued:
@@ -262,7 +267,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	case r.ctx == nil || r.ctx.Err() != nil:
 		return fail("Reef is quitting; try again in a moment.")
 	}
-	j, err = r.st.ResumeJob(ctx, bot, id, _most, words)
+	j, err = r.st.ResumeJob(ctx, bot, id, _most, words, ids)
 	switch {
 	case errors.Is(err, store.ErrBusy):
 		return fail(fmt.Sprintf("%d jobs are already running; try again when one ends.", _most))

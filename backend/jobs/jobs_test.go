@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/store"
 )
@@ -119,4 +120,62 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	if _, err := os.Stat(dir); err == nil {
 		t.Error("the worktree whose .git is a FIFO is still there")
 	}
+}
+
+func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
+	t.Run("jobs.66 follow_up called twice with the same owner messages after the job ended runs one session", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		st, err := store.Open(ctx, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		bots, err := st.Bots(ctx)
+		if err != nil || len(bots) != 1 {
+			t.Fatalf("Bots = %v, %v", bots, err)
+		}
+		bot := bots[0].ID
+		err = st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: KindExplore, Brief: "{}",
+			Repo: t.TempDir(), RepoName: "r"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if started, err := st.StartQueued(ctx, 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
+			t.Fatal(err)
+		}
+		if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+
+		// With claude missing a resumed job ends failed at once, which is all this test needs of a session.
+		r := New(st, engine.Config{}, home, nil, time.Minute,
+			func(context.Context) string { return "claude is missing" }, slog.New(slog.DiscardHandler))
+		woke := make(chan int64, 4)
+		r.ctx, r.abort, r.wake = ctx, func(error) {}, func(bot int64) { woke <- bot }
+		t.Cleanup(r.wg.Wait)
+		access := Access{Coding: api.CodingExplore}
+		say := func(owner ...int64) (string, bool) {
+			t.Helper()
+			res := r.FollowUp(ctx, bot, access, owner, "j000001", "use main")
+			return res.Content[0].Text, res.IsError
+		}
+
+		if got, isErr := say(7, 8); isErr || got != "Job j000001 is running again (run 2) with your message." {
+			t.Fatalf("the first follow_up = %q (error %v)", got, isErr)
+		}
+		<-woke
+		if got, isErr := say(8, 7); isErr || got != "Job j000001 already ran with this message (run 2)." {
+			t.Errorf("the same messages again = %q (error %v)", got, isErr)
+		}
+		if j, _, err := st.Job(ctx, bot, "j000001"); err != nil || j.RunNo != 2 || j.State != store.JobFailed {
+			t.Errorf("job after the second call = run %d, %s, %v; want run 2, failed", j.RunNo, j.State, err)
+		}
+		if got, isErr := say(9); isErr || got != "Job j000001 is running again (run 3) with your message." {
+			t.Errorf("a follow_up with another message = %q (error %v)", got, isErr)
+		}
+	})
 }

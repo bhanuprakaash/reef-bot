@@ -44,6 +44,7 @@ lives with the evals, not here.
 
 - `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with `[Job <id> is waiting for <owner>'s answer. Read it with jobs before telling <owner>.]`.
 - `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
+- `jobs.66` `follow_up` called twice with the same owner messages after the job ended runs one session, and the second call says "Job <id> already ran with this message (run N)."
 - `jobs.20` `follow_up` is refused while the job is running or queued, when it has no session, when a code job's worktree is gone, and when 3 jobs already run.
 
 ## Job events

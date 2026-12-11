@@ -218,3 +218,25 @@ func TestFail_jobEndRidesTheNextMessage(t *testing.T) {
 		}
 	})
 }
+
+func TestJobs_followUpsFromBeforeTheIdsWereKept(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+	if err := s.AddJob(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE jobs SET state = 'done', run_no = 2,
+		follow_ups = '["use main"]' WHERE id = 'j1'`); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.ResumeJob(t.Context(), bot, "j1", 3, "and tests", []int64{4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Job(t.Context(), bot, "j1")
+	if err != nil || !ok || !slices.Equal(got.FollowUps, []string{"use main", "and tests"}) ||
+		len(got.Answered) != 2 || got.Answered[0] != nil || !slices.Equal(got.Answered[1], []int64{4}) {
+		t.Errorf("Job = %+v, %v, %v; ResumeJob gave %+v", got, ok, err, j)
+	}
+}
