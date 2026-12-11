@@ -668,7 +668,9 @@ func TestChatLimit(t *testing.T) {
 			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
 		}
 
-		got := feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == 1 })
+		got := feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
 		assertMessages(t, got.Messages, []api.Message{
 			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusFailed, Error: "took too long"},
 		})
