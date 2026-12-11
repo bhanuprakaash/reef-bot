@@ -117,7 +117,6 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   }
 });
 
-// centreX is the middle of what loc names, across the page.
 async function centreX(loc: Locator): Promise<number> {
   const box = await loc.boundingBox();
   return box ? box.x + box.width / 2 : Number.NaN;

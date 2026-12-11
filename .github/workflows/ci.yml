@@ -96,7 +96,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # Outside the suites and `make check`: its run is long and its record is the log.
   race:
     runs-on: macos-latest
     permissions:

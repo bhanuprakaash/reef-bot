@@ -130,9 +130,8 @@ e2e-sandbox: $(ENGINE)
 e2e-jobs: $(ENGINE)
 	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=$(JOBS_TIMEOUT) -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
 
-# The race detector: every test with the default tags, then the jobs and sandbox tests. GOFLAGS makes
-# the reefd the e2e tests build race-built too. It skips scripts/gotest, so no test is rerun, and
-# fails on any data race in the output even when go test exits 0.
+# GOFLAGS makes the reefd the e2e tests build race-built too. It skips scripts/gotest, so no test is
+# rerun, and fails on any data race in the output even when go test exits 0.
 race: SHELL = bash
 race: $(ENGINE)
 	@log=$$(mktemp); trap 'rm "$$log"' EXIT; set -o pipefail; st=0; \
