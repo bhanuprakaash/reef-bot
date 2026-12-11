@@ -783,26 +783,28 @@ const (
 )
 
 // Claim starts a run of the bot's kind and returns it. A chat run is over every ready owner message
-// with the card events that wait for one; a timer run is over the oldest ready timer event, alone.
-// An event is ready when it is pending and not waiting for its not_before. Next is the time an event
-// of this kind that waits becomes ready. It returns a zero Claim, with Next set when such an event
-// is waiting, when none is ready.
+// with the card events, and the job ends a failed run gave back, that wait for one; a timer run is
+// over the oldest ready timer event, alone. An event is ready when it is pending and not waiting for
+// its not_before. Next is the time an event of this kind that waits becomes ready. It returns a zero
+// Claim, with Next set when such an event is waiting, when none is ready.
 func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, error) {
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before
-			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
+		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
+			COALESCE(payload->>'held', 0) FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 		var events []Event
 		var next int64
+		var startsRun bool
 		for rows.Next() {
 			var e Event
 			var notBefore sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore); err != nil {
+			var held bool
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if (e.Source == "timer") != (kind == KindTimer) {
@@ -815,14 +817,14 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				continue
 			}
 			events = append(events, e)
+			startsRun = startsRun || e.Source == "chat" || e.Source == "job" && !held
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
 		_ = rows.Close()
-		startsRun := func(e Event) bool { return e.Source == "chat" || e.Source == "job" }
 		switch {
-		case kind == KindChat && slices.ContainsFunc(events, startsRun):
+		case kind == KindChat && startsRun:
 			// The updates go before the messages.
 			slices.SortStableFunc(events, func(a, b Event) int {
 				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat", "job" after
@@ -841,7 +843,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				return fmt.Errorf("read timer event: %w", err)
 			}
 		default:
-			// How cards ended wait for an owner message and start no run alone.
+			// How cards ended, and job ends a failed run gave back, wait for an owner message and
+			// start no run alone.
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
@@ -1046,17 +1049,19 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
-// Fail ends the run with reason; its events read as failed and are never retried. The card events
-// it took go back to pending: the bot has not heard them.
+// Fail ends the run with reason; its events read as failed and are never retried. The card and job
+// events it took go back to pending: the bot has not heard them. A job's end is held for the owner's
+// next message: a run at once would fail the same way while Claude stays blocked.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx,
-			"UPDATE events SET run_id = NULL WHERE run_id = ? AND source = 'card'", runID)
+		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL,
+			payload = CASE source WHEN 'job' THEN json_set(payload, '$.held', json('true')) ELSE payload END
+			WHERE run_id = ? AND source IN ('card', 'job')`, runID)
 		if err != nil {
-			return fmt.Errorf("requeue card events: %w", err)
+			return fmt.Errorf("requeue card and job events: %w", err)
 		}
 		return nil
 	})

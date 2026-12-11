@@ -49,6 +49,7 @@ lives with the evals, not here.
 ## Job events
 
 - `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
+- `jobs.65` A job end whose wake run fails or is stopped reaches the next run: it starts no run alone, and rides the owner's next message.
 - `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
 
 ## Verifying
