@@ -102,6 +102,7 @@ fn main() {
         .expect("build Reef Bot")
         .run(|app, event| match event {
             RunEvent::Exit => stop(app),
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
             _ => {}
         });
