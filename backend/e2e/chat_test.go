@@ -691,6 +691,35 @@ func TestChatLimit(t *testing.T) {
 	})
 }
 
+func TestToolCallLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.56 a tool call stuck on git ends with its run at the limit", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore, "REEF_TIMER_LIMIT=2s")
+		gitBin, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hung := filepath.Join(c.r.bin, "git")
+		writeFile(t, hung, "#!/bin/sh\nfor a; do [ \"$a\" = --show-toplevel ] && exec sleep 60; done\nexec "+gitBin+" \"$@\"\n")
+		if err := os.Chmod(hung, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		look := exploreCall("E1 look", c.repo)
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_look", Name: look.name, Input: look.input}})
+		c.r.send(t, "m1", "look")
+		got := c.feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		equal(t, "the error", got.Messages[0].Error, "took too long")
+		if left := processes(t, c.r.bin); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+	})
+}
+
 func TestRecovery(t *testing.T) {
 	t.Parallel()
 

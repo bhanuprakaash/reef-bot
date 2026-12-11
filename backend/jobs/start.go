@@ -186,6 +186,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if err != nil {
 		return j, false, "", err
 	}
+	// From here the start makes the job or undoes itself, even when ctx ends: a killed worktree add
+	// leaves a branch behind.
+	ctx = context.WithoutCancel(ctx)
 	branch, dir := "", r.worktree(id) // an explore or research job has no branch, and its dir is never made
 	if b.Kind == KindCode {
 		branch = "reef/" + id

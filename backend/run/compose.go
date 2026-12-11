@@ -267,22 +267,22 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // follow_up after an outside read. ok is false for any other call.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
-	ctx = context.WithoutCancel(ctx)
+	write := context.WithoutCancel(ctx)
 	var err error
 	switch p.ToolName {
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
-		res, ok, err = wk.memoryCard(ctx, b, c, p)
+		res, ok, err = wk.memoryCard(write, b, c, p)
 	case _setPersona:
-		res, ok, err = wk.personaCard(ctx, b, c, p, outside)
+		res, ok, err = wk.personaCard(write, b, c, p, outside)
 	case timers.SetRoutine:
-		res, ok, err = wk.routineCard(ctx, b, c, p)
+		res, ok, err = wk.routineCard(write, b, c, p)
 	case timers.ScheduleFollowup:
 		if len(outside) > 0 {
-			res, ok, err = wk.followupCard(ctx, b, c, p, outside)
+			res, ok, err = wk.followupCard(write, b, c, p, outside)
 		}
 	case skills.SetSkill:
 		if len(outside) > 0 {
-			res, ok, err = wk.skillCard(ctx, b, c, p, outside)
+			res, ok, err = wk.skillCard(write, b, c, p, outside)
 		}
 	case jobs.StartTool:
 		if len(outside) > 0 {
@@ -290,7 +290,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		}
 	case jobs.FollowUpTool:
 		if len(outside) > 0 {
-			res, ok, err = wk.followUpCard(ctx, b, c, p, outside)
+			res, ok, err = wk.followUpCard(write, b, c, p, outside)
 		}
 	}
 	if err != nil {
@@ -405,8 +405,9 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
-// jobCard makes the card of a code or research start, after the same checks the start makes. An
-// explore start, or an input that is no brief, is no card: the call itself answers it.
+// jobCard makes the card of a code or research start, after the same checks the start makes, which
+// run git and end with ctx; the card is stored even then. An explore start, or an input that is no
+// brief, is no card: the call itself answers it.
 func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	brief, err := jobs.ParseBrief(p.Input)
@@ -421,7 +422,7 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	case why != "":
 		return deny(why), true, nil
 	}
-	res, err := cards.ProposeJob(ctx, wk.store, c.RunID, c.Owner, brief.Goal, cards.JobStart{
+	res, err := cards.ProposeJob(context.WithoutCancel(ctx), wk.store, c.RunID, c.Owner, brief.Goal, cards.JobStart{
 		Brief: p.Input, Events: owner, Repo: repo.Name, Path: repo.Path}, read)
 	return res, true, err
 }
@@ -487,8 +488,7 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return res
 		}
 		if p.Server == jobs.Server {
-			return wk.jobs.Call(context.WithoutCancel(ctx), b.id, jobs.Access{Coding: c.Coding, Web: c.Web},
-				ownerEvents(c), p)
+			return wk.jobs.Call(ctx, b.id, jobs.Access{Coding: c.Coding, Web: c.Web}, ownerEvents(c), p)
 		}
 		if p.Server == skills.Server {
 			res, saved := wk.skills.Call(b.id, c.Owner, p)
@@ -975,9 +975,10 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 	}
 }
 
-// AnswerCard is the owner's click on one of the bot's cards. It runs in its bot's context: a click
-// that began must end, whether or not the page that made it stays, until the bot is deleted, which
-// stops it and waits for it. ErrInvalid for an edit with no text, ErrNoCard for no such card.
+// AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
+// none of its own: a click that began must end, whether or not the page that made it stays. A Send
+// runs in its bot's, so deleting the bot stops it and waits for it, and the card then ends as the
+// Send did. ErrInvalid for an edit with no text, ErrNoCard for no such card.
 func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[botID]
@@ -990,7 +991,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 		return api.Card{}, fmt.Errorf("%w: reefd is not running bots", ErrInvalid)
 	}
 	b.sends.Add(1)
-	ctx := b.ctx
+	ctx, botCtx := wk.ctx, b.ctx
 	wk.mu.Unlock()
 	defer b.sends.Done()
 	c, err := cards.Answer(ctx, wk.store, botID, id, req, cards.Effects{
@@ -1017,7 +1018,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if _, ok := conn.MCPServers[connections.Slack]; !ok {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack is not set up in Claude Code"}
 			}
-			runCtx, stop := context.WithCancelCause(ctx)
+			runCtx, stop := context.WithCancelCause(botCtx)
 			defer stop(nil)
 			first, release := limited(stop, min(wk.limit, _chatLimit))
 			defer release()

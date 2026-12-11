@@ -78,6 +78,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.53` A message sent during a wait runs at once, alone, and its reply comes before the waiting message's.
 - `chat.54` Stop does nothing to a waiting message: it has no run, and it still runs again at its reset.
 - `chat.55` A chat run whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): its message shows "took too long", no engine or claude is left, and the message is not run again.
+- `chat.56` A tool call that is waiting on git, such as a job start naming a repo, ends with its run at the limit; the run fails with "took too long" and nothing is left.
 
 ## Sessions
 

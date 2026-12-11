@@ -35,3 +35,4 @@ lives with the evals, not here.
 - `cards.30` A persona the owner discarded is refused ("<owner> already declined this persona; don't propose it again."); a pending persona card is stale once the persona changed, and sets nothing.
 - `cards.31` Deleting a bot stops its Send in progress before the bot is gone: no engine or claude of the Send is left.
 - `cards.32` A Send whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): the card fails with nothing sent, and the Send is not run again.
+- `cards.33` A delete that fails after it stopped a Send in progress leaves the card failed, as the Send ended, not answered; the bot works again and Slack was sent nothing.
