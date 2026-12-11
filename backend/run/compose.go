@@ -1008,10 +1008,10 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			case api.CardJob:
 				return wk.applyJob(ctx, botID, c)
 			}
-			if why := wk.claude.Blocked(ctx); why != "" {
+			if why := wk.claude.Blocked(botCtx); why != "" {
 				return cards.Outcome{State: api.CardFailed, Result: why}
 			}
-			conn, err := wk.conn.ForRun(ctx, []string{connections.Slack})
+			conn, err := wk.conn.ForRun(botCtx, []string{connections.Slack})
 			if err != nil {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
 			}
