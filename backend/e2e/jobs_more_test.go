@@ -1059,7 +1059,8 @@ func TestJobsMore(t *testing.T) {
 				t.Errorf("the job wrote .claude/%s: %v", name, err)
 			}
 		}
-		denied := regexp.MustCompile(`(?i)(read-only file system|operation not permitted)`)
+		// claude may refuse a write itself before the sandbox does; either refusal counts once.
+		denied := regexp.MustCompile(`(?i)(read-only file system|operation not permitted)|Permission to use Bash with command .* has been denied`)
 		equal(t, "the Bash writes denied", strconv.Itoa(len(denied.FindAllString(log, -1))), "5")
 		equal(t, "the Write calls denied", strconv.Itoa(strings.Count(log, "denied by your permission settings")), "2")
 		equal(t, "the control", readFile(t, filepath.Join(worktreeOf(c.home, id), ".claude", "other.json")), `{"control":1}`+"\n")
