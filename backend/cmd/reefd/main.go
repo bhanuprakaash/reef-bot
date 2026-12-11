@@ -103,7 +103,7 @@ func serve(ctx context.Context) (err error) {
 		cancel()
 	}()
 
-	st, err := store.Open(ctx, *home) // lock, refuse a newer database, back up, migrate, recover
+	st, err := store.Open(ctx, *home)
 	if err != nil {
 		return err
 	}

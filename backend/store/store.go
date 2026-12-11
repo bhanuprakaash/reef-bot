@@ -361,8 +361,6 @@ func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
-// upgrade migrates the database, backing it up first when a migration is due. The backup waits in
-// backups/upgrade until a start applies every migration, then joins the newest _keepBackup.
 func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
 	err := migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
 	if err != nil {
@@ -373,8 +371,7 @@ func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
 // transaction that also sets user_version. before runs once, ahead of the first one, so a backup
-// holds the database as it was before this start; a fresh database has nothing to back up. A
-// database newer than the files is refused before anything else.
+// holds the database as it was before the update; a fresh database has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -423,9 +420,6 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	return nil
 }
 
-// backup copies the database at version v into home/backups/upgrade before a start's migrations,
-// unless one is already there: a failed start is tried again, and the copy from before the update
-// must outlive every try.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	dir := filepath.Join(home, _backupDir, _upgradeDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -440,7 +434,7 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	}
 	path := filepath.Join(dir, fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v))
 	// A copy cut short by a crash or a cancel stays behind, so its name is fixed for the next start to
-	// remove: VACUUM INTO refuses an existing file. It must not match _backupGlob.
+	// remove: VACUUM INTO refuses an existing file.
 	tmp := filepath.Join(dir, "reef.db.tmp")
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove partial backup: %w", err)
@@ -455,8 +449,6 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	return nil
 }
 
-// settleBackups moves the backup in backups/upgrade up into backups, once a start has applied every
-// migration, and keeps the newest _keepBackup there.
 func settleBackups(home string) error {
 	dir := filepath.Join(home, _backupDir)
 	upgrading := filepath.Join(dir, _upgradeDir)
@@ -485,8 +477,6 @@ func settleBackups(home string) error {
 	return nil
 }
 
-// backups lists the names in dir that match _backupGlob, sorted; a missing dir has none. The match
-// is on the name alone, because dir holds the home, and a home may contain pattern characters.
 func backups(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -497,6 +487,7 @@ func backups(dir string) ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
+		// The name alone, not the path: dir holds the home, which may contain pattern characters.
 		if ok, _ := filepath.Match(_backupGlob, e.Name()); ok {
 			names = append(names, e.Name())
 		}

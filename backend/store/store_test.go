@@ -54,7 +54,6 @@ func migrations(n int) fstest.MapFS {
 	return files
 }
 
-// backupVersions is the version suffix of each reef-*-v*.db in dir, oldest first.
 func backupVersions(t *testing.T, dir string) []string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(dir, "reef-*-v*.db"))
