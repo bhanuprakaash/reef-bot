@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -140,11 +141,18 @@ func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
 			continue
 		}
 		dir := r.worktree(d.Name())
-		// The job could write its own .git, so its repo counts only when the owner saved it: git
-		// runs there, outside the sandbox.
+		// The job controls its worktree, so its .git can be a FIFO or a link to /dev/zero: only a
+		// regular file is read, and a bounded part of it. And git runs outside the sandbox in the
+		// repo it names, so that repo counts only when it is saved, as it is when a job starts in it.
 		repo := ""
-		if b, err := os.ReadFile(filepath.Join(dir, ".git")); err == nil {
-			repo, _, _ = strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:")), "/.git/worktrees/")
+		if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.Mode().IsRegular() {
+			if f, err := os.Open(filepath.Join(dir, ".git")); err == nil {
+				b, _ := io.ReadAll(io.LimitReader(f, 4096))
+				_ = f.Close()
+				if before, _, found := strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:")), "/.git/worktrees/"); found {
+					repo = before
+				}
+			}
 		}
 		if slices.ContainsFunc(repos, func(saved store.Repo) bool { return saved.Path == repo }) {
 			err = removeWorktree(ctx, repo, dir)
