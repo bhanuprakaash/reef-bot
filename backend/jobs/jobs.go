@@ -236,13 +236,15 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
-	ids := slices.Sorted(slices.Values(owner))
-	ran := slices.IndexFunc(j.Answered, func(answered []int64) bool { return slices.Equal(answered, ids) })
 	switch {
 	case err != nil:
 		return r.failed("follow up", err)
 	case !ok:
 		return fail("no job " + id)
+	}
+	ids := slices.Sorted(slices.Values(owner))
+	ran := slices.IndexFunc(j.Answered, func(answered []int64) bool { return slices.Equal(answered, ids) })
+	switch {
 	case ran >= 0: // a retried run asking again; run 1 is the start, so the first follow-up is run 2
 		return text(fmt.Sprintf("Job %s already ran with this message (run %d).", id, ran+2))
 	case j.State == store.JobRunning:
