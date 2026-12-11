@@ -913,15 +913,18 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // artifacts folder, for a bot with Slack how to link a message, for a bot with GitHub on and some
 // groups off, which, then the bot's pending cards, then its routines and follow-ups, then its skills,
 // but for those a timer run's timer names, which its message holds in full, then for a bot whose
-// Coding isn't off its jobs that still hold a worktree.
-func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
+// Coding isn't off its jobs that still hold a worktree. It also returns those blocks without the
+// artifacts and the jobs: the text prompt.Build hashes to tell whether a resumed session gets <known>
+// again. A job's own changes must not, because the bot learns of them from the tool result or the
+// wake line.
+func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	ts, err := wk.store.Timers(ctx, c.Bot)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var loaded []string
 	if c.Timer != nil {
@@ -929,13 +932,13 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	}
 	mine, err := wk.skills.Block(c.Bot, loaded)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	links := ""
 	if slack {
 		host, err := wk.store.SlackHost(ctx)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		links = "\nSlack links: none known yet; give the channel and the time instead of a link."
 		if host != "" {
@@ -949,13 +952,14 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	coding := ""
 	if c.Coding != api.CodingOff {
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
 	}
-	return made + links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
+	seen := links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine
+	return made + seen + coding, seen, nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The

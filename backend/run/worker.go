@@ -516,7 +516,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	var pl prompt.Plan
 	var res engine.Result
-	var known string
+	var known, seen string
 	var outside store.Reads // what the session has read through a connection, the web, a research job or a job's file
 	names := map[string]string{}
 	events, err := wk.said(ctx, b, c)
@@ -526,11 +526,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	}
 	if err == nil {
 		_, slack := tools.mcp[connections.Slack]
-		known, err = wk.known(runCtx, c, slack)
+		known, seen, err = wk.known(runCtx, c, slack)
 		known += tools.blocks
 	}
 	if err == nil {
-		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known,
+		pl, err = prompt.Build(runCtx, wk.store, wk.memory, b.id, c, events, known, seen,
 			tools.described, time.Now())
 		outside = pl.Outside
 	}
