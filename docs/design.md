@@ -154,6 +154,7 @@ instructions.
   can't rerun a stopped message.
 - **Rate limits and server errors wait and run again;** other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
+- **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**
 - **The first bot gets no routine:** it would read Slack before the owner chose a time.
 
 ## Distribution
