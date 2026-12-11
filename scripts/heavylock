@@ -13,30 +13,31 @@ heavybusy() {
 	return 1
 }
 
-# heavy <command...>: its own group, because the caller's group also holds the caller (and its caller),
-# which neither the stop nor the wait may include. Ctrl-C only reaches the caller's group, so it is
-# turned into a stop of this one.
-heavy() {
-	perl -e 'setpgrp(0, 0); exec @ARGV' "$@" &
+# heavy <command...>: its own group (scripts/heavy.pl records it in the lock), because the caller's group
+# also holds the caller (and its caller), which neither the stop nor the wait may include. Ctrl-C only
+# reaches the caller's group, so it is forwarded to this one. A subshell, so the trap stays here.
+heavy() (
+	perl "$heavypl" "$lock" "$$" "$@" &
 	local g=$! s
-	: >"$lock/g.$g"
-	trap 'kill -s TERM -- "-$g" 2>/dev/null' INT
+	trap 'kill -s INT -- "-$g" 2>/dev/null' INT
 	while :; do
 		wait "$g"
 		s=$?
 		kill -0 "$g" 2>/dev/null || break
 	done
 	pgrep -g "$g" >/dev/null || rm -f "$lock/g.$g"
-	return "$s"
-}
+	exit "$s"
+)
 
 # heavyfree: stops the recorded groups, waits until they are empty, then frees the lock.
 heavyfree() {
 	local f i=0
+	: >"$lock/stop"
 	for f in "$lock"/g.*; do
 		[ -e "$f" ] && kill -s TERM -- "-${f##*/g.}" 2>/dev/null
 	done
 	while heavybusy "$lock"; do
+		# A command that ignores TERM would hold the lock for as long as it runs.
 		[ $((++i)) -eq 40 ] && for f in "$lock"/g.*; do kill -s KILL -- "-${f##*/g.}" 2>/dev/null; done
 		sleep 0.5
 	done
@@ -45,6 +46,7 @@ heavyfree() {
 
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
+heavypl="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy.pl"
 said=
 until mkdir "$lock" 2>/dev/null; do
 	pid= name=
@@ -59,9 +61,17 @@ until mkdir "$lock" 2>/dev/null; do
 		echo "$1: skipped, $name (pid $pid) holds the lock; CI runs these tests"
 		exit 0
 	fi
-	[ -z "$said" ] && [ -n "$pid" ] && echo "$1: waiting for $name (pid $pid) to finish" && said=1
+	if [ -z "$said" ] && [ -n "$pid" ]; then
+		if kill -0 "$pid" 2>/dev/null; then
+			echo "$1: waiting for $name (pid $pid) to finish"
+		else
+			echo "$1: $name (pid $pid) is gone, but its tests are still stopping; waiting for them"
+		fi
+		said=1
+	fi
 	sleep 2
 done
 echo "$$ $1" >"$lock/owner"
 trap heavyfree EXIT
+# Without this, a Ctrl-C that heavy handles lets the caller carry on to its next command.
 trap 'exit 130' INT
