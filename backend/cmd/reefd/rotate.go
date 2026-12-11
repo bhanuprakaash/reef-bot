@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 )
@@ -48,15 +50,15 @@ func (l *rotatingLog) rotate() {
 	for i := _logKeep; i > 1; i-- {
 		_ = os.Rename(fmt.Sprintf("%s.%d", l.path, i-1), fmt.Sprintf("%s.%d", l.path, i))
 	}
-	if os.Rename(l.path, l.path+".1") != nil {
-		return
+	renameErr := os.Rename(l.path, l.path+".1")
+	f, openErr := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if openErr == nil {
+		_ = l.f.Close()
+		l.f = f
 	}
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
+	if err := errors.Join(renameErr, openErr); err != nil {
+		slog.New(slog.NewTextHandler(l.f, nil)).Warn("rotate log", "err", err)
 	}
-	_ = l.f.Close()
-	l.f = f
 }
 
 func (l *rotatingLog) Close() error {
