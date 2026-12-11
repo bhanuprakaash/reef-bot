@@ -54,8 +54,6 @@ const stepClass =
 const middle = "flex w-full flex-1 flex-col justify-center gap-3";
 const action = "h-8.5! px-3.5! font-medium";
 
-// bots is the list stream: the first bot opens once the first run has saved the name and the list
-// has the bot it returned.
 export function FirstRun({ bots }: { bots?: Bot[] }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");

@@ -33,7 +33,6 @@ const _most = 3
 // _tidyAfter is how long a worktree stays once its job has ended.
 const _tidyAfter = 3 * 24 * time.Hour
 
-// _jobDir is a job id as newID makes it, and so the name of a job's worktree folder.
 var _jobDir = regexp.MustCompile(`^j[0-9a-f]{6}$`)
 
 var (
@@ -116,10 +115,7 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	return nil
 }
 
-// RemoveStrayWorktrees removes every worktree beside the home that no job row names, branches kept:
-// a delete that reefd left half done, or a removal that failed, leaves them. Other entries, such as
-// a job's -artifacts folder, are not job worktrees and stay. A worktree that will not go does not
-// keep the others from going.
+// RemoveStrayWorktrees removes every worktree beside the home that no job row names, branches kept.
 func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -342,8 +338,7 @@ func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	return js, nil
 }
 
-// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept. A worktree
-// that will not go does not keep the others from going.
+// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept.
 func (r *Runner) RemoveWorktrees(ctx context.Context, js []store.Job) error {
 	var errs []error
 	for _, j := range js {

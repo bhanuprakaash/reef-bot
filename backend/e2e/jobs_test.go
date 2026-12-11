@@ -377,7 +377,6 @@ func TestJobs(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		start(t, home, fake).quit(t)
-		// No .git in it, so the sweep takes the path of a worktree whose repo is not saved.
 		writeFile(t, filepath.Join(worktreeOf(home, "j0000aa"), "a.txt"), "left behind")
 		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "kept")
 

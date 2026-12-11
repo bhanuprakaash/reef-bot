@@ -98,7 +98,6 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	r := New(st, engine.Config{}, home, nil, time.Minute,
 		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
-	// A job controls its worktree: a FIFO as .git blocks a read for good.
 	dir := r.worktree("j0000ff")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

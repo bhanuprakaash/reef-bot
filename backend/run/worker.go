@@ -322,7 +322,6 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	return nil
 }
 
-// retire moves the folders of a bot that is gone to deleted/. A move that fails is logged.
 func (wk *Worker) retire(id int64) {
 	if err := wk.memory.Retire(id, time.Now()); err != nil {
 		wk.log.Warn("retire deleted bot's memory", "bot", id, "err", err)
@@ -335,8 +334,6 @@ func (wk *Worker) retire(id int64) {
 	}
 }
 
-// retireGone moves the folders of every bot in <home>/bots/ that the store doesn't have: a delete
-// cut off after its database step leaves them.
 func (wk *Worker) retireGone(home string, live []store.Bot) {
 	dirs, err := os.ReadDir(filepath.Join(home, "bots"))
 	if err != nil {
