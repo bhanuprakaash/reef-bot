@@ -60,7 +60,12 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
           {tab === "Connections" && <ProfileConnections bot={bot} onSettings={onSettings} />}
           {tab === "Memory" && chat.loaded && <ProfileMemory bot={bot} files={chat.files} />}
           {tab === "Skills" && chat.loaded && (
-            <ProfileSkills skills={chat.skills} onOpen={setSkill} />
+            <ProfileSkills
+              botId={bot.id}
+              skills={chat.skills}
+              broken={chat.brokenSkills}
+              onOpen={setSkill}
+            />
           )}
           {tab === "Artifacts" && chat.loaded && (
             <ProfileArtifacts bot={bot} artifacts={chat.artifacts} />

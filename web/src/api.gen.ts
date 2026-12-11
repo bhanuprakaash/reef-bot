@@ -441,6 +441,14 @@ export interface Skill {
   usedBy: string[];
 }
 /**
+ * BrokenSkill is a folder in the bot's skills folder that is no skill, and why. The bot never sees it;
+ * the owner can delete it.
+ */
+export interface BrokenSkill {
+  name: string;
+  reason: string;
+}
+/**
  * SkillRequest is the owner's own save of a skill, at once, with no card.
  */
 export interface SkillRequest {
@@ -497,6 +505,10 @@ export interface Snapshot {
    */
   jobs: Job[];
   skills: Skill[];
+  /**
+   * BrokenSkills are the folders under the bot's skills that Reef can't load, by name.
+   */
+  brokenSkills: BrokenSkill[];
   files: MemoryFile[];
   /**
    * Artifacts are the bot's artifacts, newest change first.

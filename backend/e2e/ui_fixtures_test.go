@@ -236,6 +236,10 @@ func uiFixtures() map[string]uiFixture {
 				r.bot, now, now, now, now)
 		}},
 		"profile.7": {seed: memory(loops)},
+		"skills.36": {seed: func(t *testing.T, r *reefd) {
+			seedSkill(t, r.home, r.bot, "Bad_Name", "Not a valid name.", "Never listed.")
+			writeFile(t, skillPath(r.home, r.bot, "no-skill-md", "notes.md"), "not a skill")
+		}},
 		"memory.26": {seed: memory(loops)},
 		"memory.25": {seed: memory(map[string]string{
 			"loops.md":           loops["loops.md"],

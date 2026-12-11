@@ -1277,26 +1277,35 @@ func (wk *Worker) skill(ctx context.Context, botID int64, name string) (api.Skil
 	return apiSkill(sk, ts), err
 }
 
-// library is what the Memory tab shows: the bot's skills, each with the timers that name it, and
-// its own memory files. ts are the bot's timers.
-func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.MemoryFile, error) {
+// library is what the profile page's Skills and Memory tabs show: the bot's skills, each with the
+// timers that name it, the folders that are no skill, and its own memory files. ts are the bot's
+// timers.
+func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.BrokenSkill, []api.MemoryFile, error) {
 	all, err := wk.skills.List(botID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	broken, err := wk.skills.Broken(botID)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	files, err := wk.memory.Files(botID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	outSkills := make([]api.Skill, 0, len(all))
 	for _, sk := range all {
 		outSkills = append(outSkills, apiSkill(sk, ts))
 	}
+	outBroken := make([]api.BrokenSkill, 0, len(broken))
+	for _, b := range broken {
+		outBroken = append(outBroken, api.BrokenSkill(b))
+	}
 	outFiles := make([]api.MemoryFile, 0, len(files))
 	for _, f := range files {
 		outFiles = append(outFiles, api.MemoryFile(f))
 	}
-	return outSkills, outFiles, nil
+	return outSkills, outBroken, outFiles, nil
 }
 
 // apiSkill is sk as the web app sees it, with the timers among ts that name it.

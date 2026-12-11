@@ -37,6 +37,7 @@ var (
 	_name        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	_frontmatter = regexp.MustCompile(`^---\r?\n((?s:.*?))\r?\n---[ \t]*(?:\r?\n|$)`)
 	_described   = regexp.MustCompile(`(?m)^description:[ \t]*(.*)$`)
+	_folded      = regexp.MustCompile(`^>[+-]?$`)
 )
 
 // RefusalError is a skill that breaks a rule, or a name that is taken; its text is what the bot or the
@@ -50,6 +51,12 @@ type Skill struct {
 	Name        string
 	Description string
 	Text        string
+}
+
+// Broken is a folder under a bot's skills that is no skill, and why, in words the owner reads.
+type Broken struct {
+	Name   string
+	Reason string
 }
 
 // Skills is the skills under one home. One mutex covers every read-change-write, then a temp file
@@ -113,6 +120,14 @@ func (s *Skills) List(botID int64) ([]Skill, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.list(botID)
+}
+
+// Broken returns the bot's folders that are no skill, by name.
+func (s *Skills) Broken(botID int64) ([]Broken, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, broken, err := s.scan(botID)
+	return broken, err
 }
 
 // Get returns the bot's skill. ErrNoSkill when it has none of that name.
@@ -269,12 +284,17 @@ func (s *Skills) Replace(botID int64, was string, sk Skill) error {
 	return nil
 }
 
-// Remove deletes the bot's skill and its folder. ErrNoSkill when the bot has none of that name.
+// Remove deletes the bot's skill and its folder, or a folder that is no skill. ErrNoSkill when the
+// bot has neither of that name.
 func (s *Skills) Remove(botID int64, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.has(botID, name); err != nil {
+	names, broken, err := s.scan(botID)
+	if err != nil {
 		return err
+	}
+	if !slices.Contains(names, name) && !slices.ContainsFunc(broken, func(b Broken) bool { return b.Name == name }) {
+		return ErrNoSkill
 	}
 	if err := os.RemoveAll(s.dir(botID, name)); err != nil {
 		return fmt.Errorf("remove skill: %w", err)
@@ -346,46 +366,59 @@ func (s *Skills) broke(verb, name string, err error) string {
 // SKILL.md is a readable regular file. The others are logged together, once, and left out, but a
 // name that starts with a dot (Finder's .DS_Store) is left out unlogged.
 func (s *Skills) listNames(botID int64) ([]string, error) {
+	names, broken, err := s.scan(botID)
+	if len(broken) > 0 {
+		skipped := make([]string, len(broken))
+		for i, b := range broken {
+			skipped[i] = b.Name + ": " + b.Reason
+		}
+		s.log.Warn("skill folders skipped", "bot", botID, "folders", skipped)
+	}
+	return names, err
+}
+
+// scan sorts the folders under the bot's skills into those that are skills and those that are
+// not, as listNames says, with the reason for each. A name that starts with a dot is neither.
+func (s *Skills) scan(botID int64) (names []string, broken []Broken, err error) {
 	entries, err := os.ReadDir(s.root(botID))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list skills: %w", err)
+		return nil, nil, fmt.Errorf("list skills: %w", err)
 	}
-	var names, skipped []string
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		if err := s.readable(botID, e.Name()); err != nil {
-			skipped = append(skipped, e.Name()+": "+err.Error())
+			broken = append(broken, Broken{Name: e.Name(), Reason: err.Error()})
 			continue
 		}
 		names = append(names, e.Name())
 	}
-	if len(skipped) > 0 {
-		s.log.Warn("skill folders skipped", "bot", botID, "folders", skipped)
-	}
-	return names, nil
+	return names, broken, nil
 }
 
-// readable is why the folder is not a skill: its name breaks the rule, or its SKILL.md is not a
-// regular file that opens. nil when it is one.
+// readable is why the folder is not a skill, in words the owner reads: its name breaks the rule, or
+// its SKILL.md is missing or is not a regular file that opens. nil when it is one.
 func (s *Skills) readable(botID int64, name string) error {
 	if !_name.MatchString(name) {
-		return errors.New("name breaks the rule")
+		return errors.New("the name must be lowercase letters, digits and hyphens")
 	}
 	info, err := os.Stat(s.path(botID, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return errors.New("no " + _file + " in the folder")
+	}
 	if err != nil {
-		return err
+		return errors.New(_file + " can't be opened")
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New(_file + " is not a regular file")
+		return errors.New(_file + " is not a file")
 	}
 	f, err := os.Open(s.path(botID, name))
 	if err != nil {
-		return err
+		return errors.New(_file + " can't be opened")
 	}
 	return f.Close()
 }
@@ -444,14 +477,30 @@ func parse(name, body string) Skill {
 		return sk
 	}
 	sk.Text = strings.TrimSpace(body[len(m[0]):])
-	if d := _described.FindStringSubmatch(m[1]); d != nil {
-		sk.Description = strings.TrimSpace(d[1])
+	if at := _described.FindStringSubmatchIndex(m[1]); at != nil {
+		sk.Description = strings.TrimSpace(m[1][at[2]:at[3]])
 		var quoted string
-		if strings.HasPrefix(sk.Description, `"`) && json.Unmarshal([]byte(sk.Description), &quoted) == nil {
+		switch {
+		case _folded.MatchString(sk.Description):
+			sk.Description = folded(m[1][at[1]:])
+		case strings.HasPrefix(sk.Description, `"`) && json.Unmarshal([]byte(sk.Description), &quoted) == nil:
 			sk.Description = quoted
 		}
 	}
 	return sk
+}
+
+// folded is the indented lines at the start of rest, which follows `description: >`, joined into
+// one line.
+func folded(rest string) string {
+	var words []string
+	for _, line := range strings.Split(rest, "\n")[1:] {
+		if strings.TrimSpace(line) != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			break
+		}
+		words = append(words, strings.Fields(line)...)
+	}
+	return strings.Join(words, " ")
 }
 
 // scalar is s as a YAML value on one line: plain unless a plain one would be read as something

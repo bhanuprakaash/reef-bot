@@ -343,6 +343,13 @@ type Skill struct {
 	UsedBy      []string `json:"usedBy"`
 }
 
+// BrokenSkill is a folder in the bot's skills folder that is no skill, and why. The bot never sees it;
+// the owner can delete it.
+type BrokenSkill struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 // SkillRequest is the owner's own save of a skill, at once, with no card.
 type SkillRequest struct {
 	Name        string `json:"name"`
@@ -386,9 +393,11 @@ type Snapshot struct {
 	Timers []Timer `json:"timers"`
 	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
 	// starting, ending or stopping then shows in Work and View all with no second request.
-	Jobs   []Job        `json:"jobs"`
-	Skills []Skill      `json:"skills"`
-	Files  []MemoryFile `json:"files"`
+	Jobs   []Job   `json:"jobs"`
+	Skills []Skill `json:"skills"`
+	// BrokenSkills are the folders under the bot's skills that Reef can't load, by name.
+	BrokenSkills []BrokenSkill `json:"brokenSkills"`
+	Files        []MemoryFile  `json:"files"`
 	// Artifacts are the bot's artifacts, newest change first.
 	Artifacts []Artifact `json:"artifacts"`
 }
