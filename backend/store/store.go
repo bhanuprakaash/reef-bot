@@ -1049,9 +1049,10 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
-// Fail ends the run with reason; its events read as failed and are never retried. The card and job
-// events it took go back to pending: the bot has not heard them. A job's end is held for the owner's
-// next message: a run at once would fail the same way while Claude stays blocked.
+// Fail ends the run with reason; the owner's messages it took read as failed and are never retried.
+// The card and job events it took go back to pending: the bot has not heard them. A job's end is
+// held for the owner's next message: a run at once would fail the same way while Claude stays
+// blocked.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
