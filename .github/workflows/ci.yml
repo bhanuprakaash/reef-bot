@@ -1,7 +1,6 @@
 # Every suite on each PR (#211, docs/testing.md), all on macOS: jobs need Seatbelt and
-# the login keychain, and a hosted Linux runner can't start claude's Linux sandbox (#211). One job
-# runs the suites in turn, so a run waits for one macOS runner. Records from
-# .test-results/ are kept 14 days.
+# the login keychain, and a hosted Linux runner can't start claude's Linux sandbox (#211). The ci job
+# runs the suites in turn on one macOS runner. Records from .test-results/ are kept 14 days.
 name: ci
 
 on:
