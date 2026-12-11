@@ -61,15 +61,15 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
   const [name, setName] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const create = useMutation({ mutationFn: () => firstRun({ name: name.trim() }) });
-  const made = create.data?.id;
+  const open = useMutation({ mutationFn: () => firstRun({ name: name.trim() }) });
+  const opened = open.data?.id;
 
   useEffect(() => {
-    if (made !== undefined && bots?.some((b) => b.id === made)) {
-      navigate(`/bots/${made}`);
+    if (opened !== undefined && bots?.some((b) => b.id === opened)) {
+      navigate(`/bots/${opened}`);
       queryClient.invalidateQueries({ queryKey: ["owner"] });
     }
-  }, [bots, made, navigate, queryClient]);
+  }, [bots, opened, navigate, queryClient]);
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
@@ -94,9 +94,9 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
         {step === 1 && <ClaudeStep onNext={() => setStep(2)} />}
         {step === 2 && (
           <BotStep
-            creating={create.isPending || made !== undefined}
-            error={create.error?.message}
-            onCreate={() => create.mutate()}
+            opening={open.isPending || opened !== undefined}
+            error={open.error?.message}
+            onOpen={() => open.mutate()}
           />
         )}
       </div>
@@ -203,13 +203,13 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
 }
 
 function BotStep({
-  creating,
+  opening,
   error,
-  onCreate,
+  onOpen,
 }: {
-  creating: boolean;
+  opening: boolean;
   error?: string;
-  onCreate: () => void;
+  onOpen: () => void;
 }) {
   return (
     <div className={stepClass}>
@@ -228,8 +228,8 @@ function BotStep({
       <button
         type="button"
         className={`${primaryButton} ${action}`}
-        disabled={creating}
-        onClick={onCreate}
+        disabled={opening}
+        onClick={onOpen}
       >
         Open Reef
       </button>
