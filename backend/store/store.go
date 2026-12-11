@@ -163,7 +163,7 @@ type Session struct {
 	Tokens   int    // input tokens of its last model call, cache reads and writes included
 	Date     string // YYYY-MM-DD in Timezone
 	Timezone string
-	Seen     map[string]string // memory file name -> hash, as the session last saw it
+	Seen     map[string]string // memory file name -> hash, and the rest of <known> under one name, as the session last saw them
 	System   string            // the hash of the system prompt its runs sent
 	Outside  Reads             // what the session has read from outside
 }

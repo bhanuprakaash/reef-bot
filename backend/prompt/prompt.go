@@ -29,6 +29,10 @@ var (
 	_setup string
 )
 
+// _knownKey is the name in Plan.Seen of everything in <known> after memory's; the "Changed since you
+// last saw them" line names it as it stands.
+const _knownKey = "skills, routines, cards, jobs and artifacts"
+
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
 }
@@ -68,11 +72,13 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
 		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
+	knownSum := sha256.Sum256([]byte(known))
+	p.Seen[_knownKey] = hex.EncodeToString(knownSum[:])
 
 	if c.Timer == nil && resumes(last, now, p.Date, p.Hash) {
 		p.Resume, p.Prompt, p.Spent = last.Session.ID, events, last.SpentUSD
 		p.Outside = last.Session.Outside
-		if changed := changedFiles(last.Session.Seen, snap.Hashes); len(changed) > 0 {
+		if changed := changedFiles(last.Session.Seen, p.Seen); len(changed) > 0 {
 			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
 				". This copy replaces the earlier one; read a changed file again before relying " +
 				"on what you read before:\n" + snap.Known + known + "\n</known>\n\n" + events

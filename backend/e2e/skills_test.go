@@ -245,6 +245,38 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
+	t.Run("skills.35 a skill created between two resumed messages is in the next prompt's list, in the same session", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "hello")
+		before := d.fake.Requests()[0]
+		seedSkill(t, d.home, d.r.bot, "status-update", _statusDesc, _statusText)
+		d.ask(t, "use my new skill")
+		last := d.fake.Requests()[len(d.fake.Requests())-1]
+		texts := userTexts(t, last)
+		wantHead := "<known>\nChanged since you last saw them: skills, routines, cards, jobs and artifacts. " +
+			"This copy replaces the earlier one; read a changed file again before relying on what you read before:\n"
+		if len(texts) != 2 || !strings.HasPrefix(texts[1], wantHead) ||
+			!strings.Contains(texts[1], _skillsHead+"- status-update: "+_statusDesc+"\n</skills>") ||
+			!strings.HasSuffix(texts[1], "\n</known>\n\nuse my new skill") {
+			t.Errorf("want the second message of the resumed session to send <known> again with the new skill, got %d messages: %q", len(texts), texts)
+		}
+		equal(t, "system prompt", sentIn(t, last).system, sentIn(t, before).system)
+		equal(t, "tools", toolsOf(t, last), toolsOf(t, before))
+
+		d.ask(t, "and once more")
+		resumed(t, userTexts(t, d.fake.Requests()[len(d.fake.Requests())-1]), 3, "and once more")
+
+		if err := os.RemoveAll(filepath.Dir(skillPath(d.home, d.r.bot, "status-update"))); err != nil {
+			t.Fatal(err)
+		}
+		d.ask(t, "it is gone")
+		texts = userTexts(t, d.fake.Requests()[len(d.fake.Requests())-1])
+		if len(texts) != 4 || !strings.HasPrefix(texts[3], wantHead) || strings.Contains(texts[3], "<skills>") {
+			t.Errorf("want the next message to send <known> again without the deleted skill, got %d messages: %q", len(texts), texts)
+		}
+	})
+
 	t.Run("skills.4 read_skill returns SKILL.md after the lead, another file with file, and pages over 16k", func(t *testing.T) {
 		t.Parallel()
 		d := readingDeck(t)
