@@ -489,7 +489,7 @@ test("bots.19 deleting a bot clears its draft, and a new bot starts with an empt
   await open(page, reef);
   const scout = await makeBot(page, reef, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
-  await page.getByRole("textbox", { name: "Message" }).fill("half a thought");
+  await page.getByRole("textbox", { name: "Message Scout" }).fill("half a thought");
   const draft = () => page.evaluate((id) => localStorage.getItem(`reef.draft.${id}`), scout);
   await expect.poll(draft).toBe("half a thought");
   const profile = await toProfile(page, "Scout");
