@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -154,9 +155,15 @@ func TestStartUp(t *testing.T) {
 		}
 
 		var stderr bytes.Buffer
-		cmd := exec.Command(_reefd, "--home", home)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, _reefd, "--home", home)
 		cmd.Env = append(os.Environ(), "REEF_TOKEN=x")
 		cmd.Stderr = &stderr
+		// reefd quits when its stdin closes; the app holds it open, so the test does too.
+		if _, err := cmd.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
 		err = cmd.Run()
 		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() == 0 {
 			t.Fatalf("reefd on a newer database: %v", err)
