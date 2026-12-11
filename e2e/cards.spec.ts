@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, fake Slack
-// connected, the seeded Reef bot open). Both flows need the same model script:
+// connected, the seeded Reef bot open). These flows need the same model script:
 //   call 1: a tool call mcp__send__send_message, input {"channel":"eng","to":"Eng team","text":"Shipping 4.2 today"}
 //   call 2: the text "Card's up."
 // The message the flow sends ("Tell eng we ship 4.2") is what triggers it.
