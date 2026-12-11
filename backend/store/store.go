@@ -678,33 +678,31 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 // DeleteBot removes the bot with its timers, cards, outbox, events, notices, setup questions, runs and
 // jobs. ErrNoBot when there is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
-}
-
-func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx,
-		"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's notices: %w", err)
-	}
-	_, err = tx.ExecContext(ctx,
-		"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's questions: %w", err)
-	}
-	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
-			return fmt.Errorf("delete bot's %s: %w", table, err)
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's notices: %w", err)
 		}
-	}
-	res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("delete bot: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(ErrNoBot, err)
-	}
-	return nil
+		_, err = tx.ExecContext(ctx,
+			"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's questions: %w", err)
+		}
+		for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
+				return fmt.Errorf("delete bot's %s: %w", table, err)
+			}
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
+		if err != nil {
+			return fmt.Errorf("delete bot: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(ErrNoBot, err)
+		}
+		return nil
+	})
 }
 
 // OwnerName returns the owner's name, "" until it is set.
