@@ -417,13 +417,13 @@ func TestCards(t *testing.T) {
 		})
 		c := waiting.Cards[0]
 		d.goesOut(_shipOut)
-		if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardDone {
-			t.Fatalf("click: %+v", got)
-		}
 		d.fake.Queue(
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__send__send_message", Input: _ship}},
 			fakeapi.Reply{Text: "Already on its way."},
 		)
+		if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardDone {
+			t.Fatalf("click: %+v", got)
+		}
 		snap := d.feed.until(t, "the retry commits", committed(2))
 		if got := newest(t, snap); got.State != api.CardDone {
 			t.Errorf("card %+v, want done", got)
