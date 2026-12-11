@@ -496,7 +496,7 @@ test("bots.19 deleting a bot clears its draft, and a new bot starts with an empt
   await profile.getByRole("button", { name: "Delete Scout" }).click();
   await profile.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(bots(page)).toHaveText(named("Reef"));
-  expect(await draft()).toBeNull();
+  await expect.poll(draft).toBeNull();
 
   expect(await makeBot(page, reef, "Quill")).not.toBe(scout);
   await bots(page).filter({ hasText: "Quill" }).click();
