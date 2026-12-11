@@ -14,8 +14,8 @@ import (
 	"reefbot/store"
 )
 
-func TestRun_removesStrayWorktrees(t *testing.T) {
-	t.Run("jobs.64 each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
+func TestRemoveStrayWorktrees(t *testing.T) {
+	t.Run("removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
 		ctx := t.Context()
 		must := func(dir string, args ...string) string {
 			t.Helper()

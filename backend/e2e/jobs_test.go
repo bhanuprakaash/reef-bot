@@ -373,6 +373,20 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.64 each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		start(t, home, fake).quit(t)
+		// No .git in it, so the sweep takes the path of a worktree whose repo is not saved.
+		writeFile(t, filepath.Join(worktreeOf(home, "j0000aa"), "a.txt"), "left behind")
+		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "kept")
+
+		start(t, home, fake)
+
+		noFile(t, worktreeOf(home, "j0000aa"))
+		equal(t, "the job's artifacts", readFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md")), "kept")
+	})
+
 	t.Run("web.5 start with kind research is refused for a bot with Web off, and a bot with Web on and Coding Off can start research jobs only", func(t *testing.T) {
 		t.Parallel()
 
