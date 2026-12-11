@@ -39,7 +39,9 @@ const (
 	_lockFile   = "reef.lock"
 	_dbFile     = "reef.db"
 	_backupDir  = "backups"
+	_upgradeDir = "upgrade"
 	_keepBackup = 3
+	_backupGlob = "reef-*-v*.db"
 	// _maxAttempts: an event whose run was cut off this many times fails instead of running again.
 	_maxAttempts = 3
 )
@@ -53,12 +55,6 @@ var (
 	ErrNoBot = errors.New("no such bot")
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = errors.New("the owner's name is already set")
-)
-
-// The bot a fresh home starts with, as migrations/001_chat.sql inserts it.
-const (
-	_seedName    = "Reef"
-	_seedPersona = "You help the owner with whatever they ask, plainly and briefly."
 )
 
 // Store is an open home.
@@ -296,8 +292,9 @@ type Chat struct {
 	OpenRun int64
 }
 
-// Open locks home, backs up and migrates its database, and recovers runs and jobs left open by a
-// reefd that died or quit: holding the lock proves their process is gone.
+// Open locks home, refuses a database newer than it knows, backs up and migrates it, and recovers
+// runs and jobs left open by a reefd that died or quit: holding the lock proves their process is
+// gone.
 func Open(ctx context.Context, home string) (*Store, error) {
 	// The database is opened by URI, where a relative path would read as a host.
 	home, err := filepath.Abs(home)
@@ -333,7 +330,7 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 	s := &Store{db: sql.OpenDB(conn), lock: lock, zone: localZone()}
-	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	err = upgrade(ctx, s.db, home, _migrations)
 	if err == nil {
 		err = backfillZones(ctx, s.db, s.zone)
 	}
@@ -358,9 +355,17 @@ func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
+func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
+	err := migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
+	if err != nil {
+		return err
+	}
+	return settleBackups(home)
+}
+
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
 // transaction that also sets user_version. before runs once, ahead of the first one, so a backup
-// holds the database as it was before this start; a fresh database has nothing to back up.
+// holds the database as it was before the update; a fresh database has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -374,6 +379,10 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
+	}
+	if current > len(names) {
+		return fmt.Errorf("the database is version %d but this reefd knows up to %d; install a newer Reef",
+			current, len(names))
 	}
 	sort.Strings(names)
 	for i, name := range names {
@@ -405,29 +414,79 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	return nil
 }
 
-// backup copies the database at version v into home/backups before a start's migrations and keeps
-// the newest _keepBackup.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
-	dir := filepath.Join(home, _backupDir)
+	dir := filepath.Join(home, _backupDir, _upgradeDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
 	}
+	saved, err := backups(dir)
+	if err != nil {
+		return err
+	}
+	if len(saved) > 0 {
+		return nil
+	}
+	path := filepath.Join(dir, fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v))
+	// A copy cut short by a crash or a cancel stays behind, so its name is fixed for the next start to
+	// remove: VACUUM INTO refuses an existing file.
+	tmp := filepath.Join(dir, "reef.db.tmp")
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove partial backup: %w", err)
+	}
 	// VACUUM INTO is a consistent copy under WAL; copying the file can miss pages still in the WAL.
-	name := fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v)
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir, name)); err != nil {
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
 		return fmt.Errorf("copy database: %w", err)
 	}
-	// The 13-digit time leads each name, so name order is time order.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("list backups: %w", err)
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("save backup: %w", err)
 	}
-	for _, e := range entries[:max(0, len(entries)-_keepBackup)] {
-		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+	return nil
+}
+
+func settleBackups(home string) error {
+	dir := filepath.Join(home, _backupDir)
+	upgrading := filepath.Join(dir, _upgradeDir)
+	saved, err := backups(upgrading)
+	if err != nil {
+		return err
+	}
+	if len(saved) == 0 {
+		return nil
+	}
+	for _, name := range saved {
+		if err := os.Rename(filepath.Join(upgrading, name), filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("move backup: %w", err)
+		}
+	}
+	// The 13-digit time leads each name, and ReadDir sorts by name, so name order is time order.
+	all, err := backups(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range all[:max(0, len(all)-_keepBackup)] {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
 	}
 	return nil
+}
+
+func backups(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list backups: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		// The name alone, not the path: dir holds the home, which may contain pattern characters.
+		if ok, _ := filepath.Match(_backupGlob, e.Name()); ok {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
 }
 
 // backfillZones gives every bot that has no time zone yet (those from before the column) zone.
@@ -484,14 +543,23 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, 
 
 func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
 	now := nowMs()
-	res, err := tx.ExecContext(ctx, `INSERT INTO bots
-		(name, persona, model, effort, look, colour, timezone, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
-	if err != nil {
-		return Bot{}, fmt.Errorf("create bot: %w", err)
+	// A home made before 001 had AUTOINCREMENT still reuses the top id, so settings keeps the
+	// highest id ever given.
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT max(
+		(SELECT coalesce(max(id), 0) FROM bots),
+		(SELECT coalesce(max(CAST(value AS INTEGER)), 0) FROM settings WHERE key = 'last_bot_id')) + 1`).
+		Scan(&id)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO bots
+			(id, name, persona, model, effort, look, colour, timezone, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
 	}
-	id, err := res.LastInsertId()
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('last_bot_id', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, id)
+	}
 	if err != nil {
 		return Bot{}, fmt.Errorf("create bot: %w", err)
 	}
@@ -514,36 +582,12 @@ func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting st
 	return bots[0], nil
 }
 
-// SeededBots returns the ids of the bots a fresh home starts with that the owner hasn't renamed or
-// given another persona.
-func (s *Store) SeededBots(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM bots WHERE name = ? AND persona = ?",
-		_seedName, _seedPersona)
-	if err != nil {
-		return nil, fmt.Errorf("find seeded bots: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("find seeded bots: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-// FirstRun sets the owner's name, removes the bots in remove and stores a new bot that may use
-// connections, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set.
-func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n NewBot,
-	connections []string) (Bot, error) {
-	names, err := encodeNames(connections)
-	if err != nil {
-		return Bot{}, fmt.Errorf("encode connections: %w", err)
-	}
+// FirstRun sets the owner's name and returns the bot with the lowest id, the one a fresh home starts
+// with, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set;
+// ErrNoBot, with the name not set, when there is no bot.
+func (s *Store) FirstRun(ctx context.Context, owner string) (Bot, error) {
 	var b Bot
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var set int
 		err := tx.QueryRowContext(ctx,
 			"SELECT count(*) FROM settings WHERE key = 'owner_name' AND value <> ''").Scan(&set)
@@ -553,24 +597,23 @@ func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n Ne
 		if set > 0 {
 			return ErrOwnerSet
 		}
-		for _, id := range remove {
-			if err := deleteBot(ctx, tx, id); err != nil {
-				return err
-			}
+		var id int64
+		err = tx.QueryRowContext(ctx, "SELECT id FROM bots ORDER BY id LIMIT 1").Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoBot
+		} else if err != nil {
+			return fmt.Errorf("find first bot: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, owner)
 		if err != nil {
 			return fmt.Errorf("set owner name: %w", err)
 		}
-		if b, err = s.insertBot(ctx, tx, n, ""); err != nil {
+		bots, err := listBots(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE bots SET connections = ? WHERE id = ?", names, b.ID)
-		if err != nil {
-			return fmt.Errorf("set connections: %w", err)
-		}
-		b.Connections = slices.Clone(connections)
+		b = bots[0]
 		return nil
 	})
 	return b, err
@@ -644,33 +687,31 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 // DeleteBot removes the bot with its timers, cards, outbox, events, notices, setup questions, runs and
 // jobs. ErrNoBot when there is none.
 func (s *Store) DeleteBot(ctx context.Context, id int64) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteBot(ctx, tx, id) })
-}
-
-func deleteBot(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx,
-		"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's notices: %w", err)
-	}
-	_, err = tx.ExecContext(ctx,
-		"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
-	if err != nil {
-		return fmt.Errorf("delete bot's questions: %w", err)
-	}
-	for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
-			return fmt.Errorf("delete bot's %s: %w", table, err)
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's notices: %w", err)
 		}
-	}
-	res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("delete bot: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(ErrNoBot, err)
-	}
-	return nil
+		_, err = tx.ExecContext(ctx,
+			"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)", id)
+		if err != nil {
+			return fmt.Errorf("delete bot's questions: %w", err)
+		}
+		for _, table := range []string{"timers", "cards", "outbox", "events", "runs", "jobs"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE bot_id = ?", id); err != nil {
+				return fmt.Errorf("delete bot's %s: %w", table, err)
+			}
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM bots WHERE id = ?", id)
+		if err != nil {
+			return fmt.Errorf("delete bot: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(ErrNoBot, err)
+		}
+		return nil
+	})
 }
 
 // OwnerName returns the owner's name, "" until it is set.

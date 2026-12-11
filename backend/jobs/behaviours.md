@@ -112,3 +112,4 @@ lives with the evals, not here.
 - `jobs.61` A job card's title names its kind ("Code job" or "Research job"; an explore start is never a card), its icon is the crab, and its buttons are Start and Discard, with no Edit; Start starts the job, and the card ends as "Started <Kind> N" (Discard: "Discarded").
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.
+- `jobs.64` Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.

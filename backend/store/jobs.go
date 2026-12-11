@@ -123,6 +123,24 @@ func (s *Store) BotJobs(ctx context.Context, bot int64) ([]Job, error) {
 	return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at, rowid", bot)
 }
 
+// JobIDs returns the id of every job.
+func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM jobs")
+	if err != nil {
+		return nil, fmt.Errorf("list job ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan job id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // EndedJobs returns the bot's jobs that last ended before t.
 func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, error) {
 	return s.jobs(ctx, "WHERE bot_id = ? AND ended_at IS NOT NULL AND ended_at < ?", bot, t.UnixMilli())

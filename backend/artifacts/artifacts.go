@@ -318,8 +318,7 @@ func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 }
 
 // Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a
-// number after it when that name is taken, so a bot that reuses the id starts with none. It does
-// nothing when the bot has no folder.
+// number after it when that name is taken. It does nothing when the bot has no folder.
 func (a *Artifacts) Retire(botID int64, at time.Time) error {
 	f := a.folder(botID)
 	f.change.Lock()

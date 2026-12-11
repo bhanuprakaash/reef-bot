@@ -1,5 +1,5 @@
 CREATE TABLE bots (
-  id         INTEGER PRIMARY KEY,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT    NOT NULL,
   persona    TEXT    NOT NULL DEFAULT '',
   model      TEXT    NOT NULL DEFAULT 'sonnet',

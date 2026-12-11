@@ -305,11 +305,11 @@ func TestMemory(t *testing.T) {
 			t.Errorf("shared people.md %q", body)
 		}
 
-		// SQLite gives the next bot the deleted bot's id.
-		if again := r.create(t, "Third"); again != id {
-			t.Fatalf("new bot has id %d, want the reused %d", again, id)
+		again := r.create(t, "Third")
+		if again == id {
+			t.Fatalf("the new bot has the deleted bot's id %d", id)
 		}
-		got := newTalk(t, bot, fake).say(t, readMemory("loops.md"), readProgress("p1"))
+		got := newTalk(t, r.as(again), fake).say(t, readMemory("loops.md"), readProgress("p1"))
 		equal(t, "the new bot's loops.md", got[0], "# Loops: open promises and people waiting\n")
 		equal(t, "the new bot's progress", got[1], "no item p1")
 	})

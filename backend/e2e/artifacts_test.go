@@ -408,12 +408,12 @@ func TestArtifacts(t *testing.T) {
 			t.Error("the bot's folder is still there")
 		}
 
-		// SQLite gives the next bot the deleted bot's id.
-		if again := r.create(t, "Third"); again != id {
-			t.Fatalf("new bot has id %d, want the reused %d", again, id)
+		again := r.create(t, "Third")
+		if again == id {
+			t.Fatalf("the new bot has the deleted bot's id %d", id)
 		}
 		var list []api.Artifact
-		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", id)), &list)
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", again)), &list)
 		if len(list) != 0 {
 			t.Errorf("the new bot has artifacts %+v", list)
 		}

@@ -482,20 +482,23 @@ test("bots.11 Delete asks to confirm, then the bot is gone, also after a reload"
   await expect(bots(page)).toHaveText(named("Reef"));
 });
 
-test("bots.19 deleting a bot clears its draft for the next bot with its id", async ({
+test("bots.19 deleting a bot clears its draft, and a new bot starts with an empty one", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   const scout = await makeBot(page, reef, "Scout");
   await bots(page).filter({ hasText: "Scout" }).click();
-  await page.getByRole("textbox", { name: "Message" }).fill("half a thought");
+  await page.getByRole("textbox", { name: "Message Scout" }).fill("half a thought");
+  const draft = () => page.evaluate((id) => localStorage.getItem(`reef.draft.${id}`), scout);
+  await expect.poll(draft).toBe("half a thought");
   const profile = await toProfile(page, "Scout");
   await profile.getByRole("button", { name: "Delete Scout" }).click();
   await profile.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(bots(page)).toHaveText(named("Reef"));
+  await expect.poll(draft).toBeNull();
 
-  expect(await makeBot(page, reef, "Quill")).toBe(scout);
+  expect(await makeBot(page, reef, "Quill")).not.toBe(scout);
   await bots(page).filter({ hasText: "Quill" }).click();
   await expect(page.getByRole("textbox", { name: "Message Quill" })).toHaveValue("");
 });

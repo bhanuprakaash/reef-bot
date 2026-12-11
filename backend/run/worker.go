@@ -11,13 +11,16 @@ package run
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,10 +71,6 @@ var (
 	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
-
-	// _catchUp is the catch-up bot's persona.
-	//go:embed catchup.md
-	_catchUp string
 )
 
 const (
@@ -96,8 +95,6 @@ type Worker struct {
 	conn   *connections.Connections
 	claude *claude.Checker
 	log    *slog.Logger
-
-	firstRun sync.Mutex // one first run at a time: the second finds the name set, not the bot gone
 
 	mu    sync.Mutex // guards bots and ctx
 	bots  map[int64]*bot
@@ -156,6 +153,12 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 			wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
 		}
 		wk.bots[b.ID] = newBot(wk, b.ID)
+	}
+	wk.retireGone(home, bots)
+	// Before any bot starts: a job's worktree is made before its row, so a sweep running beside a
+	// bot could take a new job's worktree for a gone one.
+	if err := jr.RemoveStrayWorktrees(ctx); err != nil {
+		wk.log.Warn("worktrees of gone jobs not removed", "err", err)
 	}
 	return wk, nil
 }
@@ -291,26 +294,15 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	return b, err
 }
 
-// DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// stops its jobs and removes their worktrees, moves its memory, skills and artifacts aside, then
-// removes it and its messages. The runs it stopped put their events back to pending, so a delete
-// that fails leaves the bot working again.
+// DeleteBot stops and removes the bot. A delete that fails leaves the bot working again with
+// nothing moved; once the bot is gone, folder moves and worktree removals that fail are only logged.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {
 		return err
 	}
 	defer wk.jobs.Released(id)
-	err = wk.jobs.RemoveBot(ctx, id)
-	if err == nil {
-		err = wk.memory.Retire(id, time.Now())
-	}
-	if err == nil {
-		err = wk.skills.Retire(id, time.Now())
-	}
-	if err == nil {
-		err = wk.art.Retire(id, time.Now())
-	}
+	js, err := wk.jobs.StopBot(ctx, id)
 	if err == nil {
 		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	}
@@ -320,62 +312,50 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	}
 	close(b.gone)
 	wk.listChanged()
+	wk.retire(id)
+	if err := wk.jobs.RemoveWorktrees(context.WithoutCancel(ctx), js); err != nil {
+		wk.log.Warn("remove deleted bot's worktrees", "bot", id, "err", err)
+	}
 	return nil
 }
 
-// FirstRun sets the owner's name, trimmed, and replaces the seeded bot with a catch-up bot that
-// has Slack on, as one store change. ErrInvalid for a blank name, ErrOwnerSet once the name is set.
+func (wk *Worker) retire(id int64) {
+	if err := wk.memory.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's memory", "bot", id, "err", err)
+	}
+	if err := wk.skills.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's skills", "bot", id, "err", err)
+	}
+	if err := wk.art.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's artifacts", "bot", id, "err", err)
+	}
+}
+
+func (wk *Worker) retireGone(home string, live []store.Bot) {
+	dirs, err := os.ReadDir(filepath.Join(home, "bots"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			wk.log.Warn("look for deleted bots' folders", "err", err)
+		}
+		return
+	}
+	for _, d := range dirs {
+		id, err := strconv.ParseInt(d.Name(), 10, 64)
+		if err == nil && !slices.ContainsFunc(live, func(b store.Bot) bool { return b.ID == id }) {
+			wk.retire(id)
+		}
+	}
+}
+
+// FirstRun sets the owner's name, trimmed, and returns the bot a fresh home starts with. ErrInvalid
+// for a blank name, ErrOwnerSet once the name is set, ErrNoBot, with the name not set, when there is
+// no bot.
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
 	owner = strings.TrimSpace(owner)
 	if owner == "" {
 		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
 	}
-	wk.firstRun.Lock()
-	defer wk.firstRun.Unlock()
-	ids, err := wk.store.SeededBots(ctx)
-	if err != nil {
-		return store.Bot{}, err
-	}
-	var halted []*bot
-	for _, id := range ids {
-		b, err := wk.halt(id)
-		if err != nil {
-			wk.resumeAll(halted)
-			return store.Bot{}, err
-		}
-		halted = append(halted, b)
-	}
-	catchUp := withDefaults(api.CreateBot{Name: "Catch-up", Persona: strings.TrimSpace(_catchUp)})
-	b, err := wk.store.FirstRun(context.WithoutCancel(ctx), owner, ids, store.NewBot(catchUp),
-		[]string{connections.Slack})
-	if err != nil {
-		wk.resumeAll(halted)
-		return store.Bot{}, err
-	}
-	for _, h := range halted {
-		close(h.gone)
-		if err := wk.memory.Retire(h.id, time.Now()); err != nil {
-			wk.log.Warn("retire seeded bot's memory", "bot", h.id, "err", err)
-		}
-		if err := wk.skills.Retire(h.id, time.Now()); err != nil {
-			wk.log.Warn("retire seeded bot's skills", "bot", h.id, "err", err)
-		}
-		if err := wk.art.Retire(h.id, time.Now()); err != nil {
-			wk.log.Warn("retire seeded bot's artifacts", "bot", h.id, "err", err)
-		}
-	}
-	if err := wk.ensureTidy(ctx, b.ID); err != nil {
-		wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
-	}
-	nb := newBot(wk, b.ID)
-	wk.mu.Lock()
-	defer wk.mu.Unlock()
-	wk.bots[b.ID] = nb
-	if wk.ctx != nil {
-		wk.start(nb)
-	}
-	wk.listChanged()
-	return b, nil
+	return wk.store.FirstRun(context.WithoutCancel(ctx), owner)
 }
 
 // halt takes the bot out of the live set and stops its goroutine, waiting until no engine or
@@ -404,12 +384,6 @@ func (wk *Worker) resume(b *bot) {
 	wk.bots[b.id] = b
 	if wk.ctx != nil {
 		wk.start(b)
-	}
-}
-
-func (wk *Worker) resumeAll(bots []*bot) {
-	for _, b := range bots {
-		wk.resume(b)
 	}
 }
 

@@ -283,8 +283,7 @@ func (s *Skills) Remove(botID int64, name string) error {
 }
 
 // Retire moves the bot's skills folder to deleted/<id>-<time>-skills/ in the home, with a number
-// after it when that name is taken, so a bot that reuses the id starts with none. It does nothing
-// when the bot has no skills folder.
+// after it when that name is taken. It does nothing when the bot has no skills folder.
 func (s *Skills) Retire(botID int64, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

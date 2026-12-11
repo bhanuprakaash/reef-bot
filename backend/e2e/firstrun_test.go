@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"reefbot/api"
@@ -15,61 +15,62 @@ import (
 // TestFirstRun is POST /api/first-run, which needs no model call.
 func TestFirstRun(t *testing.T) {
 	t.Parallel()
-	r := start(t, t.TempDir(), fakeapi.New(t))
-	seeded := r.bot
-	r.create(t, "Mine")
-	owner := func() string {
-		var o api.Owner
-		decode(t, r.get(t, "/api/owner"), &o)
-		return o.Name
-	}
-	botNames := func() []string {
-		var got []string
-		for _, b := range r.bots(t) {
-			got = append(got, b.Name)
+	t.Run("firstrun.6 a fresh home starts with Reef; first run only sets the owner's name", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		seeded := r.bot
+		r.create(t, "Mine")
+		owner := func() string {
+			var o api.Owner
+			decode(t, r.get(t, "/api/owner"), &o)
+			return o.Name
 		}
-		slices.Sort(got)
-		return got
-	}
-
-	for _, body := range []string{`{"name":""}`, `{"name":"   "}`, `not json`} {
-		if res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", body); res.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: %d, want 400", body, res.StatusCode)
+		botNames := func() []string {
+			var got []string
+			for _, b := range r.bots(t) {
+				got = append(got, b.Name)
+			}
+			slices.Sort(got)
+			return got
 		}
-	}
-	if got := botNames(); !slices.Equal(got, []string{"Mine", "Reef"}) || owner() != "" {
-		t.Fatalf("after the bad requests: bots %v, owner %q", got, owner())
-	}
 
-	var made api.Bot
-	res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"  Sam "}`)
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("first run: %d", res.StatusCode)
-	}
-	if err := json.NewDecoder(res.Body).Decode(&made); err != nil {
-		t.Fatal(err)
-	}
-	if made.Name != "Catch-up" || !slices.Equal(made.Connections, []string{"slack"}) ||
-		made.Model != "sonnet" || made.Effort != "medium" ||
-		!strings.HasPrefix(made.Persona, "You are {owner}'s catch-up bot for work Slack.") ||
-		!strings.HasSuffix(made.Persona, "Your tone is a calm colleague: direct, no cheerleading.") {
-		t.Fatalf("made %+v", made)
-	}
-	// The seeded bot is gone and the owner's own bot stays.
-	if got := botNames(); !slices.Equal(got, []string{"Catch-up", "Mine"}) || owner() != "Sam" {
-		t.Fatalf("after the first run: bots %v, owner %q", got, owner())
-	}
-	if res := r.get(t, fmt.Sprintf("/api/bots/%d/stream", seeded)); res.StatusCode != http.StatusNotFound {
-		t.Errorf("seeded bot's chat: %d, want 404", res.StatusCode)
-	}
+		for _, body := range []string{`{"name":""}`, `{"name":"   "}`, `not json`} {
+			if res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", body); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s: %d, want 400", body, res.StatusCode)
+			}
+		}
+		if got := botNames(); !slices.Equal(got, []string{"Mine", "Reef"}) || owner() != "" {
+			t.Fatalf("after the bad requests: bots %v, owner %q", got, owner())
+		}
 
-	res = request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"Kim"}`)
-	if res.StatusCode != http.StatusConflict {
-		t.Fatalf("second first run: %d, want 409", res.StatusCode)
-	}
-	if got := botNames(); !slices.Equal(got, []string{"Catch-up", "Mine"}) || owner() != "Sam" {
-		t.Fatalf("after the second: bots %v, owner %q", got, owner())
-	}
+		var made api.Bot
+		res := request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"  Sam "}`)
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("first run: %d", res.StatusCode)
+		}
+		if err := json.NewDecoder(res.Body).Decode(&made); err != nil {
+			t.Fatal(err)
+		}
+		if made.Name != "Reef" || made.ID != seeded {
+			t.Fatalf("made %+v, want the seeded Reef (id %d)", made, seeded)
+		}
+		if got := botNames(); !slices.Equal(got, []string{"Mine", "Reef"}) || owner() != "Sam" {
+			t.Fatalf("after the first run: bots %v, owner %q", got, owner())
+		}
+		if res := r.get(t, fmt.Sprintf("/api/bots/%d/stream", seeded)); res.StatusCode != http.StatusOK {
+			t.Errorf("seeded bot's chat: %d, want 200", res.StatusCode)
+		}
+		noFile(t, filepath.Join(home, "deleted"))
+
+		res = request(t, r.client, http.MethodPost, r.url+"/api/first-run", `{"name":"Kim"}`)
+		if res.StatusCode != http.StatusConflict {
+			t.Fatalf("second first run: %d, want 409", res.StatusCode)
+		}
+		if got := botNames(); !slices.Equal(got, []string{"Mine", "Reef"}) || owner() != "Sam" {
+			t.Fatalf("after the second: bots %v, owner %q", got, owner())
+		}
+	})
 }
 
 // TestFirstRun_NameSet: a first run refused for a name already set leaves the seeded bot working.

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func open(t *testing.T, home string) *Store {
@@ -54,15 +57,15 @@ func migrations(n int) fstest.MapFS {
 	return files
 }
 
-func backupVersions(t *testing.T, home string) []string {
+func backupVersions(t *testing.T, dir string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(home, _backupDir))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	paths, err := filepath.Glob(filepath.Join(dir, "reef-*-v*.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var versions []string
-	for _, e := range entries {
-		versions = append(versions, e.Name()[strings.LastIndex(e.Name(), "-")+1:])
+	for _, p := range paths {
+		versions = append(versions, p[strings.LastIndex(p, "-")+1:])
 	}
 	return versions
 }
@@ -106,7 +109,7 @@ func TestHome(t *testing.T) {
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
 		}
-		if got := backupVersions(t, home); len(got) != 0 {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); len(got) != 0 {
 			t.Errorf("backups = %v, want none", got)
 		}
 	})
@@ -171,20 +174,19 @@ func TestHome(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		s := open(t, home)
-		if got := backupVersions(t, home); len(got) != 0 {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); len(got) != 0 {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
 		start := func(n int) {
 			t.Helper()
-			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
-			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
+			if err := upgrade(t.Context(), s.db, home, migrations(n)); err != nil {
 				t.Fatal(err)
 			}
 		}
 
 		current := userVersion(t, s)
 		start(current + 4)
-		if got, want := backupVersions(t, home), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
+		if got, want := backupVersions(t, filepath.Join(home, _backupDir)), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
 			t.Errorf("backups after four migrations in one start = %v, want %v", got, want)
 		}
 		start(current + 4)
@@ -194,8 +196,48 @@ func TestHome(t *testing.T) {
 		want := []string{
 			fmt.Sprintf("v%d.db", current+4), fmt.Sprintf("v%d.db", current+5), fmt.Sprintf("v%d.db", current+6),
 		}
-		if got := backupVersions(t, home); !slices.Equal(got, want) {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("home.7 a migration that keeps failing keeps the backup from before the update", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		s := open(t, home)
+		current := userVersion(t, s)
+		files := migrations(current + 1)
+		files[fmt.Sprintf("migrations/%03d_bad.sql", current+2)] = &fstest.MapFile{Data: []byte("NOT SQL;")}
+		backups := filepath.Join(home, "backups")
+		saved := filepath.Join(backups, "upgrade")
+		want := []string{fmt.Sprintf("v%d.db", current)}
+		if err := os.MkdirAll(saved, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(saved, "reef.db.tmp"), []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		for i := 1; i <= 4; i++ {
+			if err := upgrade(t.Context(), s.db, home, files); err == nil {
+				t.Fatalf("start %d: want the bad migration's error", i)
+			}
+		}
+		if got := backupVersions(t, saved); !slices.Equal(got, want) {
+			t.Errorf("saved backups after four failed starts = %v, want %v", got, want)
+		}
+		if got := backupVersions(t, backups); len(got) != 0 {
+			t.Errorf("backups after four failed starts = %v, want none", got)
+		}
+
+		if err := upgrade(t.Context(), s.db, home, migrations(current+2)); err != nil {
+			t.Fatal(err)
+		}
+		if got := backupVersions(t, backups); !slices.Equal(got, want) {
+			t.Errorf("backups after the start that applied every migration = %v, want %v", got, want)
+		}
+		if left, err := os.ReadDir(saved); err != nil || len(left) != 0 {
+			t.Errorf("%s after it = %v, %v, want empty", saved, left, err)
 		}
 	})
 
@@ -223,6 +265,53 @@ func TestHome(t *testing.T) {
 		}}
 		if !reflect.DeepEqual(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)
+		}
+	})
+
+	t.Run("home.9 a deleted bot's id goes to no new bot, on a home whose bots table predates AUTOINCREMENT too", func(t *testing.T) {
+		t.Parallel()
+		old := t.TempDir()
+		files := fstest.MapFS{}
+		entries, err := _migrations.ReadDir("migrations")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := _migrations.ReadFile("migrations/" + e.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = []byte(strings.Replace(string(b), " AUTOINCREMENT", "", 1))
+			files["migrations/"+e.Name()] = &fstest.MapFile{Data: b}
+		}
+		conn, err := sqlite.NewConnector("file:" + filepath.Join(old, _dbFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := sql.OpenDB(conn)
+		if err := migrate(t.Context(), db, files, func(int) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+
+		for _, home := range []string{t.TempDir(), old} {
+			s := open(t, home)
+			n := NewBot{Name: "Gone", Model: "sonnet", Effort: "medium", Look: "jellyfish", Colour: "orange"}
+			gone, err := s.CreateBot(t.Context(), n, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DeleteBot(t.Context(), gone.ID); err != nil {
+				t.Fatal(err)
+			}
+			n.Name = "New"
+			next, err := s.CreateBot(t.Context(), n, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.ID != gone.ID+1 {
+				t.Errorf("%s: the bot after deleted id %d got id %d, want %d", home, gone.ID, next.ID, gone.ID+1)
+			}
 		}
 	})
 }

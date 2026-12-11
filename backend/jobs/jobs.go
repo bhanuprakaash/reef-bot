@@ -9,9 +9,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +32,8 @@ const _most = 3
 
 // _tidyAfter is how long a worktree stays once its job has ended.
 const _tidyAfter = 3 * 24 * time.Hour
+
+var _jobDir = regexp.MustCompile(`^j[0-9a-f]{6}$`)
 
 var (
 	// The causes a job's session is cancelled for.
@@ -106,6 +113,54 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 		return cause
 	}
 	return nil
+}
+
+// RemoveStrayWorktrees removes every worktree beside the home that no job row names, branches kept.
+func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
+	dirs, err := os.ReadDir(r.home + "-worktrees")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("list worktrees: %w", err)
+	}
+	ids, err := r.st.JobIDs(ctx)
+	if err != nil {
+		return err
+	}
+	repos, err := r.st.Repos(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range dirs {
+		if !d.IsDir() || !_jobDir.MatchString(d.Name()) || slices.Contains(ids, d.Name()) {
+			continue
+		}
+		dir := r.worktree(d.Name())
+		// The job controls its worktree, so its .git can be a FIFO or a link to /dev/zero: only a
+		// regular file is read, and a bounded part of it. And git runs outside the sandbox in the
+		// repo it names, so that repo counts only when it is saved, as it is when a job starts in it.
+		repo := ""
+		if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.Mode().IsRegular() {
+			if f, err := os.Open(filepath.Join(dir, ".git")); err == nil {
+				b, _ := io.ReadAll(io.LimitReader(f, 4096))
+				_ = f.Close()
+				if before, _, found := strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:")), "/.git/worktrees/"); found {
+					repo = before
+				}
+			}
+		}
+		if slices.ContainsFunc(repos, func(saved store.Repo) bool { return saved.Path == repo }) {
+			err = removeWorktree(ctx, repo, dir)
+		} else {
+			r.log.Warn("worktree of a gone job has no saved repo: folder removed alone", "dir", dir)
+			err = os.RemoveAll(dir)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // recover resumes the interrupted jobs, each in its own session, or from its prompt when it never
@@ -253,9 +308,9 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 	return was, err
 }
 
-// RemoveBot stops the bot's jobs, waits for their engines to be gone and removes the worktrees of
-// all of its jobs, branches kept. Its job rows are the store's to delete with the bot.
-func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
+// StopBot stops the bot's jobs, waits for their engines to be gone and returns them, for
+// RemoveWorktrees once the bot is deleted. Its job rows are the store's to delete with the bot.
+func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	var ending []*session
 	r.mu.Lock()
 	r.gone[bot] = true
@@ -271,25 +326,31 @@ func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, s := range ending {
 		select {
 		case <-s.done:
 		case <-ctx.Done():
-			return context.Cause(ctx)
+			return nil, context.Cause(ctx)
 		}
 	}
-	for _, j := range js {
-		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return js, nil
 }
 
-// Released ends RemoveBot's hold on the bot, once it is deleted or its delete failed: a bot that
-// stays, or a new bot given its id, may start jobs again.
+// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept.
+func (r *Runner) RemoveWorktrees(ctx context.Context, js []store.Job) error {
+	var errs []error
+	for _, j := range js {
+		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Released ends StopBot's hold on the bot, once it is deleted or its delete failed: a bot that
+// stays may start jobs again.
 func (r *Runner) Released(bot int64) {
 	r.mu.Lock()
 	delete(r.gone, bot)

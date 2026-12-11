@@ -39,7 +39,7 @@ lives with the evals, not here.
 - `skills.31` A `set_skill` equal to the saved skill writes nothing, leaves no notice and answers "Saved."; after an outside read it makes no card either.
 - `skills.32` Creating a skill over HTTP refuses a taken name ("a skill named <name> already exists") or one that breaks the rule, with a 400, and writes nothing.
 - `skills.33` `read_skill` sets the status line to "Opening one of your skills…", and `set_skill` to "Saving a skill…".
-- `skills.34` Deleting a bot moves its skills to `~/.reef/deleted/`; a new bot given the same id starts with none.
+- `skills.34` Deleting a bot moves its skills to `~/.reef/deleted/`; a new bot gets a new id and starts with none.
 
 ## Memory tab
 

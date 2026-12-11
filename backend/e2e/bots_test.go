@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -245,43 +247,119 @@ func TestBots(t *testing.T) {
 		r = start(t, home, fake)
 		check("after the restart", r)
 
-		// SQLite hands the freed id to the next bot, so a message left behind would show in its chat.
-		again := r.as(r.create(t, "Next"))
+		next := r.create(t, "Next")
+		if next == gone {
+			t.Fatalf("the new bot has the deleted bot's id %d", gone)
+		}
+		again := r.as(next)
 		if got := again.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 1 ||
 			got.Messages[0].From != api.FromBot {
 			t.Fatalf("a new bot starts with %+v, want its greeting alone", got.Messages)
 		}
 	})
 
-	t.Run("bots.21 a delete that fails leaves the bot listed and working, and its message runs again", func(t *testing.T) {
+	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
 		t.Parallel()
-		home, fake := t.TempDir(), fakeapi.New(t)
-		// A file where the deleted folder should be, so moving the bot's memory aside fails.
-		writeFile(t, filepath.Join(home, "deleted"), "in the way")
-		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
-		r := start(t, home, fake)
-		feed := r.watch(t)
-		r.send(t, "m1", "talk")
-		answering(t, fake, 1)
+		plant := func(t *testing.T, home string, id int64) []string {
+			t.Helper()
+			dir := filepath.Join(home, "bots", strconv.FormatInt(id, 10))
+			files := []string{
+				filepath.Join(dir, "memory", "people.md"),
+				skillPath(home, id, "status-update"),
+				filepath.Join(dir, "artifacts", "plan.md"),
+			}
+			for _, f := range files {
+				writeFile(t, f, "planted")
+			}
+			return files
+		}
+		moved := func(home string, id int64) int {
+			found, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-*", id)))
+			return len(found)
+		}
 
-		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
-		if res.StatusCode != http.StatusInternalServerError {
-			t.Fatalf("delete: %d, want 500", res.StatusCode)
-		}
-		got := feed.until(t, "the message runs again", committed(2))
-		assertMessages(t, got.Messages, []api.Message{
-			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
-			{From: api.FromBot, Text: "Back."},
+		t.Run("the database step fails", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
+			r := start(t, home, fake)
+			files := plant(t, home, r.bot)
+			db := openDB(t, home)
+			if _, err := db.Exec(`CREATE TRIGGER keep_bot BEFORE DELETE ON bots
+				BEGIN SELECT RAISE(ABORT, 'kept'); END`); err != nil {
+				t.Fatal(err)
+			}
+			feed := r.watch(t)
+			r.send(t, "m1", "talk")
+			answering(t, fake, 1)
+
+			res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
+			if res.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("delete: %d, want 500", res.StatusCode)
+			}
+			got := feed.until(t, "the message runs again", committed(2))
+			assertMessages(t, got.Messages, []api.Message{
+				{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
+				{From: api.FromBot, Text: "Back."},
+			})
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Errorf("bots %s, want Reef", got)
+			}
+			for _, f := range files {
+				equal(t, f, readFile(t, f), "planted")
+			}
+			if n := moved(home, r.bot); n != 0 {
+				t.Errorf("%d folders moved to deleted/, want none", n)
+			}
+
+			if _, err := db.Exec("DROP TRIGGER keep_bot"); err != nil {
+				t.Fatal(err)
+			}
+			fake.Queue(fakeapi.Reply{Text: "Still here."})
+			r.send(t, "m2", "again")
+			got = feed.until(t, "a new message gets its reply", committed(4))
+			if reply := got.Messages[3].Text; reply != "Still here." {
+				t.Errorf("reply %q, want %q", reply, "Still here.")
+			}
 		})
-		if got := names(r.bots(t)); got != "Reef" {
-			t.Errorf("bots %s, want Reef", got)
-		}
-		fake.Queue(fakeapi.Reply{Text: "Still here."})
-		r.send(t, "m2", "again")
-		got = feed.until(t, "a new message gets its reply", committed(4))
-		if reply := got.Messages[3].Text; reply != "Still here." {
-			t.Errorf("reply %q, want %q", reply, "Still here.")
-		}
+
+		t.Run("a folder move that fails, or reefd quitting, leaves the folders for the next start", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			r := start(t, home, fake)
+			gone := r.create(t, "Cut off")
+			files := plant(t, home, gone)
+			// A folder move that fails leaves the same state as reefd quitting after the database step,
+			// and a file where deleted/ goes makes it fail, even as root.
+			blocker := filepath.Join(home, "deleted")
+			writeFile(t, blocker, "in the way")
+
+			if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
+			}
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Fatalf("bots %s, want Reef", got)
+			}
+			for _, f := range files {
+				equal(t, f, readFile(t, f), "planted")
+			}
+			r.quit(t)
+			if err := os.Remove(blocker); err != nil {
+				t.Fatal(err)
+			}
+
+			r = start(t, home, fake)
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Fatalf("bots %s, want Reef", got)
+			}
+			noFile(t, filepath.Join(home, "bots", strconv.FormatInt(gone, 10)))
+			for _, suffix := range []string{"*Z", "*-skills", "*-artifacts"} {
+				found, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-%s", gone, suffix)))
+				if len(found) != 1 {
+					t.Errorf("deleted/%d-%s: %v, want one", gone, suffix, found)
+				}
+			}
+		})
 	})
 
 	t.Run("bots.14 two bots run at the same time", func(t *testing.T) {

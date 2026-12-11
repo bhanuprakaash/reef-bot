@@ -44,7 +44,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
-- **SQLite reuses ids,** so anything keyed by a bot id (folders, drafts) must not outlive the bot.
+- **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
+  each start moves the folders of a bot that is gone.
 
 ## Runs and sessions
 
@@ -117,6 +118,8 @@ instructions.
   fails. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
+- **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
+  job was started in, never in one a worktree's own `.git` names.
 
 ## Artifacts
 
@@ -142,8 +145,9 @@ instructions.
 
 ## Lifecycle and failure
 
-- **Start-up:** lock the home, back up the database, migrate, recover. Recovery ends open runs
-  `interrupted`, resumes running jobs and turns `answered` cards `unsure`.
+- **Start-up:** lock the home, refuse a newer database, back up the database, migrate, recover.
+  The backup from before an update is kept until every step of it has applied. Recovery ends open
+  runs `interrupted`, resumes running jobs and turns `answered` cards `unsure`.
 - **Every engine runs in its own process group and kills it when stdin closes,** so a dead reefd
   never leaves `claude` spending tokens.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
