@@ -173,7 +173,7 @@ func (s *server) setOwner(w http.ResponseWriter, r *http.Request) {
 }
 
 // firstRun decodes api.Owner -> 201 with the bot a fresh home starts with, Reef; a blank name is a
-// 400, a name already set a 409.
+// 400, a home with no bot a 404, a name already set a 409.
 func (s *server) firstRun(w http.ResponseWriter, r *http.Request) {
 	var req api.Owner
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

@@ -30,7 +30,8 @@
 //	GET  /api/busy                 Busy: the runs and jobs working now, across all bots
 //	POST /api/first-run            Owner -> 201 Bot: sets the owner's name and answers with the
 //	                               bot a fresh home starts with, Reef; 400 Error on a blank name,
-//	                               409 Error once the name is set
+//	                               404 Error, with no name set, when the home has no bot; 409 Error
+//	                               once the name is set
 //	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
 //	                               then as last probed, failed with its Error when claude can't be
 //	                               asked; GitHub as it stands
