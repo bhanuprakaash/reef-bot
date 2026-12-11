@@ -33,3 +33,5 @@ lives with the evals, not here.
 - `cards.28` A pending card stays in the chat after its message leaves the last 40, and can still be answered; once answered it stays, with its outcome.
 - `cards.29` A newer `set_persona` replaces the older pending persona card; an equal one is refused ("This persona is already waiting for <owner>'s answer.").
 - `cards.30` A persona the owner discarded is refused ("<owner> already declined this persona; don't propose it again."); a pending persona card is stale once the persona changed, and sets nothing.
+- `cards.31` Deleting a bot stops its Send in progress before the bot is gone: no engine or claude of the Send is left.
+- `cards.32` A Send whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): the card fails with nothing sent, and the Send is not run again.

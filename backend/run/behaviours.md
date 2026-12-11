@@ -77,6 +77,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.52` A waiting message stays waiting through a `reefd` restart and runs again once its reset has passed, not before.
 - `chat.53` A message sent during a wait runs at once, alone, and its reply comes before the waiting message's.
 - `chat.54` Stop does nothing to a waiting message: it has no run, and it still runs again at its reset.
+- `chat.55` A chat run whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): its message shows "took too long", no engine or claude is left, and the message is not run again.
 
 ## Sessions
 
@@ -89,6 +90,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
 - `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
 - `sessions.9` After the persona or the owner's name changes, or after a run whose connection needed sign-in, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
+- `sessions.10` Every engine reefd starts for a bot, a chat run, a tidy run or a Send run, has `claude`'s auto-memory off.
 
 ## Bots
 

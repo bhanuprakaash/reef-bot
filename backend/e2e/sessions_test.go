@@ -114,6 +114,68 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
 	})
 
+	t.Run("sessions.10 every engine reefd starts for a bot has auto-memory off: a chat run, a tidy run and a Send run", func(t *testing.T) {
+		t.Parallel()
+		claudeLine := func(t *testing.T, bin string) string {
+			t.Helper()
+			var lines []string
+			for _, p := range processes(t, bin) {
+				if strings.Contains(p, filepath.Join(bin, "claude")+" ") {
+					lines = append(lines, p)
+				}
+			}
+			if len(lines) != 1 {
+				t.Fatalf("%d claude processes under %s, want 1: %q", len(lines), bin, lines)
+			}
+			return lines[0]
+		}
+		off := `--settings {"autoMemoryEnabled":false}`
+
+		t.Run("chat", func(t *testing.T) {
+			t.Parallel()
+			fake := fakeapi.New(t)
+			fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})})
+			r := start(t, t.TempDir(), fake)
+			r.send(t, "m1", "talk")
+			answering(t, fake, 1)
+			if line := claudeLine(t, r.bin); !strings.HasSuffix(line, off) {
+				t.Errorf("a chat run's claude: %s, want it to end %s", line, off)
+			}
+		})
+
+		t.Run("tidy", func(t *testing.T) {
+			t.Parallel()
+			b := newTidyBot(t)
+			b.sleep(t)
+			writeFile(t, b.shared("people.md"), _peopleHead+"- Ravi runs payments\n")
+			b.fake.Queue(fakeapi.Reply{Text: "Tidying.", Pause: make(chan struct{})})
+			b.rouse(t)
+			answering(t, b.fake, 1)
+			if line := claudeLine(t, b.r.bin); !strings.HasSuffix(line, off) {
+				t.Errorf("a tidy run's claude: %s, want it to end %s", line, off)
+			}
+		})
+
+		t.Run("send", func(t *testing.T) {
+			t.Parallel()
+			d := newDeck(t)
+			c := newest(t, d.propose(t, sendCall(_ship)))
+			d.fake.Queue(fakeapi.Reply{Text: "Sending.", Pause: make(chan struct{}), Tool: &fakeapi.ToolUse{
+				ID: "toolu_send", Name: "mcp__slack__slack_send_message", Input: _shipOut}})
+			go func() {
+				res, err := d.r.client.Post(fmt.Sprintf("%s/api/bots/%d/cards/%d", d.r.url, d.r.bot, c.ID),
+					"application/json", strings.NewReader(`{"accept":true}`))
+				if err == nil {
+					_ = res.Body.Close()
+				}
+			}()
+			answering(t, d.fake, 3)
+			if line := claudeLine(t, d.r.bin); !strings.HasSuffix(line, off) {
+				t.Errorf("a Send run's claude: %s, want it to end %s", line, off)
+			}
+		})
+	})
+
 	t.Run("sessions.9 after the persona changes the next message starts a new session", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

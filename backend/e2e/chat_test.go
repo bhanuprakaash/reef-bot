@@ -653,6 +653,42 @@ func TestStop(t *testing.T) {
 	})
 }
 
+func TestChatLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.55 a chat run whose engine never answers ends at its limit: the message fails, nothing is left, and it is not run again", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake, "REEF_TIMER_LIMIT=2s")
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		answering(t, fake, 1)
+		if n := len(processes(t, r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
+		}
+
+		got := feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == 1 })
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusFailed, Error: "took too long"},
+		})
+		if left := processes(t, r.bin); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+		time.Sleep(time.Second)
+		if n := len(fake.Requests()); n != 1 {
+			t.Errorf("%d model calls after the limit, want 1: the message is not run again", n)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "Back."})
+		r.send(t, "m2", "again")
+		got = feed.until(t, "the next message gets its reply", committed(3))
+		if got.Messages[2].Text != "Back." {
+			t.Errorf("reply %q, want %q", got.Messages[2].Text, "Back.")
+		}
+	})
+}
+
 func TestRecovery(t *testing.T) {
 	t.Parallel()
 
