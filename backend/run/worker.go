@@ -354,7 +354,8 @@ func (wk *Worker) retireGone(home string, live []store.Bot) {
 }
 
 // FirstRun sets the owner's name, trimmed, and returns the bot a fresh home starts with. ErrInvalid
-// for a blank name, ErrOwnerSet once the name is set.
+// for a blank name, ErrOwnerSet once the name is set, ErrNoBot, with the name not set, when there is
+// no bot.
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
 	owner = strings.TrimSpace(owner)
 	if owner == "" {
