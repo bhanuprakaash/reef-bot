@@ -118,6 +118,8 @@ instructions.
   fails. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
+- **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
+  job was started in, never in one a worktree's own `.git` names.
 
 ## Artifacts
 
