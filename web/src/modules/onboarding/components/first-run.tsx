@@ -54,8 +54,8 @@ const stepClass =
 const middle = "flex w-full flex-1 flex-col justify-center gap-3";
 const action = "h-8.5! px-3.5! font-medium";
 
-// bots is the list stream: the first bot opens once it has the new one, sooner the layout would
-// take it for a bot that doesn't exist.
+// bots is the list stream: the first bot opens once the first run has saved the name and the list
+// has the bot it returned.
 export function FirstRun({ bots }: { bots?: Bot[] }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
@@ -214,11 +214,11 @@ function BotStep({
   return (
     <div className={stepClass}>
       <StepHead title="Your first bot">
-        Catch-up reads Slack and tells you what you missed. You can change everything later.
+        Reef helps you with whatever you ask. You can change everything later.
       </StepHead>
       <div className={`${middle} items-center`}>
         <Creature size={72} />
-        <span className="text-[15px] font-medium">Catch-up</span>
+        <span className="text-[15px] font-medium">Reef</span>
       </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -231,7 +231,7 @@ function BotStep({
         disabled={creating}
         onClick={onCreate}
       >
-        Create Catch-up
+        Open Reef
       </button>
     </div>
   );

@@ -57,12 +57,6 @@ var (
 	ErrOwnerSet = errors.New("the owner's name is already set")
 )
 
-// The bot a fresh home starts with, as migrations/001_chat.sql inserts it.
-const (
-	_seedName    = "Reef"
-	_seedPersona = "You help the owner with whatever they ask, plainly and briefly."
-)
-
 // Store is an open home.
 type Store struct {
 	db   *sql.DB
@@ -579,36 +573,12 @@ func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting st
 	return bots[0], nil
 }
 
-// SeededBots returns the ids of the bots a fresh home starts with that the owner hasn't renamed or
-// given another persona.
-func (s *Store) SeededBots(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM bots WHERE name = ? AND persona = ?",
-		_seedName, _seedPersona)
-	if err != nil {
-		return nil, fmt.Errorf("find seeded bots: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("find seeded bots: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-// FirstRun sets the owner's name, removes the bots in remove and stores a new bot that may use
-// connections, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set.
-func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n NewBot,
-	connections []string) (Bot, error) {
-	names, err := encodeNames(connections)
-	if err != nil {
-		return Bot{}, fmt.Errorf("encode connections: %w", err)
-	}
+// FirstRun sets the owner's name and returns the bot with the lowest id, the one a fresh home starts
+// with, in one transaction. ErrOwnerSet, with nothing changed, when the name is already set;
+// ErrNoBot, with the name not set, when there is no bot.
+func (s *Store) FirstRun(ctx context.Context, owner string) (Bot, error) {
 	var b Bot
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var set int
 		err := tx.QueryRowContext(ctx,
 			"SELECT count(*) FROM settings WHERE key = 'owner_name' AND value <> ''").Scan(&set)
@@ -618,24 +588,23 @@ func (s *Store) FirstRun(ctx context.Context, owner string, remove []int64, n Ne
 		if set > 0 {
 			return ErrOwnerSet
 		}
-		for _, id := range remove {
-			if err := deleteBot(ctx, tx, id); err != nil {
-				return err
-			}
+		var id int64
+		err = tx.QueryRowContext(ctx, "SELECT id FROM bots ORDER BY id LIMIT 1").Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoBot
+		} else if err != nil {
+			return fmt.Errorf("find first bot: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_name', ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, owner)
 		if err != nil {
 			return fmt.Errorf("set owner name: %w", err)
 		}
-		if b, err = s.insertBot(ctx, tx, n, ""); err != nil {
+		bots, err := listBots(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE bots SET connections = ? WHERE id = ?", names, b.ID)
-		if err != nil {
-			return fmt.Errorf("set connections: %w", err)
-		}
-		b.Connections = slices.Clone(connections)
+		b = bots[0]
 		return nil
 	})
 	return b, err
