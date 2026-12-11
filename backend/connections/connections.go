@@ -179,7 +179,8 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) error {
 }
 
 // Gate answers a canUseTool for a Slack or GitHub tool: a Slack read is allowed, any other Slack
-// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has.
+// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has,
+// except that without the CI group a pull request's check runs and status are denied too.
 // ok is false for a tool that is neither's.
 func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseToolResult, ok bool) {
 	switch {
@@ -190,6 +191,15 @@ func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseTool
 	case strings.HasPrefix(p.ToolName, "mcp__github__"):
 		if !slices.Contains(github, p.ToolName) {
 			return protocol.CanUseToolResult{Behavior: "deny", Message: "That GitHub tool is off for this bot."}, true
+		}
+		if p.ToolName == "mcp__github__pull_request_read" && !slices.Contains(github, "mcp__github__actions_list") {
+			var in struct {
+				Method string `json:"method"`
+			}
+			_ = json.Unmarshal(p.Input, &in)
+			if in.Method == "get_check_runs" || in.Method == "get_status" {
+				return protocol.CanUseToolResult{Behavior: "deny", Message: "CI is off for this bot."}, true
+			}
 		}
 	default:
 		return protocol.CanUseToolResult{}, false
