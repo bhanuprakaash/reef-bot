@@ -60,10 +60,11 @@ type Job struct {
 	Verdict      string
 	Checks       string // JSON
 	Verifier     string
-	Remote       string   // the push URL taken at start; "" for an explore job or a repo with no origin
-	Push         string   // how the push went: the PR's URL, or why there is none
-	PR           string   // the PR's URL once one is open, kept across runs
-	FollowUps    []string // the owner's words of each follow-up, oldest first
+	Remote       string    // the push URL taken at start; "" for an explore job or a repo with no origin
+	Push         string    // how the push went: the PR's URL, or why there is none
+	PR           string    // the PR's URL once one is open, kept across runs
+	FollowUps    []string  // the owner's words of each follow-up, oldest first
+	Answered     [][]int64 // the owner message ids each follow-up answers, in FollowUps' order; none before they were kept
 	Created      time.Time
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
@@ -195,9 +196,24 @@ func (s *Store) StartQueued(ctx context.Context, most int) ([]Job, error) {
 	return started, err
 }
 
-// ResumeJob starts the job's next run with the owner's words: ErrBusy when it is queued or running or
-// when most jobs run.
-func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, words string) (Job, error) {
+// followUp is an entry of a job's follow_ups. A row from before the ids were kept holds the words alone.
+type followUp struct {
+	Words string  `json:"words"`
+	Owner []int64 `json:"owner"`
+}
+
+func (f *followUp) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &f.Words)
+	}
+	type plain followUp
+	return json.Unmarshal(b, (*plain)(f))
+}
+
+// ResumeJob starts the job's next run with the owner's words, and keeps the ids of the owner messages
+// it answers: ErrBusy when it is queued or running or when most jobs run.
+func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, words string,
+	owner []int64) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		found, err := jobs(ctx, tx, "WHERE bot_id = ? AND id = ?", bot, id)
@@ -213,13 +229,18 @@ func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, w
 		if j.State == JobQueued || j.State == JobRunning || running >= most {
 			return ErrBusy
 		}
+		entry, err := json.Marshal(followUp{Words: words, Owner: owner})
+		if err != nil {
+			return fmt.Errorf("encode follow-up: %w", err)
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE jobs SET run_no = run_no + 1,
-			follow_ups = json_insert(follow_ups, '$[#]', ?) WHERE id = ?`, words, id)
+			follow_ups = json_insert(follow_ups, '$[#]', json(?)) WHERE id = ?`, string(entry), id)
 		if err != nil {
 			return fmt.Errorf("count job run: %w", err)
 		}
 		j.RunNo++
 		j.FollowUps = append(j.FollowUps, words)
+		j.Answered = append(j.Answered, owner)
 		return markRunning(ctx, tx, id)
 	})
 	return j, err
@@ -379,8 +400,13 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
-		if err := json.Unmarshal([]byte(follow), &j.FollowUps); err != nil {
+		var follows []followUp
+		if err := json.Unmarshal([]byte(follow), &follows); err != nil {
 			return nil, fmt.Errorf("read job %s's follow-ups: %w", j.ID, err)
+		}
+		for _, f := range follows {
+			j.FollowUps = append(j.FollowUps, f.Words)
+			j.Answered = append(j.Answered, f.Owner)
 		}
 		j.Created, j.LastEvent = time.UnixMilli(created), time.UnixMilli(beat)
 		if ended != 0 {

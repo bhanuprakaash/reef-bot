@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/store"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestRemoveStrayWorktrees(t *testing.T) {
@@ -118,5 +122,102 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err == nil {
 		t.Error("the worktree whose .git is a FIFO is still there")
+	}
+}
+
+func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		runNo               int
+		first, again, third string
+		wantRun             int
+	}{
+		{"jobs.66 follow_up called twice with the same owner messages after the job ended runs one session", 1,
+			"Job j000001 is running again (run 2) with your message.",
+			"Job j000001 already ran with this message (run 2).",
+			"Job j000001 is running again (run 3) with your message.", 2},
+		// Follow-ups from before the table kept them leave run_no ahead of the follow-ups it lists.
+		{"jobs.66 the run number counts runs from before follow-ups were kept", 4,
+			"Job j000001 is running again (run 5) with your message.",
+			"Job j000001 already ran with this message (run 5).",
+			"Job j000001 is running again (run 6) with your message.", 5},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
+			home := t.TempDir()
+			st, err := store.Open(ctx, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			bots, err := st.Bots(ctx)
+			if err != nil || len(bots) != 1 {
+				t.Fatalf("Bots = %v, %v", bots, err)
+			}
+			bot := bots[0].ID
+			err = st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: KindExplore, Brief: "{}",
+				Repo: t.TempDir(), RepoName: "r"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if started, err := st.StartQueued(ctx, 1); err != nil || len(started) != 1 {
+				t.Fatalf("started %v, %v", started, err)
+			}
+			if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
+				t.Fatal(err)
+			}
+			if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+				t.Fatalf("EndJob = %v, %v", applied, err)
+			}
+			setRunNo(t, home, c.runNo)
+
+			// With claude missing a resumed job ends failed at once, which is all this test needs of a session.
+			r := New(st, engine.Config{}, home, nil, time.Minute,
+				func(context.Context) string { return "claude is missing" }, slog.New(slog.DiscardHandler))
+			woke := make(chan int64, 4)
+			r.ctx, r.abort, r.wake = ctx, func(error) {}, func(bot int64) { woke <- bot }
+			t.Cleanup(r.wg.Wait)
+			access := Access{Coding: api.CodingExplore}
+			say := func(owner ...int64) (string, bool) {
+				t.Helper()
+				res := r.FollowUp(ctx, bot, access, owner, "j000001", "use main")
+				return res.Content[0].Text, res.IsError
+			}
+
+			if got, isErr := say(7, 8); isErr || got != c.first {
+				t.Fatalf("the first follow_up = %q (error %v)", got, isErr)
+			}
+			<-woke
+			// The wake comes from inside the session, before it leaves r.active.
+			r.mu.Lock()
+			ending := r.active["j000001"]
+			r.mu.Unlock()
+			if ending != nil {
+				<-ending.done
+			}
+			if got, isErr := say(8, 7); isErr || got != c.again {
+				t.Errorf("the same messages again = %q (error %v)", got, isErr)
+			}
+			if j, _, err := st.Job(ctx, bot, "j000001"); err != nil || j.RunNo != c.wantRun || j.State != store.JobFailed {
+				t.Errorf("job after the second call = run %d, %s, %v; want run %d, failed", j.RunNo, j.State, err, c.wantRun)
+			}
+			if got, isErr := say(9); isErr || got != c.third {
+				t.Errorf("a follow_up with another message = %q (error %v)", got, isErr)
+			}
+		})
+	}
+}
+
+// setRunNo sets the run number of the job in the store at home, as a row from before follow-ups were
+// kept has it.
+func setRunNo(t *testing.T, home string, runNo int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "reef.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), "UPDATE jobs SET run_no = ?", runNo); err != nil {
+		t.Fatal(err)
 	}
 }
