@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
-files() { git ls-files -co --exclude-standard "$@"; }
+files() { git ls-files -co --exclude-standard "$@" | while IFS= read -r f; do if [ -e "$f" ]; then echo "$f"; fi; done; }
 
 ids=$(files '*behaviours.md' | xargs -I{} sed -nE 's/^- `([a-z]+\.[0-9]+)`(.*)$/\1 \2/p' {})
 active=$(awk '$2 !~ /^~~/ {print $1}' <<<"$ids" | sort)
@@ -24,10 +24,7 @@ for id in $(comm -13 <(echo "$active") <(echo "$claimed")); do
 done
 
 # Every line of the code files, comments included, is read for ids whose prefix some behaviours.md uses.
-while IFS= read -r hit; do
-	echo "$hit"
-	bad=1
-done < <(files '*.go' '*.ts' '*.tsx' '*.rs' 'scripts/*' Makefile | xargs awk \
+hits=$(files '*.go' '*.ts' '*.tsx' '*.rs' 'scripts/*' Makefile | xargs awk \
 	-v retired="$(echo $retired)" -v known="$(awk 'NF {print $1}' <<<"$ids" | sort -u | tr '\n' ' ')" '
 	BEGIN {
 		n = split(retired, r, " "); for (i = 1; i <= n; i++) ret[r[i]] = 1
@@ -47,6 +44,7 @@ done < <(files '*.go' '*.ts' '*.tsx' '*.rs' 'scripts/*' Makefile | xargs awk \
 			base += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
 		}
 	}')
+if [ -n "$hits" ]; then echo "$hits"; bad=1; fi
 
 # An id claimed under a subtest that is not itself an id is skipped by scripts/affected, which
 # filters subtests by id at level 2. A Go subtest's closure ends at the `})` at its own indent.
