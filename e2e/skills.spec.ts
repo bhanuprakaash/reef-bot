@@ -5,8 +5,6 @@ import { expect, type Reef, test } from "./fixtures";
 // open). The model scripts, started by the message the flow sends:
 //   skills.11, skills.12, skills.24 (fake Slack on): call 1 a tool call mcp__slack__slack_read_channel,
 //     call 2 mcp__skills__set_skill for status-update with line 3 changed, call 3 the text "Card's up."
-//   skills.15: call 1 mcp__skills__set_skill for status-update (text "Three bullets: Done, Next,
-//     Blocked."), call 2 the text "Saved it."
 //   skills.18: call 1 mcp__routines__set_routine {"name":"Weekly status","schedule":"weekdays 16:00",
 //     "prompt":"Write my weekly status update.","skills":["status-update"]}, call 2 "Card's up."; then
 //     the same routine with "skills":[] (call 3, call 4 "Card's up.") and with "skills":["weekly-notes"]

@@ -14,6 +14,7 @@
   attribution in PR text.
 - Each feature's `behaviours.md` lists what its tests must show; a test claims an id by its name.
   Never skip, retry or weaken a test to get green.
+- A comment says why, not what; when you change code, fix or delete every comment it makes untrue.
 - `make check` is the gate (also the Stop hook); while working, `make e2e-affected` runs the tests
   a change touches and `make eval RUN=…` the evals it touches. `make format` fixes formatting.
 

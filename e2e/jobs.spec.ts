@@ -117,8 +117,7 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   }
 });
 
-// centre is the middle of what loc names, across the page.
-async function centre(loc: Locator): Promise<number> {
+async function centreX(loc: Locator): Promise<number> {
   const box = await loc.boundingBox();
   return box ? box.x + box.width / 2 : Number.NaN;
 }
@@ -135,7 +134,7 @@ test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in 
   const badge = bot(page, "Your retry fix is done.").getByRole("button", {
     name: /^Open job j[0-9a-f]{6}$/,
   });
-  expect(Math.abs((await centre(badge)) - (await centre(column(page))))).toBeLessThan(1);
+  expect(Math.abs((await centreX(badge)) - (await centreX(column(page))))).toBeLessThan(1);
   const [colour, own] = await badge.evaluate((el) => [
     getComputedStyle(el).color,
     getComputedStyle(el).getPropertyValue("--bot").trim(),

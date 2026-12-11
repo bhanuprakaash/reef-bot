@@ -2,11 +2,11 @@
 # Fails when an active behaviour id has no test, a test names an unknown or retired id, or an id
 # appears twice in behaviours.md (a retired number reused), or a Go test claims an id in a subtest
 # under one that is not an id. A test claims an id by starting its name with it: t.Run("chat.3 …"),
-# test("chat.3 …").
+# test("chat.3 …"). Any line of a code file that names a retired or unknown id fails too.
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
-files() { git ls-files -co --exclude-standard "$@"; }
+files() { git ls-files -co --exclude-standard "$@" | while IFS= read -r f; do if [ -e "$f" ]; then echo "$f"; fi; done; }
 
 ids=$(files '*behaviours.md' | xargs -I{} sed -nE 's/^- `([a-z]+\.[0-9]+)`(.*)$/\1 \2/p' {})
 active=$(awk '$2 !~ /^~~/ {print $1}' <<<"$ids" | sort)
@@ -22,6 +22,28 @@ for id in $(comm -23 <(echo "$active") <(echo "$claimed")); do fail "$id has no 
 for id in $(comm -13 <(echo "$active") <(echo "$claimed")); do
 	if grep -qx "$id" <<<"$retired"; then fail "a test claims retired $id"; else fail "a test claims unknown $id"; fi
 done
+
+hits=$(files '*.go' '*.ts' '*.tsx' '*.rs' 'scripts/*' Makefile | xargs awk \
+	-v retired="$(echo $retired)" -v known="$(awk 'NF {print $1}' <<<"$ids" | sort -u | tr '\n' ' ')" '
+	BEGIN {
+		n = split(retired, r, " "); for (i = 1; i <= n; i++) ret[r[i]] = 1
+		n = split(known, k, " "); for (i = 1; i <= n; i++) { ok[k[i]] = 1; split(k[i], p, "."); pre[p[1]] = 1 }
+		re = ""; for (x in pre) re = re (re ? "|" : "") x
+		re = "(" re ")\\.[0-9]+"
+	}
+	{
+		rest = $0; base = 0
+		while (match(rest, re)) {
+			st = base + RSTART; id = substr(rest, RSTART, RLENGTH)
+			before = st > 1 ? substr($0, st - 1, 1) : ""; after = substr($0, st + RLENGTH, 1)
+			if (before !~ /[A-Za-z0-9_]/ && after !~ /[A-Za-z0-9_]/) {
+				if (id in ret) print "RETIRED " FILENAME ":" FNR " " id
+				else if (!(id in ok)) print "UNKNOWN " FILENAME ":" FNR " " id
+			}
+			base += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
+		}
+	}')
+if [ -n "$hits" ]; then echo "$hits"; bad=1; fi
 
 # An id claimed under a subtest that is not itself an id is skipped by scripts/affected, which
 # filters subtests by id at level 2. A Go subtest's closure ends at the `})` at its own indent.

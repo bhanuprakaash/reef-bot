@@ -95,3 +95,42 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore
+
+  race:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - name: Go cache paths
+        id: gopaths
+        working-directory: backend
+        run: |
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.gopaths.outputs.gocache }}
+            ${{ steps.gopaths.outputs.gomod }}
+          key: go-race-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-${{ hashFiles('backend/go.sum') }}-
+            go-race-
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: claude CLI (the tests script it through the fake API; no key)
+        run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
+      - name: git identity for the jobs tests
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
+        run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
+      - run: make race RACE_TIMEOUT=30m

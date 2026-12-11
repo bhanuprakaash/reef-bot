@@ -1,0 +1,24 @@
+# Sourced, not run (`. scripts/heavylock <suite>`): $$ must be the caller's pid, and the exit trap and
+# the hook's exit 0 must act on the caller.
+# Sets $lock: a caller that sets its own EXIT trap must remove $lock in it.
+# mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
+lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
+said=
+until mkdir "$lock" 2>/dev/null; do
+	pid= name=
+	read -r pid name 2>/dev/null <"$lock/owner"
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		# One waiter wins the claim inside the dead owner's lock, and takes it over only if that owner
+		# still holds it: another waiter may have taken it over since the read above.
+		mkdir "$lock/dead.$pid" 2>/dev/null && read -r p _ 2>/dev/null <"$lock/owner" && [ "$p" = "$pid" ] &&
+			mv "$lock" "$lock.$$" && rm -rf "$lock.$$" && continue
+	fi
+	if [ -n "${REEF_HOOK:-}" ]; then
+		echo "$1: skipped, $name (pid $pid) holds the lock; CI runs these tests"
+		exit 0
+	fi
+	[ -z "$said" ] && [ -n "$pid" ] && echo "$1: waiting for $name (pid $pid) to finish" && said=1
+	sleep 2
+done
+echo "$$ $1" >"$lock/owner"
+trap 'rm -rf "$lock"' EXIT
