@@ -11,10 +11,6 @@ const (
 	_logKeep = 3
 )
 
-// rotatingLog is the append-only log file reefd and its engines write to. A write that would take
-// it past _logMax first moves it to .1, .1 to .2 and so on, and drops the file past _logKeep, so
-// the logs stay under about 40 MB however long reefd runs. A failed rotation never fails a write:
-// the engine's stderr copy would stop with it.
 type rotatingLog struct {
 	mu   sync.Mutex
 	path string
