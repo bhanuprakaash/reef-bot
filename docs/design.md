@@ -167,7 +167,8 @@ instructions.
   for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
   and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
   run on the run's context, so the limit and Stop cancel them; the hook's also end after 30
-  seconds. A tool call's store writes finish, so none is left half done.
+  seconds. A tool call's store writes finish, so none is left half done, and so does a code job's
+  start once it has begun its worktree (its git ends at the jobs' own 2-minute limit).
 - **Rate limits and server errors wait and run again;** other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
 - **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**
