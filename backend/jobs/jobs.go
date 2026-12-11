@@ -283,14 +283,16 @@ func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	return js, nil
 }
 
-// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept.
+// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept. A worktree
+// that will not go does not keep the others from going.
 func (r *Runner) RemoveWorktrees(ctx context.Context, js []store.Job) error {
+	var errs []error
 	for _, j := range js {
 		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Released ends StopBot's hold on the bot, once it is deleted or its delete failed: a bot that
