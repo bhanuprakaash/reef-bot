@@ -44,7 +44,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
-- **SQLite reuses ids,** so anything keyed by a bot id (folders, drafts) must not outlive the bot.
+- **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
+  each start moves the folders of a bot that is gone.
 
 ## Runs and sessions
 
