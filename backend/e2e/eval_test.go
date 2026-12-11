@@ -57,8 +57,8 @@ type scenario struct {
 	memory  map[string]string       // a line after a seed file's first line, by file
 	slack   func(s fakeslack.Slack) // changes the mock-up's Slack before the run
 	github  bool                    // the bot has GitHub and all its groups on, against a fake GitHub
-	ciOff   bool                    // with github: the CI group is off
-	web     string                  // the bot has Web on, and every search answers with this text
+	ciOff   bool
+	web     string // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
 	steps  []step
