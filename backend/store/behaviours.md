@@ -10,3 +10,4 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.6` A start that migrates takes one backup, of the database before its first migration; only the last 3 are kept.
 - `home.7` A migration that fails on every start keeps the backup from before the update; the first start that applies every migration moves it among the last 3.
 - `home.8` `reefd` refuses a database newer than it knows: it exits non-zero with one plain line on stderr and in `reefd.log`, before any backup or write.
+- `home.9` A deleted bot's id goes to no new bot, on a home made before bot ids were `AUTOINCREMENT` too.

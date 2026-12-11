@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func open(t *testing.T, home string) *Store {
@@ -262,6 +265,53 @@ func TestHome(t *testing.T) {
 		}}
 		if !reflect.DeepEqual(bots, want) {
 			t.Errorf("Bots = %+v, want %+v", bots, want)
+		}
+	})
+
+	t.Run("home.9 a deleted bot's id goes to no new bot, on a home whose bots table predates AUTOINCREMENT too", func(t *testing.T) {
+		t.Parallel()
+		old := t.TempDir()
+		files := fstest.MapFS{}
+		entries, err := _migrations.ReadDir("migrations")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := _migrations.ReadFile("migrations/" + e.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = []byte(strings.Replace(string(b), " AUTOINCREMENT", "", 1))
+			files["migrations/"+e.Name()] = &fstest.MapFile{Data: b}
+		}
+		conn, err := sqlite.NewConnector("file:" + filepath.Join(old, _dbFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := sql.OpenDB(conn)
+		if err := migrate(t.Context(), db, files, func(int) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+
+		for _, home := range []string{t.TempDir(), old} {
+			s := open(t, home)
+			n := NewBot{Name: "Gone", Model: "sonnet", Effort: "medium", Look: "jellyfish", Colour: "orange"}
+			gone, err := s.CreateBot(t.Context(), n, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DeleteBot(t.Context(), gone.ID); err != nil {
+				t.Fatal(err)
+			}
+			n.Name = "New"
+			next, err := s.CreateBot(t.Context(), n, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.ID != gone.ID+1 {
+				t.Errorf("%s: the bot after deleted id %d got id %d, want %d", home, gone.ID, next.ID, gone.ID+1)
+			}
 		}
 	})
 }

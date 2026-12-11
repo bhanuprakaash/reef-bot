@@ -543,14 +543,23 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, 
 
 func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
 	now := nowMs()
-	res, err := tx.ExecContext(ctx, `INSERT INTO bots
-		(name, persona, model, effort, look, colour, timezone, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
-	if err != nil {
-		return Bot{}, fmt.Errorf("create bot: %w", err)
+	// A home made before 001 had AUTOINCREMENT still reuses the top id, so settings keeps the
+	// highest id ever given.
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT max(
+		(SELECT coalesce(max(id), 0) FROM bots),
+		(SELECT coalesce(max(CAST(value AS INTEGER)), 0) FROM settings WHERE key = 'last_bot_id')) + 1`).
+		Scan(&id)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO bots
+			(id, name, persona, model, effort, look, colour, timezone, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, n.Name, n.Persona, n.Model, n.Effort, n.Look, n.Colour, s.zone, now)
 	}
-	id, err := res.LastInsertId()
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('last_bot_id', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, id)
+	}
 	if err != nil {
 		return Bot{}, fmt.Errorf("create bot: %w", err)
 	}
