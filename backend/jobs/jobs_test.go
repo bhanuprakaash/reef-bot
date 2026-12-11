@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -85,4 +86,38 @@ func TestRun_removesStrayWorktrees(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	st, err := store.Open(ctx, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	r := New(st, engine.Config{}, home, nil, time.Minute,
+		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+	// A job controls its worktree: a FIFO as .git blocks a read for good.
+	dir := r.worktree("j0000ff")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, ".git"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- r.RemoveStrayWorktrees(ctx) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sweep is stuck on a worktree whose .git is a FIFO")
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the worktree whose .git is a FIFO is still there")
+	}
 }
