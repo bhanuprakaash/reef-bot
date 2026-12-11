@@ -30,7 +30,7 @@ run() {
 	local d=$1
 	shift
 	mkdir -p "$d"
-	(cd backend && REEF_TEST_RESULTS=$PWD/../$d go tool gotestsum --format pkgname \
+	(cd backend && REEF_TEST_RESULTS=$PWD/../$d heavy go tool gotestsum --format pkgname \
 		--jsonfile "../$d/go.json" --junitfile "../$d/junit.xml" -- "$@")
 }
 
