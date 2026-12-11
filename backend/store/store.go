@@ -39,7 +39,9 @@ const (
 	_lockFile   = "reef.lock"
 	_dbFile     = "reef.db"
 	_backupDir  = "backups"
+	_upgradeDir = "upgrade"
 	_keepBackup = 3
+	_backupGlob = "reef-*-v*.db"
 	// _maxAttempts: an event whose run was cut off this many times fails instead of running again.
 	_maxAttempts = 3
 )
@@ -296,8 +298,9 @@ type Chat struct {
 	OpenRun int64
 }
 
-// Open locks home, backs up and migrates its database, and recovers runs and jobs left open by a
-// reefd that died or quit: holding the lock proves their process is gone.
+// Open locks home, refuses a database newer than it knows, backs up and migrates it, and recovers
+// runs and jobs left open by a reefd that died or quit: holding the lock proves their process is
+// gone.
 func Open(ctx context.Context, home string) (*Store, error) {
 	// The database is opened by URI, where a relative path would read as a host.
 	home, err := filepath.Abs(home)
@@ -333,7 +336,7 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 	s := &Store{db: sql.OpenDB(conn), lock: lock, zone: localZone()}
-	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	err = upgrade(ctx, s.db, home, _migrations)
 	if err == nil {
 		err = backfillZones(ctx, s.db, s.zone)
 	}
@@ -358,9 +361,17 @@ func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
+func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
+	err := migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
+	if err != nil {
+		return err
+	}
+	return settleBackups(home)
+}
+
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
 // transaction that also sets user_version. before runs once, ahead of the first one, so a backup
-// holds the database as it was before this start; a fresh database has nothing to back up.
+// holds the database as it was before the update; a fresh database has nothing to back up.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -374,6 +385,10 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
+	}
+	if current > len(names) {
+		return fmt.Errorf("the database is version %d but this reefd knows up to %d; install a newer Reef",
+			current, len(names))
 	}
 	sort.Strings(names)
 	for i, name := range names {
@@ -405,29 +420,79 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	return nil
 }
 
-// backup copies the database at version v into home/backups before a start's migrations and keeps
-// the newest _keepBackup.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
-	dir := filepath.Join(home, _backupDir)
+	dir := filepath.Join(home, _backupDir, _upgradeDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
 	}
+	saved, err := backups(dir)
+	if err != nil {
+		return err
+	}
+	if len(saved) > 0 {
+		return nil
+	}
+	path := filepath.Join(dir, fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v))
+	// A copy cut short by a crash or a cancel stays behind, so its name is fixed for the next start to
+	// remove: VACUUM INTO refuses an existing file.
+	tmp := filepath.Join(dir, "reef.db.tmp")
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove partial backup: %w", err)
+	}
 	// VACUUM INTO is a consistent copy under WAL; copying the file can miss pages still in the WAL.
-	name := fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v)
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir, name)); err != nil {
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
 		return fmt.Errorf("copy database: %w", err)
 	}
-	// The 13-digit time leads each name, so name order is time order.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("list backups: %w", err)
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("save backup: %w", err)
 	}
-	for _, e := range entries[:max(0, len(entries)-_keepBackup)] {
-		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+	return nil
+}
+
+func settleBackups(home string) error {
+	dir := filepath.Join(home, _backupDir)
+	upgrading := filepath.Join(dir, _upgradeDir)
+	saved, err := backups(upgrading)
+	if err != nil {
+		return err
+	}
+	if len(saved) == 0 {
+		return nil
+	}
+	for _, name := range saved {
+		if err := os.Rename(filepath.Join(upgrading, name), filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("move backup: %w", err)
+		}
+	}
+	// The 13-digit time leads each name, and ReadDir sorts by name, so name order is time order.
+	all, err := backups(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range all[:max(0, len(all)-_keepBackup)] {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
 	}
 	return nil
+}
+
+func backups(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list backups: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		// The name alone, not the path: dir holds the home, which may contain pattern characters.
+		if ok, _ := filepath.Match(_backupGlob, e.Name()); ok {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
 }
 
 // backfillZones gives every bot that has no time zone yet (those from before the column) zone.

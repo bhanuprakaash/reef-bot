@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -128,6 +129,56 @@ func TestStartUp(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), "another reefd is using this home") {
 			t.Fatalf("stderr %q", stderr.String())
+		}
+	})
+
+	t.Run("home.8 reefd refuses a database newer than it knows, before any backup or write", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		_ = r.stdin.Close()
+		if err := r.wait(10 * time.Second); err != nil {
+			t.Fatalf("exit: %v", err)
+		}
+		db := openDB(t, home)
+		var known int
+		if err := db.QueryRow("PRAGMA user_version").Scan(&known); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", known+1)); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		before, err := os.ReadFile(filepath.Join(home, "reef.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var stderr bytes.Buffer
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, _reefd, "--home", home)
+		cmd.Env = append(os.Environ(), "REEF_TOKEN=x")
+		cmd.Stderr = &stderr
+		// reefd quits when its stdin closes; the app holds it open, so the test does too.
+		if _, err := cmd.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
+		err = cmd.Run()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() == 0 {
+			t.Fatalf("reefd on a newer database: %v", err)
+		}
+		line := fmt.Sprintf("the database is version %d but this reefd knows up to %d; install a newer Reef", known+1, known)
+		if got, want := stderr.String(), "reefd: open "+home+": "+line+"\n"; got != want {
+			t.Errorf("stderr %q, want %q", got, want)
+		}
+		logged, err := os.ReadFile(filepath.Join(home, "logs", "reefd.log"))
+		if err != nil || !strings.Contains(string(logged), line) {
+			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, line)
+		}
+		after, err := os.ReadFile(filepath.Join(home, "reef.db"))
+		if err != nil || !bytes.Equal(before, after) {
+			t.Errorf("reef.db changed: %d bytes before, %d after, %v", len(before), len(after), err)
 		}
 	})
 

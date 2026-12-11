@@ -142,8 +142,9 @@ instructions.
 
 ## Lifecycle and failure
 
-- **Start-up:** lock the home, back up the database, migrate, recover. Recovery ends open runs
-  `interrupted`, resumes running jobs and turns `answered` cards `unsure`.
+- **Start-up:** lock the home, refuse a newer database, back up the database, migrate, recover.
+  The backup from before an update is kept until every step of it has applied. Recovery ends open
+  runs `interrupted`, resumes running jobs and turns `answered` cards `unsure`.
 - **Every engine runs in its own process group and kills it when stdin closes,** so a dead reefd
   never leaves `claude` spending tokens.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
