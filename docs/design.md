@@ -105,9 +105,8 @@ instructions.
 - **Every connection is read-only to the bot;** write tools are hidden or denied.
 - **GitHub gets a short fixed tool list per group,** and the gate denies tools outside the bot's
   groups. No group on means no server: without the list it offers every tool.
-- **With CI off, the gate also denies a pull request's check runs and status** (`pull_request_read`
-  with `get_check_runs` or `get_status`): Off means the owner sees no CI data at all, whatever tool
-  it comes through.
+- **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
+  sees no CI data at all, whatever tool it comes through.
 - **A refresh token is single-use,** so refreshes run one at a time.
 - **Connector configs carry sign-in headers:** kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
