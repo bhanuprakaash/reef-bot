@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -282,6 +283,105 @@ func TestBots(t *testing.T) {
 		if reply := got.Messages[3].Text; reply != "Still here." {
 			t.Errorf("reply %q, want %q", reply, "Still here.")
 		}
+	})
+
+	t.Run("bots.32 a delete that fails leaves the bot whole; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
+		t.Parallel()
+		plant := func(t *testing.T, home string, id int64) []string {
+			t.Helper()
+			dir := filepath.Join(home, "bots", strconv.FormatInt(id, 10))
+			files := []string{
+				filepath.Join(dir, "memory", "people.md"),
+				skillPath(home, id, "status-update"),
+				filepath.Join(dir, "artifacts", "plan.md"),
+			}
+			for _, f := range files {
+				writeFile(t, f, "planted")
+			}
+			return files
+		}
+		moved := func(home string, id int64) int {
+			found, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-*", id)))
+			return len(found)
+		}
+
+		t.Run("the database step fails", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			r := start(t, home, fake)
+			files := plant(t, home, r.bot)
+			db := openDB(t, home)
+			if _, err := db.Exec(`CREATE TRIGGER keep_bot BEFORE DELETE ON bots
+				BEGIN SELECT RAISE(ABORT, 'kept'); END`); err != nil {
+				t.Fatal(err)
+			}
+
+			res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
+			if res.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("delete: %d, want 500", res.StatusCode)
+			}
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Errorf("bots %s, want Reef", got)
+			}
+			for _, f := range files {
+				equal(t, f, readFile(t, f), "planted")
+			}
+			if n := moved(home, r.bot); n != 0 {
+				t.Errorf("%d folders moved to deleted/, want none", n)
+			}
+
+			if _, err := db.Exec("DROP TRIGGER keep_bot"); err != nil {
+				t.Fatal(err)
+			}
+			fake.Queue(fakeapi.Reply{Text: "Still here."})
+			feed := r.watch(t)
+			r.send(t, "m1", "hello")
+			feed.until(t, "the bot answers", committed(2))
+		})
+
+		t.Run("the delete is cut off after the database step", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			r := start(t, home, fake)
+			gone := r.create(t, "Cut off")
+			plant(t, home, gone)
+			r.quit(t)
+
+			tx, err := openDB(t, home).Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []string{
+				"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)",
+				"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)",
+				"DELETE FROM timers WHERE bot_id = ?",
+				"DELETE FROM cards WHERE bot_id = ?",
+				"DELETE FROM outbox WHERE bot_id = ?",
+				"DELETE FROM events WHERE bot_id = ?",
+				"DELETE FROM runs WHERE bot_id = ?",
+				"DELETE FROM jobs WHERE bot_id = ?",
+				"DELETE FROM bots WHERE id = ?",
+			} {
+				if _, err := tx.Exec(q, gone); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+
+			r = start(t, home, fake)
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Fatalf("bots %s, want Reef", got)
+			}
+			noFile(t, filepath.Join(home, "bots", strconv.FormatInt(gone, 10)))
+			for _, suffix := range []string{"*Z", "*-skills", "*-artifacts"} {
+				found, _ := filepath.Glob(filepath.Join(home, "deleted", fmt.Sprintf("%d-%s", gone, suffix)))
+				if len(found) != 1 {
+					t.Errorf("deleted/%d-%s: %v, want one", gone, suffix, found)
+				}
+			}
+		})
 	})
 
 	t.Run("bots.14 two bots run at the same time", func(t *testing.T) {

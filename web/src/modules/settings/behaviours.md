@@ -34,8 +34,9 @@ lives with the evals, not here.
 - `firstrun.1` First run has three steps: your name, Claude, your first bot. It has no Connect Slack step.
 - `firstrun.2` The Claude step shows `claude`'s state. When `claude` is missing, signed out, too old or couldn't be checked, its row says which (Not installed, Signed out, Too old or Couldn't check), the step says why, gives the command that fixes it, and offers Check again. Next stays off until `claude` works.
 - `firstrun.3` Check again, after the fix, turns Next on with no reload, and the row says Ready.
-- `firstrun.4` The first bot is Catch-up with Slack on, even when Slack isn't connected. Its Profile's Slack line then points to Settings › Connections.
+- `firstrun.4` The first bot is Reef: the third step shows it, and Open Reef saves the owner's name and opens Reef's chat.
 - `firstrun.5` ~~The Claude step's row says Ready, Not installed, Signed out, Too old or Couldn't check, each with its fix command, and Check again.~~ Retired: merged into `firstrun.2` and `firstrun.3`.
+- `firstrun.6` A fresh home starts with Reef; first run only sets the owner's name, so no bot is deleted and nothing moves to `deleted/`.
 
 ## Usage
 

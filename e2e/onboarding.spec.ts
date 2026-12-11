@@ -162,25 +162,22 @@ test("firstrun.3 Check again after the fix turns Continue on with no reload, and
   await page.screenshot({ path: "test-results/firstrun-bot.png" });
 });
 
-test("firstrun.4 the first bot is Catch-up with Slack on; unconnected, its Slack line points to Settings › Connections", async ({
+test("firstrun.4 the first bot is Reef: the third step shows it, and Open Reef saves the owner's name and opens Reef's chat", async ({
   page,
   reef,
 }) => {
   await toClaudeStep(page, reef);
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Create" }).click();
-  await page.getByRole("link", { name: "Open Catch-up's profile" }).click();
-  await page.getByRole("tab", { name: "Connections" }).click();
-  const panel = page.getByRole("tabpanel");
-  const card = panel.getByRole("region", { name: "Slack" });
-  await expect(card.getByRole("switch", { name: "Slack" })).toBeChecked();
-  await expect(card.getByRole("switch", { name: "Slack" })).toBeDisabled();
-  await expect(card.getByText("Not set up in Claude Code")).toBeVisible();
-  await panel.getByRole("button", { name: "Settings › Connections" }).click();
+  await expect(page.getByRole("heading", { name: "Your first bot" })).toBeVisible();
+  await expect(page.getByText("Reef", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("dialog", { name: "Settings" }).getByRole("heading", {
-      name: "Connections",
-      level: 2,
-    }),
+    page.getByText("Reef helps you with whatever you ask. You can change everything later."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Open Reef" }).click();
+  await expect(page.getByRole("textbox", { name: "Message Reef" })).toBeVisible();
+  await expect(page).toHaveURL(/\/bots\/\d+$/);
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "Bots" }).getByText("Sam", { exact: true }),
   ).toBeVisible();
 });
