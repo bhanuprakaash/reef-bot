@@ -59,7 +59,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **Memory goes in the first message (`<known>`), not the cached system prompt,** so a memory change
   never re-bills the prompt. Skills never change the system prompt or tools either.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
-  session saw it** (skills, routines, cards, jobs, artifacts), in the same session.
+  session saw it** (skills, routines, cards, jobs, artifacts, Slack links and GitHub settings), in the
+  same session.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`).

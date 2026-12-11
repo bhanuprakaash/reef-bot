@@ -31,7 +31,7 @@ var (
 
 // _knownKey is the name in Plan.Seen of everything in <known> after memory's; the "Changed since you
 // last saw them" line names it as it stands.
-const _knownKey = "skills, routines, cards, jobs and artifacts"
+const _knownKey = "skills, routines, cards, jobs, artifacts, Slack links and GitHub settings"
 
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
