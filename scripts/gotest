@@ -16,28 +16,7 @@ flags=()
 for a in "$@"; do case $a in ./*) ;; *) flags+=("$a") ;; esac; done
 module=$(awk '/^module /{print $2; exit}' backend/go.mod)
 
-# mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
-lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
-said=
-asked=$(date +%s)
-until mkdir "$lock" 2>/dev/null; do
-	pid= name=
-	read -r pid name 2>/dev/null <"$lock/owner"
-	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-		# One waiter wins the claim inside the dead owner's lock, and takes it over only if that owner
-		# still holds it: another waiter may have taken it over since the read above.
-		mkdir "$lock/dead.$pid" 2>/dev/null && read -r p _ 2>/dev/null <"$lock/owner" && [ "$p" = "$pid" ] &&
-			mv "$lock" "$lock.$$" && rm -rf "$lock.$$" && continue
-	fi
-	if [ -n "${REEF_HOOK:-}" ]; then
-		echo "$suite: skipped, $name (pid $pid) holds the lock; CI runs these tests"
-		exit 0
-	fi
-	[ -z "$said" ] && [ -n "$pid" ] && echo "$suite: waiting for $name (pid $pid) to finish" && said=1
-	sleep 2
-done
-echo "$$ $suite" >"$lock/owner"
-trap 'rm -rf "$lock"' EXIT
+. scripts/heavylock "$suite"
 
 root=.test-results/$suite
 dir=$root/$(date +%Y%m%d-%H%M%S)
