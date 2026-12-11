@@ -28,3 +28,4 @@ lives with the evals, not here.
 - `github.8` Each GitHub read shows its status sentence.
 - `github.9` `<known>` lists the GitHub groups that are off for the bot.
 - `github.10` Profile's GitHub card shows the four group switches, all on for a bot that just turned GitHub on.
+- `github.11` With CI off, a pull request's check runs and status are denied as CI is, whatever tool they come through; the rest of the pull request still reads.
