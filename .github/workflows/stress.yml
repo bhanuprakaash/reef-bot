@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
+      - run: npm install -g @anthropic-ai/claude-code@2.1.345 && claude --version
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: security add-generic-password -s gh:github.com -a ci -w not-a-real-token
       - run: make stress

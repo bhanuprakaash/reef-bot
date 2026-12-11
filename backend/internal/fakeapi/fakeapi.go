@@ -122,7 +122,6 @@ func (s *Server) Env() []string {
 		"ANTHROPIC_BASE_URL=" + s.srv.URL,
 		"CLAUDE_CONFIG_DIR=" + s.dir,
 		"ANTHROPIC_API_KEY=sk-ant-fake",
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"HTTPS_PROXY=" + s.srv.URL,
 		"HTTP_PROXY=" + s.srv.URL,
 		"NO_PROXY=127.0.0.1",
@@ -211,6 +210,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		s.unexpected(w, "%s %s: read body: %v", r.Method, r.RequestURI, err)
+		return
+	}
+	if isModelCall(r.Method, r.URL.Path) && strings.Contains(string(body), _monitor) {
+		allow(w, body)
 		return
 	}
 	at := time.Now()
@@ -314,6 +317,26 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, reply Reply, mod
 			return
 		}
 	}
+}
+
+// _monitor opens the system prompt of auto mode's safety check, which claude sends before a tool
+// call; claude refuses the call when the check can't run, so every check is answered, unqueued.
+const _monitor = "You are a security monitor for autonomous AI coding agents"
+
+// allow answers a safety check with no block. The check is not streamed, and its reply must open
+// with <block>.
+func allow(w http.ResponseWriter, body []byte) {
+	var req struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(body, &req) // an unreadable body only loses the echoed model
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id": "msg_fake_monitor", "type": "message", "role": "assistant", "model": req.Model,
+		"content":     []any{map[string]any{"type": "text", "text": "<block>no"}},
+		"stop_reason": "stop_sequence", "stop_sequence": "</block>",
+		"usage": map[string]any{"input_tokens": 1, "output_tokens": 1},
+	})
 }
 
 // unexpected fails the test (Errorf: the handler is not on the test's goroutine) and answers 403.

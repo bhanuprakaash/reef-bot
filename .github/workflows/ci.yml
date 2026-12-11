@@ -149,7 +149,7 @@ jobs:
         with:
           node-version: 24
       - name: claude CLI (the tests script it through the fake API; no key)
-        run: npm install -g @anthropic-ai/claude-code@2.1.336 && claude --version
+        run: npm install -g @anthropic-ai/claude-code@2.1.345 && claude --version
       - name: git identity for the jobs tests
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - name: a gh token in the login keychain, for the sandbox's keychain probe to find outside it
