@@ -1,5 +1,4 @@
-// A bot's unsent message, kept per bot. Bot ids are reused after a delete, so deleting a bot
-// clears its draft.
+// A bot's unsent message, kept per bot. Deleting a bot clears its draft.
 const key = (botId: number) => `reef.draft.${botId}`;
 
 export function readDraft(botId: number) {

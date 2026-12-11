@@ -15,9 +15,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -157,6 +161,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		}
 		wk.bots[b.ID] = newBot(wk, b.ID)
 	}
+	wk.retireGone(home, bots)
 	return wk, nil
 }
 
@@ -292,25 +297,17 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 }
 
 // DeleteBot stops the bot's runs and goroutine, waiting until no engine or claude of it is left,
-// stops its jobs and removes their worktrees, moves its memory, skills and artifacts aside, then
-// removes it and its messages. The runs it stopped put their events back to pending, so a delete
-// that fails leaves the bot working again.
+// and stops its jobs, then removes it and its messages. Only then does it move the bot's memory,
+// skills and artifacts aside and remove its jobs' worktrees; a failure there is logged, since the
+// bot is gone. The runs it stopped put their events back to pending, so a delete that fails leaves
+// the bot working again with nothing moved.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {
 		return err
 	}
 	defer wk.jobs.Released(id)
-	err = wk.jobs.RemoveBot(ctx, id)
-	if err == nil {
-		err = wk.memory.Retire(id, time.Now())
-	}
-	if err == nil {
-		err = wk.skills.Retire(id, time.Now())
-	}
-	if err == nil {
-		err = wk.art.Retire(id, time.Now())
-	}
+	js, err := wk.jobs.StopBot(ctx, id)
 	if err == nil {
 		err = wk.store.DeleteBot(context.WithoutCancel(ctx), id)
 	}
@@ -320,7 +317,42 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	}
 	close(b.gone)
 	wk.listChanged()
+	wk.retire(id)
+	if err := wk.jobs.RemoveWorktrees(context.WithoutCancel(ctx), js); err != nil {
+		wk.log.Warn("remove deleted bot's worktrees", "bot", id, "err", err)
+	}
 	return nil
+}
+
+// retire moves the folders of a bot that is gone to deleted/. A move that fails is logged.
+func (wk *Worker) retire(id int64) {
+	if err := wk.memory.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's memory", "bot", id, "err", err)
+	}
+	if err := wk.skills.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's skills", "bot", id, "err", err)
+	}
+	if err := wk.art.Retire(id, time.Now()); err != nil {
+		wk.log.Warn("retire deleted bot's artifacts", "bot", id, "err", err)
+	}
+}
+
+// retireGone moves the folders of every bot in <home>/bots/ that the store doesn't have: a delete
+// cut off after its database step leaves them.
+func (wk *Worker) retireGone(home string, live []store.Bot) {
+	dirs, err := os.ReadDir(filepath.Join(home, "bots"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			wk.log.Warn("look for deleted bots' folders", "err", err)
+		}
+		return
+	}
+	for _, d := range dirs {
+		id, err := strconv.ParseInt(d.Name(), 10, 64)
+		if err == nil && !slices.ContainsFunc(live, func(b store.Bot) bool { return b.ID == id }) {
+			wk.retire(id)
+		}
+	}
 }
 
 // FirstRun sets the owner's name, trimmed, and replaces the seeded bot with a catch-up bot that

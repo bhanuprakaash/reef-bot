@@ -253,9 +253,9 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 	return was, err
 }
 
-// RemoveBot stops the bot's jobs, waits for their engines to be gone and removes the worktrees of
-// all of its jobs, branches kept. Its job rows are the store's to delete with the bot.
-func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
+// StopBot stops the bot's jobs, waits for their engines to be gone and returns them, for
+// RemoveWorktrees once the bot is deleted. Its job rows are the store's to delete with the bot.
+func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	var ending []*session
 	r.mu.Lock()
 	r.gone[bot] = true
@@ -271,15 +271,20 @@ func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, s := range ending {
 		select {
 		case <-s.done:
 		case <-ctx.Done():
-			return context.Cause(ctx)
+			return nil, context.Cause(ctx)
 		}
 	}
+	return js, nil
+}
+
+// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept.
+func (r *Runner) RemoveWorktrees(ctx context.Context, js []store.Job) error {
 	for _, j := range js {
 		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
 			return err
@@ -288,8 +293,8 @@ func (r *Runner) RemoveBot(ctx context.Context, bot int64) error {
 	return nil
 }
 
-// Released ends RemoveBot's hold on the bot, once it is deleted or its delete failed: a bot that
-// stays, or a new bot given its id, may start jobs again.
+// Released ends StopBot's hold on the bot, once it is deleted or its delete failed: a bot that
+// stays may start jobs again.
 func (r *Runner) Released(bot int64) {
 	r.mu.Lock()
 	delete(r.gone, bot)

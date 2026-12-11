@@ -1,5 +1,5 @@
-// When the owner last had a bot's chat open, unix ms, kept per bot to mark a bot unread. Bot ids are
-// reused after a delete, so deleting a bot clears it.
+// When the owner last had a bot's chat open, unix ms, kept per bot to mark a bot unread. Deleting a
+// bot clears it.
 const key = (botId: number) => `reef.seen.${botId}`;
 
 export function readSeen(botId: number) {
