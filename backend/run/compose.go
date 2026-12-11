@@ -209,7 +209,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 		}
 		return
 	}
-	ch, err := wk.art.Commit(b.id, path)
+	ch, err := wk.art.Commit(ctx, b.id, path)
 	switch {
 	case err != nil:
 		wk.log.Warn("artifact not committed", "bot", b.id, "run", c.RunID, "err", err)
@@ -706,6 +706,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside), Message: first,
+		Settings: json.RawMessage(`{"autoMemoryEnabled":false}`),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
 			if saved != "" {
@@ -974,22 +975,24 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 	}
 }
 
-// AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
-// none of its own: a click that began must end, whether or not the page that made it stays.
-// ErrInvalid for an edit with no text, ErrNoCard for no such card.
+// AnswerCard is the owner's click on one of the bot's cards. It runs in its bot's context: a click
+// that began must end, whether or not the page that made it stays, until the bot is deleted, which
+// stops it and waits for it. ErrInvalid for an edit with no text, ErrNoCard for no such card.
 func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
-	b, err := wk.bot(botID)
-	if err != nil {
-		return api.Card{}, err
-	}
 	wk.mu.Lock()
-	parent := wk.ctx
-	wk.mu.Unlock()
-	if parent == nil {
+	b, ok := wk.bots[botID]
+	switch {
+	case !ok:
+		wk.mu.Unlock()
+		return api.Card{}, ErrNoBot
+	case wk.ctx == nil:
+		wk.mu.Unlock()
 		return api.Card{}, fmt.Errorf("%w: reefd is not running bots", ErrInvalid)
 	}
-	ctx, cancel := context.WithCancelCause(parent)
-	defer cancel(nil)
+	b.sends.Add(1)
+	ctx := b.ctx
+	wk.mu.Unlock()
+	defer b.sends.Done()
 	c, err := cards.Answer(ctx, wk.store, botID, id, req, cards.Effects{
 		Act: func(ctx context.Context, c store.Card, final string) cards.Outcome {
 			switch c.Kind {
@@ -1014,7 +1017,11 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if _, ok := conn.MCPServers[connections.Slack]; !ok {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack is not set up in Claude Code"}
 			}
-			out, err := cards.Send(ctx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final)
+			runCtx, stop := context.WithCancelCause(ctx)
+			defer stop(nil)
+			first, release := limited(stop, min(wk.limit, _chatLimit))
+			defer release()
+			out, err := cards.Send(runCtx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final, first)
 			if err != nil {
 				wk.log.Warn("send run failed", "bot", botID, "card", c.ID, "err", err)
 			}
