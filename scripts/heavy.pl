@@ -18,7 +18,7 @@ sub recorded {
 	open(my $f, '>', $rec) or return 0;
 	close $f;
 	open(my $o, '<', "$lock/owner") or return 0;
-	return ((split ' ', <$o> // '')[0] // '') eq $owner && !-e "$lock/stop";
+	return ((split ' ', <$o> // '')[0] // '') eq $owner && !-e "$lock/stop" && kill(0, $owner);
 }
 unless (recorded()) {
 	unlink $rec;
@@ -41,7 +41,8 @@ if (!$pid) {
 sigprocmask(SIG_SETMASK, $old);
 
 # With the owner gone nobody else stops the group, so go on until only this process is left in it.
-sub alone { my @p = `pgrep -g $$`; return @p <= 1 }
+# Linux pgrep lists this process; BSD/macOS pgrep leaves out its own ancestors, so it does not.
+sub alone { my @p = grep { $_ != $$ } `pgrep -g $$`; return !@p }
 my ($st, $kill_at);
 while (1) {
 	$st = $? if !defined $st && waitpid($pid, WNOHANG) == $pid;
