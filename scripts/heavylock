@@ -1,10 +1,8 @@
 # Sourced, not run (`. scripts/heavylock <suite>`): $$ must be the caller's pid, and the exit trap and
 # the hook's exit 0 must act on the caller.
 # Sets $lock: a caller that sets its own EXIT trap must call heavyfree in it.
-# A suite runs its long commands as `heavy <command>`, each in a process group of its own recorded in
-# $lock/g.<pgid>. The lock is freed only once those groups are empty: SIGTERM and Ctrl-C stop them
-# first (heavyfree), and after SIGKILL, when no trap runs, a waiter takes the dead owner's lock over
-# only once they are empty.
+# A suite runs its long commands as `heavy <command>`. After SIGKILL no trap runs, so a waiter takes
+# the dead owner's lock over only once those commands' process groups are empty.
 
 # heavybusy <lock>: succeeds while a process of a group recorded in that lock still runs.
 heavybusy() {
