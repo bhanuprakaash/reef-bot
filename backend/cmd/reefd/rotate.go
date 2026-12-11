@@ -11,6 +11,7 @@ const (
 	_logKeep = 3
 )
 
+// A failed rotation never fails a write: the engine's stderr copy (io.MultiWriter) would stop with it.
 type rotatingLog struct {
 	mu   sync.Mutex
 	path string
