@@ -39,7 +39,9 @@ const (
 	_lockFile   = "reef.lock"
 	_dbFile     = "reef.db"
 	_backupDir  = "backups"
+	_upgradeDir = "upgrade"
 	_keepBackup = 3
+	_backupGlob = "reef-*-v*.db"
 	// _maxAttempts: an event whose run was cut off this many times fails instead of running again.
 	_maxAttempts = 3
 )
@@ -296,8 +298,9 @@ type Chat struct {
 	OpenRun int64
 }
 
-// Open locks home, backs up and migrates its database, and recovers runs and jobs left open by a
-// reefd that died or quit: holding the lock proves their process is gone.
+// Open locks home, refuses a database newer than it knows, backs up and migrates it, and recovers
+// runs and jobs left open by a reefd that died or quit: holding the lock proves their process is
+// gone.
 func Open(ctx context.Context, home string) (*Store, error) {
 	// The database is opened by URI, where a relative path would read as a host.
 	home, err := filepath.Abs(home)
@@ -358,14 +361,20 @@ func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
-// upgrade migrates the database, backing it up first when a migration is due.
+// upgrade migrates the database, backing it up first when a migration is due. The backup waits in
+// backups/upgrade until a start applies every migration, then joins the newest _keepBackup.
 func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
-	return migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
+	err := migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
+	if err != nil {
+		return err
+	}
+	return settleBackups(home)
 }
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own
 // transaction that also sets user_version. before runs once, ahead of the first one, so a backup
-// holds the database as it was before this start; a fresh database has nothing to back up.
+// holds the database as it was before this start; a fresh database has nothing to back up. A
+// database newer than the files is refused before anything else.
 func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version int) error) error {
 	entries, err := fs.ReadDir(files, "migrations")
 	if err != nil {
@@ -379,6 +388,10 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
+	}
+	if current > len(names) {
+		return fmt.Errorf("the database is version %d but this reefd knows up to %d; install a newer Reef",
+			current, len(names))
 	}
 	sort.Strings(names)
 	for i, name := range names {
@@ -410,25 +423,57 @@ func migrate(ctx context.Context, db *sql.DB, files fs.FS, before func(version i
 	return nil
 }
 
-// backup copies the database at version v into home/backups before a start's migrations and keeps
-// the newest _keepBackup.
+// backup copies the database at version v into home/backups/upgrade before a start's migrations,
+// unless one is already there: a failed start is tried again, and the copy from before the update
+// must outlive every try.
 func backup(ctx context.Context, db *sql.DB, home string, v int) error {
-	dir := filepath.Join(home, _backupDir)
+	dir := filepath.Join(home, _backupDir, _upgradeDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
 	}
-	// VACUUM INTO is a consistent copy under WAL; copying the file can miss pages still in the WAL.
-	name := fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v)
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir, name)); err != nil {
-		return fmt.Errorf("copy database: %w", err)
-	}
-	// The 13-digit time leads each name, so name order is time order.
-	entries, err := os.ReadDir(dir)
+	saved, err := filepath.Glob(filepath.Join(dir, _backupGlob))
 	if err != nil {
 		return fmt.Errorf("list backups: %w", err)
 	}
-	for _, e := range entries[:max(0, len(entries)-_keepBackup)] {
-		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+	if len(saved) > 0 {
+		return nil
+	}
+	path := filepath.Join(dir, fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v))
+	// A copy cut short by a crash must not match _backupGlob, and VACUUM INTO refuses an existing file.
+	tmp := path + ".tmp"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove partial backup: %w", err)
+	}
+	// VACUUM INTO is a consistent copy under WAL; copying the file can miss pages still in the WAL.
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
+		return fmt.Errorf("copy database: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("save backup: %w", err)
+	}
+	return nil
+}
+
+// settleBackups moves the backup in backups/upgrade up into backups, once a start has applied every
+// migration, and keeps the newest _keepBackup there.
+func settleBackups(home string) error {
+	dir := filepath.Join(home, _backupDir)
+	saved, err := filepath.Glob(filepath.Join(dir, _upgradeDir, _backupGlob))
+	if err != nil {
+		return fmt.Errorf("list backups: %w", err)
+	}
+	for _, p := range saved {
+		if err := os.Rename(p, filepath.Join(dir, filepath.Base(p))); err != nil {
+			return fmt.Errorf("move backup: %w", err)
+		}
+	}
+	// The 13-digit time leads each name, and Glob sorts, so name order is time order.
+	all, err := filepath.Glob(filepath.Join(dir, _backupGlob))
+	if err != nil {
+		return fmt.Errorf("list backups: %w", err)
+	}
+	for _, p := range all[:max(0, len(all)-_keepBackup)] {
+		if err := os.Remove(p); err != nil {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
 	}
