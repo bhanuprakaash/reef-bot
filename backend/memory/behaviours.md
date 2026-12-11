@@ -12,7 +12,7 @@ lives with the evals, not here.
 - `memory.7` Two bots writing `people.md` at once: both lines land.
 - `memory.8` `me.md` and `people.md` are the same files for every bot; memory survives a restart.
 - `memory.9` Each save shows as a notice in the chat, also after a reload.
-- `memory.10` Deleting a bot moves its memory folder to `~/.reef/deleted/`; shared memory stays; a new bot with the same id starts empty.
+- `memory.10` Deleting a bot moves its memory folder to `~/.reef/deleted/`; shared memory stays; a new bot gets a new id and starts empty.
 - `memory.11` A bot deleted three times in one second keeps all three memory folders in `~/.reef/deleted/`.
 - `memory.12` A tool that fails tells the model the file's name, never a path on this Mac.
 - `memory.13` A file name's `.md` suffix is lowercase whatever the model wrote.

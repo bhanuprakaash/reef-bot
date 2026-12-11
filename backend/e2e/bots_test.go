@@ -246,46 +246,18 @@ func TestBots(t *testing.T) {
 		r = start(t, home, fake)
 		check("after the restart", r)
 
-		// SQLite hands the freed id to the next bot, so a message left behind would show in its chat.
-		again := r.as(r.create(t, "Next"))
+		next := r.create(t, "Next")
+		if next == gone {
+			t.Fatalf("the new bot has the deleted bot's id %d", gone)
+		}
+		again := r.as(next)
 		if got := again.watch(t).until(t, "the first snapshot", first); len(got.Messages) != 1 ||
 			got.Messages[0].From != api.FromBot {
 			t.Fatalf("a new bot starts with %+v, want its greeting alone", got.Messages)
 		}
 	})
 
-	t.Run("bots.21 a delete that fails leaves the bot listed and working, and its message runs again", func(t *testing.T) {
-		t.Parallel()
-		home, fake := t.TempDir(), fakeapi.New(t)
-		// A file where the deleted folder should be, so moving the bot's memory aside fails.
-		writeFile(t, filepath.Join(home, "deleted"), "in the way")
-		fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
-		r := start(t, home, fake)
-		feed := r.watch(t)
-		r.send(t, "m1", "talk")
-		answering(t, fake, 1)
-
-		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
-		if res.StatusCode != http.StatusInternalServerError {
-			t.Fatalf("delete: %d, want 500", res.StatusCode)
-		}
-		got := feed.until(t, "the message runs again", committed(2))
-		assertMessages(t, got.Messages, []api.Message{
-			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
-			{From: api.FromBot, Text: "Back."},
-		})
-		if got := names(r.bots(t)); got != "Reef" {
-			t.Errorf("bots %s, want Reef", got)
-		}
-		fake.Queue(fakeapi.Reply{Text: "Still here."})
-		r.send(t, "m2", "again")
-		got = feed.until(t, "a new message gets its reply", committed(4))
-		if reply := got.Messages[3].Text; reply != "Still here." {
-			t.Errorf("reply %q, want %q", reply, "Still here.")
-		}
-	})
-
-	t.Run("bots.32 a delete that fails leaves the bot whole; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
+	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
 		t.Parallel()
 		plant := func(t *testing.T, home string, id int64) []string {
 			t.Helper()
@@ -308,6 +280,7 @@ func TestBots(t *testing.T) {
 		t.Run("the database step fails", func(t *testing.T) {
 			t.Parallel()
 			home, fake := t.TempDir(), fakeapi.New(t)
+			fake.Queue(fakeapi.Reply{Text: "Long", Pause: make(chan struct{})}, fakeapi.Reply{Text: "Back."})
 			r := start(t, home, fake)
 			files := plant(t, home, r.bot)
 			db := openDB(t, home)
@@ -315,11 +288,19 @@ func TestBots(t *testing.T) {
 				BEGIN SELECT RAISE(ABORT, 'kept'); END`); err != nil {
 				t.Fatal(err)
 			}
+			feed := r.watch(t)
+			r.send(t, "m1", "talk")
+			answering(t, fake, 1)
 
 			res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), "")
 			if res.StatusCode != http.StatusInternalServerError {
 				t.Fatalf("delete: %d, want 500", res.StatusCode)
 			}
+			got := feed.until(t, "the message runs again", committed(2))
+			assertMessages(t, got.Messages, []api.Message{
+				{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusDone},
+				{From: api.FromBot, Text: "Back."},
+			})
 			if got := names(r.bots(t)); got != "Reef" {
 				t.Errorf("bots %s, want Reef", got)
 			}
@@ -334,9 +315,11 @@ func TestBots(t *testing.T) {
 				t.Fatal(err)
 			}
 			fake.Queue(fakeapi.Reply{Text: "Still here."})
-			feed := r.watch(t)
-			r.send(t, "m1", "hello")
-			feed.until(t, "the bot answers", committed(2))
+			r.send(t, "m2", "again")
+			got = feed.until(t, "a new message gets its reply", committed(4))
+			if reply := got.Messages[3].Text; reply != "Still here." {
+				t.Errorf("reply %q, want %q", reply, "Still here.")
+			}
 		})
 
 		t.Run("the delete is cut off after the database step", func(t *testing.T) {

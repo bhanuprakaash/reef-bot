@@ -112,7 +112,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.18` ~~The drawer's Close button closes it.~~ Retired: the drawer is gone; replaced by `panel.1`.
 - `bots.19` Deleting a bot clears its unsent draft, so a new bot given the same id starts empty.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
-- `bots.21` A delete that fails leaves the bot listed and working, and its stopped message runs again.
+- `bots.21` ~~A delete that fails leaves the bot listed and working, and its stopped message runs again.~~ Retired: it failed the delete by putting a file where the folder move goes, and that move now runs after the database delete and only logs; replaced by `bots.32`.
 - `bots.22` ~~The Coding jobs section of the drawer's Work tab shows "Coming soon".~~ Retired: it lists the bot's jobs; replaced by `jobs.42`.
 - `bots.23` The sidebar has no pinned tiles. A row's menu (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
 - `bots.24` The header shows the island (the open bot's creature and name, nothing else) and the panel button. Clicking the island opens the bot's profile page; the panel button opens and closes the side panel.
@@ -123,7 +123,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
-- `bots.32` A delete that fails leaves the bot whole; a delete cut off after the database step moves the bot's folders at the next start.
+- `bots.32` A delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start.
 
 ## Setup
 

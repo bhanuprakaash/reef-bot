@@ -812,7 +812,7 @@ func TestSkills(t *testing.T) {
 		refusedWith(t, d.r.skillCall(t, http.MethodDelete, "/weekly-status", ""), http.StatusNotFound, "no such skill")
 	})
 
-	t.Run("skills.34 deleting a bot moves its skills to deleted, and a bot with the same id starts with none", func(t *testing.T) {
+	t.Run("skills.34 deleting a bot moves its skills to deleted, and a new bot gets a new id and starts with none", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
@@ -833,10 +833,11 @@ func TestSkills(t *testing.T) {
 		equal(t, "moved SKILL.md", readFile(t, filepath.Join(moved[0], "status-update", "SKILL.md")), skillMD("status-update", _statusDesc, _statusText))
 		noFile(t, filepath.Join(home, "bots", strconv.FormatInt(id, 10)))
 
-		if again := r.create(t, "Third"); again != id {
-			t.Fatalf("new bot has id %d, want the reused %d", again, id)
+		again := r.create(t, "Third")
+		if again == id {
+			t.Fatalf("the new bot has the deleted bot's id %d", id)
 		}
-		if snap := r.as(id).watch(t).until(t, "the first snapshot", first); len(snap.Skills) != 0 {
+		if snap := r.as(again).watch(t).until(t, "the first snapshot", first); len(snap.Skills) != 0 {
 			t.Errorf("the new bot's skills %+v, want none", snap.Skills)
 		}
 	})

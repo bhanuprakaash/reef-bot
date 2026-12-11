@@ -38,7 +38,7 @@ test("bots.1 a home with no owner name opens on the first-run name step; finishi
   await next.click();
   await expect(page.getByRole("heading", { name: "Your first bot" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeHidden();
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Open Reef" }).click();
   const sidebar = page.getByRole("navigation", { name: "Bots" });
   await expect(sidebar.getByText("Sam", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your first bot" })).toBeHidden();
@@ -60,7 +60,7 @@ test("firstrun.1 first run is three steps: your name, Claude, your first bot, wi
   await expect(page.getByRole("listitem", { name: "Step 3, current" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your first bot" })).toBeVisible();
   await expect(page.getByText("Connect Slack")).toHaveCount(0);
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Open Reef" }).click();
   await expect(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
 });
 
