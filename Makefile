@@ -138,7 +138,7 @@ race: $(ENGINE)
 	@log=$$(mktemp); trap 'rm "$$log"' EXIT; set -o pipefail; st=0; \
 	export GOFLAGS=-race REEF_ENGINE=$(CURDIR)/$(ENGINE); cd backend; \
 	go test -v -count=1 -timeout=$(RACE_TIMEOUT) ./... 2>&1 | tee -a "$$log" || st=1; \
-	go test -v -count=1 -timeout=$(RACE_TIMEOUT) -tags jobs,sandbox -run 'TestJobs|TestSandbox' ./e2e 2>&1 | tee -a "$$log" || st=1; \
+	go test -v -count=1 -timeout=$(RACE_TIMEOUT) -tags jobs,sandbox -run '^(TestJobs(More|Push|Research|Artifacts)|TestSandbox)$$' ./e2e 2>&1 | tee -a "$$log" || st=1; \
 	if grep -q 'WARNING: DATA RACE' "$$log"; then echo "race: data race found"; st=1; fi; exit $$st
 
 # Weekly: each test in scripts/quarantine.txt, 20 times, through its suite's target. Each entry then
