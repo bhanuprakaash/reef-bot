@@ -120,6 +120,9 @@ instructions.
   stored at `start`, and opens a draft PR. A job that moved any ref outside `refs/heads/reef/`
   fails. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
+- **A job's end reaches the bot even when the run it woke fails or is stopped:** it waits for the
+  owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
+  owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 - **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
   job was started in, never in one a worktree's own `.git` names.
