@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs stress app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs race stress app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -82,6 +82,7 @@ TEST_TIMEOUT = 300s
 UI_TIMEOUT = 10m
 JOBS_TIMEOUT = 5m
 SANDBOX_TIMEOUT = 2m
+RACE_TIMEOUT = 15m
 
 # scripts/gotest: one heavy suite at a time, gotestsum's output, records in .test-results/check/.
 test: $(ENGINE)
@@ -128,6 +129,17 @@ e2e-sandbox: $(ENGINE)
 # The rest of the jobs tests; make check runs the few in TestJobs. Run before each PR.
 e2e-jobs: $(ENGINE)
 	REEF_ENGINE=$(CURDIR)/$(ENGINE) scripts/gotest e2e-jobs -tags jobs -count=1 -timeout=$(JOBS_TIMEOUT) -run 'TestJobsMore|TestJobsPush|TestJobsResearch|TestJobsArtifacts' ./e2e
+
+# The race detector: every test with the default tags, then the jobs and sandbox tests. GOFLAGS makes
+# the reefd the e2e tests build race-built too. It skips scripts/gotest, so no test is rerun, and
+# fails on any data race in the output even when go test exits 0.
+race: SHELL = bash
+race: $(ENGINE)
+	@log=$$(mktemp); trap 'rm "$$log"' EXIT; set -o pipefail; st=0; \
+	export GOFLAGS=-race REEF_ENGINE=$(CURDIR)/$(ENGINE); cd backend; \
+	go test -v -count=1 -timeout=$(RACE_TIMEOUT) ./... 2>&1 | tee -a "$$log" || st=1; \
+	go test -v -count=1 -timeout=$(RACE_TIMEOUT) -tags jobs,sandbox -run 'TestJobs|TestSandbox' ./e2e 2>&1 | tee -a "$$log" || st=1; \
+	if grep -q 'WARNING: DATA RACE' "$$log"; then echo "race: data race found"; st=1; fi; exit $$st
 
 # Weekly: each test in scripts/quarantine.txt, 20 times, through its suite's target. Each entry then
 # ends in a PR: fix the test, fix the code, or remove the entry.
