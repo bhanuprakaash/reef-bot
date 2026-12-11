@@ -155,7 +155,7 @@ func TestJobs(t *testing.T) {
 				t.Errorf("the job's log lacks %q:\n%s", want, log)
 			}
 		}
-		if !strings.Contains(log, "Read-only file system") && !strings.Contains(log, "Operation not permitted") {
+		if !regexp.MustCompile(`z\.txt\n.*-> .*(?i:read-only file system|operation not permitted)`).MatchString(log) {
 			t.Errorf("the job's log lacks the refusal of the write to z.txt:\n%s", log)
 		}
 		equal(t, "git status after", gitIn(t, c.repo, "status", "--porcelain"), status)
