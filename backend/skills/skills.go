@@ -170,20 +170,21 @@ func (s *Skills) Block(botID int64, leave []string) (string, error) {
 }
 
 // Loaded is the text a timer run's first message holds for the skills its timer names, each with
-// its lead and the whole SKILL.md. A skill deleted since is left out.
-func (s *Skills) Loaded(botID int64, owner string, names []string) (string, error) {
+// its lead and the whole SKILL.md. A skill that is gone or broken is left out and named in gone.
+func (s *Skills) Loaded(botID int64, owner string, names []string) (loaded string, gone []string, err error) {
 	var out strings.Builder
 	for _, name := range names {
 		body, err := s.Raw(botID, name)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		if body != "" {
-			fmt.Fprintf(&out, "%s\n<skill name=%q>\n%s\n</skill>\n", Lead(owner), name,
-				strings.TrimSpace(body))
+		if body == "" {
+			gone = append(gone, name)
+			continue
 		}
+		fmt.Fprintf(&out, "%s\n<skill name=%q>\n%s\n</skill>\n", Lead(owner), name, strings.TrimSpace(body))
 	}
-	return out.String(), nil
+	return out.String(), gone, nil
 }
 
 // Unknown is what the bot is told when one of names is not its skill, "" when all are.

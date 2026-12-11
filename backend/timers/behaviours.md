@@ -65,3 +65,4 @@ lives with the evals, not here.
 - `timers.46` In a 700 px high window the routine dialog's fields scroll, and Save, Cancel and Delete stay in view.
 - `timers.47` A slot that comes due while the routine's last fire still waits unclaimed makes no second fire; the next slot moves on.
 - `timers.48` Pausing or deleting a routine drops a fire it has waiting, also one put back to wait after its first try made a card.
+- `timers.49` A routine whose skill is gone or broken runs without it: its run starts with the notice "<routine> uses <skill>, which is gone or broken", and the routine keeps the name, so restoring the folder fixes it.

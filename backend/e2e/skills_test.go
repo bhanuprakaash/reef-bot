@@ -771,6 +771,47 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.49 a routine whose skill is gone or broken runs without it, starts with a notice, and keeps the name", func(t *testing.T) {
+		t.Parallel()
+		d, friday := fridayDeck(t)
+		n := len(d.fake.Requests())
+		var ended int
+		if err := openDB(t, d.home).QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&ended); err != nil {
+			t.Fatal(err)
+		}
+		head := `[Routine "Friday brief".` + " Sam" + _howToReach
+		notice := "Friday brief uses status-update, which is gone or broken\n"
+
+		if err := os.Remove(skillPath(d.home, d.r.bot, "status-update")); err != nil {
+			t.Fatal(err)
+		}
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+1)
+		equal(t, "the run with a broken skill was asked", said([]string{firstMessage(t, d.fake, n)})[0],
+			head+notice+"Send my status.")
+
+		if err := os.RemoveAll(filepath.Dir(skillPath(d.home, d.r.bot, "status-update"))); err != nil {
+			t.Fatal(err)
+		}
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+2)
+		equal(t, "the run with a gone skill was asked", said([]string{firstMessage(t, d.fake, n+1)})[0],
+			head+notice+"Send my status.")
+		if got := routine(d.now(t), "Friday brief"); !slices.Equal(got.Skills, []string{"status-update"}) {
+			t.Errorf("the routine is %+v, want it to keep naming status-update", got)
+		}
+
+		seedSkill(t, d.home, d.r.bot, "status-update", _statusDesc, _statusText)
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+3)
+		want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
+			"</skill>\n" + _skillReply + "\n" + "Send my status."
+		equal(t, "the run after the folder came back was asked", said([]string{firstMessage(t, d.fake, n+2)})[0], want)
+	})
+
 	t.Run("skills.30 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
 		t.Parallel()
 		d, _ := fridayDeck(t)
