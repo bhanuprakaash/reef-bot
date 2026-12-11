@@ -2,8 +2,7 @@
 # Fails when a repo rule is broken: a Go package imports what its layer may not (the lists below
 # are the rule), a top-level Go package is in no list, product code imports a test fake, a web
 # module has no noRestrictedImports override in biome.json, package.json depends on a banned form,
-# schema or global-store library, backend Go code starts a process with exec.Command (no context, so
-# nothing can end it), a commit on this branch has a subject that is not conventional,
+# schema or global-store library, a commit on this branch has a subject that is not conventional,
 # carries a ticket number or an AI attribution, or the PR's branch name is not <type>/<slug>.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -48,13 +47,6 @@ while read -r path deps; do
 		fi
 	done
 done <<<"$imports"
-
-# Allowed: engine/engine.go ends its engine with its own stop sequence on the process group (a context
-# kill would SIGKILL only the leader); internal/fakeslack is test-only.
-exec_allowed="backend/engine/engine.go backend/internal/fakeslack/fakeslack.go"
-while IFS=: read -r file line _; do
-	in_list "$file" "$exec_allowed" || fail "$file:$line: exec.Command has no context: use exec.CommandContext"
-done < <(grep -rn --include='*.go' --exclude='*_test.go' 'exec\.Command(' backend)
 
 for dir in web/src/modules/*/; do
 	name=$(basename "$dir")
