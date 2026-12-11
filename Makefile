@@ -134,8 +134,8 @@ e2e-jobs: $(ENGINE)
 # rerun, but takes its lock (every e2e suite builds the same reefd), and fails on any data race in
 # the output even when go test exits 0.
 race: SHELL = bash
-race: $(ENGINE)
-	@. scripts/heavylock race; log=$$(mktemp); trap 'rm -rf "$$lock" "$$log"' EXIT; set -o pipefail; st=0; \
+race:
+	@. scripts/heavylock race; make -s $(ENGINE) || exit 1; log=$$(mktemp); trap 'rm -rf "$$lock" "$$log"' EXIT; set -o pipefail; st=0; \
 	export GOFLAGS=-race REEF_ENGINE=$(CURDIR)/$(ENGINE); cd backend; \
 	go test -v -count=1 -timeout=$(RACE_TIMEOUT) ./... 2>&1 | tee -a "$$log" || st=1; \
 	go test -v -count=1 -timeout=$(RACE_TIMEOUT) -tags jobs,sandbox -run '^(TestJobs(More|Push|Research|Artifacts)|TestSandbox)$$' ./e2e 2>&1 | tee -a "$$log" || st=1; \
