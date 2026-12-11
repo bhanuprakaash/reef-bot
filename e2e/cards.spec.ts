@@ -11,9 +11,11 @@ import { expect, type Reef, test } from "./fixtures";
 // sends "Shipping 4.2 today, 10am" through Slack's send tool, then call 4 is any closing text.
 // cards.11 only discards, so it needs no call 3.
 //
-// chat.31 only reads the card. cards.18 sends two messages: the first card is sent unedited (call 3
-// sends "Shipping 4.2 today" through Slack's send tool, call 4 is any closing text), and the
-// second card, made by calls 5 and 6, is discarded.
+// chat.31 only reads the card. cards.19 sends the first card unedited (call 3 sends "Shipping 4.2
+// today" through Slack's send tool, call 4 is any closing text) and discards the second, made by
+// calls 5 and 6. Calls 7 and 8 make a third card, whose send run (call 9) sends "Shipping 4.3
+// today" instead, then call 10 is any closing text. Call 11 sets the persona, call 12 is "Card's
+// up.", and call 13 answers Redraft.
 
 async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
