@@ -68,7 +68,7 @@ jobs:
       # e2e-jobs 233 s, e2e-ui 476 s.
       # Each suite runs whether or not an earlier one failed, and keeps its own records and gate.
       - name: check
-        run: make check TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m
+        run: make check TEST_TIMEOUT=20m JOBS_TIMEOUT=15m UI_TIMEOUT=30m && false
         env:
           GH_TOKEN: ${{ github.token }}
       - name: e2e-ui
