@@ -82,7 +82,7 @@ func serve(ctx context.Context) (err error) {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return fmt.Errorf("create logs: %w", err)
 	}
-	logFile, err := os.OpenFile(filepath.Join(logs, "reefd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logFile, err := openLog(filepath.Join(logs, "reefd.log"))
 	if err != nil {
 		return fmt.Errorf("open log: %w", err)
 	}

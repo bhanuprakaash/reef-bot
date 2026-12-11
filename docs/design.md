@@ -40,6 +40,10 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   between bots and skip the `me.md` card.
   Code-job worktrees and verifier checkouts sit outside it, because the job sandbox makes
   the home unreadable.
+- **`logs/reefd.log` rotates by size, checked on every write:** at 10 MB it becomes `reefd.log.1`, `.1`
+  becomes `.2`, and so on; 3 old files are kept (about 40 MB in all). Engine stderr goes through the
+  same writer, so one file stays in time order. A size check at start-up alone would never rotate a
+  reefd that runs for weeks.
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
   then a temp file and a rename. Migrations are embedded, forward-only, one transaction each.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
