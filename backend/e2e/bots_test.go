@@ -258,7 +258,7 @@ func TestBots(t *testing.T) {
 		}
 	})
 
-	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a folder move that fails, or reefd quitting, leaves the folders for the next start", func(t *testing.T) {
+	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
 		t.Parallel()
 		plant := func(t *testing.T, home string, id int64) []string {
 			t.Helper()
@@ -329,6 +329,8 @@ func TestBots(t *testing.T) {
 			r := start(t, home, fake)
 			gone := r.create(t, "Cut off")
 			files := plant(t, home, gone)
+			// A folder move that fails leaves the same state as reefd quitting after the database step,
+			// and a file where deleted/ goes makes it fail, even as root.
 			blocker := filepath.Join(home, "deleted")
 			writeFile(t, blocker, "in the way")
 
