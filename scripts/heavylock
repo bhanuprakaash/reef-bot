@@ -1,9 +1,9 @@
 # Sourced, not run (`. scripts/heavylock <suite>`): $$ must be the caller's pid, and the exit trap and
 # the hook's exit 0 must act on the caller.
+# Sets $lock: a caller that sets its own EXIT trap must remove $lock in it.
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
 said=
-asked=$(date +%s)
 until mkdir "$lock" 2>/dev/null; do
 	pid= name=
 	read -r pid name 2>/dev/null <"$lock/owner"

@@ -16,6 +16,7 @@ flags=()
 for a in "$@"; do case $a in ./*) ;; *) flags+=("$a") ;; esac; done
 module=$(awk '/^module /{print $2; exit}' backend/go.mod)
 
+asked=$(date +%s)
 . scripts/heavylock "$suite"
 
 root=.test-results/$suite
