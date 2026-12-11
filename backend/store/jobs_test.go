@@ -181,3 +181,106 @@ func TestJobs_endedIsZeroUntilTheJobEnds(t *testing.T) {
 		t.Error("an ended job has no end time")
 	}
 }
+
+func TestFail_jobEndRidesTheNextMessage(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.65 a job end whose wake run fails or is stopped reaches the next run, and starts none alone", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		const wake = "[Job j1 ended: done.]"
+		if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobDone, Report: "ok"}, wake); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+
+		first, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(first.Events) != 1 || first.Events[0].Text != wake {
+			t.Fatalf("Claim = %+v, %v, want a run over the job's end", first, err)
+		}
+		if err := s.Fail(t.Context(), first.RunID, "stopped"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.Claim(t.Context(), bot, KindChat); err != nil || got.RunID != 0 {
+			t.Fatalf("Claim after the failed run = %+v, %v, want no run: the job's end starts none alone", got, err)
+		}
+
+		if err := s.AddMessage(t.Context(), bot, "m1", "and?"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "and?" || got.Events[1].Text != wake {
+			t.Fatalf("Claim with a message = %+v, %v, want the message, then the job's end", got, err)
+		}
+	})
+
+	t.Run("jobs.65 a job end whose wake runs failed twice and a third was cut off by a restart is still held for the next message", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		const wake = "[Job j1 ended: done.]"
+		if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobDone, Report: "ok"}, wake); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+		claimFail := func() {
+			t.Helper()
+			c, err := s.Claim(t.Context(), bot, KindChat)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want a run", c, err)
+			}
+			if err := s.Fail(t.Context(), c.RunID, "blocked"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		claimFail()
+		if err := s.AddMessage(t.Context(), bot, "m1", "first"); err != nil {
+			t.Fatal(err)
+		}
+		claimFail()
+		if err := s.AddMessage(t.Context(), bot, "m2", "second"); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(t.Context(), bot, KindChat); err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v, want a run", c, err)
+		}
+		if err := recoverRuns(t.Context(), s.db); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "second" || got.Events[1].Text != wake {
+			t.Fatalf("Claim after the restart = %+v, %v, want the message \"second\", then the job's end", got, err)
+		}
+	})
+}
+
+func TestJobs_followUpsFromBeforeTheIdsWereKept(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+	if err := s.AddJob(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE jobs SET state = 'done', run_no = 2,
+		follow_ups = '["use main"]' WHERE id = 'j1'`); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.ResumeJob(t.Context(), bot, "j1", 3, "and tests", []int64{4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Job(t.Context(), bot, "j1")
+	if err != nil || !ok || !slices.Equal(got.FollowUps, []string{"use main", "and tests"}) ||
+		len(got.Answered) != 2 || got.Answered[0] != nil || !slices.Equal(got.Answered[1], []int64{4}) {
+		t.Errorf("Job = %+v, %v, %v; ResumeJob gave %+v", got, ok, err, j)
+	}
+}

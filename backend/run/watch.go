@@ -73,7 +73,7 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		if err != nil {
 			return err
 		}
-		mySkills, files, err := wk.library(b.id, c.Timers)
+		mySkills, broken, files, err := wk.library(b.id, c.Timers)
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		if err != nil {
 			wk.log.Warn("artifacts not listed", "bot", b.id, "err", err)
 		}
-		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, mySkills, files, made)}); err != nil {
+		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, mySkills, broken, files, made)}); err != nil {
 			return err
 		}
 		seen = version
@@ -183,19 +183,20 @@ func (wk *Worker) History(ctx context.Context, botID int64, id string) (api.Hist
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
 // added only when it belongs to that run.
-func snapshot(c store.Chat, runID int64, status string, skills []api.Skill,
+func snapshot(c store.Chat, runID int64, status string, skills []api.Skill, broken []api.BrokenSkill,
 	files []api.MemoryFile, made []api.Artifact) api.Snapshot {
 	h := history(c)
 	s := api.Snapshot{
-		Messages:  h.Messages,
-		Notices:   h.Notices,
-		Questions: h.Questions,
-		Cards:     h.Cards,
-		Timers:    make([]api.Timer, 0, len(c.Timers)),
-		Jobs:      make([]api.Job, 0, len(c.Jobs)),
-		Skills:    skills,
-		Files:     files,
-		Artifacts: append([]api.Artifact{}, made...),
+		Messages:     h.Messages,
+		Notices:      h.Notices,
+		Questions:    h.Questions,
+		Cards:        h.Cards,
+		Timers:       make([]api.Timer, 0, len(c.Timers)),
+		Jobs:         make([]api.Job, 0, len(c.Jobs)),
+		Skills:       skills,
+		BrokenSkills: broken,
+		Files:        files,
+		Artifacts:    append([]api.Artifact{}, made...),
 	}
 	for _, t := range c.Timers {
 		s.Timers = append(s.Timers, APITimer(t))

@@ -433,6 +433,7 @@ func TestUI(t *testing.T) {
 		{"skills.24", skillCard},
 		{"skills.26", nil},
 		{"skills.27", nil},
+		{"skills.36", nil},
 		{"memory.25", nil},
 		{"memory.26", nil},
 		{"setup.1", nil},

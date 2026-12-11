@@ -58,6 +58,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   `claude` keeps a resumed session's first prompt and tool list, so a change must start a new one.
 - **Memory goes in the first message (`<known>`), not the cached system prompt,** so a memory change
   never re-bills the prompt. Skills never change the system prompt or tools either.
+- **A resumed session gets `<known>` again when anything in it after memory's changed since the
+  session saw it** (skills, routines, cards, Slack links and GitHub settings), in the same session.
+  Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`).
@@ -117,6 +120,9 @@ instructions.
   stored at `start`, and opens a draft PR. A job that moved any ref outside `refs/heads/reef/`
   fails. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
+- **A job's end reaches the bot even when the run it woke fails or is stopped:** it waits for the
+  owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
+  owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 - **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
   job was started in, never in one a worktree's own `.git` names.

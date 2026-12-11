@@ -195,9 +195,49 @@ func TestSkills(t *testing.T) {
 			t.Errorf("the snapshot's skills %+v, want standup and status-update", snap.Skills)
 		}
 		refusedWith(t, d.r.skillCall(t, http.MethodPut, "/x", skillBody("x", _statusDesc, _statusText)), http.StatusNotFound, "no such skill")
-		refusedWith(t, d.r.skillCall(t, http.MethodDelete, "/Status_Update", ""), http.StatusNotFound, "no such skill")
+		refusedWith(t, d.r.skillCall(t, http.MethodDelete, "/nope", ""), http.StatusNotFound, "no such skill")
 		if after := d.now(t); len(after.Skills) != 2 {
 			t.Errorf("the stream's skills %+v, want standup and status-update", after.Skills)
+		}
+	})
+
+	t.Run("skills.36 a folder with a bad name or no SKILL.md shows as broken with only Delete, the bot never sees it", func(t *testing.T) {
+		t.Parallel()
+		d := readingDeck(t)
+		bot := d.r.bot
+		seedSkill(t, d.home, bot, "Status_Update", "Not a valid name.", "Never listed.")
+		ageLastRun(t, d.home, 2*1e9*3600)
+		n := len(d.fake.Requests())
+		snap := d.ask(t, "which skills?", readSkillCall("Status_Update", "", ""), readSkillCall("no-skill-md", "", ""))
+
+		want := []api.BrokenSkill{
+			{Name: "Status_Update", Reason: "name must be 1-64 lowercase letters, digits and hyphens, with no hyphen at either end or two in a row, e.g. writing-status-updates", UsedBy: []string{}},
+			{Name: "no-skill-md", Reason: "no SKILL.md in the folder", UsedBy: []string{}},
+		}
+		if !reflect.DeepEqual(snap.BrokenSkills, want) {
+			t.Errorf("the snapshot's broken skills %+v, want %+v", snap.BrokenSkills, want)
+		}
+		list := "- standup: " + _standupSay + "\n- status-update: " + _statusDesc + "\n</skills>"
+		if got := firstMessage(t, d.fake, n); !strings.Contains(got, _skillsHead+list) || strings.Contains(got, "Status_Update") ||
+			strings.Contains(got, "no-skill-md") {
+			t.Errorf("first message:\n%s\nwant it to list only the skills that load:\n%s", got, list)
+		}
+		got := d.results(t)
+		equal(t, "a name that breaks the rule", got[0], "no skill Status_Update; available: standup, status-update")
+		equal(t, "a folder with no SKILL.md", got[1], "no skill no-skill-md; available: standup, status-update")
+		if len(snap.Skills) != 2 {
+			t.Errorf("the snapshot's skills %+v, want standup and status-update", snap.Skills)
+		}
+
+		refusedWith(t, d.r.skillCall(t, http.MethodPut, "/no-skill-md", skillBody("no-skill-md", _statusDesc, _statusText)), http.StatusNotFound, "no such skill")
+		for _, name := range []string{"Status_Update", "no-skill-md"} {
+			if res := d.r.skillCall(t, http.MethodDelete, "/"+name, ""); res.StatusCode != http.StatusNoContent {
+				t.Errorf("DELETE %s: %d, want 204", name, res.StatusCode)
+			}
+			noFile(t, filepath.Dir(skillPath(d.home, bot, name)))
+		}
+		if after := d.now(t); len(after.BrokenSkills) != 0 || len(after.Skills) != 2 {
+			t.Errorf("the stream's broken skills %+v and skills %+v, want none broken and two skills", after.BrokenSkills, after.Skills)
 		}
 	})
 
@@ -242,6 +282,38 @@ func TestSkills(t *testing.T) {
 		}
 		if !strings.Contains(toolsBefore, "mcp__skills__read_skill") || !strings.Contains(toolsBefore, "mcp__skills__set_skill") {
 			t.Errorf("read_skill and set_skill are not there before the first skill: %s", toolsBefore)
+		}
+	})
+
+	t.Run("skills.35 a skill created between two resumed messages is in the next prompt's list, in the same session", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "hello")
+		before := d.fake.Requests()[0]
+		seedSkill(t, d.home, d.r.bot, "status-update", _statusDesc, _statusText)
+		d.ask(t, "use my new skill")
+		last := d.fake.Requests()[len(d.fake.Requests())-1]
+		texts := userTexts(t, last)
+		wantHead := "<known>\nChanged since you last saw them: skills, routines, cards, Slack links and GitHub settings. " +
+			"This copy replaces the earlier one; read a changed file again before relying on what you read before:\n"
+		if len(texts) != 2 || !strings.HasPrefix(texts[1], wantHead) ||
+			!strings.Contains(texts[1], _skillsHead+"- status-update: "+_statusDesc+"\n</skills>") ||
+			!strings.HasSuffix(texts[1], "\n</known>\n\nuse my new skill") {
+			t.Errorf("want the second message of the resumed session to send <known> again with the new skill, got %d messages: %q", len(texts), texts)
+		}
+		equal(t, "system prompt", sentIn(t, last).system, sentIn(t, before).system)
+		equal(t, "tools", toolsOf(t, last), toolsOf(t, before))
+
+		d.ask(t, "and once more")
+		resumed(t, userTexts(t, d.fake.Requests()[len(d.fake.Requests())-1]), 3, "and once more")
+
+		if err := os.RemoveAll(filepath.Dir(skillPath(d.home, d.r.bot, "status-update"))); err != nil {
+			t.Fatal(err)
+		}
+		d.ask(t, "it is gone")
+		texts = userTexts(t, d.fake.Requests()[len(d.fake.Requests())-1])
+		if len(texts) != 4 || !strings.HasPrefix(texts[3], wantHead) || strings.Contains(texts[3], "<skills>") {
+			t.Errorf("want the next message to send <known> again without the deleted skill, got %d messages: %q", len(texts), texts)
 		}
 	})
 
@@ -692,6 +764,65 @@ func TestSkills(t *testing.T) {
 		if !strings.Contains(without, "Say hi.") || strings.Contains(without, _skillReply) {
 			t.Errorf("the run without skills was asked:\n%s", without)
 		}
+	})
+
+	t.Run("timers.49 a routine whose skill is gone or broken runs without it, starts with a notice, and keeps the name", func(t *testing.T) {
+		t.Parallel()
+		d, friday := fridayDeck(t)
+		n := len(d.fake.Requests())
+		var ended int
+		if err := openDB(t, d.home).QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&ended); err != nil {
+			t.Fatal(err)
+		}
+		head := `[Routine "Friday brief".` + " Sam" + _howToReach
+		notice := "Friday brief uses status-update, which is gone or broken"
+		noticed := func(n int) {
+			t.Helper()
+			var got []string
+			for _, x := range d.now(t).Notices {
+				got = append(got, x.Tool+": "+x.File)
+			}
+			want := slices.Repeat([]string{"skill_gone: " + notice}, n)
+			if !slices.Equal(got, want) {
+				t.Errorf("the chat's notices %q, want %q", got, want)
+			}
+		}
+
+		if err := os.Remove(skillPath(d.home, d.r.bot, "status-update")); err != nil {
+			t.Fatal(err)
+		}
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+1)
+		equal(t, "the run with a broken skill was asked", said([]string{firstMessage(t, d.fake, n)})[0],
+			head+notice+"\nSend my status.")
+		noticed(1)
+		wantBroken := []api.BrokenSkill{{Name: "status-update", Reason: "no SKILL.md in the folder", UsedBy: []string{"Friday brief", "check-ravi"}}}
+		if got := d.now(t).BrokenSkills; !reflect.DeepEqual(got, wantBroken) {
+			t.Errorf("the snapshot's broken skills %+v, want %+v", got, wantBroken)
+		}
+
+		if err := os.RemoveAll(filepath.Dir(skillPath(d.home, d.r.bot, "status-update"))); err != nil {
+			t.Fatal(err)
+		}
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+2)
+		equal(t, "the run with a gone skill was asked", said([]string{firstMessage(t, d.fake, n+1)})[0],
+			head+notice+"\nSend my status.")
+		noticed(2)
+		if got := routine(d.now(t), "Friday brief"); !slices.Equal(got.Skills, []string{"status-update"}) {
+			t.Errorf("the routine is %+v, want it to keep naming status-update", got)
+		}
+
+		seedSkill(t, d.home, d.r.bot, "status-update", _statusDesc, _statusText)
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+		d.r.runNow(t, friday.ID)
+		runsEnded(t, d.home, ended+3)
+		want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
+			"</skill>\n" + _skillReply + "\n" + "Send my status."
+		equal(t, "the run after the folder came back was asked", said([]string{firstMessage(t, d.fake, n+2)})[0], want)
+		noticed(2)
 	})
 
 	t.Run("skills.30 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
