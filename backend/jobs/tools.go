@@ -286,7 +286,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.FollowUp(ctx, bot, access, owner, a.ID, a.Text)
+		return r.FollowUp(context.WithoutCancel(ctx), bot, access, owner, a.ID, a.Text)
 	case "stop":
 		var a struct {
 			ID string `json:"id"`
@@ -294,7 +294,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		j, was, err := r.Stop(ctx, bot, a.ID)
+		j, was, err := r.Stop(context.WithoutCancel(ctx), bot, a.ID)
 		switch {
 		case errors.Is(err, ErrNoJob):
 			return fail("no job " + a.ID)

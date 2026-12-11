@@ -75,8 +75,9 @@ outside effect.
 
 - **The bot's call never runs.** The gate denies it, stores the card and returns a fixed result.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. The action runs on its bot's context, so a closed page can't cut it
-  off, but deleting the bot stops it and waits for it before the bot leaves the store. At start-up
+  second click does nothing. The action runs on reefd's context, so a closed page can't cut it
+  off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
+  bot leaves the store, and the card ends as the Send did. At start-up
   an `answered` card becomes `unsure` and is never acted on again: a send that may have gone out
   beats a duplicate.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
@@ -164,9 +165,9 @@ instructions.
   can't rerun a stopped message.
 - **Every run has a time limit,** counted from the engine's first message after a 2-minute wait
   for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
-  and its messages are not retried. A tool call into reefd runs on the run's context, so the limit and
-  Stop cancel its reads and git calls; its store writes finish, so none is left half done. A git
-  call of the artifacts' hook also ends after 30 seconds.
+  and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
+  run on the run's context, so the limit and Stop cancel them; the hook's also end after 30
+  seconds. A tool call's store writes finish, so none is left half done.
 - **Rate limits and server errors wait and run again;** other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
 - **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**

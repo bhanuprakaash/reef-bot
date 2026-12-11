@@ -437,6 +437,9 @@ func TestCards(t *testing.T) {
 			t.Fatalf("delete: %d, want 500", res.StatusCode)
 		}
 		d.cardIn(t, c.ID, api.CardFailed)
+		if got := names(d.r.bots(t)); got != "Reef" {
+			t.Errorf("bots %s, want Reef", got)
+		}
 		if sent := d.posted(); len(sent) != 0 {
 			t.Errorf("Slack was sent %v", sent)
 		}

@@ -710,6 +710,10 @@ func TestToolCallLimit(t *testing.T) {
 		look := exploreCall("E1 look", c.repo)
 		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_look", Name: look.name, Input: look.input}})
 		c.r.send(t, "m1", "look")
+		answering(t, c.fake, 1)
+		if n := len(processes(t, c.r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the call hangs, want the engine and claude", n, c.r.bin)
+		}
 		got := c.feed.until(t, "the message fails", func(s api.Snapshot) bool {
 			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
 		})
