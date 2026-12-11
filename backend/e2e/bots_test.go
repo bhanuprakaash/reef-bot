@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -257,7 +258,7 @@ func TestBots(t *testing.T) {
 		}
 	})
 
-	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start", func(t *testing.T) {
+	t.Run("bots.32 a delete that fails leaves the bot whole, and its stopped message runs again; a folder move that fails, or reefd quitting, leaves the folders for the next start", func(t *testing.T) {
 		t.Parallel()
 		plant := func(t *testing.T, home string, id int64) []string {
 			t.Helper()
@@ -322,34 +323,26 @@ func TestBots(t *testing.T) {
 			}
 		})
 
-		t.Run("the delete is cut off after the database step", func(t *testing.T) {
+		t.Run("a folder move that fails, or reefd quitting, leaves the folders for the next start", func(t *testing.T) {
 			t.Parallel()
 			home, fake := t.TempDir(), fakeapi.New(t)
 			r := start(t, home, fake)
 			gone := r.create(t, "Cut off")
-			plant(t, home, gone)
-			r.quit(t)
+			files := plant(t, home, gone)
+			blocker := filepath.Join(home, "deleted")
+			writeFile(t, blocker, "in the way")
 
-			tx, err := openDB(t, home).Begin()
-			if err != nil {
-				t.Fatal(err)
+			if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
 			}
-			for _, q := range []string{
-				"DELETE FROM notices WHERE after_event IN (SELECT id FROM events WHERE bot_id = ?)",
-				"DELETE FROM questions WHERE run_id IN (SELECT id FROM runs WHERE bot_id = ?)",
-				"DELETE FROM timers WHERE bot_id = ?",
-				"DELETE FROM cards WHERE bot_id = ?",
-				"DELETE FROM outbox WHERE bot_id = ?",
-				"DELETE FROM events WHERE bot_id = ?",
-				"DELETE FROM runs WHERE bot_id = ?",
-				"DELETE FROM jobs WHERE bot_id = ?",
-				"DELETE FROM bots WHERE id = ?",
-			} {
-				if _, err := tx.Exec(q, gone); err != nil {
-					t.Fatal(err)
-				}
+			if got := names(r.bots(t)); got != "Reef" {
+				t.Fatalf("bots %s, want Reef", got)
 			}
-			if err := tx.Commit(); err != nil {
+			for _, f := range files {
+				equal(t, f, readFile(t, f), "planted")
+			}
+			r.quit(t)
+			if err := os.Remove(blocker); err != nil {
 				t.Fatal(err)
 			}
 
