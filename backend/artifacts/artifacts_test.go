@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, path, body string) {
@@ -210,5 +212,81 @@ func TestAdd_failedCommitLeavesNoFile(t *testing.T) {
 	}
 	if out, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
 		t.Errorf("git status %q, %v: want nothing", out, err)
+	}
+}
+
+// hangingGit puts a git first on PATH that hangs on the subcommand written to the returned file, and
+// runs the real git for every other call or when the file is empty.
+func hangingGit(t *testing.T) (hang func(sub string)) {
+	t.Helper()
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, flag := t.TempDir(), filepath.Join(t.TempDir(), "hang")
+	write(t, filepath.Join(dir, "git"), "#!/bin/sh\nsub=$(cat '"+flag+"' 2>/dev/null)\n"+
+		"for a; do [ \"$a\" = \"$sub\" ] && exec sleep 30; done\nexec "+gitBin+" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(dir, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func(sub string) { write(t, flag, sub) }
+}
+
+func TestCommit_cutOff(t *testing.T) {
+	hang := hangingGit(t)
+	a := New(t.TempDir())
+	if err := a.Ensure(1); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(a.Dir(1), "plan.md")
+	write(t, path, "# Plan\n")
+	staged := func() string {
+		out, err := a.git(t.Context(), a.Dir(1), "diff", "--cached", "--name-only")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.Commit(cancelled, 1, path); err == nil {
+		t.Error("Commit with a cancelled context returned no error")
+	}
+	if got := staged(); got != "" {
+		t.Errorf("staged after a cancelled Commit: %q", got)
+	}
+
+	hang("commit")
+	cut, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if _, err := a.Commit(cut, 1, path); err == nil {
+		t.Error("Commit whose git hung returned no error")
+	}
+	if got := staged(); got != "" {
+		t.Errorf("staged after a Commit cut off at its commit: %q, want nothing", got)
+	}
+
+	hang("")
+	if got, err := a.Commit(t.Context(), 1, path); err != nil || got != (Change{Name: "plan.md", Added: true}) {
+		t.Errorf("the next Commit = %+v, %v; want plan.md Added", got, err)
+	}
+}
+
+func TestExited(t *testing.T) {
+	hang := hangingGit(t)
+	a := New(t.TempDir())
+	if err := a.Ensure(1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.git(t.Context(), a.Dir(1), "ls-files", "--error-unmatch", "--", "none.md"); !exited(err) {
+		t.Errorf("a git that exited with a status: exited(%v) = false", err)
+	}
+	hang("ls-files")
+	cut, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	if _, err := a.git(cut, a.Dir(1), "ls-files"); err == nil || exited(err) {
+		t.Errorf("a git ended by its context: exited(%v) = true", err)
 	}
 }

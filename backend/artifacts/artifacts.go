@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"reefbot/api"
@@ -35,7 +36,10 @@ var ErrTooBig = errors.New("file over 25 MB")
 // MaxFile is the most a file a job adds may hold, in bytes.
 const MaxFile = 25 << 20
 
-const _gitLimit = 30 * time.Second
+const (
+	_gitLimit = 30 * time.Second
+	_gitGrace = 5 * time.Second
+)
 
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
 var _job = regexp.MustCompile(`^job (\S+): `)
@@ -251,12 +255,15 @@ func (a *Artifacts) Commit(ctx context.Context, botID int64, path string) (Chang
 	if _, err := a.git(ctx, dir, "add", "--", name); err != nil {
 		return Change{}, err
 	}
+	unstage := func() { _, _ = a.git(context.WithoutCancel(ctx), dir, "reset", "-q", "--", name) }
 	if _, err := a.git(ctx, dir, "diff", "--cached", "--quiet", "--", name); err == nil {
 		return Change{}, nil
 	} else if !exited(err) {
+		unstage()
 		return Change{}, err
 	}
 	if _, err := a.git(ctx, dir, "commit", "-q", "-m", "bot: "+verb+" "+name, "--", name); err != nil {
+		unstage()
 		return Change{}, err
 	}
 	return Change{Name: name, Added: verb == "Added"}, nil
@@ -492,13 +499,15 @@ func (a *Artifacts) ensure(ctx context.Context, dir string) error {
 
 // git runs git in dir as Reef, with no hooks, no signing and none of the owner's git settings, and
 // every path read as written, not as a pattern, and returns its output. It ends with ctx, and at
-// _gitLimit.
+// _gitLimit: git is asked to stop first, so it removes its lock files, and is killed after _gitGrace.
 func (a *Artifacts) git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, _gitLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Reef",
 		"-c", "user.email=reef@localhost", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
 		"-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = _gitGrace
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_LITERAL_PATHSPECS=1")
 	out, err := cmd.Output()
@@ -512,10 +521,10 @@ func (a *Artifacts) git(ctx context.Context, dir string, args ...string) ([]byte
 	return out, nil
 }
 
-// exited is whether err is git ending with a status, not failing to run.
+// exited is whether err is git ending with a status, not failing to run or being ended by a signal.
 func exited(err error) bool {
 	var ee *exec.ExitError
-	return errors.As(err, &ee)
+	return errors.As(err, &ee) && ee.ExitCode() >= 0
 }
 
 // hidden is a name git or the owner keeps to themselves: a dotfile.
