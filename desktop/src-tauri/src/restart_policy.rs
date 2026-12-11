@@ -5,15 +5,14 @@ const MAX_WAIT: u64 = 60;
 const STABLE: Duration = Duration::from_secs(60);
 const FAILED_STARTS_BEFORE_WINDOW: u32 = 3;
 
-// When reefd starts again. It never gives up: the owner's routines depend on it running.
+// It never gives up: the owner's routines depend on it running.
 #[derive(Default)]
 pub struct Backoff {
     failed: u32,
 }
 
 impl Backoff {
-    // reefd died after `up`; returns how long to wait before starting it again. A reefd that stayed
-    // up for a minute was working, so its death starts the wait over.
+    // A reefd that stayed up for a minute was working, so its death starts the wait over.
     pub fn failed(&mut self, up: Duration) -> Duration {
         if up >= STABLE {
             self.failed = 0;

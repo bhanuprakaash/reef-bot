@@ -38,7 +38,6 @@ struct Reefd {
     stdin: Mutex<Option<ChildStdin>>,
     pid: AtomicU32, // the running reefd's, 0 when none
     thread: Mutex<Option<JoinHandle<()>>>,
-    // Set by Try now; the supervisor's wait between starts ends on it or on quit.
     retry: Mutex<bool>,
     wake: Condvar,
 }
@@ -173,8 +172,6 @@ fn stop(app: &AppHandle) {
     let _ = thread.join();
 }
 
-// Runs reefd, and starts it again when it dies, for as long as the app runs. The window shows why
-// once reefd has failed to start 3 times.
 fn supervise(app: AppHandle, window: WebviewWindow) {
     let reefd = app.state::<Reefd>();
     let binary = std::env::current_exe()
@@ -212,7 +209,6 @@ fn supervise(app: AppHandle, window: WebviewWindow) {
     }
 }
 
-// Runs one reefd until it exits; returns the last line it wrote to stderr.
 fn run_reefd(
     app: &AppHandle,
     window: &WebviewWindow,
