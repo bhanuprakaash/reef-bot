@@ -245,8 +245,9 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	ids := slices.Sorted(slices.Values(owner))
 	ran := slices.IndexFunc(j.Answered, func(answered []int64) bool { return slices.Equal(answered, ids) })
 	switch {
-	case ran >= 0: // a retried run asking again; run 1 is the start, so the first follow-up is run 2
-		return text(fmt.Sprintf("Job %s already ran with this message (run %d).", id, ran+2))
+	case ran >= 0: // a retried run asking again; each later follow-up added one to run_no
+		return text(fmt.Sprintf("Job %s already ran with this message (run %d).", id,
+			j.RunNo-(len(j.Answered)-1-ran)))
 	case j.State == store.JobRunning:
 		return fail(fmt.Sprintf("Job %s is running. Wait for it to end, or stop it first.", id))
 	case j.State == store.JobQueued:
