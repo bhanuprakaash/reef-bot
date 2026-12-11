@@ -333,7 +333,7 @@ func Open(ctx context.Context, home string) (*Store, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 	s := &Store{db: sql.OpenDB(conn), lock: lock, zone: localZone()}
-	err = migrate(ctx, s.db, _migrations, func(v int) error { return backup(ctx, s.db, home, v) })
+	err = upgrade(ctx, s.db, home, _migrations)
 	if err == nil {
 		err = backfillZones(ctx, s.db, s.zone)
 	}
@@ -356,6 +356,11 @@ func Open(ctx context.Context, home string) (*Store, error) {
 // Close closes the database and releases the lock.
 func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
+}
+
+// upgrade migrates the database, backing it up first when a migration is due.
+func upgrade(ctx context.Context, db *sql.DB, home string, files fs.FS) error {
+	return migrate(ctx, db, files, func(v int) error { return backup(ctx, db, home, v) })
 }
 
 // migrate applies each embedded NNN_name.sql above user_version, in order, each in its own

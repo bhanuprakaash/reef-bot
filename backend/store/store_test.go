@@ -176,8 +176,7 @@ func TestHome(t *testing.T) {
 		}
 		start := func(n int) {
 			t.Helper()
-			before := func(v int) error { return backup(t.Context(), s.db, home, v) }
-			if err := migrate(t.Context(), s.db, migrations(n), before); err != nil {
+			if err := upgrade(t.Context(), s.db, home, migrations(n)); err != nil {
 				t.Fatal(err)
 			}
 		}
