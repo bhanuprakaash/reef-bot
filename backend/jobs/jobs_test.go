@@ -168,6 +168,13 @@ func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
 			t.Fatalf("the first follow_up = %q (error %v)", got, isErr)
 		}
 		<-woke
+		// The wake comes from inside the session, before it leaves r.active.
+		r.mu.Lock()
+		ending := r.active["j000001"]
+		r.mu.Unlock()
+		if ending != nil {
+			<-ending.done
+		}
 		if got, isErr := say(8, 7); isErr || got != "Job j000001 already ran with this message (run 2)." {
 			t.Errorf("the same messages again = %q (error %v)", got, isErr)
 		}
