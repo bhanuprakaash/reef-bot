@@ -22,6 +22,8 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
+mod restart_policy;
+
 const MAX_RESTARTS: usize = 3;
 // reefd's own stop is bounded (HTTP shutdown and a run's Stop ladder, at once: about 9 s); past
 // this, kill it.
