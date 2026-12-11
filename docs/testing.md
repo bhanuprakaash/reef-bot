@@ -15,8 +15,8 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   `open`, pushes) are recorded, never real.
 - **Bot times are never literal:** e2e bots run near midday (`middayZone`); write times with
   `prompt.Stamp`.
-- **Shorten waits through reefd's test variables (`REEF_RETRY_WAITS`, `REEF_TIMER_LIMIT`,
-  `REEF_JOB_STUCK`), never by editing limits.** Playwright flows wait on events, never sleeps.
+- **Shorten waits through reefd's test variables (`REEF_RETRY_WAITS`, `REEF_TIMER_LIMIT`, which
+  limits chat and Send runs too, `REEF_JOB_STUCK`), never by editing limits.** Playwright flows wait on events, never sleeps.
 - **To prove a process is gone,** scope the check to this test and first show it finds the process
   while it runs.
 

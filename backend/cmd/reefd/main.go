@@ -200,6 +200,8 @@ func retryWaits() ([]time.Duration, error) {
 	return waits, nil
 }
 
+// timerLimit is how long a timer run may work, from REEF_TIMER_LIMIT when set; a chat or Send run is
+// held to the least of it and its own 10 minutes.
 func timerLimit() (time.Duration, error) {
 	env := os.Getenv("REEF_TIMER_LIMIT")
 	if env == "" {
