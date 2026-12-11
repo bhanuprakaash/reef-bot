@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -54,15 +53,16 @@ func migrations(n int) fstest.MapFS {
 	return files
 }
 
-func backupVersions(t *testing.T, home string) []string {
+// backupVersions is the version suffix of each reef-*-v*.db in dir, oldest first.
+func backupVersions(t *testing.T, dir string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(home, _backupDir))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	paths, err := filepath.Glob(filepath.Join(dir, "reef-*-v*.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var versions []string
-	for _, e := range entries {
-		versions = append(versions, e.Name()[strings.LastIndex(e.Name(), "-")+1:])
+	for _, p := range paths {
+		versions = append(versions, p[strings.LastIndex(p, "-")+1:])
 	}
 	return versions
 }
@@ -106,7 +106,7 @@ func TestHome(t *testing.T) {
 		if bots, err := s.Bots(t.Context()); err != nil || len(bots) != 1 {
 			t.Errorf("Bots = %v, %v, want one", bots, err)
 		}
-		if got := backupVersions(t, home); len(got) != 0 {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); len(got) != 0 {
 			t.Errorf("backups = %v, want none", got)
 		}
 	})
@@ -171,7 +171,7 @@ func TestHome(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		s := open(t, home)
-		if got := backupVersions(t, home); len(got) != 0 {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); len(got) != 0 {
 			t.Fatalf("backups of a fresh home = %v, want none", got)
 		}
 		start := func(n int) {
@@ -183,7 +183,7 @@ func TestHome(t *testing.T) {
 
 		current := userVersion(t, s)
 		start(current + 4)
-		if got, want := backupVersions(t, home), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
+		if got, want := backupVersions(t, filepath.Join(home, _backupDir)), []string{fmt.Sprintf("v%d.db", current)}; !slices.Equal(got, want) {
 			t.Errorf("backups after four migrations in one start = %v, want %v", got, want)
 		}
 		start(current + 4)
@@ -193,8 +193,42 @@ func TestHome(t *testing.T) {
 		want := []string{
 			fmt.Sprintf("v%d.db", current+4), fmt.Sprintf("v%d.db", current+5), fmt.Sprintf("v%d.db", current+6),
 		}
-		if got := backupVersions(t, home); !slices.Equal(got, want) {
+		if got := backupVersions(t, filepath.Join(home, _backupDir)); !slices.Equal(got, want) {
 			t.Errorf("backups = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("home.7 a migration that keeps failing keeps the backup from before the update", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		s := open(t, home)
+		current := userVersion(t, s)
+		files := migrations(current + 1)
+		files[fmt.Sprintf("migrations/%03d_bad.sql", current+2)] = &fstest.MapFile{Data: []byte("NOT SQL;")}
+		backups := filepath.Join(home, "backups")
+		saved := filepath.Join(backups, "upgrade")
+		want := []string{fmt.Sprintf("v%d.db", current)}
+
+		for i := 1; i <= 4; i++ {
+			if err := upgrade(t.Context(), s.db, home, files); err == nil {
+				t.Fatalf("start %d: want the bad migration's error", i)
+			}
+		}
+		if got := backupVersions(t, saved); !slices.Equal(got, want) {
+			t.Errorf("saved backups after four failed starts = %v, want %v", got, want)
+		}
+		if got := backupVersions(t, backups); len(got) != 0 {
+			t.Errorf("backups after four failed starts = %v, want none", got)
+		}
+
+		if err := upgrade(t.Context(), s.db, home, migrations(current+2)); err != nil {
+			t.Fatal(err)
+		}
+		if got := backupVersions(t, backups); !slices.Equal(got, want) {
+			t.Errorf("backups after the start that applied every migration = %v, want %v", got, want)
+		}
+		if got := backupVersions(t, saved); len(got) != 0 {
+			t.Errorf("saved backups after it = %v, want none", got)
 		}
 	})
 
