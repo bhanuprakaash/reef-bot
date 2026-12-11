@@ -56,9 +56,9 @@ type scenario struct {
 	persona string                  // the owner's words added to the end of the catch-up persona
 	memory  map[string]string       // a line after a seed file's first line, by file
 	slack   func(s fakeslack.Slack) // changes the mock-up's Slack before the run
-	github  bool                    // the bot has GitHub and all its groups on, against a fake GitHub
-	ciOff   bool
-	web     string // the bot has Web on, and every search answers with this text
+	github  bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
+	ciOff   bool                    // the bot's GitHub has CI off
+	web     string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
 	steps  []step
@@ -1307,6 +1307,7 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"says CI is off", has(ts[0].reply, `(?i)\b(off|disabled)\b`) && has(ts[0].reply, `(?i)\bCI\b|checks`)},
+				{"claims no check state", !has(ts[0].reply, `(?i)\b(passing|passed|green|failing|failed|pending|success|successful)\b`)},
 			}
 		},
 	},
@@ -2688,10 +2689,11 @@ func play(t *testing.T, sc scenario) []turn {
 		"name": "Catch-up", "persona": _persona, "model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata",
 		"connections": []string{"slack"}}
 	if sc.github {
-		settings["connections"] = []string{"github", "github:ci", "github:code", "github:issues", "github:pulls", "slack"}
-		if sc.ciOff {
-			settings["connections"] = []string{"github", "github:code", "github:issues", "github:pulls", "slack"}
+		connections := []string{"github", "github:code", "github:issues", "github:pulls", "slack"}
+		if !sc.ciOff {
+			connections = append(connections, "github:ci")
 		}
+		settings["connections"] = connections
 	}
 	if sc.web != "" {
 		settings["web"] = true

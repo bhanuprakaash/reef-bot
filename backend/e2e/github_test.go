@@ -456,12 +456,16 @@ func TestGitHub(t *testing.T) {
 		}
 
 		r.connect(t, `["github","github:code","github:pulls"]`)
-		got := talk.say(t, read("get_check_runs"), read("get_status"), read("get"))
+		got := talk.say(t, read("get_check_runs"), read("get_status"), read("get"),
+			githubCall("pull_request_read", `{"method":"get_check_runs","Method":"get","owner":"octocat","repo":"hello-world","pullNumber":12}`),
+			githubCall("pull_request_read", `{"method":["get_check_runs"],"owner":"octocat","repo":"hello-world","pullNumber":12}`))
 		equal(t, "get_check_runs with CI off", got[0], "CI is off for this bot.")
 		equal(t, "get_status with CI off", got[1], "CI is off for this bot.")
 		if !strings.Contains(got[2], `"title":"Fix retry loop"`) {
 			t.Errorf("get with CI off: %q", got[2])
 		}
+		equal(t, "get_check_runs with a second key spelled Method", got[3], "CI is off for this bot.")
+		equal(t, "a method that is not a string", got[4], "CI is off for this bot.")
 		if calls := gh.Calls(); !slices.Equal(calls, []string{"pull_request_read"}) {
 			t.Errorf("calls %v, want the read of the pull request only", calls)
 		}
