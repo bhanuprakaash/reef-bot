@@ -34,7 +34,7 @@ func TestMadeByJob(t *testing.T) {
 			{"add", "--", "job-hunt.md"}, {"commit", "-q", "-m", "bot: Added job-hunt.md", "--", "job-hunt.md"},
 			{"add", "--", "[j]ob-hunt.md"}, {"commit", "-q", "-m", "job 7: Added [j]ob-hunt.md", "--", "[j]ob-hunt.md"},
 		} {
-			if _, err := a.git(dir, c...); err != nil {
+			if _, err := a.git(t.Context(), dir, c...); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -76,7 +76,7 @@ func TestCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		commits := func() string {
-			out, err := a.git(a.Dir(1), "log", "--format=%s")
+			out, err := a.git(t.Context(), a.Dir(1), "log", "--format=%s")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestCommit(t *testing.T) {
 			{"# Plan\n- one\n", Change{}, "bot: Updated plan.md\nbot: Added plan.md"},
 		} {
 			write(t, path, step.body)
-			got, err := a.Commit(1, path)
+			got, err := a.Commit(t.Context(), 1, path)
 			if err != nil || got != step.want {
 				t.Errorf("Commit of %q = %+v, %v; want %+v", step.body, got, err, step.want)
 			}

@@ -6,6 +6,7 @@ package artifacts
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,9 @@ var ErrTooBig = errors.New("file over 25 MB")
 
 // MaxFile is the most a file a job adds may hold, in bytes.
 const MaxFile = 25 << 20
+
+// _gitLimit is the longest one git call may take.
+const _gitLimit = 30 * time.Second
 
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
 var _job = regexp.MustCompile(`^job (\S+): `)
@@ -90,7 +94,7 @@ func (a *Artifacts) history(botID int64) ([]commit, error) {
 	if fresh {
 		return cached, nil
 	}
-	commits, err := a.log(a.Dir(botID))
+	commits, err := a.log(context.Background(), a.Dir(botID))
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +123,7 @@ func (a *Artifacts) Ensure(botID int64) error {
 	f := a.folder(botID)
 	f.change.Lock()
 	defer f.change.Unlock()
-	return a.ensure(a.Dir(botID))
+	return a.ensure(context.Background(), a.Dir(botID))
 }
 
 // List is the bot's artifacts, the one changed last first.
@@ -178,7 +182,7 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
-	commits, err := a.log(dir, name)
+	commits, err := a.log(context.Background(), dir, name)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
@@ -213,19 +217,19 @@ func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
 		}
 		return body, nil
 	}
-	commits, err := a.log(dir, name)
+	commits, err := a.log(context.Background(), dir, name)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(commits, func(c commit) bool { return c.sha == version }) {
 		return nil, ErrNoArtifact
 	}
-	return a.git(dir, "show", version+":"+name)
+	return a.git(context.Background(), dir, "show", version+":"+name)
 }
 
 // Commit commits the file at path, which the gate allowed a Write or Edit of, with the message
 // "bot: Added <name>" or "bot: Updated <name>".
-func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
+func (a *Artifacts) Commit(ctx context.Context, botID int64, path string) (Change, error) {
 	f := a.folder(botID)
 	f.change.Lock()
 	defer f.change.Unlock()
@@ -235,25 +239,25 @@ func (a *Artifacts) Commit(botID int64, path string) (Change, error) {
 		return Change{}, ErrNoArtifact
 	}
 	dir := a.Dir(botID)
-	if err := a.ensure(dir); err != nil {
+	if err := a.ensure(ctx, dir); err != nil {
 		return Change{}, err
 	}
 	verb := "Updated"
-	if _, err := a.git(dir, "ls-files", "--error-unmatch", "--", name); err != nil {
+	if _, err := a.git(ctx, dir, "ls-files", "--error-unmatch", "--", name); err != nil {
 		if !exited(err) {
 			return Change{}, err
 		}
 		verb = "Added"
 	}
-	if _, err := a.git(dir, "add", "--", name); err != nil {
+	if _, err := a.git(ctx, dir, "add", "--", name); err != nil {
 		return Change{}, err
 	}
-	if _, err := a.git(dir, "diff", "--cached", "--quiet", "--", name); err == nil {
+	if _, err := a.git(ctx, dir, "diff", "--cached", "--quiet", "--", name); err == nil {
 		return Change{}, nil
 	} else if !exited(err) {
 		return Change{}, err
 	}
-	if _, err := a.git(dir, "commit", "-q", "-m", "bot: "+verb+" "+name, "--", name); err != nil {
+	if _, err := a.git(ctx, dir, "commit", "-q", "-m", "bot: "+verb+" "+name, "--", name); err != nil {
 		return Change{}, err
 	}
 	return Change{Name: name, Added: verb == "Added"}, nil
@@ -268,8 +272,9 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 	fold.change.Lock()
 	defer fold.change.Unlock()
 	defer fold.changed()
+	ctx := context.Background()
 	dir := a.Dir(botID)
-	if err := a.ensure(dir); err != nil {
+	if err := a.ensure(ctx, dir); err != nil {
 		return "", err
 	}
 	ext := filepath.Ext(name)
@@ -294,12 +299,12 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		_ = os.Remove(filepath.Join(dir, name))
 		return "", fmt.Errorf("add artifact: %w", err)
 	}
-	_, err = a.git(dir, "add", "--", name)
+	_, err = a.git(ctx, dir, "add", "--", name)
 	if err == nil {
-		_, err = a.git(dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name)
+		_, err = a.git(ctx, dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name)
 	}
 	if err != nil { // no file without its commit: the next Add of the name starts clean
-		_, _ = a.git(dir, "rm", "-q", "--cached", "--ignore-unmatch", "--", name)
+		_, _ = a.git(ctx, dir, "rm", "-q", "--cached", "--ignore-unmatch", "--", name)
 		_ = os.Remove(filepath.Join(dir, name))
 		return "", err
 	}
@@ -432,14 +437,14 @@ type commit struct {
 }
 
 // log is the folder's commits, newest first, limited to the files named.
-func (a *Artifacts) log(dir string, files ...string) ([]commit, error) {
+func (a *Artifacts) log(ctx context.Context, dir string, files ...string) ([]commit, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return nil, nil // never written to: no repo yet, and nothing committed
 	}
 	args := append([]string{"log", "-z", "--format=%x01%H%x00%ct%x00%s", "--name-only"}, "--")
-	out, err := a.git(dir, append(args, files...)...)
+	out, err := a.git(ctx, dir, append(args, files...)...)
 	if err != nil {
-		if _, headErr := a.git(dir, "rev-parse", "-q", "--verify", "HEAD"); exited(headErr) {
+		if _, headErr := a.git(ctx, dir, "rev-parse", "-q", "--verify", "HEAD"); exited(headErr) {
 			return nil, nil // the repo has no commit yet
 		}
 		return nil, err
@@ -475,21 +480,24 @@ func (a *Artifacts) file(dir, name string) (fs.FileInfo, error) {
 }
 
 // ensure makes the folder and its repo; mu is held.
-func (a *Artifacts) ensure(dir string) error {
+func (a *Artifacts) ensure(ctx context.Context, dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		return nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create artifacts folder: %w", err)
 	}
-	_, err := a.git(dir, "init", "-q")
+	_, err := a.git(ctx, dir, "init", "-q")
 	return err
 }
 
 // git runs git in dir as Reef, with no hooks, no signing and none of the owner's git settings, and
-// every path read as written, not as a pattern, and returns its output.
-func (a *Artifacts) git(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Reef",
+// every path read as written, not as a pattern, and returns its output. It ends with ctx, and at
+// _gitLimit.
+func (a *Artifacts) git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, _gitLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Reef",
 		"-c", "user.email=reef@localhost", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
 		"-c", "core.fsmonitor=false"}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
