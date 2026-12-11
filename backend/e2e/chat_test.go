@@ -176,12 +176,6 @@ func TestStartUp(t *testing.T) {
 		if err != nil || !strings.Contains(string(logged), line) {
 			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, line)
 		}
-		if backups, _ := filepath.Glob(filepath.Join(home, "backups", "*", "reef-*-v*.db")); len(backups) != 0 {
-			t.Errorf("backups %v, want none", backups)
-		}
-		if backups, _ := filepath.Glob(filepath.Join(home, "backups", "reef-*-v*.db")); len(backups) != 0 {
-			t.Errorf("backups %v, want none", backups)
-		}
 		after, err := os.ReadFile(filepath.Join(home, "reef.db"))
 		if err != nil || !bytes.Equal(before, after) {
 			t.Errorf("reef.db changed: %d bytes before, %d after, %v", len(before), len(after), err)

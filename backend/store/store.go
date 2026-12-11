@@ -431,16 +431,17 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create backup dir: %w", err)
 	}
-	saved, err := filepath.Glob(filepath.Join(dir, _backupGlob))
+	saved, err := backups(dir)
 	if err != nil {
-		return fmt.Errorf("list backups: %w", err)
+		return err
 	}
 	if len(saved) > 0 {
 		return nil
 	}
 	path := filepath.Join(dir, fmt.Sprintf("reef-%d-v%d.db", time.Now().UnixMilli(), v))
-	// A copy cut short by a crash must not match _backupGlob, and VACUUM INTO refuses an existing file.
-	tmp := path + ".tmp"
+	// A copy cut short by a crash or a cancel stays behind, so its name is fixed for the next start to
+	// remove: VACUUM INTO refuses an existing file. It must not match _backupGlob.
+	tmp := filepath.Join(dir, "reef.db.tmp")
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove partial backup: %w", err)
 	}
@@ -458,26 +459,49 @@ func backup(ctx context.Context, db *sql.DB, home string, v int) error {
 // migration, and keeps the newest _keepBackup there.
 func settleBackups(home string) error {
 	dir := filepath.Join(home, _backupDir)
-	saved, err := filepath.Glob(filepath.Join(dir, _upgradeDir, _backupGlob))
+	upgrading := filepath.Join(dir, _upgradeDir)
+	saved, err := backups(upgrading)
 	if err != nil {
-		return fmt.Errorf("list backups: %w", err)
+		return err
 	}
-	for _, p := range saved {
-		if err := os.Rename(p, filepath.Join(dir, filepath.Base(p))); err != nil {
+	if len(saved) == 0 {
+		return nil
+	}
+	for _, name := range saved {
+		if err := os.Rename(filepath.Join(upgrading, name), filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("move backup: %w", err)
 		}
 	}
-	// The 13-digit time leads each name, and Glob sorts, so name order is time order.
-	all, err := filepath.Glob(filepath.Join(dir, _backupGlob))
+	// The 13-digit time leads each name, and ReadDir sorts by name, so name order is time order.
+	all, err := backups(dir)
 	if err != nil {
-		return fmt.Errorf("list backups: %w", err)
+		return err
 	}
-	for _, p := range all[:max(0, len(all)-_keepBackup)] {
-		if err := os.Remove(p); err != nil {
+	for _, name := range all[:max(0, len(all)-_keepBackup)] {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
 	}
 	return nil
+}
+
+// backups lists the names in dir that match _backupGlob, sorted; a missing dir has none. The match
+// is on the name alone, because dir holds the home, and a home may contain pattern characters.
+func backups(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list backups: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if ok, _ := filepath.Match(_backupGlob, e.Name()); ok {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
 }
 
 // backfillZones gives every bot that has no time zone yet (those from before the column) zone.
