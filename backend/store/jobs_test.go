@@ -217,6 +217,50 @@ func TestFail_jobEndRidesTheNextMessage(t *testing.T) {
 			t.Fatalf("Claim with a message = %+v, %v, want the message, then the job's end", got, err)
 		}
 	})
+
+	t.Run("jobs.65 a job end whose wake runs failed twice and a third was cut off by a restart is still held for the next message", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		const wake = "[Job j1 ended: done.]"
+		if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobDone, Report: "ok"}, wake); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+		claimFail := func() {
+			t.Helper()
+			c, err := s.Claim(t.Context(), bot, KindChat)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want a run", c, err)
+			}
+			if err := s.Fail(t.Context(), c.RunID, "blocked"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		claimFail()
+		if err := s.AddMessage(t.Context(), bot, "m1", "first"); err != nil {
+			t.Fatal(err)
+		}
+		claimFail()
+		if err := s.AddMessage(t.Context(), bot, "m2", "second"); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(t.Context(), bot, KindChat); err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v, want a run", c, err)
+		}
+		if err := recoverRuns(t.Context(), s.db); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "second" || got.Events[1].Text != wake {
+			t.Fatalf("Claim after the restart = %+v, %v, want the message \"second\", then the job's end", got, err)
+		}
+	})
 }
 
 func TestJobs_followUpsFromBeforeTheIdsWereKept(t *testing.T) {

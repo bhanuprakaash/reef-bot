@@ -499,13 +499,13 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 }
 
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
-// to pending (run_id NULL); the rest stay on it and so read as failed. Running it twice changes
-// nothing the second time.
+// to pending (run_id NULL); the rest stay on it and so read as failed. Card events and held job ends
+// always go back. Running it twice changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
-		// A card's end is told with the next message, however many runs were cut off.
+		// A card's end and a held job end are told with the next message, however many runs were cut off.
 		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
-			WHERE (attempts < ? OR source = 'card')
+			WHERE (attempts < ? OR source = 'card' OR (source = 'job' AND payload->>'held'))
 			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
