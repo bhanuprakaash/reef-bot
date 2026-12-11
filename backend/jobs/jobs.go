@@ -96,9 +96,6 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	if err != nil {
 		return fmt.Errorf("create jobs folder: %w", err)
 	}
-	if err := r.removeStrayWorktrees(ctx); err != nil {
-		r.log.Warn("worktrees of gone jobs not removed", "err", err)
-	}
 	r.mu.Lock()
 	r.ctx, r.abort, r.wake, r.update = ctx, abort, wake, update
 	err = r.recover()
@@ -118,11 +115,11 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	return nil
 }
 
-// removeStrayWorktrees removes every worktree beside the home that no job row names, branches kept:
+// RemoveStrayWorktrees removes every worktree beside the home that no job row names, branches kept:
 // a delete that reefd left half done, or a removal that failed, leaves them. Other entries, such as
 // a job's -artifacts folder, are not job worktrees and stay. A worktree that will not go does not
 // keep the others from going.
-func (r *Runner) removeStrayWorktrees(ctx context.Context) error {
+func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

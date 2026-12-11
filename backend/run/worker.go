@@ -155,6 +155,11 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		wk.bots[b.ID] = newBot(wk, b.ID)
 	}
 	wk.retireGone(home, bots)
+	// Before any bot starts: a job's worktree is made before its row, so a sweep running beside a
+	// bot could take a new job's worktree for a gone one.
+	if err := jr.RemoveStrayWorktrees(ctx); err != nil {
+		wk.log.Warn("worktrees of gone jobs not removed", "err", err)
+	}
 	return wk, nil
 }
 

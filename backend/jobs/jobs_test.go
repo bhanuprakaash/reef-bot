@@ -58,9 +58,6 @@ func TestRun_removesStrayWorktrees(t *testing.T) {
 			}
 			must(repo, "worktree", "add", "-q", "-b", "reef/"+id, r.worktree(id), sha)
 		}
-		if _, err := st.StopJob(ctx, bots[0].ID, "j000001", "stopped"); err != nil { // so Run starts nothing
-			t.Fatal(err)
-		}
 		if err := st.DeleteBot(ctx, other.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -69,16 +66,7 @@ func TestRun_removesStrayWorktrees(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		run, stop := context.WithCancel(ctx)
-		done := make(chan error)
-		go func() { done <- r.Run(run, func(int64) {}, func(int64) {}) }()
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if _, err := os.Stat(r.worktree("j000002")); err != nil {
-				break
-			}
-		}
-		stop()
-		if err := <-done; err != nil {
+		if err := r.RemoveStrayWorktrees(ctx); err != nil {
 			t.Fatal(err)
 		}
 
