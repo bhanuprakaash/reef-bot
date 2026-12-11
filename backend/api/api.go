@@ -393,9 +393,8 @@ type Snapshot struct {
 	Timers []Timer `json:"timers"`
 	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
 	// starting, ending or stopping then shows in Work and View all with no second request.
-	Jobs   []Job   `json:"jobs"`
-	Skills []Skill `json:"skills"`
-	// BrokenSkills are the folders under the bot's skills that Reef can't load, by name.
+	Jobs         []Job         `json:"jobs"`
+	Skills       []Skill       `json:"skills"`
 	BrokenSkills []BrokenSkill `json:"brokenSkills"`
 	Files        []MemoryFile  `json:"files"`
 	// Artifacts are the bot's artifacts, newest change first.
