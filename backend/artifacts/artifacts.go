@@ -35,7 +35,6 @@ var ErrTooBig = errors.New("file over 25 MB")
 // MaxFile is the most a file a job adds may hold, in bytes.
 const MaxFile = 25 << 20
 
-// _gitLimit is the longest one git call may take.
 const _gitLimit = 30 * time.Second
 
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".

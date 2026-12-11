@@ -80,8 +80,7 @@ const (
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
-	// _chatLimit is how long a chat run or a Send run may work after the engine's first message.
-	_chatLimit = 10 * time.Minute
+	_chatLimit     = 10 * time.Minute
 )
 
 // Worker runs every bot's events.
