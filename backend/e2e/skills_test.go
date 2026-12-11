@@ -775,7 +775,18 @@ func TestSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 		head := `[Routine "Friday brief".` + " Sam" + _howToReach
-		notice := "Friday brief uses status-update, which is gone or broken\n"
+		notice := "Friday brief uses status-update, which is gone or broken"
+		noticed := func(n int) {
+			t.Helper()
+			var got []string
+			for _, x := range d.now(t).Notices {
+				got = append(got, x.Tool+": "+x.File)
+			}
+			want := slices.Repeat([]string{"skill_gone: " + notice}, n)
+			if !slices.Equal(got, want) {
+				t.Errorf("the chat's notices %q, want %q", got, want)
+			}
+		}
 
 		if err := os.Remove(skillPath(d.home, d.r.bot, "status-update")); err != nil {
 			t.Fatal(err)
@@ -784,7 +795,12 @@ func TestSkills(t *testing.T) {
 		d.r.runNow(t, friday.ID)
 		runsEnded(t, d.home, ended+1)
 		equal(t, "the run with a broken skill was asked", said([]string{firstMessage(t, d.fake, n)})[0],
-			head+notice+"Send my status.")
+			head+notice+"\nSend my status.")
+		noticed(1)
+		wantBroken := []api.BrokenSkill{{Name: "status-update", Reason: "no SKILL.md in the folder", UsedBy: []string{"Friday brief", "check-ravi"}}}
+		if got := d.now(t).BrokenSkills; !reflect.DeepEqual(got, wantBroken) {
+			t.Errorf("the snapshot's broken skills %+v, want %+v", got, wantBroken)
+		}
 
 		if err := os.RemoveAll(filepath.Dir(skillPath(d.home, d.r.bot, "status-update"))); err != nil {
 			t.Fatal(err)
@@ -793,7 +809,8 @@ func TestSkills(t *testing.T) {
 		d.r.runNow(t, friday.ID)
 		runsEnded(t, d.home, ended+2)
 		equal(t, "the run with a gone skill was asked", said([]string{firstMessage(t, d.fake, n+1)})[0],
-			head+notice+"Send my status.")
+			head+notice+"\nSend my status.")
+		noticed(2)
 		if got := routine(d.now(t), "Friday brief"); !slices.Equal(got.Skills, []string{"status-update"}) {
 			t.Errorf("the routine is %+v, want it to keep naming status-update", got)
 		}
@@ -805,6 +822,7 @@ func TestSkills(t *testing.T) {
 		want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
 			"</skill>\n" + _skillReply + "\n" + "Send my status."
 		equal(t, "the run after the folder came back was asked", said([]string{firstMessage(t, d.fake, n+2)})[0], want)
+		noticed(2)
 	})
 
 	t.Run("skills.30 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {

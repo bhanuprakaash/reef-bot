@@ -519,7 +519,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var known string
 	var outside store.Reads // what the session has read through a connection, the web, a research job or a job's file
 	names := map[string]string{}
-	events, err := wk.said(c)
+	events, err := wk.said(ctx, b, c)
 	var tools toolset
 	if err == nil {
 		tools, err = wk.tools(runCtx, c)

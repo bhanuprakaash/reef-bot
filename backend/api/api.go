@@ -309,15 +309,16 @@ type UpdateRoutine struct {
 	Skills   *[]string `json:"skills,omitempty"`
 }
 
-// Notice is one memory, progress, persona or artifact save: a quiet line after the owner message its run
-// answered (a job's file: after the message that tells the bot the job ended), in the order the saves
-// were made. It is stored, so a reload shows it.
+// Notice is one memory, progress, persona or artifact save, or a routine's skill that is gone or
+// broken: a quiet line after the owner message its run answered (a job's file: after the message that
+// tells the bot the job ended), in the order the saves were made. It is stored, so a reload shows it.
 type Notice struct {
 	ID    int64  `json:"id"`
 	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
 	// Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
 	// "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it.
+	// "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
 	Tool string `json:"tool"`
 	At   int64  `json:"at"` // unix ms
 }

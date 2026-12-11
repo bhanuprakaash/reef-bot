@@ -516,14 +516,18 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 }
 
 // said is what the run's events say to the model: the owner's messages with the card updates, or a
-// timer's text with the skills it names and a notice for each that is gone or broken.
-func (wk *Worker) said(c store.Claim) (string, error) {
+// timer's text with the skills it names and a notice for each that is gone or broken, which the
+// chat shows too.
+func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, error) {
 	if c.Timer == nil {
 		return eventsText(c.Events), nil
 	}
 	loaded, gone, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
 	if err != nil {
 		return "", err
+	}
+	for _, name := range gone {
+		wk.notice(ctx, b, c.RunID, "skill_gone", timers.Gone(*c.Timer, name))
 	}
 	return timers.Prompt(c.Owner, *c.Timer, loaded, gone), nil
 }

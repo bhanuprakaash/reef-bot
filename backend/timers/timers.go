@@ -56,6 +56,11 @@ func Reslot(t store.Timer, zone string, now time.Time) (time.Time, error) {
 	return s.Next(now, now, loc), nil
 }
 
+// Gone is the notice that the timer names a skill that is gone or broken.
+func Gone(f store.Fire, skill string) string {
+	return f.Name + " uses " + skill + ", which is gone or broken"
+}
+
 // Prompt is a timer run's message after the blocks every new session starts with: how this run
 // reaches the owner, then a notice for each skill the timer names that is gone or broken, then the
 // skills it names, as skills.Loaded wrote them, then the timer's own prompt.
@@ -65,7 +70,7 @@ func Prompt(owner string, f store.Fire, skills string, gone []string) string {
 	}
 	var notices strings.Builder
 	for _, name := range gone {
-		notices.WriteString(f.Name + " uses " + name + ", which is gone or broken\n")
+		notices.WriteString(Gone(f, name) + "\n")
 	}
 	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: call notify_owner " +
 		"only when there is something worth telling them; if nothing changed, finish without " +
