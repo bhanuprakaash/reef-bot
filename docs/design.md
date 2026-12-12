@@ -116,6 +116,11 @@ instructions.
 - **A refresh token is single-use,** so one refresh per provider is shared by every caller. It runs
   on a context that Stop and quit don't cut, and its result is written only if the stored refresh
   token is still the one it spent.
+- **Connector tools are deferred behind `ToolSearch` in chat and timer runs:** the first request
+  only names them, and the model loads a schema before it calls one. Reef's own tools and the
+  Send run's Slack stay loaded, and the Send run has no `ToolSearch`.
+- **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
+  still `pending` is never down, so it adds no failed line and the next run resumes the session.
 - **Connector configs carry sign-in headers:** kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 
