@@ -64,7 +64,7 @@ func Servers(owner string, followup bool) []protocol.Server {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},` +
 			`"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string",` +
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
-			`result or <ledger>, e.g. slack:C_ENG:1764068700.000100 or gmail:t_lena"},"summary":` +
+			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena"},"summary":` +
 			`{"type":"string","description":"one line: who, what, by when"},"status":{"type":"string",` +
 			`"enum":["open","resolved"]}},"required":["id","summary","status"]},"description":"each ` +
 			`thing the text reports, so later runs know what was told and what is still open: open ` +
@@ -77,7 +77,7 @@ func Servers(owner string, followup bool) []protocol.Server {
 			"so no brief reports it again. Needs no message to the owner.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
-			`result or <ledger>, e.g. slack:C_ENG:1764068700.000100 or gmail:t_lena"}},` +
+			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena"}},` +
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 	if followup {
@@ -136,9 +136,9 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line, then the skipped line. A routine has one late line at most: the Mac's sleep when
-// it fired late, else the queue or a rate limit when its run started late. A follow-up's brief has
-// no late line, and its others say nothing of a next brief: it has none.
+// failed line, then the half-read line, then the skipped line. A routine has one late line at most:
+// the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
+// follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
 	routine := b.Kind == api.TimerRoutine

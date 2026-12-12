@@ -80,26 +80,33 @@ func (s *Store) Bookmarks(ctx context.Context, timerID int64) (map[string]time.T
 	return marks, nil
 }
 
-// slackMinute is the channel and the UTC minute a Slack item's id says it was asked.
-func slackMinute(id string) (channel string, minute time.Time, ok bool) {
+// slackMinute is the channel and the UTC minute a Slack item's id says it was asked, and whether
+// the id is in stamp form.
+func slackMinute(id string) (channel string, minute time.Time, stamp, ok bool) {
 	if m := _slackStamp.FindStringSubmatch(id); m != nil {
 		t, err := time.Parse("2006-01-02T15:04", m[2])
-		return m[1], t, err == nil
+		return m[1], t, true, err == nil
 	}
 	if m := _slackTS.FindStringSubmatch(id); m != nil {
 		sec, err := strconv.ParseInt(m[2], 10, 64)
-		return m[1], time.Unix(sec, 0).UTC().Truncate(time.Minute), err == nil
+		return m[1], time.Unix(sec, 0).UTC().Truncate(time.Minute), false, err == nil
 	}
-	return "", time.Time{}, false
+	return "", time.Time{}, false, false
 }
 
-// SameSlackItem says whether two ids are one Slack item: the same channel and the same UTC
-// minute, whichever form each id has. A Gmail id, or one in neither form, is never the same as
-// another.
+// SameSlackItem says whether two ids are one Slack item: one in stamp form and one in ts form of
+// the same channel and UTC minute, or two in one form that are equal. Two ts ids of one minute are
+// two messages. A Gmail id, or one in neither form, is never the same as another.
 func SameSlackItem(a, b string) bool {
-	ca, ma, oka := slackMinute(a)
-	cb, mb, okb := slackMinute(b)
-	return oka && okb && ca == cb && ma.Equal(mb)
+	ca, ma, stampA, oka := slackMinute(a)
+	cb, mb, stampB, okb := slackMinute(b)
+	if !oka || !okb || ca != cb {
+		return false
+	}
+	if stampA == stampB {
+		return a == b
+	}
+	return ma.Equal(mb)
 }
 
 // OpenItems returns the bot's open ledger items last reported in the past 30 days, the 50 most
@@ -183,7 +190,7 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 // sameOpenItem is the id the bot's open item that is the same Slack item as id goes by: id itself
 // when it is open or no open item is the same.
 func sameOpenItem(ctx context.Context, tx *sql.Tx, botID int64, id string) (string, error) {
-	channel, _, ok := slackMinute(id)
+	channel, _, _, ok := slackMinute(id)
 	if !ok {
 		return id, nil
 	}

@@ -19,7 +19,7 @@ const (
 		"brief reports it again. Needs no message to the owner."
 	_resolveSchema = `{"type":"object","properties":{"id":{"type":"string","pattern":"^(slack|gmail):\\S+$",` +
 		`"description":"the item's ` + "`id`" + ` from the tool result or <ledger>, e.g. ` +
-		`slack:C_ENG:1764068700.000100 or gmail:t_lena"}},"required":["id"],` +
+		`slack:C_ENG:1795604700.000100 or gmail:t_lena"}},"required":["id"],` +
 		`"$schema":"http://json-schema.org/draft-07/schema#"}`
 )
 
@@ -275,6 +275,24 @@ func TestLedgerIDs(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("briefs.35 two ts ids of one minute are two items, and resolve_item closes only the one it names", func(t *testing.T) {
+		t.Parallel()
+		d := newDiary(t)
+		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		first, second := "slack:C1:1795604710.000100", "slack:C1:1795604750.000200" // 11:05:10 and 11:05:50 UTC
+		ledgerRow(t, d.home, d.r.bot, first, "review the PR", "open", 3, 1)
+		d.script(d.owner("Another waits.", item(second)))
+		d.run(t, standup.ID)
+		if got, want := ledger(t, d), []string{first + "|open", second + "|open"}; !slices.Equal(got, want) {
+			t.Errorf("ledger %q, want %q", got, want)
+		}
+		d.script(fakeapi.ToolUse{ID: "toolu_x1", Name: "mcp__owner__resolve_item", Input: `{"id":"` + first + `"}`})
+		d.run(t, standup.ID)
+		if got, want := ledger(t, d), []string{first + "|resolved", second + "|open"}; !slices.Equal(got, want) {
+			t.Errorf("ledger %q, want %q", got, want)
+		}
+	})
 
 	t.Run("briefs.35 an id with no open item of its channel and minute, and a gmail id, are kept as given", func(t *testing.T) {
 		t.Parallel()
