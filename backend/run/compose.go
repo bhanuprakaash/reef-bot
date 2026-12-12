@@ -556,7 +556,7 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 
 // commit ends a run that got a reply. A chat run leaves its reply and its session. A timer run
 // leaves only what notify_owner was told, with its brief status lines. When it told the owner
-// nothing it leaves the failed-read line alone, or nothing at all.
+// nothing a routine's run leaves its failed-read or skipped line alone, or nothing at all.
 func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
 	pl prompt.Plan, outside store.Reads, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
@@ -585,8 +585,10 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		down = append(down, connections.Slack)
 	}
 	failed, half, read := t.reads.Outcome(down)
-	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half, Skipped: t.reads.Skipped()}
-	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || len(failed) == 0) {
+	skipped := t.reads.Skipped()
+	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half, Skipped: skipped}
+	status := len(failed) > 0 || slices.ContainsFunc(skipped, func(s string) bool { return !slices.Contains(failed, s) })
+	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || !status) {
 		told = nil
 	}
 	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
@@ -597,11 +599,8 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 }
 
 // timerBlocks are the blocks a timer run adds to <known> after the features': a routine's
-// <bookmarks>, then the bot's <ledger> of open items. A follow-up has neither.
+// <bookmarks>, then the bot's <ledger> of open items.
 func timerBlocks(c store.Claim, marks map[string]time.Time, open []store.Reported) string {
-	if c.Timer.Kind == api.TimerFollowup {
-		return ""
-	}
 	blocks := ""
 	if c.Timer.Kind == api.TimerRoutine {
 		blocks = briefs.Bookmarks(briefs.Sources(c.Connections), marks, c.Started, c.Timezone)
