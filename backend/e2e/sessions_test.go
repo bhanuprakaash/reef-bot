@@ -457,6 +457,18 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "fifth", calls("Five.", 1_000)), 2, "fifth")
 	})
 
+	t.Run("sessions.14 a session's size is its last call, though an earlier call of the run was larger", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		newSession(t, c.ask(t, "first", calls("One.", 10_000)), "first")
+		// 50,000 is over the base plus 35,000, but the run ends on a call of 20,000.
+		fake.Queue(readMemory(50_000))
+		resumed(t, c.ask(t, "second", calls("Two.", 20_000)), 2, "second")
+		resumed(t, c.ask(t, "third", calls("Three.", 20_000)), 3, "third")
+	})
+
 	t.Run("sessions.15 a session starts anew when its last call is over 80,000 tokens, however little it has grown", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
