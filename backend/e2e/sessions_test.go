@@ -633,6 +633,11 @@ func TestSessions(t *testing.T) {
 		if got, want := warned(), []string{" turn=2"}; !slices.Equal(got, want) {
 			t.Errorf("warnings after the second and third runs %q, want %q", got, want)
 		}
+		// A resumed run that failed before its first model call used nothing, so it has nothing to warn about.
+		c.lose(t, "fourth")
+		if got, want := warned(), []string{" turn=2"}; !slices.Equal(got, want) {
+			t.Errorf("warnings after a resumed run that made no model call %q, want %q", got, want)
+		}
 	})
 	t.Run("sessions.20 a failed run's token counts and its place in its session are stored too", func(t *testing.T) {
 		t.Parallel()
