@@ -94,6 +94,12 @@ func slackMinute(id string) (channel string, minute time.Time, stamp, ok bool) {
 	return "", time.Time{}, false, false
 }
 
+// SlackAsked is when a Slack item's id says it was asked; false for any other id.
+func SlackAsked(id string) (time.Time, bool) {
+	_, minute, _, ok := slackMinute(id)
+	return minute, ok
+}
+
 // SameSlackItem says whether two ids are one Slack item: one in stamp form and one in ts form of
 // the same channel and UTC minute, or two in one form that are equal. Two ts ids of one minute are
 // two messages. A Gmail id, or one in neither form, is never the same as another.

@@ -2,7 +2,6 @@ package briefs
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,13 +9,6 @@ import (
 
 	"reefbot/prompt"
 	"reefbot/store"
-)
-
-var (
-	// _idStamp and _idTS are the two ways an item's id says when it was asked: a time, as the tool's
-	// example has it, or the connector's Message TS.
-	_idStamp = regexp.MustCompile(`^slack:[^:]+:(\d{4}-\d\d-\d\dT\d\d:\d\d)`)
-	_idTS    = regexp.MustCompile(`^slack:[^:]+:(\d+)\.\d+$`)
 )
 
 // Since is when a read of the source starts: its bookmark, or FirstWindow before started when it has
@@ -99,7 +91,7 @@ func Ledger(open []store.Reported, zone string) string {
 	size := len(head) + len(tail)
 	for i, r := range open {
 		asked := "first reported " + date(r.First)
-		if t, ok := askedAt(r.ID); ok {
+		if t, ok := store.SlackAsked(r.ID); ok {
 			asked = "asked " + date(t)
 		}
 		lines[i] = "\n- " + r.ID + ": " + asked + ", last reported " + date(r.Last) + ": " + r.Summary
@@ -119,19 +111,6 @@ func Ledger(open []store.Reported, zone string) string {
 		shown++
 	}
 	return head + strings.Join(lines[:shown], "") + older(len(open)-shown) + tail
-}
-
-// askedAt is when the item's id says it was asked.
-func askedAt(id string) (time.Time, bool) {
-	if m := _idStamp.FindStringSubmatch(id); m != nil {
-		t, err := time.Parse("2006-01-02T15:04", m[1])
-		return t, err == nil
-	}
-	if m := _idTS.FindStringSubmatch(id); m != nil {
-		sec, err := strconv.ParseInt(m[1], 10, 64)
-		return time.Unix(sec, 0), err == nil
-	}
-	return time.Time{}, false
 }
 
 func location(zone string) *time.Location {
