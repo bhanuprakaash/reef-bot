@@ -34,6 +34,7 @@ lives with the evals, not here.
 - `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read brief status line (a run that tells nothing leaves no brief); paging to the end moves the bookmark and adds no line.
 - `briefs.16` A source both failed and half read gets only the failed line.
 - `briefs.27` A follow-up that tells something starts with the failed line ("Couldn't read Slack this time, so this doesn't cover it.") or the half-read line ("Slack had more than I read, so this may not cover everything."), with no late line and no next brief; one that tells nothing leaves no message.
+- `briefs.28` A routine whose run started over 5 minutes after it fired (the queue or a rate limit) shows "Late: ran at HH:MM, due at HH:MM, behind other runs or a rate limit" (run start, then slot, in the bot's zone), never the sleep wording; a routine fired over 5 minutes after its slot keeps the `timers.41` line alone.
 
 ## Ledger
 

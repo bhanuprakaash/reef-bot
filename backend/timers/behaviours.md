@@ -68,3 +68,6 @@ lives with the evals, not here.
 - `timers.49` A routine whose skill is gone or broken runs without it: its run starts with the notice "<routine> uses <skill>, which is gone or broken", which the chat shows as a notice too, and the routine keeps the name, so restoring the folder fixes it.
 - `timers.50` While routine A's run is held running, routine B that falls due gets its timer event within 15 s of its slot.
 - `timers.51` Deleting a bot while its timers come due leaves reefd running, and other bots' timers still fire.
+- `timers.52` A routine's or follow-up's fire that a crash or quit cut off 3 times leaves "Couldn't run: interrupted" in the chat, once; a tidy cut off 3 times leaves nothing.
+- `timers.53` A routine edited while its fire waits unclaimed runs the edited prompt and skills.
+- `timers.54` Each routine's last outcome (`told`, `quiet`, `skipped`, `failed` or `waiting`) and its time are stored where it happens and listed with the routine by the API: `waiting` when a rate limit puts its fire back, `skipped` when its slot is too late to run.
