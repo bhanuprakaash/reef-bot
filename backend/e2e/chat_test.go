@@ -182,6 +182,35 @@ func TestStartUp(t *testing.T) {
 		}
 	})
 
+	t.Run("a full reefd.log at start is rotated and reefd keeps logging to a new one", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		logs := filepath.Join(home, "logs")
+		old := "old log line\n" + strings.Repeat("x", 10<<20-len("old log line\n")-1)
+		writeFile(t, filepath.Join(logs, "reefd.log"), old)
+		writeFile(t, filepath.Join(logs, "reefd.log.1"), "was .1")
+		writeFile(t, filepath.Join(logs, "reefd.log.2"), "was .2")
+		writeFile(t, filepath.Join(logs, "reefd.log.3"), "was .3")
+		r := start(t, home, fakeapi.New(t))
+
+		r.quit(t)
+
+		live := readFile(t, filepath.Join(logs, "reefd.log"))
+		for _, want := range []string{"msg=ready", "msg=stopped"} {
+			if !strings.Contains(live, want) {
+				t.Errorf("reefd.log %.200q, want it to contain %q", live, want)
+			}
+		}
+		for n, want := range map[string]string{"1": old, "2": "was .1", "3": "was .2"} {
+			if got := readFile(t, filepath.Join(logs, "reefd.log."+n)); got != want {
+				t.Errorf("reefd.log.%s is %d bytes starting %.20q, want %d bytes starting %.20q", n, len(got), got, len(want), want)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(logs, "reefd.log.4")); !os.IsNotExist(err) {
+			t.Errorf("reefd.log.4: %v, want it absent", err)
+		}
+	})
+
 	t.Run("home.5 a fresh home lists one seeded bot", func(t *testing.T) {
 		t.Parallel()
 		r := start(t, t.TempDir(), fakeapi.New(t))
