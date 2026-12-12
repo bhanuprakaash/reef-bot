@@ -82,6 +82,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.57` At most 4 engines of chat, timer and Send runs work at once across all bots, at most 2 of them timer runs; a waiting chat run or card click starts before waiting timer runs.
 - `chat.58` A run that waits for an engine is claimed only when it gets one: its start time is then, and a restart while it waits uses up none of its tries.
 - `chat.59` Deleting a bot whose run waits for an engine returns at once.
+- `chat.60` A timer run held back by a rate-limit cooldown starts within 10 s of the reset passing by the wall clock, also when the Mac slept through the wait.
 
 ## Sessions
 
