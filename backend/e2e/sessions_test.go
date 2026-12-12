@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,7 +51,7 @@ func TestSessionCost(t *testing.T) {
 func TestSessions(t *testing.T) {
 	t.Parallel()
 
-	t.Run("sessions.1 a message within 60 minutes of the last, after a small run, resumes the session", func(t *testing.T) {
+	t.Run("sessions.16 a message within 60 minutes of the last, after a run inside the growth limit and the ceiling, resumes the session", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		c := newChat(t, start(t, t.TempDir(), fake), fake)
@@ -69,30 +71,6 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2, "second")
 		ageLastRun(t, home, 61*time.Minute)
 		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
-	})
-
-	t.Run("sessions.3 after a run whose last model call was over 40k tokens the next message starts a new session", func(t *testing.T) {
-		t.Parallel()
-		fake := fakeapi.New(t)
-		c := newChat(t, start(t, t.TempDir(), fake), fake)
-		// Input, cache reads and cache writes all count: 1 + 20000 + 19998 is 39999. In over any two of
-		// them stay under 40k, so a sum that drops one term misses it.
-		under := fakeapi.Reply{Text: "One.", Usage: map[string]int{
-			"cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 19_998}}
-		over := fakeapi.Reply{Text: "Two.", Usage: map[string]int{
-			"input_tokens": 14_000, "cache_read_input_tokens": 13_000, "cache_creation_input_tokens": 13_500}}
-
-		newSession(t, c.ask(t, "first", under), "first")
-		resumed(t, c.ask(t, "second", over), 2, "second")
-		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
-		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
-
-		// A run's size is its last model call: a first call over 40k and a last one under it resumes.
-		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
-			ID: "toolu_big", Name: "mcp__memory__read_memory", Input: `{"file":"loops.md"}`,
-		}, Usage: over.Usage})
-		resumed(t, c.ask(t, "fifth", fakeapi.Reply{Text: "Five."}), 3, "fifth")
-		resumed(t, c.ask(t, "sixth", fakeapi.Reply{Text: "Six."}), 4, "sixth")
 	})
 
 	t.Run("sessions.4 a message on a new local date in the bot's zone starts a new session", func(t *testing.T) {
@@ -450,5 +428,203 @@ func TestSessions(t *testing.T) {
 				"these again.\n- card waiting for Sam's answer since "+day+`: change me.md to "Prefers coffee"`+
 				"\n</cards>\n</known>\n\nthird")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
+	})
+	// calls is a reply whose model call used n input tokens in all: the three kinds add up, and a sum
+	// that drops one of them is off by its share.
+	calls := func(text string, n int) fakeapi.Reply {
+		return fakeapi.Reply{Text: text, Usage: map[string]int{"input_tokens": n / 5,
+			"cache_read_input_tokens": n / 2, "cache_creation_input_tokens": n - n/5 - n/2}}
+	}
+	readMemory := func(n int) fakeapi.Reply {
+		r := calls("", n)
+		r.Tool = &fakeapi.ToolUse{ID: "toolu_big", Name: "mcp__memory__read_memory", Input: `{"file":"loops.md"}`}
+		return r
+	}
+
+	t.Run("sessions.14 a session starts anew when its last call is over 35,000 tokens past its first call", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		// The first run's first call, 10,000, is the base; its last call, 20,000, is not.
+		fake.Queue(readMemory(10_000))
+		newSession(t, c.ask(t, "first", calls("One.", 20_000)), "first")
+		// 45,000 is the base plus 35,000, and the base stays the first run's: a base moved to this
+		// run's first call would let the next run grow by 35,000 more.
+		resumed(t, c.ask(t, "second", calls("Two.", 45_000)), 2, "second")
+		resumed(t, c.ask(t, "third", calls("Three.", 45_001)), 3, "third")
+		newSession(t, c.ask(t, "fourth", calls("Four.", 1_000)), "fourth")
+		resumed(t, c.ask(t, "fifth", calls("Five.", 1_000)), 2, "fifth")
+	})
+
+	t.Run("sessions.15 a session starts anew when its last call is over 80,000 tokens, however little it has grown", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		c := newChat(t, start(t, t.TempDir(), fake), fake)
+
+		newSession(t, c.ask(t, "first", calls("One.", 60_000)), "first")
+		resumed(t, c.ask(t, "second", calls("Two.", 80_000)), 2, "second")
+		resumed(t, c.ask(t, "third", calls("Three.", 80_001)), 3, "third")
+		newSession(t, c.ask(t, "fourth", calls("Four.", 1_000)), "fourth")
+	})
+
+	t.Run("sessions.17 a new session has the last 10 exchanges when the last run ended under 15 minutes ago, else 5", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		seedChat(t, home, r.bot, 10)
+		c := newChat(t, r, fake)
+		recent := func(texts []string, lines string) {
+			t.Helper()
+			want := "<recent_chat>\nThe last messages of this chat:\n\n" + lines + "\n</recent_chat>\n\n"
+			if len(texts) != 1 || !strings.Contains(texts[0], want) {
+				t.Errorf("first message %q lacks %q", texts, want)
+			}
+		}
+		// seeded are the seeded exchanges from the nth on: their Say is the message id.
+		seeded := func(from int) string {
+			var lines []string
+			for i := from; i <= 10; i++ {
+				lines = append(lines, fmt.Sprintf("Sam: m%d\nYou: Answer %03d", i, i))
+			}
+			return strings.Join(lines, "\n\n")
+		}
+
+		// The seeded chat ended an hour ago. Each run is over the ceiling, so the next is a new session.
+		recent(c.ask(t, "q1", calls("a1", 80_001)), seeded(6))
+		recent(c.ask(t, "q2", calls("a2", 80_001)), seeded(2)+"\n\nSam: q1\nYou: a1")
+		ageLastRun(t, home, 15*time.Minute)
+		recent(c.ask(t, "q3", calls("a3", 1_000)), seeded(8)+"\n\nSam: q1\nYou: a1\n\nSam: q2\nYou: a2")
+	})
+	// told scripts a routine run that tells the owner text, and returns the line the next resumed
+	// run's <since_last_turn> holds for it.
+	told := func(fake *fakeapi.Server, text string) string {
+		tool := notify("toolu_notify", text, "[]")
+		fake.Queue(fakeapi.Reply{Tool: &tool}, fakeapi.Reply{Text: "That is everything."})
+		return "<since_last_turn>\nPosted in this chat since your last turn:\n\n(Routine \"Morning brief\")\nYou: " +
+			text + "\n</since_last_turn>\n\n"
+	}
+	morning := api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."}
+
+	t.Run("sessions.11 a routine's brief posted between two resumed messages is in the next run's prompt, once", func(t *testing.T) {
+		t.Parallel()
+		r, fake, c := samChat(t)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		rt := r.newRoutine(t, morning)
+		since := told(fake, "Two PRs wait for you.")
+		r.runNow(t, rt.ID)
+		c.feed.until(t, "the brief shows", hasBriefs(1))
+		c.msgs++
+
+		// <known> changed with the routine, so the prompt has both: <known>, then the brief, then the message.
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<timers>\nRoutines (change with set_routine):\n"+
+				fmt.Sprintf("- r%d Morning brief, weekdays 08:30\n", rt.ID)+"</timers>\n</known>\n\n"+since+"second")
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
+	})
+
+	t.Run("sessions.12 a brief committed while a chat run's engine works is in the run after it", func(t *testing.T) {
+		t.Parallel()
+		r, fake, c := samChat(t)
+		rt := r.newRoutine(t, morning)
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "Two.", Pause: release})
+		call := len(fake.Requests()) + 1
+		c.sent++
+		c.msgs += 2
+		r.send(t, fmt.Sprintf("m%d", c.sent), "second")
+		answering(t, fake, call)
+		since := told(fake, "Two PRs wait for you.")
+		r.runNow(t, rt.ID)
+		c.feed.until(t, "the brief shows while the run works", func(s api.Snapshot) bool {
+			return s.Running != nil && len(briefs(s)) == 1
+		})
+		c.msgs++
+		close(release)
+		c.feed.until(t, "the run commits", committed(c.msgs))
+		if got := userTexts(t, fake.Requests()[call-1]); got[len(got)-1] != "second" {
+			t.Errorf("the working run's message %q, want second without the brief", got[len(got)-1])
+		}
+
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, since+"third")
+	})
+	t.Run("sessions.18 a chat run's token counts and its place in its session are stored", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		c := newChat(t, start(t, home, fake), fake)
+
+		// Two model calls, then one: the counts are the run's alone, and each call adds 1 output token.
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_loops", Name: "mcp__memory__read_memory",
+			Input: `{"file":"loops.md"}`}, Usage: map[string]int{"input_tokens": 100, "cache_creation_input_tokens": 200}})
+		c.ask(t, "first", fakeapi.Reply{Text: "One.", Usage: map[string]int{
+			"input_tokens": 3, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 5}})
+		c.ask(t, "second", fakeapi.Reply{Text: "Two.", Usage: map[string]int{
+			"input_tokens": 7, "cache_read_input_tokens": 9_000, "cache_creation_input_tokens": 11}})
+
+		got := column(t, home, `SELECT input_tokens || ' ' || cache_read_tokens || ' ' || cache_creation_tokens ||
+			' ' || output_tokens || ' ' || turn_no FROM runs WHERE kind = 'chat' ORDER BY id`)
+		if want := []string{"103 400 205 2 1", "7 9000 11 1 2"}; !slices.Equal(got, want) {
+			t.Errorf("input, cache read, cache creation, output tokens and turn %q, want %q", got, want)
+		}
+	})
+
+	t.Run("sessions.19 a resumed run that read nothing from the prompt cache writes a warning to reefd.log", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		c := newChat(t, start(t, home, fake), fake)
+		warned := func() []string {
+			logged, err := os.ReadFile(filepath.Join(home, "logs", "reefd.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for _, line := range strings.Split(string(logged), "\n") {
+				if strings.Contains(line, "resumed run read nothing from the prompt cache") {
+					out = append(out, line[strings.LastIndex(line, " turn="):])
+				}
+			}
+			return out
+		}
+
+		// A new session has no cache to read from, so its first run says nothing.
+		c.ask(t, "first", fakeapi.Reply{Text: "One."})
+		if got := warned(); len(got) != 0 {
+			t.Errorf("warnings after a new session's run %q, want none", got)
+		}
+		c.ask(t, "second", fakeapi.Reply{Text: "Two."})
+		c.ask(t, "third", fakeapi.Reply{Text: "Three.", Usage: map[string]int{"cache_read_input_tokens": 5_000}})
+		if got, want := warned(), []string{" turn=2"}; !slices.Equal(got, want) {
+			t.Errorf("warnings after the second and third runs %q, want %q", got, want)
+		}
+	})
+	t.Run("sessions.20 a failed run's token counts and its place in its session are stored too", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		c := newChat(t, r, fake)
+
+		c.ask(t, "first", fakeapi.Reply{Text: "One."})
+		look := fakeapi.ToolUse{ID: "toolu_look", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
+		fake.Queue(fakeapi.Reply{Tool: &look, Usage: map[string]int{
+			"input_tokens": 70, "cache_read_input_tokens": 8_000, "cache_creation_input_tokens": 30}},
+			fakeapi.Reply{Status: http.StatusForbidden})
+		c.sent++
+		c.msgs++
+		r.send(t, fmt.Sprintf("m%d", c.sent), "second")
+		c.feed.until(t, "the run fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == c.msgs && s.Messages[c.msgs-1].Status == api.StatusFailed
+		})
+
+		got := column(t, home, `SELECT input_tokens || ' ' || cache_read_tokens || ' ' || cache_creation_tokens ||
+			' ' || output_tokens || ' ' || turn_no FROM runs WHERE kind = 'chat' AND error IS NOT NULL`)
+		if want := []string{"70 8000 30 1 2"}; !slices.Equal(got, want) {
+			t.Errorf("input, cache read, cache creation, output tokens and turn %q, want %q", got, want)
+		}
 	})
 }
