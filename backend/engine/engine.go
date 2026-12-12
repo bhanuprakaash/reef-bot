@@ -186,7 +186,12 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				res, _ := json.Marshal(hook(m, spec.Hook))
 				send(protocol.Message{ID: m.ID, Result: res})
 			case m.Method == protocol.MethodCallTool:
-				send(callTool(m, spec.CallTool))
+				res := callTool(m, spec.CallTool)
+				// A call the stop cut short has no true answer, and claude would act on it before the interrupt.
+				if done != nil && ctx.Err() != nil {
+					continue
+				}
+				send(res)
 			case m.ID == _runID && m.Method == "":
 				answer = &m
 				done = nil

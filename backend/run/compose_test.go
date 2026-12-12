@@ -104,7 +104,7 @@ func TestSpec_outsideReads(t *testing.T) {
 		if err := os.WriteFile(own, []byte("# Own\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := wk.art.Commit(bot, own); err != nil {
+		if _, err := wk.art.Commit(t.Context(), bot, own); err != nil {
 			t.Fatal(err)
 		}
 		tests := []struct {

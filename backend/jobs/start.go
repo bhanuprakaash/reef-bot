@@ -174,6 +174,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 			return j, false, fmt.Sprintf("can't use ref %s in %s: not a ref", ref, repo.Path), nil
 		}
 		base, err = git(ctx, repo.Path, "rev-parse", "--verify", ref+"^{commit}")
+		if ctx.Err() != nil {
+			return j, false, "", ctx.Err()
+		}
 		if err != nil {
 			return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
 		}
@@ -186,6 +189,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if err != nil {
 		return j, false, "", err
 	}
+	// From here the start makes the job or undoes itself, even when ctx ends: a killed worktree add
+	// leaves a branch behind.
+	ctx = context.WithoutCancel(ctx)
 	branch, dir := "", r.worktree(id) // an explore or research job has no branch, and its dir is never made
 	if b.Kind == KindCode {
 		branch = "reef/" + id
@@ -268,6 +274,9 @@ func (r *Runner) resolve(ctx context.Context, name string) (repo store.Repo, why
 			"full path.", name), nil
 	}
 	top, err := git(ctx, path, "rev-parse", "--show-toplevel")
+	if ctx.Err() != nil {
+		return store.Repo{}, "", ctx.Err()
+	}
 	if err == nil {
 		top, err = filepath.EvalSymlinks(strings.TrimSpace(top))
 	}

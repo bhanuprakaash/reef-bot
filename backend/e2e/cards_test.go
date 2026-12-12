@@ -382,6 +382,108 @@ func TestCards(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.31 deleting a bot stops its Send in progress and leaves no engine or claude", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		d.fake.Queue(fakeapi.Reply{Text: "Sending.", Pause: make(chan struct{}), Tool: &fakeapi.ToolUse{
+			ID: "toolu_send", Name: "mcp__slack__slack_send_message", Input: _shipOut}})
+		go func() {
+			res, err := d.r.client.Post(fmt.Sprintf("%s/api/bots/%d/cards/%d", d.r.url, d.r.bot, c.ID),
+				"application/json", strings.NewReader(`{"accept":true}`))
+			if err == nil {
+				_ = res.Body.Close()
+			}
+		}()
+		answering(t, d.fake, 3)
+		if n := len(processes(t, d.r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the Send works, want the engine and claude", n, d.r.bin)
+		}
+
+		res := request(t, d.r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", d.r.url, d.r.bot), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		if left := processes(t, d.r.bin); len(left) != 0 {
+			t.Errorf("left after the delete: %q", left)
+		}
+		if sent := d.posted(); len(sent) != 0 {
+			t.Errorf("Slack was sent %v", sent)
+		}
+	})
+
+	t.Run("cards.33 a delete that fails after stopping a Send leaves its card failed, not answered, and the bot whole", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		db := openDB(t, d.home)
+		if _, err := db.Exec(`CREATE TRIGGER keep_bot BEFORE DELETE ON bots
+			BEGIN SELECT RAISE(ABORT, 'kept'); END`); err != nil {
+			t.Fatal(err)
+		}
+		d.fake.Queue(fakeapi.Reply{Text: "Sending.", Pause: make(chan struct{}), Tool: &fakeapi.ToolUse{
+			ID: "toolu_send", Name: "mcp__slack__slack_send_message", Input: _shipOut}})
+		go func() {
+			res, err := d.r.client.Post(fmt.Sprintf("%s/api/bots/%d/cards/%d", d.r.url, d.r.bot, c.ID),
+				"application/json", strings.NewReader(`{"accept":true}`))
+			if err == nil {
+				_ = res.Body.Close()
+			}
+		}()
+		answering(t, d.fake, 3)
+
+		res := request(t, d.r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", d.r.url, d.r.bot), "")
+		if res.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("delete: %d, want 500", res.StatusCode)
+		}
+		d.cardIn(t, c.ID, api.CardFailed)
+		if got := names(d.r.bots(t)); got != "Reef" {
+			t.Errorf("bots %s, want Reef", got)
+		}
+		if sent := d.posted(); len(sent) != 0 {
+			t.Errorf("Slack was sent %v", sent)
+		}
+		got := d.ask(t, "still there?")
+		equal(t, "the bot's reply", got.Messages[len(got.Messages)-1].Text, "Card's up.")
+	})
+
+	t.Run("cards.32 a Send whose engine never answers ends at its limit: the card fails with nothing sent, and it is not sent again", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t, "REEF_TIMER_LIMIT=3s")
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		d.fake.Queue(fakeapi.Reply{Text: "Sending.", Pause: make(chan struct{}), Tool: &fakeapi.ToolUse{
+			ID: "toolu_send", Name: "mcp__slack__slack_send_message", Input: _shipOut}})
+		clicked := make(chan api.Card, 1)
+		go func() {
+			_, got := d.click(t, c.ID, `{"accept":true}`)
+			clicked <- got
+		}()
+		answering(t, d.fake, 3)
+		if n := len(processes(t, d.r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the Send works, want the engine and claude", n, d.r.bin)
+		}
+		select {
+		case got := <-clicked:
+			if got.State != api.CardFailed || got.Result != "the send run failed: took too long" {
+				t.Errorf("card %+v, want failed with %q", got, "the send run failed: took too long")
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("the Send was still running 30 s after its 3 s limit")
+		}
+		if left := processes(t, d.r.bin); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+		if sent := d.posted(); len(sent) != 0 {
+			t.Errorf("Slack was sent %v", sent)
+		}
+		if status, again := d.click(t, c.ID, `{"accept":true}`); status != http.StatusOK || again.State != api.CardFailed {
+			t.Errorf("a click on it: %d %+v", status, again)
+		}
+		if n := len(d.fake.Requests()); n != 3 {
+			t.Errorf("%d model calls, want 3: the Send is not run again", n)
+		}
+	})
+
 	t.Run("a Send click after Slack left Claude Code fails the card at once, with no model run", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

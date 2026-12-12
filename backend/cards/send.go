@@ -31,9 +31,9 @@ type Outcome struct {
 // the call's own hook, never from what the model says: Slack's answer, or an error. A run that
 // ended after the call went through but before Slack answered is unsure; one that made no call, or
 // another, sent nothing and failed. A run that errored before either failed with that error as its
-// result, and the error comes back for the caller to log.
+// result, and the error comes back for the caller to log. first gets the run's first message.
 func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessage, channel,
-	replyTo, text string) (Outcome, error) {
+	replyTo, text string, first func(json.RawMessage)) (Outcome, error) {
 	input, _ := json.Marshal(struct {
 		ChannelID string `json:"channel_id"`
 		Message   string `json:"message"`
@@ -46,6 +46,8 @@ func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessa
 			"Call nothing else.\n" + string(input),
 		Model:      "haiku",
 		MCPServers: slack,
+		Message:    first,
+		Settings:   json.RawMessage(`{"autoMemoryEnabled":false}`),
 		Gate: func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 			if allowed != "" || p.ToolName != _slackSend || !sameJSON(p.Input, input) {
 				return deny(_refused)

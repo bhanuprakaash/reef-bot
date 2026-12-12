@@ -61,7 +61,7 @@ var (
 
 	// errStopped is the cause of a run the owner stopped; its text is the events' error.
 	errStopped = errors.New("stopped")
-	// errTooLong is the cause of a timer run that went past its time limit; its text is the error's.
+	// errTooLong is the cause of a run that went past its time limit; its text is the error's.
 	errTooLong = errors.New("took too long")
 	// errDeleted is the cause of a bot's goroutine and run cancelled by its deletion.
 	errDeleted = errors.New("deleted")
@@ -80,6 +80,7 @@ const (
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
+	_chatLimit     = 10 * time.Minute
 )
 
 // Worker runs every bot's events.
@@ -87,7 +88,7 @@ type Worker struct {
 	store  *store.Store
 	engine engine.Config
 	waits  []time.Duration
-	limit  time.Duration // how long a timer run may work
+	limit  time.Duration // how long a timer run may work; a chat or Send run gets at most _chatLimit
 	memory *memory.Memory
 	skills *skills.Skills
 	art    *artifacts.Artifacts
@@ -115,7 +116,10 @@ type bot struct {
 	timerWake chan struct{} // cap 1: a timer may be due
 	gone      chan struct{} // closed when the bot is deleted, which ends its watchers
 
+	sends sync.WaitGroup // Send clicks in progress; added to under Worker.mu while the bot is live
+
 	// Set when its goroutine starts, under Worker.mu.
+	ctx    context.Context // the goroutine's; a Send click runs in it
 	cancel context.CancelCauseFunc
 	done   chan struct{} // closed when the goroutine has returned
 
@@ -129,8 +133,8 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A timer run still working limit after the engine's first message, or with no
-// message in engine.StartLimit, is ended. home is where GitHub's
+// waits, then fails. A run still working limit (a chat run at most _chatLimit) after the engine's
+// first message, or with no message in engine.StartLimit, is ended. home is where GitHub's
 // sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
@@ -358,8 +362,8 @@ func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error)
 	return wk.store.FirstRun(context.WithoutCancel(ctx), owner)
 }
 
-// halt takes the bot out of the live set and stops its goroutine, waiting until no engine or
-// claude of it is left. ErrNoBot when it isn't live.
+// halt takes the bot out of the live set and stops its goroutine and the Send clicks in progress,
+// waiting until no engine or claude of it is left. ErrNoBot when it isn't live.
 func (wk *Worker) halt(id int64) (*bot, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[id]
@@ -373,6 +377,7 @@ func (wk *Worker) halt(id int64) (*bot, error) {
 	if cancel != nil {
 		cancel(errDeleted)
 		<-done
+		b.sends.Wait()
 	}
 	return b, nil
 }
@@ -496,13 +501,12 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	first := func(json.RawMessage) {}
-	if c.Timer != nil {
-		t := time.AfterFunc(engine.StartLimit, func() { stop(errTooLong) })
-		defer t.Stop()
-		once := sync.OnceFunc(func() { t.Reset(wk.limit) })
-		first = func(json.RawMessage) { once() }
+	limit := wk.limit
+	if c.Timer == nil {
+		limit = min(limit, _chatLimit)
 	}
+	first, release := limited(stop, limit)
+	defer release()
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
@@ -535,7 +539,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
-		spec := wk.spec(ctx, b, c, pl, tools, &outside, names)
+		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
 			func(u engine.Update) { b.update(c.RunID, u, names) })
@@ -544,6 +548,14 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	return wk.finish(ctx, runCtx, b, c, err, func(ctx context.Context) error {
 		return wk.commit(ctx, c, events, res, pl, outside, tools)
 	})
+}
+
+// limited ends a run with errTooLong through stop when it has sent no message in engine.StartLimit,
+// or after limit from its first. first is the spec's Message; release stops the timer.
+func limited(stop context.CancelCauseFunc, limit time.Duration) (first func(json.RawMessage), release func() bool) {
+	t := time.AfterFunc(engine.StartLimit, func() { stop(errTooLong) })
+	once := sync.OnceFunc(func() { t.Reset(limit) })
+	return func(json.RawMessage) { once() }, t.Stop
 }
 
 // finish ends the run as err says, in the store: commit when err is nil, else failed, or deferred
@@ -658,7 +670,7 @@ func (wk *Worker) bot(id int64) (*bot, error) {
 // wk.mu is held and wk.ctx is set.
 func (wk *Worker) start(b *bot) {
 	ctx, cancel := context.WithCancelCause(wk.ctx)
-	b.cancel, b.done = cancel, make(chan struct{})
+	b.ctx, b.cancel, b.done = ctx, cancel, make(chan struct{})
 	wk.wg.Go(func() {
 		defer close(b.done)
 		defer cancel(nil)

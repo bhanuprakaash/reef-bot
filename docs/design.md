@@ -36,7 +36,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
   `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
-  every bot run and job, or `claude`'s own memory would leak between bots and skip the `me.md` card.
+  every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
+  between bots and skip the `me.md` card.
   Code-job worktrees and verifier checkouts sit outside it, because the job sandbox makes
   the home unreadable.
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
@@ -74,13 +75,17 @@ outside effect.
 
 - **The bot's call never runs.** The gate denies it, stores the card and returns a fixed result.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. The action runs on reefd's context, so a closed page can't cut it off.
-  At start-up an `answered` card becomes `unsure` and is never acted on
-  again: a send that may have gone out beats a duplicate.
+  second click does nothing. The action runs on reefd's context, so a closed page can't cut it
+  off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
+  bot leaves the store, and the card ends as the Send did. At start-up
+  an `answered` card becomes `unsure` and is never acted on again: a send that may have gone out
+  beats a duplicate.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
   whose input equals the card's. reefd holds no Slack token.
+- **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
+  else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
   is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
 
@@ -158,6 +163,12 @@ instructions.
   never leaves `claude` spending tokens.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
   can't rerun a stopped message.
+- **Every run has a time limit,** counted from the engine's first message after a 2-minute wait
+  for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
+  and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
+  run on the run's context, so the limit and Stop cancel them; the hook's also end after 30
+  seconds. A tool call's store writes finish, so none is left half done, and so does a code job's
+  start once it has begun its worktree (its git ends at the jobs' own 2-minute limit).
 - **Rate limits and server errors wait and run again;** other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
 - **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**

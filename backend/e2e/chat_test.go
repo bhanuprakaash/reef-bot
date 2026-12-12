@@ -653,6 +653,84 @@ func TestStop(t *testing.T) {
 	})
 }
 
+func TestChatLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.55 a chat run whose engine never answers ends at its limit: the message fails, nothing is left, and it is not run again", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})})
+		r := start(t, t.TempDir(), fake, "REEF_TIMER_LIMIT=2s")
+		feed := r.watch(t)
+		r.send(t, "m1", "talk")
+		answering(t, fake, 1)
+		if n := len(processes(t, r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the run works, want the engine and claude", n, r.bin)
+		}
+
+		got := feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		assertMessages(t, got.Messages, []api.Message{
+			{ID: "m1", From: api.FromOwner, Text: "talk", Status: api.StatusFailed, Error: "took too long"},
+		})
+		if left := processes(t, r.bin); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+		time.Sleep(time.Second)
+		if n := len(fake.Requests()); n != 1 {
+			t.Errorf("%d model calls after the limit, want 1: the message is not run again", n)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "Back."})
+		r.send(t, "m2", "again")
+		got = feed.until(t, "the next message gets its reply", committed(3))
+		if got.Messages[2].Text != "Back." {
+			t.Errorf("reply %q, want %q", got.Messages[2].Text, "Back.")
+		}
+	})
+}
+
+func TestToolCallLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.56 a tool call stuck on git ends with its run at the limit", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderOn(t, api.CodingExplore, "REEF_TIMER_LIMIT=2s")
+		gitBin, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hung := filepath.Join(c.r.bin, "git")
+		writeFile(t, hung, "#!/bin/sh\nfor a; do [ \"$a\" = --show-toplevel ] && exec sleep 606; done\nexec "+gitBin+" \"$@\"\n")
+		if err := os.Chmod(hung, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		look := exploreCall("E1 look", c.repo)
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_look", Name: look.name, Input: look.input}})
+		c.r.send(t, "m1", "look")
+		answering(t, c.fake, 1)
+		if n := len(processes(t, c.r.bin)); n < 2 {
+			t.Fatalf("found %d processes under %s while the call hangs, want the engine and claude", n, c.r.bin)
+		}
+		end := time.Now().Add(time.Second)
+		for len(processes(t, "sleep 606")) == 0 {
+			if time.Now().After(end) {
+				t.Fatal("the hung git never ran")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		got := c.feed.until(t, "the message fails", func(s api.Snapshot) bool {
+			return s.Running == nil && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusFailed
+		})
+		equal(t, "the error", got.Messages[0].Error, "took too long")
+		if left := append(processes(t, c.r.bin), processes(t, "sleep 606")...); len(left) != 0 {
+			t.Errorf("left after the limit: %q", left)
+		}
+	})
+}
+
 func TestRecovery(t *testing.T) {
 	t.Parallel()
 

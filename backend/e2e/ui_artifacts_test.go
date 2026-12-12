@@ -64,7 +64,7 @@ func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	for _, e := range seededArtifacts[id] {
 		path := filepath.Join(r.artifactsDir(), e.name)
 		writeFile(t, path, e.text)
-		if _, err := store.Commit(r.bot, path); err != nil {
+		if _, err := store.Commit(t.Context(), r.bot, path); err != nil {
 			t.Fatal(err)
 		}
 	}
