@@ -713,6 +713,8 @@ test("chat.61 an ended card waits for its message: it shows under it once the ol
   const discarded = page.locator('[data-card][data-state="discarded"]');
   await expect(messages(page)).toHaveCount(40);
   await expect(discarded).toHaveCount(0);
+  // A tidy's approved me.md change follows no message, so the end is its place.
+  await expect(page.locator('[data-card][data-state="done"]')).toHaveCount(1);
 
   await scrollUp(page);
   await expect(messages(page)).toHaveCount(80);

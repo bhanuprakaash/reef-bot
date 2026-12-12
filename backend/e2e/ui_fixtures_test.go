@@ -191,6 +191,14 @@ func uiFixtures() map[string]uiFixture {
 			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
 				SELECT bot_id, run_id, id, 'send', 'dropped', 'Sam Lee', 'Hi Sam', 'discarded', created_at + 500, ?
 				FROM events WHERE source_id = 'm15'`, time.Now().UnixMilli())
+			// A tidy's me.md change, approved: its run left no reply, so it follows no message.
+			now := time.Now().UnixMilli()
+			exec(t, r, `INSERT INTO runs (bot_id, kind, started_at, ended_at) VALUES (?, 'timer', ?, ?)`, r.bot, now, now)
+			exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+				SELECT bot_id, 'timer', 'tidy', '{}', id, ? FROM runs WHERE bot_id = ? ORDER BY id DESC LIMIT 1`, now, r.bot)
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'memory', 'tidy', 'Likes oat milk', 'done', ?, ? FROM events
+				WHERE bot_id = ? AND source_id = 'tidy'`, now, now, r.bot)
 		}},
 		// After m15 a pending card, then an ended one that only the older page holds.
 		"chat.62": {seed: func(t *testing.T, r *reefd) {

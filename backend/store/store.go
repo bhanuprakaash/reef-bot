@@ -1197,8 +1197,7 @@ func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) e
 
 // Chat returns the bot's last limit messages, the notices and setup questions that follow them, the
 // cards that follow them, are waiting, or ended since the first of them was made, and its open run.
-// A notice that follows no message, of a timer fire put back to wait or of a run that left no
-// reply, comes at the end.
+// A notice that follows no message (see _afterID) comes with them when made since the first of them.
 func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) {
 	var c Chat
 	err := inTx(ctx, s.read, func(tx *sql.Tx) error {
@@ -1210,7 +1209,7 @@ func (s *Store) Chat(ctx context.Context, botID int64, limit int) (Chat, error) 
 		since := int64(math.MaxInt64)
 		if len(c.Messages) > 0 {
 			since = c.Messages[0].At.UnixMilli()
-			if c.Notices, err = notices(ctx, tx, botID, idList(c.Messages, ""), since); err != nil {
+			if c.Notices, err = notices(ctx, tx, botID, idList(c.Messages), since); err != nil {
 				return err
 			}
 			if c.Questions, err = questions(ctx, tx, botID, idList(c.Messages)); err != nil {
@@ -1382,9 +1381,9 @@ func timezone(ctx context.Context, tx *sql.Tx, botID int64) (string, error) {
 	return zone, nil
 }
 
-// idList is the ids of messages, then extra, as the JSON array the chat's queries filter by.
-func idList(ms []Message, extra ...string) string {
-	ids := append([]string{}, extra...)
+// idList is the ids of messages as the JSON array the chat's queries filter by.
+func idList(ms []Message) string {
+	ids := []string{}
 	for _, m := range ms {
 		ids = append(ids, m.ID)
 	}
@@ -1395,13 +1394,12 @@ func idList(ms []Message, extra ...string) string {
 // notices reads the bot's notices that follow one of the messages in ids (a JSON array, see
 // idList), each after the owner message its run answered, which the notice stored when it was made:
 // a run put back to wait or cut off no longer holds its events. It also reads those made from since
-// (unix ms) by a timer or job run that left no reply, which follow no message.
+// (unix ms) that follow no message.
 func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int64) ([]Notice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT n.id, `+_afterID+`, n.file, n.tool, n.created_at
 		FROM notices n JOIN events e ON e.id = n.after_event
 		WHERE e.bot_id = ? AND (`+_afterID+` IN (SELECT value FROM json_each(?))
-			OR (n.created_at >= ? AND e.source IN ('timer', 'job')
-				AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = e.run_id)))
+			OR (`+_afterID+` = '' AND n.created_at >= ?))
 		ORDER BY n.id`, botID, ids, since)
 	if err != nil {
 		return nil, fmt.Errorf("list notices: %w", err)

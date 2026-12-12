@@ -139,8 +139,8 @@ export function Chat({
     return seen.current !== undefined && !seen.current.has(key) && !old.has(key);
   };
   // The notices and cards that follow the messages whose ids match; those of a message that is not
-  // loaded go at the end, and there `waiting` shows only the cards still waiting: an ended card
-  // waits for its message.
+  // loaded go at the end, and there `waiting` drops an ended card that follows a message: it shows
+  // once that message loads. A card that follows no message ("") has only the end.
   const following = (match: (id: string) => boolean, waiting = false) => (
     <>
       {grouped(
@@ -191,7 +191,8 @@ export function Chat({
         zone={zone}
         cards={cards.filter(
           (c) =>
-            match(c.after) && (!waiting || c.state === CardPending || c.state === CardAnswered),
+            match(c.after) &&
+            (!waiting || c.after === "" || c.state === CardPending || c.state === CardAnswered),
         )}
         live={(id) => live("card", id)}
       />

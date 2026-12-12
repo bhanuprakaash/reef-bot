@@ -46,9 +46,9 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.46` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
 - `chat.47` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
 - `chat.48` A `---` line in a bot's message is a horizontal rule, also right under a text line: no "---" text is left, and the line above stays text, not a heading.
-- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under it: the end of the chat shows only pending and answered cards.
+- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under it: the end of the chat shows only pending and answered cards, and the cards that follow no message, such as a tidy's `me.md` change, also once ended.
 - `chat.62` After an older page loads, the cards after one message show in id order, also an ended card from the page and a pending card held before it.
-- `chat.63` An answered card whose message is loaded stays after a reconnect with 40 or more new messages.
+- `chat.63` An answered card whose message is loaded stays after a reconnect with 40 or more new messages, in the state it last had until the chat reloads: no snapshot carries a card that ended before its window.
 - `chat.64` A chat with exactly 40 older messages makes no empty request for more: the snapshot and each older page say whether anything is older.
 - `chat.65` A notice comes with its own message, in the snapshot or the older page that holds it, also for a message sent during a run, which sorts after that run's reply.
 - `chat.66` A routine brief first in the window shows with its notices.
