@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	_other = time.Date(2026, 12, 2, 3, 15, 0, 0, time.UTC)
+	_other = time.Now().Add(-5 * _day).Truncate(time.Minute)
 	// _markLine and _otherLine are the lines <bookmarks> gives for _mark and _other.
 	_markLine  = markLine(_mark.UnixMilli())
 	_otherLine = markLine(_other.UnixMilli())
@@ -54,7 +54,7 @@ func TestBookmarks(t *testing.T) {
 		return d, standup, releases, scouting, scout
 	}
 
-	t.Run("briefs.8 a routine with no bookmark reads from 24 hours before the run's start", func(t *testing.T) {
+	t.Run("briefs.29 a routine with no bookmark reads from 24 hours before the run's start", func(t *testing.T) {
 		t.Parallel()
 		d, standup, _, _, _ := bookmarked(t)
 		d.quiet()
@@ -79,7 +79,7 @@ func TestBookmarks(t *testing.T) {
 		wantMarks(t, d.run(t, standup.ID), window)
 	})
 
-	t.Run("briefs.8 a late run reads from the routine's bookmark, the last brief", func(t *testing.T) {
+	t.Run("briefs.29 a late run reads from the routine's bookmark, the last brief", func(t *testing.T) {
 		t.Parallel()
 		d, standup, _, _, _ := bookmarked(t)
 		setMark(t, d.home, standup.ID, _mark)

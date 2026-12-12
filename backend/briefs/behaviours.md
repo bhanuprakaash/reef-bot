@@ -15,7 +15,8 @@ lives with the evals, not here.
 
 ## Bookmarks
 
-- `briefs.8` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.
+- `briefs.8` ~~A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.~~ Retired: replaced by `briefs.29`.
+- `briefs.29` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none, never earlier than 7 days before the run's start. Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR) and to read a channel with `slack_read_channel` `oldest` at that time and page to the end; a channel with its own newer bookmark gets a line of its own with its own `oldest`. A late run within 7 days reads from the routine's last brief, so nothing is skipped.
 - `briefs.9` A source read with no failed call moves that routine's bookmark to the run's start, in the transaction that commits the brief; other routines' bookmarks, in this bot or another, don't move.
 - `briefs.10` A source the run didn't read keeps its bookmark. Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`; `slack_search_channels` alone isn't one.
 - `briefs.11` A follow-up's reads never move a bookmark.
@@ -27,6 +28,9 @@ lives with the evals, not here.
 - `briefs.13` On a first run, a source that failed or wasn't read keeps the window `<bookmarks>` showed, not a fresh 24 hours next time.
 - `briefs.21` Deleting a routine deletes its bookmarks.
 - `briefs.22` Two routines reading the same source keep their own bookmarks: a clean read by one leaves the other reading from its own last brief.
+- `briefs.30` A channel read back to its `oldest` and paged to the end moves that routine's `slack:<channel>` bookmark to the run's start; a channel left half read keeps its own; other routines' bookmarks don't move; a failed source moves none.
+- `briefs.31` A bookmark older than 7 days reads from 7 days before the run's start, and the brief starts with "Slack had messages from more than 7 days ago; I skipped those."
+- `briefs.36` A routine's brief posts at commit only if the routine still exists and is not paused, or the fire was a Run now; otherwise the run leaves no brief, no outcome, no bookmark move and no ledger write. A deleted routine never posts. A follow-up is not guarded.
 
 ## Failed and half reads
 

@@ -63,6 +63,15 @@ func TestLines(t *testing.T) {
 		{"briefs.16 a follow-up failed and half read of one source says only failed", store.Brief{Kind: api.TimerFollowup, Due: due,
 			Fired: due, Failed: []string{"slack"}, Half: []string{"slack"}}, "Asia/Tokyo",
 			[]string{"Couldn't read Slack this time, so this doesn't cover it."}},
+		{"briefs.31 a source skipped after the half-read line", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Half: []string{"gmail"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
+			[]string{
+				"Gmail had more than I read this time; the next brief picks up the rest.",
+				"Slack had messages from more than 7 days ago; I skipped those.",
+			}},
+		{"briefs.31 a source that failed is not also skipped", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Failed: []string{"slack"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -140,7 +149,7 @@ func TestReads_knownAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := NewReads([]string{"slack"})
+			r := NewReads([]string{"slack"}, nil, time.Now())
 			r.Hook(protocol.HookParams{Event: "PostToolUseFailure", Input: input})
 			failed, _, read := r.Outcome(nil)
 			if slices.Contains(failed, "slack") != c.failed || slices.Contains(read, "slack") == c.failed {
