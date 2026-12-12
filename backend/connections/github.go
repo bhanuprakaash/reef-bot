@@ -259,13 +259,14 @@ func (c *Connections) SignOutGitHub() error {
 	return DeleteGitHub(c.home)
 }
 
-// Close stops the sign-in in progress and waits for its goroutine and for a token refresh in
-// flight. No sign-in or refresh starts after it.
+// Close stops the sign-in in progress and a probe in flight, and waits for them and for a token
+// refresh in flight, which it lets finish. No sign-in, probe or refresh starts after it.
 func (c *Connections) Close() {
 	c.ghMu.Lock()
 	c.closed = true
 	c.stopSigning()
 	c.ghMu.Unlock()
+	c.stopProbe()
 	c.wg.Wait()
 }
 
