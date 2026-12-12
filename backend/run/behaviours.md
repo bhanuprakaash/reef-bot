@@ -103,6 +103,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
 - `sessions.9` After the persona or the owner's name changes, or after a run whose connection needed sign-in, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
 - `sessions.10` Every engine reefd starts for a bot, a chat run, a tidy run or a Send run, has `claude`'s auto-memory off.
+- `sessions.13` A resumed run gets `<known>` again, naming the changed skills, routines, cards, Slack links and GitHub settings, when a routine or a pending card changed since its session saw them; a card the run before proposed counts.
 
 ## Bots
 

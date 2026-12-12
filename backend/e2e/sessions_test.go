@@ -12,6 +12,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"reefbot/api"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
 )
@@ -408,5 +409,46 @@ func TestSessions(t *testing.T) {
 			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
 				_starterKnown+r.artifactsBlock("")+"\n</known>\n\nthird")
+	})
+
+	const changedKnown = "<known>\nChanged since you last saw them: skills, routines, cards, Slack links and " +
+		"GitHub settings. This copy replaces the earlier one; read a changed file again before relying on what " +
+		"you read before:\n"
+	samChat := func(t *testing.T) (*reefd, *fakeapi.Server, *chat) {
+		t.Helper()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		return r, fake, newChat(t, r, fake)
+	}
+
+	t.Run("sessions.13 a resumed run gets <known> again, with a routine made since its session saw it", func(t *testing.T) {
+		t.Parallel()
+		r, _, c := samChat(t)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		rt := r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."})
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<timers>\nRoutines (change with set_routine):\n"+
+				fmt.Sprintf("- r%d Morning brief, weekdays 08:30\n", rt.ID)+"</timers>\n</known>\n\nsecond")
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
+	})
+
+	t.Run("sessions.13 a resumed run gets <known> again, with a card the last run proposed", func(t *testing.T) {
+		t.Parallel()
+		r, fake, c := samChat(t)
+
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+		coffee := remember("me.md", "Prefers coffee")
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_me", Name: coffee.name, Input: coffee.input}})
+		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Got it."}), 2, "second")
+		day := time.Now().UTC().Format(time.DateOnly)
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<cards>\nWaiting for an answer: don't propose "+
+				"these again.\n- card waiting for Sam's answer since "+day+`: change me.md to "Prefers coffee"`+
+				"\n</cards>\n</known>\n\nthird")
+		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
 	})
 }
