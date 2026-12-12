@@ -14,9 +14,9 @@ import (
 // _notifySchema is notify_owner's input schema, key order kept.
 const _notifySchema = `{"type":"object","properties":{"text":{"type":"string"},"items":{"type":"array",` +
 	`"items":{"type":"object","properties":{"id":{"type":"string","pattern":"^(slack|gmail):\\S+$",` +
-	`"description":"the item's ` + "`id`" + ` from the tool result or <ledger>, e.g. ` +
-	`slack:C_ENG:1795604700.000100 or gmail:t_lena. An item in <ledger> keeps its <ledger> id, even ` +
-	`when the news on it is a newer message."},"summary":{"type":"string","description":` +
+	`"description":"the item's ` + "`id`" + `: news on an item in <ledger> takes its <ledger> id, even ` +
+	`when the news is a newer message; a new item takes the id of where it came from, e.g. ` +
+	`slack:C_ENG:1795604700.000100 or gmail:t_lena."},"summary":{"type":"string","description":` +
 	`"one line: who, what, by when"},"status":{"type":"string","enum":["open","resolved"]}},` +
 	`"required":["id","summary","status"]},"description":"each thing the text reports, so later runs ` +
 	`know what was told and what is still open: open while it still needs the owner or someone is ` +

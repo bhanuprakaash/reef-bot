@@ -46,7 +46,7 @@ lives with the evals, not here.
 - `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused ("no open item <id>: use an id from <ledger>"); ids must match `^(slack|gmail):\S+$`.
 - `briefs.19` ~~A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.~~ Retired: replaced by `briefs.32`.
 - `briefs.20` An item reported again keeps its first-reported date and updates its last-reported date.
-- `briefs.32` A routine run's `<ledger>` lists its bot's open items last reported in the past 30 days, the most recently reported first, at most 50, each with the asked date: from the id's ts, else the first-reported date, labelled so.
+- `briefs.32` A routine run's `<ledger>` lists its bot's open items last reported in the past 30 days, the most recently reported first, at most 50, each with the asked date: from the id's ts, else the first-reported date, labelled so; its first line says news on an item, even in a newer message, is told under its id there.
 - `briefs.33` `<ledger>` stays within 8 KB; items cut end it with "N older items not shown".
 - `briefs.34` An open item last reported over 30 days ago leaves `<ledger>` and `resolve_item`'s open list; its row stays.
 - `briefs.35` A stamp id and a ts id of the same Slack channel and minute are one item, whichever is written first, in `notify_owner`'s items and in `resolve_item`; two different ts ids are two items, even in one minute; with no open match the id is kept as given; gmail ids are kept as given.

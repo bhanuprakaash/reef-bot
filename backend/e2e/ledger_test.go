@@ -107,7 +107,8 @@ func TestLedger(t *testing.T) {
 		timerRunsEnded(t, d.home, d.fake, d.ended)
 
 		text := userTexts(t, d.fake.Requests()[calls])[0]
-		want := "\n</bookmarks>\n<ledger>\nOpen items earlier runs reported:\n" +
+		want := "\n</bookmarks>\n<ledger>\nOpen items earlier runs reported. News on one, even in a newer " +
+			"message, is told under its id here:\n" +
 			"- " + ts + ": asked 2026-12-01, last reported " + ago(1).Format(time.DateOnly) + ": p99 on /charge\n" +
 			"- " + iso + ": asked 2026-11-25, last reported " + ago(3).Format(time.DateOnly) + ": review the retry-loop PR\n" +
 			"- " + lena + ": first reported " + ago(12).Format(time.DateOnly) + ", last reported " +
