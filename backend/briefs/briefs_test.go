@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,11 +107,10 @@ func TestLedger_cap(t *testing.T) {
 	}
 	t.Run("briefs.33 a thousand open items stay within 8 KB and the cut ones are counted", func(t *testing.T) {
 		got := Ledger(open(1000), "UTC")
-		shown := strings.Count(got, "\n- gmail:t_")
-		if len(got) > 8192 || shown == 0 || shown == 1000 {
-			t.Fatalf("the block is %d bytes with %d of 1000 items, want at most 8192 and some cut", len(got), shown)
+		if shown := strings.Count(got, "\n- gmail:t_"); len(got) > 8192 || shown != 73 {
+			t.Fatalf("the block is %d bytes with %d of 1000 items, want at most 8192 with 73", len(got), shown)
 		}
-		want := "\n- " + strconv.Itoa(1000-shown) + " older items not shown\n</ledger>"
+		want := "\n- 927 older items not shown\n</ledger>"
 		if !strings.HasSuffix(got, want) {
 			t.Errorf("the block ends %q, want it to end %q", got[len(got)-80:], want)
 		}
