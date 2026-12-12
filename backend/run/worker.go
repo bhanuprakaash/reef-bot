@@ -1,8 +1,8 @@
 // Package run keeps each bot live and turns its pending events into runs. It owns the live bots
 // (one goroutine each, started on create and stopped on delete; inside it chat runs and timer runs
-// each go one at a time, side by side), the run loop (claim, engine, then commit, fail, or defer
-// with a retry wait), Stop, the live state (chat run in progress, status sentence, versions) and
-// the streams that read it. compose.go is the one file that knows the
+// each go one at a time, side by side), the run loop (a slot of the engine pool, claim, engine, then
+// commit, fail, or defer with a retry wait), Stop, the live state (chat run in progress, status
+// sentence, versions) and the streams that read it. compose.go is the one file that knows the
 // features: a run's tools, the gate on each tool call and its dispatch to the package that owns the
 // tool. Other packages reach a bot by storing an event and waking it, not by adding code here: HTTP
 // is server's, prompt text and sessions are prompt's, and tools are their own packages. The store is
@@ -96,6 +96,7 @@ type Worker struct {
 	conn   *connections.Connections
 	claude *claude.Checker
 	log    *slog.Logger
+	pool   pool // every run, and every Send, holds one of its slots while its engine lives
 
 	mu    sync.Mutex // guards bots and ctx
 	bots  map[int64]*bot
@@ -134,8 +135,8 @@ type bot struct {
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
 // waits, then fails. A run still working limit (a chat run at most _chatLimit) after the engine's
-// first message, or with no message in engine.StartLimit, is ended. home is where GitHub's
-// sign-in is kept. ck says whether a run may start claude at all.
+// first message, or with no message in engine.StartLimit, is ended; the wait for a slot is no part of
+// that. home is where GitHub's sign-in is kept. ck says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
 	jr *jobs.Runner, ck *claude.Checker, log *slog.Logger) (*Worker, error) {
@@ -437,8 +438,9 @@ func (wk *Worker) Stop(ctx context.Context, botID, runID int64) error {
 }
 
 // work runs the bot's chat runs and its timer runs side by side until ctx is done: each kind goes
-// one at a time, so an owner message never waits for a timer run. It returns once both have. A
-// failed store write in one stops the other, leaving its run open for the next start.
+// one at a time, so an owner message never waits for this bot's timer run. Both wait for a slot of
+// the pool, a chat run ahead of any timer run. It returns once both have. A failed store write in
+// one stops the other, leaving its run open for the next start.
 func (wk *Worker) work(ctx context.Context, b *bot) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -457,7 +459,9 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 
 // claimLoop claims and runs the bot's events of one kind, one run at a time, until ctx is done.
 // Messages sent during a chat run are claimed together by the next one. The timer runs' loop fires
-// the bot's due timers first.
+// the bot's due timers first. A loop takes its slot before it claims, so waiting for one counts
+// toward no time limit, no start time and no try. A loop with nothing to claim holds a slot for the
+// length of the claim: the store can't say first whether an event is ready.
 func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 	wake := b.chatWake
 	if kind == store.KindTimer {
@@ -475,20 +479,29 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 				return err
 			}
 		}
+		release, err := wk.pool.acquire(ctx, kind == store.KindTimer)
+		if err != nil {
+			return nil // ctx is done
+		}
 		c, err := wk.store.Claim(ctx, b.id, kind)
 		if ctx.Err() != nil {
+			release()
 			return nil
 		}
 		if err != nil {
+			release()
 			return err
 		}
 		if c.RunID == 0 {
+			release()
 			if !b.idle(ctx, c.Next, scheduled, wake) {
 				return nil
 			}
 			continue
 		}
-		if err := wk.run(ctx, b, c); err != nil {
+		err = wk.run(ctx, b, c)
+		release() // the engine and claude are gone once run returns
+		if err != nil {
 			return err
 		}
 	}
@@ -644,6 +657,7 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			if !until.After(now) {
 				until = now.Add(_resetFallback)
 			}
+			wk.pool.cool(until)
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
 		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
 			return wk.store.Defer(ctx, c.RunID, store.Wait{

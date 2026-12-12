@@ -978,7 +978,8 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 // AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
 // none of its own: a click that began must end, whether or not the page that made it stays. A Send
 // runs in its bot's, so deleting the bot stops it and waits for it, and the card then ends as the
-// Send did. ErrInvalid for an edit with no text, ErrNoCard for no such card.
+// Send did. A Send first waits for a slot, outside its time limit. ErrInvalid for an edit with no
+// text, ErrNoCard for no such card.
 func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[botID]
@@ -1018,11 +1019,16 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if _, ok := conn.MCPServers[connections.Slack]; !ok {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack is not set up in Claude Code"}
 			}
+			slot, err := wk.pool.acquire(botCtx, false)
+			if err != nil {
+				return cards.Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}
+			}
 			runCtx, stop := context.WithCancelCause(botCtx)
 			defer stop(nil)
 			first, release := limited(stop, min(wk.limit, _chatLimit))
 			defer release()
 			out, err := cards.Send(runCtx, wk.engine, conn.MCPServers, c.Channel, c.ReplyTo, final, first)
+			slot()
 			if err != nil {
 				wk.log.Warn("send run failed", "bot", botID, "card", c.ID, "err", err)
 			}
