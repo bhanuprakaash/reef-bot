@@ -16,7 +16,7 @@ lives with the evals, not here.
 - `slack.9` ~~First run, after the name, offers to connect Slack and makes a catch-up bot from the template, which replaces the seeded bot.~~ Retired: the Connect Slack step is gone; replaced by `firstrun.1` and `firstrun.4`.
 - `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.
 - `slack.11` A chat run whose Slack failed at start-up gets "Couldn't reach Slack" in its reply and a reefd.log entry, and the next run starts a new session.
-- `slack.12` A chat run with Slack on but not set up in Claude Code gets the "Not set up in Claude Code" line.
+- `slack.12` A chat run with Slack on but not set up in Claude Code gets the "Not set up in Claude Code" line and a reefd.log entry.
 
 ## GitHub
 

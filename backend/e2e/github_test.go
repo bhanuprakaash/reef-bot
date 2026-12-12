@@ -524,10 +524,10 @@ func TestGitHub(t *testing.T) {
 
 		scoutTalk.n++
 		wrenTalk.n++
-		began := time.Now()
 		scout.send(t, "m1", "go")
 		wren.send(t, "m1", "go")
 		refreshHeld(t, gh)
+		held := time.Now()
 
 		plain.say(t)
 		var listed []api.Connection
@@ -539,7 +539,9 @@ func TestGitHub(t *testing.T) {
 
 		scoutTalk.feed.until(t, "Scout's reply", committed(scoutTalk.base+2*scoutTalk.n))
 		wrenTalk.feed.until(t, "Wren's reply", committed(wrenTalk.base+2*wrenTalk.n))
-		if took := time.Since(began); took > 25*time.Second {
+		// The wait is 10 s from the held refresh; the margin is the two runs' engine start and fake
+		// reply, which take a few seconds when the suite runs in parallel.
+		if took := time.Since(held); took > 10*time.Second+5*time.Second {
 			t.Errorf("the bots with GitHub waited %s for a refresh that was never answered, want at most 10 s and a run", took)
 		}
 		if refreshed := refreshRequests(gh); !slices.Equal(refreshed, []string{"ghr_1"}) {

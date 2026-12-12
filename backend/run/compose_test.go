@@ -130,7 +130,7 @@ func TestSpec_outsideReads(t *testing.T) {
 func TestSpec_everyOutsideRead(t *testing.T) {
 	t.Parallel()
 
-	t.Run("chat.60 every connection's tools, WebSearch and a research job's report set the outside-read flag", func(t *testing.T) {
+	t.Run("every connection's tools, WebSearch and a research job's report set the outside-read flag", func(t *testing.T) {
 		t.Parallel()
 		wk, bot := worker(t)
 		for _, j := range []store.NewJob{

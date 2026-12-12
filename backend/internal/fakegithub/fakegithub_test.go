@@ -8,15 +8,21 @@ import (
 	"time"
 )
 
-func post(t *testing.T, gh *Server, form url.Values) map[string]any {
-	t.Helper()
+func postForm(gh *Server, form url.Values) (map[string]any, error) {
 	res, err := http.PostForm(gh.URL()+"/login/oauth/access_token", form)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	var got map[string]any
-	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+	err = json.NewDecoder(res.Body).Decode(&got)
+	return got, err
+}
+
+func post(t *testing.T, gh *Server, form url.Values) map[string]any {
+	t.Helper()
+	got, err := postForm(gh, form)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return got
@@ -81,7 +87,13 @@ func TestHoldRefreshSpendsTheTokenAtOnce(t *testing.T) {
 	signIn(t, gh)
 
 	answer := make(chan map[string]any)
-	go func() { answer <- refresh(t, gh, "ghr_1") }()
+	go func() {
+		got, err := postForm(gh, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"ghr_1"}})
+		if err != nil {
+			t.Error(err)
+		}
+		answer <- got
+	}()
 	for deadline := time.Now().Add(5 * time.Second); len(gh.Requests()) < 3; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the refresh never arrived")

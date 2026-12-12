@@ -43,6 +43,9 @@ const (
 	// _slackTTL is how long a Slack probe is current. A later use still gets its result and starts a
 	// new probe.
 	_slackTTL = 5 * time.Minute
+	// _failedTTL is how long a failed Slack status is current, so a Slack that is down isn't probed on
+	// every use.
+	_failedTTL = 30 * time.Second
 	// _probeLimit is how long a probe may take.
 	_probeLimit = 30 * time.Second
 )
@@ -78,8 +81,8 @@ func prefixed(names string) []string {
 }
 
 // Connections probes the owner's connectors when first needed and keeps the answer. A later use gets
-// that answer at once; when it is older than _slackTTL or failed, the use starts a probe in the
-// background, shared by all.
+// that answer at once; when it is older than _slackTTL, or failed and older than _failedTTL, the use
+// starts a probe in the background, shared by all.
 type Connections struct {
 	eng  engine.Config
 	home string
@@ -88,7 +91,7 @@ type Connections struct {
 
 	mu       sync.Mutex // held to read or write the last probe, never across one
 	probed   bool       // a probe has succeeded
-	probedAt time.Time  // when it did
+	probedAt time.Time  // when the latest probe, failed or not, started
 	slack    found
 
 	life      context.Context // probes run on it, so Close ends them; no caller's context
@@ -133,11 +136,20 @@ func (c *Connections) SlackFailed(why string) []api.Connection {
 	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
 }
 
-// Refresh probes again, after the owner signed in in Claude Code. It waits for the probe, which it
-// shares with one already running.
+// Refresh probes again, after the owner signed in in Claude Code. It waits for a probe that started
+// after the call: one already running may have asked claude before the sign-in, so it is only
+// shared as far as it goes, and a new one follows.
 func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
-	if err := c.probeSlack(ctx); err != nil {
-		return nil, err
+	called := time.Now()
+	for {
+		started, err := c.probeSlack(ctx)
+		if !started.IsZero() && started.Before(called) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		break
 	}
 	c.mu.Lock()
 	slack := c.slack
@@ -328,15 +340,17 @@ func (c *Connections) list(slack found) []api.Connection {
 	return []api.Connection{{Name: Slack, Status: slack.status}, c.github()}
 }
 
-// slackNow is the last Slack probe. Only before the first one does it wait for a probe. An older or
-// failed one is returned as it is, and starts a probe that nobody waits for.
+// slackNow is the last Slack probe. Only before the first one does it wait for a probe. One older
+// than _slackTTL, or failed and older than _failedTTL, is returned as it is, and starts a probe that
+// nobody waits for.
 func (c *Connections) slackNow(ctx context.Context) (found, error) {
 	c.mu.Lock()
 	slack, probed := c.slack, c.probed
-	stale := slack.status == api.ConnectionFailed || time.Since(c.probedAt) > _slackTTL
+	age := time.Since(c.probedAt)
+	stale := age > _slackTTL || (slack.status == api.ConnectionFailed && age > _failedTTL)
 	c.mu.Unlock()
 	if !probed {
-		if err := c.probeSlack(ctx); err != nil {
+		if _, err := c.probeSlack(ctx); err != nil {
 			return found{}, err
 		}
 		c.mu.Lock()
@@ -349,20 +363,21 @@ func (c *Connections) slackNow(ctx context.Context) (found, error) {
 	return slack, nil
 }
 
-// probeSlack waits for a probe, the one running or a new one; a caller whose ctx ends stops
-// waiting while the probe goes on.
-func (c *Connections) probeSlack(ctx context.Context) error {
+// probeSlack waits for a probe, the one running or a new one, and returns when it started; a caller
+// whose ctx ends stops waiting while the probe goes on.
+func (c *Connections) probeSlack(ctx context.Context) (started time.Time, err error) {
 	select {
 	case res := <-c.refreshes.DoChan(Slack, c.probe):
-		return res.Err
+		started, _ = res.Val.(time.Time)
+		return started, res.Err
 	case <-ctx.Done():
-		return ctx.Err()
+		return time.Time{}, ctx.Err()
 	}
 }
 
-// probe asks claude for the owner's connectors, on a context of its own that Close ends. A failed
-// probe before the first leaves nothing known; after it, the last config stays for the runs and a
-// connector Claude Code had shows as failed until a probe succeeds.
+// probe asks claude for the owner's connectors, on a context of its own that Close ends, and returns
+// when it started. A failed probe before the first leaves nothing known; after it, the last config
+// stays for the runs and a connector Claude Code had shows as failed until a probe succeeds.
 func (c *Connections) probe() (any, error) {
 	c.ghMu.Lock()
 	if c.closed {
@@ -372,6 +387,7 @@ func (c *Connections) probe() (any, error) {
 	c.wg.Add(1)
 	defer c.wg.Done()
 	c.ghMu.Unlock()
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(c.life, _probeLimit)
 	defer cancel()
 	slack, err := c.ask(ctx)
@@ -383,11 +399,12 @@ func (c *Connections) probe() (any, error) {
 			if len(c.slack.config) > 0 { // a connector Claude Code doesn't have stays missing
 				c.slack.status = api.ConnectionFailed
 			}
+			c.probedAt = started
 		}
-		return nil, err
+		return started, err
 	}
-	c.slack, c.probed, c.probedAt = slack, true, time.Now()
-	return nil, nil
+	c.slack, c.probed, c.probedAt = slack, true, started
+	return started, nil
 }
 
 // ask is what claude says of the Slack connector.

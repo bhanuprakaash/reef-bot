@@ -269,6 +269,10 @@ func TestSlack(t *testing.T) {
 		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "1.\n\nSlack: Not set up in Claude Code (/mcp)." {
 			t.Errorf("reply %q", reply)
 		}
+		logged, err := os.ReadFile(filepath.Join(r.home, "logs", "reefd.log"))
+		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d down=false`, r.bot); err != nil || !strings.Contains(string(logged), want) {
+			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
+		}
 	})
 
 	t.Run("slack.6 turning Slack on or off starts a new session on the next run", func(t *testing.T) {
