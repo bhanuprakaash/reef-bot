@@ -36,3 +36,4 @@ lives with the evals, not here.
 - `github.14` Sign out during a token refresh answers at once and stays signed out once the refresh ends.
 - `github.15` With a refresh held, a bot without GitHub runs at once and Settings › Connections answers at once; bots with GitHub share one refresh request and wait at most 10 s.
 - `github.16` A run whose token another bot's refresh replaced gets no sign-in line, and the sign-in stays.
+- `github.18` fakegithub serves github-mcp-server v2.3.0's description and inputSchema for each of its tools.
