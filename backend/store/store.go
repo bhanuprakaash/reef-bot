@@ -538,7 +538,7 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // always go back. Running it twice changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
-		spent, err := spentFires(ctx, tx)
+		spent, err := openFires(ctx, tx, _maxAttempts)
 		if err != nil {
 			return err
 		}
@@ -571,46 +571,33 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 	})
 }
 
-// spentFires are the open runs whose timer event has been tried _maxAttempts times.
-func spentFires(ctx context.Context, tx *sql.Tx) ([]int64, error) {
+// openFires are the open runs whose timer event has been tried at least minAttempts times.
+func openFires(ctx context.Context, tx *sql.Tx, minAttempts int) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT run_id FROM events WHERE source = 'timer' AND attempts >= ?
-		AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
+		AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, minAttempts)
 	if err != nil {
-		return nil, fmt.Errorf("find spent fires: %w", err)
+		return nil, fmt.Errorf("find timer runs: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var runs []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan spent fire: %w", err)
+			return nil, fmt.Errorf("scan timer run: %w", err)
 		}
 		runs = append(runs, id)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("find spent fires: %w", err)
+		return nil, fmt.Errorf("find timer runs: %w", err)
 	}
 	return runs, nil
 }
 
 // stoppedFires are the open runs of a routine that can't post (see routinePosts), as a JSON array.
 func stoppedFires(ctx context.Context, tx *sql.Tx) (string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT run_id FROM events WHERE source = 'timer'
-		AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`)
+	open, err := openFires(ctx, tx, 0)
 	if err != nil {
-		return "", fmt.Errorf("find timer runs: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var open []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return "", fmt.Errorf("scan timer run: %w", err)
-		}
-		open = append(open, id)
-	}
-	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("find timer runs: %w", err)
+		return "", err
 	}
 	stopped := []int64{}
 	for _, id := range open {
