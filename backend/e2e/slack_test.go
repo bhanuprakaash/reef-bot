@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -230,6 +232,46 @@ func TestSlack(t *testing.T) {
 		newSession(t, userTexts(t, last), "go")
 		if tools := slackTools(toolNames(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
 			t.Errorf("after signing in the tools are %v, want Slack's reads", tools)
+		}
+	})
+
+	t.Run("slack.11 a chat run whose Slack failed at start-up says so in its reply and reefd.log, and the next run starts a new session", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		slack := fakeslack.New(t, fake, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake)
+		r.connect(t, `["slack"]`)
+		r.connections(t, http.MethodGet) // probed while up, so the run gets the server and it fails to connect
+		slack.Stop()
+		c := newChat(t, r, fake)
+
+		newSession(t, c.ask(t, "one", fakeapi.Reply{Text: "1."}), "one")
+		snap := c.feed.until(t, "the reply", committed(c.msgs))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "1.\n\nCouldn't reach Slack: this reply has nothing from it." {
+			t.Errorf("reply %q", reply)
+		}
+		logged, err := os.ReadFile(filepath.Join(r.home, "logs", "reefd.log"))
+		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d`, r.bot); err != nil || !strings.Contains(string(logged), want) {
+			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
+		}
+		newSession(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), "two")
+	})
+
+	t.Run("slack.12 a chat run with Slack on but not set up in Claude Code gets the not-set-up line", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		r.connect(t, `["slack"]`)
+		c := newChat(t, r, fake)
+
+		c.ask(t, "one", fakeapi.Reply{Text: "1."})
+		snap := c.feed.until(t, "the reply", committed(c.msgs))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "1.\n\nSlack: Not set up in Claude Code (/mcp)." {
+			t.Errorf("reply %q", reply)
+		}
+		logged, err := os.ReadFile(filepath.Join(r.home, "logs", "reefd.log"))
+		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d down=false`, r.bot); err != nil || !strings.Contains(string(logged), want) {
+			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
 		}
 	})
 

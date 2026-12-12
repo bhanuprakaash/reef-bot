@@ -113,7 +113,9 @@ instructions.
   groups. No group on means no server: without the list it offers every tool.
 - **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
   sees no CI data at all, whatever tool it comes through.
-- **A refresh token is single-use,** so refreshes run one at a time.
+- **A refresh token is single-use,** so one refresh per provider is shared by every caller. It runs
+  on a context that Stop and quit don't cut, and its result is written only if the stored refresh
+  token is still the one it spent.
 - **Connector configs carry sign-in headers:** kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 

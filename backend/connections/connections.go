@@ -7,6 +7,7 @@ package connections
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"reefbot/api"
 	"reefbot/engine"
@@ -25,9 +28,26 @@ import (
 // mcp__slack__<tool>.
 const Slack = "slack"
 
+// All are the connections, by the name their tools carry: mcp__<name>__<tool>. Every tool of one is
+// an outside read, flagged under its name, which is also a store read kind.
+var All = []string{Slack, GitHub}
+
 const (
 	_signedOut       = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
 	_githubSignedOut = "GitHub's sign-in expired: sign in again in Settings › Connections."
+	_slackDown       = "Couldn't reach Slack: this reply has nothing from it."
+	_slackMissing    = "Slack: Not set up in Claude Code (/mcp)."
+)
+
+const (
+	// _slackTTL is how long a Slack probe is current. A later use still gets its result and starts a
+	// new probe.
+	_slackTTL = 5 * time.Minute
+	// _failedTTL is how long a failed Slack status is current, so a Slack that is down isn't probed on
+	// every use.
+	_failedTTL = 30 * time.Second
+	// _probeLimit is how long a probe may take.
+	_probeLimit = 30 * time.Second
 )
 
 var (
@@ -60,23 +80,29 @@ func prefixed(names string) []string {
 	return tools
 }
 
-// Connections probes the owner's connectors once, when first needed, and remembers the answer until
-// Refresh.
+// Connections probes the owner's connectors when first needed and keeps the answer. A later use gets
+// that answer at once; when it is older than _slackTTL, or failed and older than _failedTTL, the use
+// starts a probe in the background, shared by all.
 type Connections struct {
 	eng  engine.Config
 	home string
 	http *http.Client
 	log  *slog.Logger
 
-	mu     sync.Mutex // held while probing, so concurrent first uses probe once
-	probed bool
-	slack  found
+	mu       sync.Mutex // held to read or write the last probe, never across one
+	probed   bool       // a probe has succeeded
+	probedAt time.Time  // when the latest probe, failed or not, started
+	slack    found
 
-	ghMu        sync.Mutex // held while GitHub's sign-in changes, so a token refreshes one at a time
+	life      context.Context // probes run on it, so Close ends them; no caller's context
+	stopProbe context.CancelFunc
+
+	ghMu        sync.Mutex // held to read or write the GitHub record and the sign-in state, never across a request
 	signing     *signing   // the device-flow sign-in in progress, nil when none
 	signInError string     // why the latest sign-in failed
 	closed      bool
-	wg          sync.WaitGroup // the sign-in's goroutine
+	wg          sync.WaitGroup     // the sign-in's goroutine, a token refresh and a probe in flight
+	refreshes   singleflight.Group // token refreshes and the Slack probe by provider, so callers share one
 }
 
 // found is the Slack connector as last probed.
@@ -88,19 +114,18 @@ type found struct {
 // New returns Connections that probe through engines started from eng, and keep GitHub's sign-in
 // for home.
 func New(eng engine.Config, home string, log *slog.Logger) *Connections {
-	return &Connections{eng: eng, home: home, http: &http.Client{Timeout: 30 * time.Second}, log: log}
+	life, stop := context.WithCancel(context.Background())
+	return &Connections{eng: eng, home: home, http: &http.Client{Timeout: 30 * time.Second}, log: log,
+		life: life, stopProbe: stop}
 }
 
-// List returns the connections as last probed, probing first if none was.
+// List returns the connections as last probed. Only before the first probe does it wait for one.
 func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.probed {
-		if err := c.probe(ctx); err != nil {
-			return nil, err
-		}
+	slack, err := c.slackNow(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return c.list(), nil
+	return c.list(slack), nil
 }
 
 // SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
@@ -111,14 +136,38 @@ func (c *Connections) SlackFailed(why string) []api.Connection {
 	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
 }
 
-// Refresh probes again, after the owner signed in in Claude Code.
+// Refresh probes again, after the owner signed in in Claude Code. It waits for a probe that started
+// after the call: one already running may have asked claude before the sign-in, so it is only
+// shared as far as it goes, and a new one follows.
 func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.probe(ctx); err != nil {
-		return nil, err
+	called := time.Now()
+	for {
+		started, err := c.probeSlack(ctx)
+		if !started.IsZero() && started.Before(called) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		break
 	}
-	return c.list(), nil
+	c.mu.Lock()
+	slack := c.slack
+	c.mu.Unlock()
+	return c.list(slack), nil
+}
+
+// Of is the connection a tool belongs to, as All names them; ok is false for any other tool.
+func Of(tool string) (name string, ok bool) {
+	rest, ok := strings.CutPrefix(tool, "mcp__")
+	name, _, _ = strings.Cut(rest, "__")
+	return name, ok && slices.Contains(All, name)
+}
+
+// Rejected asks the connection name whether it rejects token, the one a run gave its server, and when
+// it does, drops its stored sign-in. False for any other answer, or none.
+func (c *Connections) Rejected(ctx context.Context, name, token string) bool {
+	return name == GitHub && c.GitHubRejected(ctx, token)
 }
 
 // Valid is true for a connection name Reef knows: Slack, GitHub or one of GitHub's groups
@@ -140,8 +189,8 @@ type Run struct {
 	// GitHub are the GitHub tools the model may use, as mcp__github__<tool>: those of the bot's
 	// groups, when the run has GitHub's server.
 	GitHub []string
-	// GitHubToken is the token the run's GitHub server got, "" when it has none.
-	GitHubToken string
+	// Tokens are the tokens the run's servers got, by connection name; one with no token has none.
+	Tokens map[string]string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them: "github".
 	SignedOut []string
@@ -153,29 +202,19 @@ type Run struct {
 func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
 	var run Run
 	if slices.Contains(names, Slack) {
-		if err := c.addSlack(ctx, &run); err != nil {
+		slack, err := c.slackNow(ctx)
+		if err != nil {
 			return Run{}, err
+		}
+		if slack.status != api.ConnectionMissing {
+			run.MCPServers = map[string]json.RawMessage{Slack: slack.config}
+			run.Disallowed = slices.Clone(_writes)
 		}
 	}
 	if slices.Contains(names, GitHub) {
 		c.addGitHub(ctx, names, &run)
 	}
 	return run, nil
-}
-
-func (c *Connections) addSlack(ctx context.Context, run *Run) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.probed {
-		if err := c.probe(ctx); err != nil {
-			return err
-		}
-	}
-	if c.slack.status != api.ConnectionMissing {
-		run.MCPServers = map[string]json.RawMessage{Slack: c.slack.config}
-		run.Disallowed = slices.Clone(_writes)
-	}
-	return nil
 }
 
 // Gate answers a canUseTool for a Slack or GitHub tool: a Slack read is allowed, any other Slack
@@ -286,17 +325,93 @@ func SignIn(lost []string) string {
 	return strings.Join(lines, "\n\n")
 }
 
-func (c *Connections) list() []api.Connection {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	return []api.Connection{{Name: Slack, Status: c.slack.status}, c.github()}
+// NoSlack is the line for a run of a bot with Slack on that got none of it: its server didn't connect
+// (down), or Claude Code has no Slack connector.
+func NoSlack(down bool) string {
+	if down {
+		return _slackDown
+	}
+	return _slackMissing
 }
 
-// probe asks claude for the owner's connectors; mu is held. A failed probe changes nothing.
-func (c *Connections) probe(ctx context.Context) error {
+func (c *Connections) list(slack found) []api.Connection {
+	c.ghMu.Lock()
+	defer c.ghMu.Unlock()
+	return []api.Connection{{Name: Slack, Status: slack.status}, c.github()}
+}
+
+// slackNow is the last Slack probe. Only before the first one does it wait for a probe. One older
+// than _slackTTL, or failed and older than _failedTTL, is returned as it is, and starts a probe that
+// nobody waits for.
+func (c *Connections) slackNow(ctx context.Context) (found, error) {
+	c.mu.Lock()
+	slack, probed := c.slack, c.probed
+	age := time.Since(c.probedAt)
+	stale := age > _slackTTL || (slack.status == api.ConnectionFailed && age > _failedTTL)
+	c.mu.Unlock()
+	if !probed {
+		if _, err := c.probeSlack(ctx); err != nil {
+			return found{}, err
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.slack, nil
+	}
+	if stale {
+		c.refreshes.DoChan(Slack, c.probe)
+	}
+	return slack, nil
+}
+
+// probeSlack waits for a probe, the one running or a new one, and returns when it started; a caller
+// whose ctx ends stops waiting while the probe goes on.
+func (c *Connections) probeSlack(ctx context.Context) (started time.Time, err error) {
+	select {
+	case res := <-c.refreshes.DoChan(Slack, c.probe):
+		started, _ = res.Val.(time.Time)
+		return started, res.Err
+	case <-ctx.Done():
+		return time.Time{}, ctx.Err()
+	}
+}
+
+// probe asks claude for the owner's connectors, on a context of its own that Close ends, and returns
+// when it started. A failed probe before the first leaves nothing known; after it, the last config
+// stays for the runs and a connector Claude Code had shows as failed until a probe succeeds.
+func (c *Connections) probe() (any, error) {
+	c.ghMu.Lock()
+	if c.closed {
+		c.ghMu.Unlock()
+		return nil, errors.New("reef is stopping")
+	}
+	c.wg.Add(1)
+	defer c.wg.Done()
+	c.ghMu.Unlock()
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(c.life, _probeLimit)
+	defer cancel()
+	slack, err := c.ask(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		if c.probed {
+			c.log.Warn("probe connectors", "err", err)
+			if len(c.slack.config) > 0 { // a connector Claude Code doesn't have stays missing
+				c.slack.status = api.ConnectionFailed
+			}
+			c.probedAt = started
+		}
+		return started, err
+	}
+	c.slack, c.probed, c.probedAt = slack, true, started
+	return started, nil
+}
+
+// ask is what claude says of the Slack connector.
+func (c *Connections) ask(ctx context.Context) (found, error) {
 	all, err := engine.Connectors(ctx, c.eng)
 	if err != nil {
-		return fmt.Errorf("probe connectors: %w", err)
+		return found{}, fmt.Errorf("probe connectors: %w", err)
 	}
 	slack := found{status: api.ConnectionMissing}
 	for _, k := range all {
@@ -311,12 +426,11 @@ func (c *Connections) probe(ctx context.Context) error {
 		}
 		config, err := alwaysLoad(k.Config)
 		if err != nil {
-			return fmt.Errorf("connector %s: %w", k.Name, err)
+			return found{}, fmt.Errorf("connector %s: %w", k.Name, err)
 		}
 		slack = found{status: st, config: config}
 	}
-	c.slack, c.probed = slack, true
-	return nil
+	return slack, nil
 }
 
 // isSlack is true for Claude Code's Slack connector: its name is "slack" or ends in ":slack"

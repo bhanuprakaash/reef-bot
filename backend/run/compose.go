@@ -32,15 +32,15 @@ import (
 
 // toolset is the tools of one run.
 type toolset struct {
-	servers     []protocol.Server          // ours, served in the engine
-	mcp         map[string]json.RawMessage // connectors claude connects to itself
-	disallowed  []string                   // tools hidden from the model
-	builtin     []string                   // the built-in tools the model gets
-	github      []string                   // the GitHub tools the model may use
-	signedOut   []string                   // connections that are on but have no usable sign-in
-	githubToken string                     // the token the run's GitHub server got
-	staged      *briefs.Staged             // what the run has told notify_owner; nil in a chat run
-	reads       *briefs.Reads              // what the run read of its sources; nil in a chat run
+	servers    []protocol.Server          // ours, served in the engine
+	mcp        map[string]json.RawMessage // connectors claude connects to itself
+	disallowed []string                   // tools hidden from the model
+	builtin    []string                   // the built-in tools the model gets
+	github     []string                   // the GitHub tools the model may use
+	signedOut  []string                   // connections that are on but have no usable sign-in
+	tokens     map[string]string          // the token each connection's server got
+	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
+	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
 	blocks string
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
@@ -75,7 +75,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		return toolset{}, err
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
-	t.github, t.signedOut, t.githubToken = conn.GitHub, conn.SignedOut, conn.GitHubToken
+	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -141,19 +141,19 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
-			switch {
+			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
 				if wk.isResearch(ctx, b.id, in.Input.ID) {
 					*outside = outside.With(store.ReadResearch)
 				}
 			case in.Tool == _webSearch:
 				*outside = outside.With(store.ReadWeb)
-			case strings.HasPrefix(in.Tool, "mcp__"+connections.GitHub+"__"):
-				*outside = outside.With(store.ReadGitHub)
-			case strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__"):
-				*outside = outside.With(store.ReadSlack)
-				maps.Copy(names, connections.Names(in.Response))
-				wk.learnHost(ctx, in.Response)
+			case isConn:
+				*outside = outside.With(name)
+				if name == connections.Slack {
+					maps.Copy(names, connections.Names(in.Response))
+					wk.learnHost(ctx, in.Response)
+				}
 			}
 			return protocol.HookResult{}
 		},
@@ -173,7 +173,7 @@ const _webSearch = "WebSearch"
 
 // _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
 // in a hook: each is an outside read, the last when the job is a research job.
-const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
+var _outsideReads = "^(mcp__(" + strings.Join(connections.All, "|") + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
 // _artifactCalls matches the artifact tools the hook acts on after a call; a Glob needs no hook.
@@ -558,10 +558,12 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 			res.Reply = answer
 		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
-		if slices.Contains(res.Down, connections.GitHub) && wk.conn.GitHubRejected(ctx, t.githubToken) {
-			signIn = append(signIn, connections.GitHub)
+		for _, name := range res.Down {
+			if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
+				signIn = append(signIn, name)
+			}
 		}
-		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn), meta,
+		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, wk.noSlack(c, res, t)), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
@@ -797,34 +799,53 @@ func routineError(err error) error {
 	return err
 }
 
-// lost are the connections whose server the run's init reported without a sign-in: needing it, or
-// for GitHub not connected, as claude reports a rejected token when the server's config holds the
-// Authorization header, since it then doesn't ask for OAuth. A GitHub server can also be down for
-// another reason; the session lacks its tools either way.
+// lost are the connections whose server the run's init reported not connected, needing a sign-in or
+// not: claude reports a GitHub token it rejected as not connected, since the server's config holds
+// the Authorization header and it then doesn't ask for OAuth. The session lacks their tools either
+// way.
 func lost(res engine.Result) []string {
 	names := slices.Clone(res.NeedsAuth)
-	if slices.Contains(res.Down, connections.GitHub) {
-		names = append(names, connections.GitHub)
+	for _, name := range connections.All {
+		if slices.Contains(res.Down, name) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	return names
 }
 
-// reply is the run's reply, with the line a connection in signIn adds: its sign-in has expired.
-func reply(res engine.Result, signIn []string) string {
-	line := connections.SignIn(signIn)
-	switch {
-	case line == "":
-		return res.Reply
-	case res.Reply == "":
-		return line
+// noSlack is the line a chat run's reply gets when its bot has Slack on and the run got none of it:
+// its server didn't connect, or Claude Code has no Slack connector. A server that needs a sign-in
+// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be.
+func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
+	_, has := t.mcp[connections.Slack]
+	down := slices.Contains(res.Down, connections.Slack) && !slices.Contains(res.NeedsAuth, connections.Slack)
+	if !down && (has || !slices.Contains(c.Connections, connections.Slack)) {
+		return ""
 	}
-	return res.Reply + "\n\n" + line
+	wk.log.Warn("run has no Slack", "bot", c.Bot, "down", down)
+	return connections.NoSlack(down)
 }
 
-// sessionHash is the system hash a run stores. A run whose init reported a connector without a
-// sign-in (lost) has no tools of it, and claude keeps a resumed session's first tool list, so the
-// owner signing in would change nothing: a hash no later run sends makes the next run start a new
-// session.
+// reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
+// the Slack line, if any.
+func reply(res engine.Result, signIn []string, slack string) string {
+	out := res.Reply
+	for _, line := range []string{connections.SignIn(signIn), slack} {
+		switch {
+		case line == "":
+		case out == "":
+			out = line
+		default:
+			out += "\n\n" + line
+		}
+	}
+	return out
+}
+
+// sessionHash is the system hash a run stores. A run whose init reported a connector not connected
+// (lost) has no tools of it, and claude keeps a resumed session's first tool list, so the owner
+// signing in or the connector coming back would change nothing: a hash no later run sends makes the
+// next run start a new session.
 func sessionHash(hash string, lost []string) string {
 	if len(lost) == 0 {
 		return hash

@@ -168,7 +168,7 @@ type Session struct {
 	Outside  Reads             // what the session has read from outside
 }
 
-// The sources of an outside read, in the order Reads keeps them.
+// The sources of an outside read. A connection's source is its name.
 const (
 	ReadSlack    = "slack"
 	ReadGitHub   = "github"
@@ -177,9 +177,10 @@ const (
 	ReadWeb      = "web"      // a WebSearch
 )
 
-var _readOrder = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb}
+// ReadKinds are the sources in the order Reads keeps them.
+var ReadKinds = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb}
 
-// Reads is what a session read from outside: each source once, in _readOrder. Empty when it read
+// Reads is what a session read from outside: each source once, in ReadKinds. Empty when it read
 // nothing from outside.
 type Reads []string
 
@@ -190,7 +191,7 @@ func (r Reads) With(source string) Reads {
 	}
 	out := append(slices.Clone(r), source)
 	slices.SortFunc(out, func(a, b string) int {
-		return slices.Index(_readOrder, a) - slices.Index(_readOrder, b)
+		return slices.Index(ReadKinds, a) - slices.Index(ReadKinds, b)
 	})
 	return out
 }
