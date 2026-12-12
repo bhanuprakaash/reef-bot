@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -312,6 +313,71 @@ func TestHome(t *testing.T) {
 			if next.ID != gone.ID+1 {
 				t.Errorf("%s: the bot after deleted id %d got id %d, want %d", home, gone.ID, next.ID, gone.ID+1)
 			}
+		}
+	})
+
+	t.Run("home.12 the chat and sidebar queries find each reply's sort key through the events_run index", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBot(t)
+		for name, q := range map[string]struct {
+			sql  string
+			args []any
+		}{
+			"find":     {_findQuery, []any{0, 1, 1, "m1"}},
+			"messages": {_messagesQuery, []any{0, 1, 1, 1.5, 1, 1, 41}},
+			"listBots": {_botsQuery, []any{0, 0}},
+		} {
+			rows, err := s.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+q.sql, q.args...)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var plan []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				plan = append(plan, detail)
+			}
+			_ = rows.Close()
+			const want = "SEARCH events USING INDEX events_run (bot_id=? AND run_id=?)"
+			if !slices.Contains(plan, want) {
+				t.Errorf("%s plan is %q, want a row %q", name, plan, want)
+			}
+		}
+	})
+
+	t.Run("home.13 a save made during a chat or sidebar read never gets SQLITE_BUSY: chat and sidebar reads return while a save holds the write lock", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		for _, id := range []string{"m1", "m2"} {
+			if err := s.AddMessage(t.Context(), bot, id, "text"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save, err := s.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = save.Rollback() }()
+		if _, err := save.ExecContext(t.Context(), "UPDATE bots SET name = name"); err != nil {
+			t.Fatal(err)
+		}
+
+		within := func() context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			t.Cleanup(cancel)
+			return ctx
+		}
+		if _, err := s.Chat(within(), bot, 40); err != nil {
+			t.Errorf("Chat: %v", err)
+		}
+		if _, err := s.Before(within(), bot, "m2", 40); err != nil {
+			t.Errorf("Before: %v", err)
+		}
+		if _, err := s.Bots(within()); err != nil {
+			t.Errorf("Bots: %v", err)
 		}
 	})
 }
