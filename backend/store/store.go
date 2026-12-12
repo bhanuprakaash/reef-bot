@@ -534,10 +534,15 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
 // fire left so tells the owner, unless its routine was deleted or paused since (see routinePosts).
-// Card events and held job ends always go back. Running it twice changes nothing the second time.
+// A fire of such a routine stays on its run too and is never put back. Card events and held job ends
+// always go back. Running it twice changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		spent, err := spentFires(ctx, tx)
+		if err != nil {
+			return err
+		}
+		stopped, err := stoppedFires(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -552,7 +557,8 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 		// A card's end and a held job end are told with the next message, however many runs were cut off.
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
 			WHERE (attempts < ? OR source = 'card' OR (source = 'job' AND payload->>'held'))
-			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
+			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)
+			AND run_id NOT IN (SELECT value FROM json_each(?))`, _maxAttempts, stopped)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
 		}
@@ -585,6 +591,37 @@ func spentFires(ctx context.Context, tx *sql.Tx) ([]int64, error) {
 		return nil, fmt.Errorf("find spent fires: %w", err)
 	}
 	return runs, nil
+}
+
+// stoppedFires are the open runs of a routine that can't post (see routinePosts), as a JSON array.
+func stoppedFires(ctx context.Context, tx *sql.Tx) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT run_id FROM events WHERE source = 'timer'
+		AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`)
+	if err != nil {
+		return "", fmt.Errorf("find timer runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var open []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return "", fmt.Errorf("scan timer run: %w", err)
+		}
+		open = append(open, id)
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("find timer runs: %w", err)
+	}
+	stopped := []int64{}
+	for _, id := range open {
+		if posts, err := routinePosts(ctx, tx, id); err != nil {
+			return "", err
+		} else if !posts {
+			stopped = append(stopped, id)
+		}
+	}
+	b, _ := json.Marshal(stopped)
+	return string(b), nil
 }
 
 // Bots returns every bot: pinned ones first in pin order, then the rest by latest activity,
@@ -907,7 +944,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				c.Timer = new(Fire)
 				err = json.Unmarshal([]byte(payload), c.Timer)
 			}
-			// The timer may have been edited since it fired; a deleted one runs as it fired.
+			// The timer may have been edited since it fired. A deleted routine's queued fires are dropped
+			// with it, so one with no row is a fire an earlier version put back; it runs as it fired.
 			var skills string
 			if err == nil {
 				err = tx.QueryRowContext(ctx, "SELECT prompt, skills FROM timers WHERE id = ?", c.Timer.Timer).
@@ -1031,8 +1069,8 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 }
 
 // FailTimer fails a timer run as Fail does and leaves its row in the same transaction, which tells
-// the owner why it couldn't run; a routine deleted or paused while it ran gets no row (see
-// routinePosts).
+// the owner why it couldn't run; a routine deleted or paused while it ran gets no row and no outcome
+// (see routinePosts).
 func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said Said) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
@@ -1045,9 +1083,14 @@ func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said 
 	})
 }
 
-// setOutcome records how the run's timer fire ended; a run with no timer event changes nothing.
+// setOutcome records how the run's timer fire ended; a run with no timer event, or a routine's that
+// can't post (see routinePosts), changes nothing.
 func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE timers SET last_outcome = ?, last_outcome_at = ?
+	posts, err := routinePosts(ctx, tx, runID)
+	if err != nil || !posts {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE timers SET last_outcome = ?, last_outcome_at = ?
 		WHERE id = (SELECT payload->>'timer' FROM events WHERE run_id = ? AND source = 'timer')`,
 		outcome, nowMs(), runID)
 	if err != nil {
@@ -1058,12 +1101,15 @@ func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) er
 
 // routinePosts says whether the timer run may write: a routine's must still exist and not be paused,
 // unless the owner started the run with Run now; only its event's source id, "<timer>:now:<ms>",
-// says so. Any other timer's run may.
+// says so. Any other timer's run may, and so may a run with no timer event.
 func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
 	var kind, sourceID string
 	var timer int64
 	err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer'
 		FROM events WHERE run_id = ? AND source = 'timer'`, runID).Scan(&sourceID, &kind, &timer)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("read timer event: %w", err)
 	}
@@ -1253,10 +1299,15 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 }
 
 // Defer ends the run without a reply and puts its events back to pending, to be claimed again at
-// w.Until. ErrRunEnded when it already ended.
+// w.Until; the fire of a routine that was deleted or paused while it ran stays on the run (see
+// routinePosts). ErrRunEnded when it already ended.
 func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
+			return err
+		}
+		posts, err := routinePosts(ctx, tx, runID)
+		if err != nil || !posts {
 			return err
 		}
 		if !w.ServerError {
@@ -1264,7 +1315,7 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
+		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
 			attempts = attempts - 1, waits = waits + ? WHERE run_id = ?`,
 			w.Until.UnixMilli(), w.ServerError, runID)
 		if err != nil {

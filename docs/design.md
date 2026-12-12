@@ -97,8 +97,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 - **A brief reaches the owner only at commit,** with its bookmarks and ledger in one transaction.
   A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
-  and writes nothing; a failed run of such a routine posts nothing too. Follow-ups are not checked:
-  their row stays after they fire.
+  and writes nothing, and a failure, rate limit, server error or restart that ends its run gives the
+  routine no outcome and does not put its fire back. Follow-ups are not checked: their row stays
+  after they fire.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
@@ -229,7 +230,8 @@ instructions.
   run on the run's context, so the limit and Stop cancel them; the hook's also end after 30
   seconds. A tool call's store writes finish, so none is left half done, and so does a code job's
   start once it has begun its worktree (its git ends at the jobs' own 2-minute limit).
-- **Rate limits and server errors wait and run again;** other failures don't retry.
+- **Rate limits and server errors wait and run again,** unless the routine was paused or deleted
+  meanwhile; other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
 - **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**
 - **The first bot gets no routine:** it would read Slack before the owner chose a time.
