@@ -170,7 +170,9 @@ instructions.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
   can't rerun a stopped message.
 - **A run waits for an engine slot before it is claimed,** so the wait is no part of its time limit
-  or its tries; a chat run or card click gets a slot before a waiting timer run.
+  or its tries; a chat run or card click gets an engine slot before a waiting timer run, and one
+  bot's rate limit keeps every bot's timer runs from starting until its reset and a short random
+  spread after.
 - **Every run has a time limit,** counted from the engine's first message after a 2-minute wait
   for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
   and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,

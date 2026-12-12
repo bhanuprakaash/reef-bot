@@ -978,8 +978,8 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 // AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
 // none of its own: a click that began must end, whether or not the page that made it stays. A Send
 // runs in its bot's, so deleting the bot stops it and waits for it, and the card then ends as the
-// Send did. A Send first waits for a slot, outside its time limit. ErrInvalid for an edit with no
-// text, ErrNoCard for no such card.
+// Send did. A Send first waits for an engine slot, outside its time limit. ErrInvalid for an edit with no text,
+// ErrNoCard for no such card.
 func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[botID]
