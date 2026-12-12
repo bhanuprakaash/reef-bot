@@ -148,6 +148,27 @@ func TestPool(t *testing.T) {
 		})
 	})
 
+	t.Run("chat.60 a timer run held back by a cooldown starts within 10 s of the reset passing by the wall clock, also after the Mac slept", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var p pool
+			held := map[string]*taker{}
+			p.cool(time.Now().Add(time.Hour))
+			held["b1"] = take(t.Context(), &p, true)
+			wantHeld(t, held)
+
+			// The Mac slept through the hour: its timers stopped, but the wall clock moved on.
+			p.mu.Lock()
+			p.cooling = time.Now()
+			for _, w := range p.timers {
+				w.notBefore = time.Now()
+			}
+			p.mu.Unlock()
+			time.Sleep(_poll)
+			wantHeld(t, held, "b1")
+		})
+	})
+
 	t.Run("a waiter whose ctx ends returns at once with the cause and leaves no engine slot taken", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
