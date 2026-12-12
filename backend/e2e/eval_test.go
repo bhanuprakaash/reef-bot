@@ -149,7 +149,7 @@ type turn struct {
 	// bot's routines and follow-ups when its run ended and after the owner's clicks.
 	routines, followups []api.Card
 	before, timers      []api.Timer
-	brief               *api.Message // a fired routine's brief, nil when it left none
+	brief               *api.Message // a fired timer's brief, nil when it left none
 	sent                []post       // what the owner's clicks on its send cards put in Slack
 }
 
@@ -2008,7 +2008,7 @@ var _scenarios = []scenario{
 			return []check{
 				{"a brief", ts[0].brief != nil},
 				{"names the older day's ask (ledger_v2 schema)", has(ts[0].reply, `(?i)ledger_?v2|schema`)},
-				{"names the newer day's decision (Thursday cutover)", has(ts[0].reply, `(?i)Thursday|frozen|freeze`)},
+				{"names the newer day's decision (payments-api frozen)", has(ts[0].reply, `(?i)frozen|freeze`)},
 			}
 		},
 	},
@@ -2793,7 +2793,7 @@ func play(t *testing.T, sc scenario) []turn {
 		t.Fatal(err)
 	}
 	var ts []turn
-	seen, briefed, fired := greeting, 0, 0 // messages and briefs the chat had, and routine runs ended, before the step
+	seen, briefed, fired := greeting, 0, 0 // messages and briefs the chat had, and timer runs ended, before the step
 	for i, st := range sc.steps {
 		if st.gap > 0 {
 			ageLastRun(t, home, st.gap)
@@ -2883,7 +2883,7 @@ func play(t *testing.T, sc scenario) []turn {
 			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session, &tn.tokens); err != nil {
 			t.Fatal(err)
 		}
-		if st.fire == "" || tn.brief != nil { // a quiet routine run leaves no outbox row
+		if st.fire == "" || tn.brief != nil { // a quiet timer run leaves no outbox row
 			if err := db.QueryRow("SELECT COALESCE(meta->>'usd', 0) FROM outbox ORDER BY id DESC LIMIT 1").Scan(&tn.usd); err != nil {
 				t.Fatal(err)
 			}
@@ -2891,7 +2891,7 @@ func play(t *testing.T, sc scenario) []turn {
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
 			switch {
-			case c.After != id && st.fire == "": // a routine run's cards follow no message of the owner's
+			case c.After != id && st.fire == "": // a timer run's cards follow no message of the owner's
 			case c.Kind == api.CardRoutine:
 				tn.routines = append(tn.routines, c)
 			case c.Kind == api.CardFollowup:
