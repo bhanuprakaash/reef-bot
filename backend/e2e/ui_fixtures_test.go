@@ -236,6 +236,16 @@ func uiFixtures() map[string]uiFixture {
 				r.bot, now, now, now, now)
 		}},
 		"profile.7": {seed: memory(loops)},
+		"skills.36": {seed: func(t *testing.T, r *reefd) {
+			seedSkill(t, r.home, r.bot, "Bad_Name", "Not a valid name.", "Never listed.")
+			writeFile(t, skillPath(r.home, r.bot, "no-skill-md", "notes.md"), "not a skill")
+			seedSkill(t, r.home, r.bot, "standup", "Writes the standup.", "Three bullets.")
+			writeFile(t, skillPath(r.home, r.bot, "standup#old", "notes.md"), "not a skill")
+			now := time.Now().UnixMilli()
+			exec(t, r, `INSERT INTO timers (bot_id, kind, name, prompt, schedule, next_run_at, created_at,
+				updated_at, skills) VALUES (?, 'routine', 'Morning brief', 'Read #eng.', 'weekdays 08:30', ?, ?, ?,
+				'["no-skill-md"]')`, r.bot, now+24*3600*1000, now, now)
+		}},
 		"memory.26": {seed: memory(loops)},
 		"memory.25": {seed: memory(map[string]string{
 			"loops.md":           loops["loops.md"],

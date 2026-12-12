@@ -24,6 +24,7 @@ const rule =
 
 type Snap = {
   skills: { name: string; description: string; text: string; usedBy: string[] }[];
+  brokenSkills: { name: string; reason: string }[];
   timers: { name: string; skills: string[] }[];
 };
 
@@ -385,6 +386,63 @@ test("skills.27 a routine chip in the skill dialog opens that routine's dialog",
   const routine = page.getByRole("dialog", { name: "Edit routine" });
   await expect(routine).toBeVisible();
   await expect(routine.getByLabel("Name")).toHaveValue("Morning brief");
+});
+
+// skills.36 finds the folders Bad_Name and standup#old (names that break the rule) and no-skill-md
+// (with no SKILL.md, and named by the routine Morning brief) in the bot's skills folder, beside the skill
+// standup.
+test("skills.36 a skill folder Reef can't load shows as Broken with only Delete, which asks in place and removes it", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef);
+  await makeSkill(page, reef, bot, "status-update");
+  const panel = await profile(page, "Skills");
+
+  await expect(panel.getByRole("heading", { name: "2 skills" })).toBeVisible();
+  const bad = panel.getByRole("group", { name: "Bad_Name" });
+  await expect(bad).toContainText(`Broken: ${rule}`);
+  const empty = panel.getByRole("group", { name: "no-skill-md" });
+  await expect(empty).toContainText("Broken: no SKILL.md in the folder");
+  const hashed = panel.getByRole("group", { name: "standup#old" });
+  await expect(hashed).toContainText(`Broken: ${rule}`);
+  await expect(bad.getByRole("button")).toHaveCount(1);
+  await expect(empty.getByRole("button")).toHaveCount(1);
+  await expect(panel.getByRole("button", { name: /^Bad_Name/ })).toHaveCount(0);
+
+  await bad.getByRole("button", { name: "Delete" }).click();
+  await expect(bad).toContainText("Delete Bad_Name?");
+  await bad.getByRole("button", { name: "Keep it" }).click();
+  await expect(bad).not.toContainText("Delete Bad_Name?");
+  expect((await snapshot(page, bot)).brokenSkills.map((b) => b.name)).toEqual([
+    "Bad_Name",
+    "no-skill-md",
+    "standup#old",
+  ]);
+
+  await bad.getByRole("button", { name: "Delete" }).click();
+  await bad.getByRole("button", { name: "Delete" }).click();
+  await expect(bad).toHaveCount(0);
+
+  await hashed.getByRole("button", { name: "Delete" }).click();
+  await hashed.getByRole("button", { name: "Delete" }).click();
+  await expect(hashed).toHaveCount(0);
+  const kept = await snapshot(page, bot);
+  expect(kept.brokenSkills.map((b) => b.name)).toEqual(["no-skill-md"]);
+  expect(kept.skills.map((s) => s.name)).toEqual(["standup", "status-update"]);
+
+  await empty.getByRole("button", { name: "Delete" }).click();
+  await expect(empty).toContainText(
+    "Delete no-skill-md? Morning brief uses it; it will run without it.",
+  );
+  await empty.getByRole("button", { name: "Delete" }).click();
+  await expect(empty).toHaveCount(0);
+  const left = await snapshot(page, bot);
+  expect(left.brokenSkills).toEqual([]);
+  expect(left.timers[0].skills).toEqual([]);
+  await expect(panel.getByRole("button", { name: /^standup/ })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^status-update/ })).toBeVisible();
 });
 
 test("memory.25 the Memory tab lists the bot's files and opens each read-only", async ({

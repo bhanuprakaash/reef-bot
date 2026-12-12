@@ -44,11 +44,13 @@ lives with the evals, not here.
 
 - `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with `[Job <id> is waiting for <owner>'s answer. Read it with jobs before telling <owner>.]`.
 - `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
+- `jobs.66` `follow_up` called twice with the same owner messages after the job ended runs one session, and the second call says "Job <id> already ran with this message (run N)."
 - `jobs.20` `follow_up` is refused while the job is running or queued, when it has no session, when a code job's worktree is gone, and when 3 jobs already run.
 
 ## Job events
 
 - `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
+- `jobs.65` A job end whose wake run fails or is stopped reaches the next run: it starts no run alone, and rides the owner's next message.
 - `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
 
 ## Verifying

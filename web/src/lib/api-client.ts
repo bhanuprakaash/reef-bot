@@ -231,11 +231,13 @@ export async function createSkill(botId: number, req: SkillRequest): Promise<Ski
 }
 
 export async function updateSkill(botId: number, name: string, req: SkillRequest): Promise<Skill> {
-  return (await request("PUT", `/api/bots/${botId}/skills/${name}`, req)).json();
+  return (
+    await request("PUT", `/api/bots/${botId}/skills/${encodeURIComponent(name)}`, req)
+  ).json();
 }
 
 export async function deleteSkill(botId: number, name: string): Promise<void> {
-  await request("DELETE", `/api/bots/${botId}/skills/${name}`);
+  await request("DELETE", `/api/bots/${botId}/skills/${encodeURIComponent(name)}`);
 }
 
 export async function getArtifact(botId: number, name: string): Promise<ArtifactDetail> {

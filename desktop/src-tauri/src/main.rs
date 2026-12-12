@@ -5,10 +5,11 @@ use signal_hook::{
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
+    path::Path,
     process::{ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
-        Mutex,
+        Condvar, Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -22,7 +23,10 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-const MAX_RESTARTS: usize = 3;
+mod restart_policy;
+
+use restart_policy::Backoff;
+
 // reefd's own stop is bounded (HTTP shutdown and a run's Stop ladder, at once: about 9 s); past
 // this, kill it.
 const QUIT_LIMIT: Duration = Duration::from_secs(20);
@@ -34,6 +38,8 @@ struct Reefd {
     stdin: Mutex<Option<ChildStdin>>,
     pid: AtomicU32, // the running reefd's, 0 when none
     thread: Mutex<Option<JoinHandle<()>>>,
+    retry: Mutex<bool>,
+    wake: Condvar,
 }
 
 fn main() {
@@ -59,7 +65,20 @@ fn main() {
                 WebviewUrl::External("about:blank".parse().expect("valid URL")),
             )
             .title("Reef Bot")
-            .visible(!std::env::args().any(|arg| arg == "--hidden"));
+            .visible(!std::env::args().any(|arg| arg == "--hidden"))
+            // The error page's Try now link: the page can't call the supervisor any other way.
+            .on_navigation({
+                let app = app.handle().clone();
+                move |url| {
+                    if url.scheme() != "reef-retry" {
+                        return true;
+                    }
+                    let reefd = app.state::<Reefd>();
+                    *reefd.retry.lock().unwrap() = true;
+                    reefd.wake.notify_all();
+                    false
+                }
+            });
             // No title bar: the traffic lights sit in the sidebar's top row, centred on its 44 px.
             #[cfg(target_os = "macos")]
             let builder = builder
@@ -102,6 +121,7 @@ fn main() {
         .expect("build Reef Bot")
         .run(|app, event| match event {
             RunEvent::Exit => stop(app),
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
             _ => {}
         });
@@ -131,6 +151,9 @@ fn enable_open_at_login_once(app: &AppHandle) -> Result<(), Box<dyn std::error::
 fn stop(app: &AppHandle) {
     let reefd = app.state::<Reefd>();
     reefd.quitting.store(true, Ordering::SeqCst);
+    // Taking the lock first keeps the wakeup from slipping between the supervisor's check and its sleep.
+    drop(reefd.retry.lock().unwrap());
+    reefd.wake.notify_all();
     drop(reefd.stdin.lock().unwrap().take());
     let Some(thread) = reefd.thread.lock().unwrap().take() else {
         return;
@@ -149,64 +172,120 @@ fn stop(app: &AppHandle) {
     let _ = thread.join();
 }
 
-// Runs reefd, and starts it again when it dies, at most MAX_RESTARTS times in any 60 s.
 fn supervise(app: AppHandle, window: WebviewWindow) {
     let reefd = app.state::<Reefd>();
     let binary = std::env::current_exe()
         .expect("own path")
         .with_file_name("reefd");
     let path = login_path();
-    let mut starts: Vec<Instant> = Vec::new();
+    let mut backoff = Backoff::default();
+    let mut error_page_up = false;
     while !reefd.quitting.load(Ordering::SeqCst) {
-        starts.retain(|start| start.elapsed() < Duration::from_secs(60));
-        if starts.len() > MAX_RESTARTS {
-            show_error(&window);
-            return;
+        // Cleared before the start, so a Try now clicked during it makes the next try immediate.
+        *reefd.retry.lock().unwrap() = false;
+        let started = Instant::now();
+        let last_line = run_reefd(&app, &window, &binary, &path, &mut error_page_up);
+        if reefd.quitting.load(Ordering::SeqCst) {
+            break;
         }
-        starts.push(Instant::now());
+        let wait = backoff.failed(started.elapsed());
+        // Once up, the page stays and is redrawn, so Try now's next failure shows too.
+        if backoff.show_window() || error_page_up {
+            if !error_page_up {
+                show_main(&app);
+            }
+            error_page_up = true;
+            show_error(&window, &last_line, wait);
+        }
+        let retry = reefd.retry.lock().unwrap();
+        let (mut retry, _) = reefd
+            .wake
+            .wait_timeout_while(retry, wait, |retry| {
+                !*retry && !reefd.quitting.load(Ordering::SeqCst)
+            })
+            .unwrap();
+        if std::mem::take(&mut *retry) {
+            backoff.reset();
+        }
+    }
+}
 
-        let token = token();
-        let mut child = match Command::new(&binary)
-            .env("PATH", &path)
-            .env("REEF_TOKEN", &token)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(err) => {
-                eprintln!("start reefd: {err}");
-                continue;
-            }
-        };
-        reefd.pid.store(child.id(), Ordering::SeqCst);
-        {
-            let mut stdin = reefd.stdin.lock().unwrap();
-            if reefd.quitting.load(Ordering::SeqCst) {
-                drop(child.stdin.take()); // quit came first: reefd exits at once
-            } else {
-                *stdin = child.stdin.take();
-            }
+fn run_reefd(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    binary: &Path,
+    path: &str,
+    error_page_up: &mut bool,
+) -> String {
+    let reefd = app.state::<Reefd>();
+    let token = token();
+    let mut child = match Command::new(binary)
+        .env("PATH", path)
+        .env("REEF_TOKEN", &token)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => {
+            eprintln!("start reefd: {err}");
+            return format!("start reefd: {err}");
         }
-        // Held until reefd exits, so its stdout stays open.
-        let mut lines = BufReader::new(child.stdout.take().expect("piped stdout"))
-            .lines()
-            .map_while(Result::ok);
-        let port = lines.find_map(|line| {
-            let ready: serde_json::Value = serde_json::from_str(&line).ok()?;
-            ready["ready"].as_bool()?.then(|| ready["port"].as_u64())?
-        });
-        if let Some(port) = port {
-            let url = format!("http://127.0.0.1:{port}/?token={token}");
-            if let Err(err) = window.navigate(url.parse().expect("valid URL")) {
-                eprintln!("navigate: {err}");
+    };
+    reefd.pid.store(child.id(), Ordering::SeqCst);
+    {
+        let mut stdin = reefd.stdin.lock().unwrap();
+        if reefd.quitting.load(Ordering::SeqCst) {
+            drop(child.stdin.take()); // quit came first: reefd exits at once
+        } else {
+            *stdin = child.stdin.take();
+        }
+    }
+    let stderr = child.stderr.take().expect("piped stderr");
+    let stderr = thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        let mut buf = Vec::new();
+        let mut last = String::new();
+        // Bytes, not lines(): a non-UTF-8 line must not end the reader and close the pipe under a running reefd.
+        while matches!(reader.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
+            let line = String::from_utf8_lossy(&buf);
+            let line = line.trim_end_matches(['\r', '\n']);
+            eprintln!("{line}");
+            if !line.trim().is_empty() {
+                last = line.to_string();
             }
+            buf.clear();
         }
-        match child.wait() {
-            Ok(status) => eprintln!("reefd exited: {status}"),
-            Err(err) => eprintln!("wait for reefd: {err}"),
+        last
+    });
+    // Held until reefd exits, so its stdout stays open.
+    let mut lines = BufReader::new(child.stdout.take().expect("piped stdout"))
+        .lines()
+        .map_while(Result::ok);
+    let port = lines.find_map(|line| {
+        let ready: serde_json::Value = serde_json::from_str(&line).ok()?;
+        ready["ready"].as_bool()?.then(|| ready["port"].as_u64())?
+    });
+    if let Some(port) = port {
+        let url = format!("http://127.0.0.1:{port}/?token={token}");
+        match window.navigate(url.parse().expect("valid URL")) {
+            Ok(()) => *error_page_up = false,
+            Err(err) => eprintln!("navigate: {err}"),
         }
-        reefd.pid.store(0, Ordering::SeqCst);
+    }
+    let exited = match child.wait() {
+        Ok(status) => format!("reefd exited: {status}"),
+        Err(err) => format!("wait for reefd: {err}"),
+    };
+    eprintln!("{exited}");
+    reefd.pid.store(0, Ordering::SeqCst);
+    // reefd may die without a word (a signal), and the page must still say why.
+    let last = stderr.join().unwrap_or_default();
+    if last.is_empty() {
+        exited
+    } else {
+        last
     }
 }
 
@@ -231,9 +310,24 @@ fn login_path() -> String {
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default())
 }
 
-fn show_error(window: &WebviewWindow) {
-    let script = r#"document.documentElement.innerHTML = '<head><title>Reef Bot</title></head><body style="font:16px system-ui;padding:48px"><h1>Reef Bot can’t start</h1><p>Its backend stopped 4 times in a minute. See ~/.reef/logs/reefd.log.</p></body>';"#;
-    if let Err(err) = window.eval(script) {
+fn show_error(window: &WebviewWindow, why: &str, wait: Duration) {
+    let why = serde_json::to_string(why).expect("a string is JSON");
+    let secs = wait.as_secs();
+    // An IIFE: a second eval into the same page must not redeclare top-level let/const.
+    let script = format!(
+        r#"
+(() => {{
+clearInterval(window.reefTick);
+document.documentElement.innerHTML = '<head><title>Reef Bot</title></head><body style="font:16px system-ui;padding:48px;color-scheme:dark"><h1>Reef can’t start</h1><p id="why"></p><p>See ~/.reef/logs/reefd.log.</p><p>Next try in <span id="left"></span> s. <a href="reef-retry:now">Try now</a></p></body>';
+document.getElementById('why').textContent = {why};
+let left = {secs};
+const span = document.getElementById('left');
+span.textContent = left;
+window.reefTick = setInterval(() => (span.textContent = Math.max(0, --left)), 1000);
+}})();
+"#
+    );
+    if let Err(err) = window.eval(&script) {
         eprintln!("show error: {err}");
     }
 }

@@ -280,8 +280,12 @@ func TestSlack(t *testing.T) {
 
 		// The next run reads nothing, but it resumes the session that did.
 		got = c.say(t, call{_setPersona, `{"text":"Watch #eng and #ops for Sam."}`})
+		// The pending persona card is in <known>, so the run is sent it again, in the same session.
 		reqs := fake.Requests()
-		resumed(t, userTexts(t, reqs[len(reqs)-1]), 2, "go")
+		if texts := userTexts(t, reqs[len(reqs)-1]); len(texts) != 2 || !strings.HasSuffix(texts[1], "\n</known>\n\ngo") ||
+			!strings.Contains(texts[1], `change the persona to "Watch #eng for Sam."`) {
+			t.Errorf("want the session's second message to send <known> again with the pending persona card and end with %q, got %d messages: %q", "go", len(texts), texts)
+		}
 		equal(t, "in the resumed run", got[0], held)
 		equal(t, "persona", persona(t, r), "")
 		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona pending"}) {

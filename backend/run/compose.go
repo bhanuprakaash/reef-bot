@@ -516,16 +516,20 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 }
 
 // said is what the run's events say to the model: the owner's messages with the card updates, or a
-// timer's text with the skills it names.
-func (wk *Worker) said(c store.Claim) (string, error) {
+// timer's text with the skills it names and a notice for each that is gone or broken, which the
+// chat shows too.
+func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, error) {
 	if c.Timer == nil {
 		return eventsText(c.Events), nil
 	}
-	loaded, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
+	loaded, gone, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
 	if err != nil {
 		return "", err
 	}
-	return timers.Prompt(c.Owner, *c.Timer, loaded), nil
+	for _, name := range gone {
+		wk.notice(ctx, b, c.RunID, "skill_gone", timers.Gone(*c.Timer, name))
+	}
+	return timers.Prompt(c.Owner, *c.Timer, loaded, gone), nil
 }
 
 // engineFor is the engine config for the run. A timer run starts a session nothing resumes, so its
@@ -909,15 +913,18 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // artifacts folder, for a bot with Slack how to link a message, for a bot with GitHub on and some
 // groups off, which, then the bot's pending cards, then its routines and follow-ups, then its skills,
 // but for those a timer run's timer names, which its message holds in full, then for a bot whose
-// Coding isn't off its jobs that still hold a worktree.
-func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, error) {
+// Coding isn't off its jobs that still hold a worktree. It also returns those blocks without the
+// artifacts and the jobs: the text prompt.Build hashes to tell whether a resumed session gets <known>
+// again. A job's own changes must not, because the bot learns of them from the tool result or the
+// wake line.
+func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	ts, err := wk.store.Timers(ctx, c.Bot)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var loaded []string
 	if c.Timer != nil {
@@ -925,13 +932,13 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	}
 	mine, err := wk.skills.Block(c.Bot, loaded)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	links := ""
 	if slack {
 		host, err := wk.store.SlackHost(ctx)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		links = "\nSlack links: none known yet; give the channel and the time instead of a link."
 		if host != "" {
@@ -945,13 +952,14 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	coding := ""
 	if c.Coding != api.CodingOff {
 		if coding, err = wk.jobs.Block(ctx, c.Bot); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
 	}
-	return made + links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine + coding, nil
+	seen := links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine
+	return made + seen + coding, seen, nil
 }
 
 // learnHost keeps the workspace's link base from a Slack result that carries a message link. The
@@ -1200,8 +1208,8 @@ func (wk *Worker) UpdateSkill(ctx context.Context, botID int64, name string,
 	return wk.skill(ctx, botID, req.Name)
 }
 
-// DeleteSkill removes the bot's skill and its name from the timers that name it. ErrNoBot or
-// ErrNoSkill for no such bot or skill.
+// DeleteSkill removes the bot's skill, or a folder that is no skill, and its name from the timers
+// that name it. ErrNoBot or ErrNoSkill for no such bot or skill.
 func (wk *Worker) DeleteSkill(ctx context.Context, botID int64, name string) error {
 	b, err := wk.bot(botID)
 	if err != nil {
@@ -1277,37 +1285,47 @@ func (wk *Worker) skill(ctx context.Context, botID int64, name string) (api.Skil
 	return apiSkill(sk, ts), err
 }
 
-// library is what the Memory tab shows: the bot's skills, each with the timers that name it, and
-// its own memory files. ts are the bot's timers.
-func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.MemoryFile, error) {
-	all, err := wk.skills.List(botID)
+// library is what the profile page's Skills and Memory tabs show: the bot's skills, each with the
+// timers that name it, the folders that are no skill, and its own memory files. ts are the bot's
+// timers.
+func (wk *Worker) library(botID int64, ts []store.Timer) ([]api.Skill, []api.BrokenSkill, []api.MemoryFile, error) {
+	all, broken, err := wk.skills.ListAll(botID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	files, err := wk.memory.Files(botID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	outSkills := make([]api.Skill, 0, len(all))
 	for _, sk := range all {
 		outSkills = append(outSkills, apiSkill(sk, ts))
 	}
+	outBroken := make([]api.BrokenSkill, 0, len(broken))
+	for _, b := range broken {
+		outBroken = append(outBroken, api.BrokenSkill{Name: b.Name, Reason: b.Reason, UsedBy: usedBy(b.Name, ts)})
+	}
 	outFiles := make([]api.MemoryFile, 0, len(files))
 	for _, f := range files {
 		outFiles = append(outFiles, api.MemoryFile(f))
 	}
-	return outSkills, outFiles, nil
+	return outSkills, outBroken, outFiles, nil
 }
 
 // apiSkill is sk as the web app sees it, with the timers among ts that name it.
 func apiSkill(sk skills.Skill, ts []store.Timer) api.Skill {
-	usedBy := []string{}
+	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy(sk.Name, ts)}
+}
+
+// usedBy is the names of the timers among ts that name the skill.
+func usedBy(skill string, ts []store.Timer) []string {
+	out := []string{}
 	for _, t := range ts {
-		if slices.Contains(t.Skills, sk.Name) {
-			usedBy = append(usedBy, t.Name)
+		if slices.Contains(t.Skills, skill) {
+			out = append(out, t.Name)
 		}
 	}
-	return api.Skill{Name: sk.Name, Description: sk.Description, Text: sk.Text, UsedBy: usedBy}
+	return out
 }
 
 // CodingSettings are the models the coding agent runs on.

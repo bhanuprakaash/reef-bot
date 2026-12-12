@@ -66,8 +66,8 @@
 //	                               breaks (name, description or text), or the name is the bot's
 //	PUT  /api/bots/{bot}/skills/{name}  SkillRequest -> 200 Skill; a different name renames the
 //	                               skill and the timers naming it; 400 as above; 404
-//	DELETE /api/bots/{bot}/skills/{name}  removes the skill and its name from every timer -> 204;
-//	                               404
+//	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
+//	                               name from every timer -> 204; 404
 //	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
 //	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 //	                               changes, newest first; 404
@@ -309,15 +309,16 @@ type UpdateRoutine struct {
 	Skills   *[]string `json:"skills,omitempty"`
 }
 
-// Notice is one memory, progress, persona or artifact save: a quiet line after the owner message its run
-// answered (a job's file: after the message that tells the bot the job ended), in the order the saves
-// were made. It is stored, so a reload shows it.
+// Notice is one memory, progress, persona or artifact save, or a routine's skill that is gone or
+// broken: a quiet line after the owner message its run answered (a job's file: after the message that
+// tells the bot the job ended), in the order the saves were made. It is stored, so a reload shows it.
 type Notice struct {
 	ID    int64  `json:"id"`
 	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	File  string `json:"file"`  // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
 	// Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
 	// "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it.
+	// "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
 	Tool string `json:"tool"`
 	At   int64  `json:"at"` // unix ms
 }
@@ -341,6 +342,14 @@ type Skill struct {
 	Description string   `json:"description"`
 	Text        string   `json:"text"`
 	UsedBy      []string `json:"usedBy"`
+}
+
+// BrokenSkill is a folder in the bot's skills folder that is no skill, and why. The bot never sees it;
+// the owner can delete it. UsedBy are the names of the timers that name it.
+type BrokenSkill struct {
+	Name   string   `json:"name"`
+	Reason string   `json:"reason"`
+	UsedBy []string `json:"usedBy"`
 }
 
 // SkillRequest is the owner's own save of a skill, at once, with no card.
@@ -386,9 +395,10 @@ type Snapshot struct {
 	Timers []Timer `json:"timers"`
 	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
 	// starting, ending or stopping then shows in Work and View all with no second request.
-	Jobs   []Job        `json:"jobs"`
-	Skills []Skill      `json:"skills"`
-	Files  []MemoryFile `json:"files"`
+	Jobs         []Job         `json:"jobs"`
+	Skills       []Skill       `json:"skills"`
+	BrokenSkills []BrokenSkill `json:"brokenSkills"`
+	Files        []MemoryFile  `json:"files"`
 	// Artifacts are the bot's artifacts, newest change first.
 	Artifacts []Artifact `json:"artifacts"`
 }

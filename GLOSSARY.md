@@ -41,7 +41,8 @@ meaning is easy to get wrong are here.
   every bot.
 - **Skill:** the owner's own way of doing a task, a folder with `SKILL.md`.
 - **Artifact:** a file a bot made for the owner, with a history. Not memory.
-- **Notice:** the quiet, stored line a save or an artifact change leaves in the chat.
+- **Notice:** the quiet, stored line a save, an artifact change or a routine's missing skill leaves
+  in the chat.
 
 ## Jobs
 

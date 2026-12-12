@@ -11,6 +11,7 @@ lives with the evals, not here.
 - `skills.4` `read_skill` returns `SKILL.md` after `This is <owner>'s own way of doing this task. Follow it.`, or with `file` another file in the skill's folder; over 16k characters it pages.
 - `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with fixed texts (`no skill X; available: …`).
 - `skills.6` `read_skill` has a fixed name, description and input schema, word for word.
+- `skills.35` A skill created or deleted between two resumed messages is in the next prompt's list: `<known>` is sent again in the same session, the system prompt and tools unchanged; a message after no change sends nothing again.
 
 ## Saving
 
@@ -48,3 +49,4 @@ lives with the evals, not here.
 - `skills.22` Delete, after asking in place and naming the routines that use the skill, removes its folder.
 - `skills.23` An owner edit to a skill with a pending card makes the card stale.
 - `skills.24` A skill changed anywhere (`set_skill`, a card, the dialog, another tab) shows the change in every open tab.
+- `skills.36` A skill folder with a bad name or no `SKILL.md` shows on the profile page's Skills tab as "Broken: <reason>" with only Delete, which asks in place, naming the routines that use the name, and removes the folder; the bot never sees it.
