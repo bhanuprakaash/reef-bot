@@ -48,9 +48,10 @@ func NewStaged(open []store.Reported) *Staged {
 }
 
 // Servers is the tools of a timer run: `notify_owner`, its description word for word
-// with {owner} filled. Its schema stays literal JSON so its key order reaches the model unchanged.
-func Servers(owner string) []protocol.Server {
-	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
+// with {owner} filled, and `resolve_item`, which a follow-up has no use for: it gets no ledger. Its
+// schema stays literal JSON so its key order reaches the model unchanged.
+func Servers(owner string, followup bool) []protocol.Server {
+	servers := []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "notify_owner",
 		Description: "Tell " + owner + " something from a routine or follow-up run: the brief itself, " +
 			"or what changed. The whole message goes here; nothing else from this run reaches them. " +
@@ -63,7 +64,8 @@ func Servers(owner string) []protocol.Server {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},` +
 			`"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string",` +
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
-			`result or <ledger>, e.g. slack:C_ENG:2026-11-25T11:05 or gmail:t_lena"},"summary":` +
+			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena. An item in ` +
+			`<ledger> keeps its <ledger> id, even when the news on it is a newer message."},"summary":` +
 			`{"type":"string","description":"one line: who, what, by when"},"status":{"type":"string",` +
 			`"enum":["open","resolved"]}},"required":["id","summary","status"]},"description":"each ` +
 			`thing the text reports, so later runs know what was told and what is still open: open ` +
@@ -76,9 +78,13 @@ func Servers(owner string) []protocol.Server {
 			"so no brief reports it again. Needs no message to the owner.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
-			`result or <ledger>, e.g. slack:C_ENG:2026-11-25T11:05 or gmail:t_lena"}},` +
+			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena"}},` +
 			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
+	if followup {
+		servers[0].Tools = servers[0].Tools[:1]
+	}
+	return servers
 }
 
 // Call answers the model's call of an owner tool: notify_owner stages the text and the items,
@@ -89,10 +95,14 @@ func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallTool
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(p.Input, &in)
-		if !slices.Contains(s.open, in.ID) {
+		i := slices.Index(s.open, in.ID)
+		if i < 0 {
+			i = slices.IndexFunc(s.open, func(id string) bool { return store.SameSlackItem(id, in.ID) })
+		}
+		if i < 0 {
 			return answer("no open item "+in.ID+": use an id from <ledger>", true)
 		}
-		s.Resolved = append(s.Resolved, in.ID)
+		s.Resolved = append(s.Resolved, s.open[i])
 		return answer(in.ID+" is marked resolved when this run ends.", false)
 	}
 	var in struct {
@@ -127,9 +137,9 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line. A routine has one late line at most: the Mac's sleep when
-// it fired late, else the queue or a rate limit when its run started late. A follow-up's brief has
-// no late line, and its other two say nothing of a next brief: it has none.
+// failed line, then the half-read line, then the skipped line. A routine has one late line at most:
+// the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
+// follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
 	routine := b.Kind == api.TimerRoutine
@@ -163,6 +173,10 @@ func Lines(b store.Brief, zone string) []string {
 			line = names(half) + " had more than I read this time; the next brief picks up the rest."
 		}
 		lines = append(lines, line)
+	}
+	skipped := slices.DeleteFunc(slices.Clone(b.Skipped), func(s string) bool { return slices.Contains(b.Failed, s) })
+	if len(skipped) > 0 {
+		lines = append(lines, names(skipped)+" had messages from more than 7 days ago; I skipped those.")
 	}
 	return lines
 }

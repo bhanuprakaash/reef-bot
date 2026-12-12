@@ -60,15 +60,26 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
-		t.servers = append(t.servers, briefs.Servers(c.Owner)...)
-		open, err := wk.store.OpenItems(ctx, c.Bot)
-		if err != nil {
-			return toolset{}, err
+		followup := c.Timer.Kind == api.TimerFollowup
+		t.servers = append(t.servers, briefs.Servers(c.Owner, followup)...)
+		var (
+			open  []store.Reported
+			marks map[string]time.Time
+			err   error
+		)
+		if !followup {
+			if open, err = wk.store.OpenItems(ctx, c.Bot); err != nil {
+				return toolset{}, err
+			}
 		}
-		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads(briefs.Sources(c.Connections))
-		if t.blocks, err = wk.timerBlocks(ctx, c, open); err != nil {
-			return toolset{}, err
+		if c.Timer.Kind == api.TimerRoutine {
+			if marks, err = wk.store.Bookmarks(ctx, c.Timer.Timer); err != nil {
+				return toolset{}, err
+			}
 		}
+		t.staged = briefs.NewStaged(open)
+		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
+		t.blocks = timerBlocks(c, marks, open)
 	}
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
@@ -549,7 +560,7 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 
 // commit ends a run that got a reply. A chat run leaves its reply and its session. A timer run
 // leaves only what notify_owner was told, with its brief status lines. When it told the owner
-// nothing it leaves the failed-read line alone, or nothing at all.
+// nothing a routine's run leaves its failed-read or skipped line alone, or nothing at all.
 func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
 	pl prompt.Plan, outside store.Reads, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
@@ -578,8 +589,10 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		down = append(down, connections.Slack)
 	}
 	failed, half, read := t.reads.Outcome(down)
-	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
-	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || len(failed) == 0) {
+	skipped := t.reads.Skipped()
+	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half, Skipped: skipped}
+	unread := slices.ContainsFunc(skipped, func(s string) bool { return !slices.Contains(failed, s) })
+	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || (len(failed) == 0 && !unread)) {
 		told = nil
 	}
 	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
@@ -591,20 +604,17 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 
 // timerBlocks are the blocks a timer run adds to <known> after the features': a routine's
 // <bookmarks>, then the bot's <ledger> of open items.
-func (wk *Worker) timerBlocks(ctx context.Context, c store.Claim, open []store.Reported) (string, error) {
+func timerBlocks(c store.Claim, marks map[string]time.Time, open []store.Reported) string {
 	blocks := ""
 	if c.Timer.Kind == api.TimerRoutine {
-		marks, err := wk.store.Bookmarks(ctx, c.Timer.Timer)
-		if err != nil {
-			return "", err
-		}
 		blocks = briefs.Bookmarks(briefs.Sources(c.Connections), marks, c.Started, c.Timezone)
 	}
-	return blocks + briefs.Ledger(open, c.Timezone), nil
+	return blocks + briefs.Ledger(open, c.Timezone)
 }
 
 // fail ends the run failed with reason. A timer run also leaves its error row in the same
-// transaction, so the chat shows why it couldn't run.
+// transaction, so the chat shows why it couldn't run, unless its routine was deleted or paused while
+// it ran.
 func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error {
 	if c.Timer == nil {
 		return wk.store.Fail(ctx, c.RunID, reason)
@@ -616,7 +626,7 @@ func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error 
 	return wk.store.FailTimer(ctx, c.RunID, reason, store.Said{Error: text})
 }
 
-// stopped ends a run the owner stopped. A timer run leaves its error box, as fail does.
+// stopped ends a run the owner stopped. A timer run leaves its error box when fail would.
 func (wk *Worker) stopped(ctx context.Context, runID int64, timer bool) error {
 	reason := errStopped.Error()
 	if !timer {
