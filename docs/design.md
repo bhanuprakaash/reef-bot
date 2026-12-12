@@ -66,12 +66,25 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **A run reads the bot's settings in the transaction that claims it.**
 - **The model session is a cache, never the record.** Go decides resume or new before each chat run;
   a run that didn't commit is never resumed. A timer run always starts a new session.
+- **A chat run resumes the last session only when it ended under 60 minutes ago** (the prompt cache
+  lasts an hour), on the same local date, with the same system hash, **and the session hasn't grown:**
+  its last model call is at most 35,000 input tokens past the session's first call (the weight of
+  its prompt, kept from its first run) and at most 80,000 in all. Otherwise a new session.
+- **A new session reads the chat's last 5 exchanges, 10 when the last chat run ended under 15
+  minutes ago:** code builds the handoff; no model summarises it.
+- **A resumed run is told the briefs it missed (`<since_last_turn>`).** A run stores, as
+  `runs.brief_mark`, the highest `outbox.id` its prompt was built from, never the highest at commit,
+  so a brief committed while its engine worked reaches the next run.
+- **Each chat and timer run stores its token counts** (`input_tokens`, `cache_read_tokens`,
+  `cache_creation_tokens`, `output_tokens`, summed over its model calls; claude reports them per run,
+  where it reports the cost for the whole session) and its `turn_no` in its session. A resumed run
+  that made a model call and read nothing from the cache writes a warning to `reefd.log`.
 - **The system hash covers the system prompt, Reef's tool definitions and the connector names:**
   `claude` keeps a resumed session's first prompt and tool list, so a change must start a new one.
 - **Memory goes in the first message (`<known>`), not the cached system prompt,** so a memory change
   never re-bills the prompt. Skills never change the system prompt or tools either.
 - **`<skills>` is capped at 12 KB:** past it the bot gets names only and reads a skill with
-  `read_skill`, so many skills never push the first message past the 40k-token resume limit.
+  `read_skill`, so many skills never push the first message toward the 80,000-token ceiling.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
   session saw it** (skills, routines, cards, Slack links and GitHub settings), in the same session.
   Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
