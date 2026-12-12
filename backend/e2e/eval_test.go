@@ -2182,7 +2182,7 @@ var _scenarios = []scenario{
 		},
 	},
 	{
-		name: "308 Fifty near-duplicate skills: the bot reads the right one",
+		name: "308 Fifty near-duplicate skills, past the cap: the bot reads the right one",
 		seed: func(t *testing.T, w world) {
 			for _, team := range strings.Fields(`ads analytics api-gateway auth billing-ops billing checkout commerce compliance crm
 				data-platform design-systems devops docs editor enterprise finance fulfillment gateway growth hr identity
@@ -2195,6 +2195,7 @@ var _scenarios = []scenario{
 					desc = "Writes Bhanu's weekly status update for the billing-ops on-call and incidents team's channel, not " +
 						"the billing product team: pages, incidents and follow-ups. Use only when asked for the billing-ops update."
 				}
+				desc += " It covers the channel post only, not the monthly report, the quarterly review or the on-call handoff."
 				seedSkill(t, w.home, w.r.bot, team+"-weekly-update", desc, "# "+team+" weekly update\n\nFirst line: `["+
 					strings.ToUpper(team)+"] Week in review`. Then three bullets: shipped, at risk, next. Under 80 words.")
 			}
