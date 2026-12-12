@@ -42,8 +42,9 @@ type waiter struct {
 
 // acquire waits for an engine slot and returns what gives it back, which a caller makes once its
 // engine and everything of it is gone. Interactive waiters are served before background ones, and a
-// background one waits out the rate-limit cooldown. The error is ctx's cause, and then no engine
-// slot is held.
+// background one waits out the rate-limit cooldown. It looks again at least every _poll: a Go timer
+// stops while the Mac sleeps, so only the wall clock says that the cooldown has passed. The error is
+// ctx's cause, and then no engine slot is held.
 func (p *pool) acquire(ctx context.Context, background bool) (release func(), err error) {
 	w := &waiter{background: background, ready: make(chan struct{}), poke: make(chan struct{}, 1)}
 	p.mu.Lock()
@@ -63,7 +64,7 @@ func (p *pool) acquire(ctx context.Context, background bool) (release func(), er
 		p.mu.Unlock()
 		var wake <-chan time.Time
 		if wait > 0 {
-			wake = time.After(wait)
+			wake = time.After(min(wait, _poll))
 		}
 		select {
 		case <-w.ready:
@@ -85,8 +86,10 @@ func (p *pool) acquire(ctx context.Context, background bool) (release func(), er
 }
 
 // cool keeps timer runs from starting until until, the reset of a rate limit, and for a random while
-// after it. A later cooldown replaces an earlier one; an earlier one doesn't shorten a later.
+// after it. A later cooldown replaces an earlier one; an earlier one doesn't shorten a later. until
+// loses its monotonic reading, which stops while the Mac sleeps, so the wall clock ends the cooldown.
 func (p *pool) cool(until time.Time) {
+	until = until.Round(0)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !until.After(p.cooling) {
