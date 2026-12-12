@@ -56,7 +56,7 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
 // timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, the
 // job tools for a bot whose Coding isn't off or whose Web is on, in a timer run notify_owner, and
-// the built-in tools for its artifacts, with WebSearch for a bot with Web on.
+// the built-in tools for its artifacts and ToolSearch, with WebSearch for a bot with Web on.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {

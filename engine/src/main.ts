@@ -73,14 +73,16 @@ async function run(id: number, p: RunParams): Promise<void> {
   let error: string | undefined;
   let resetsAt: number | undefined;
   let down: ServerStatus[] = [];
+  let atInit: ServerStatus[] = [];
   try {
     q = query({ prompt: p.prompt, options: options(p) });
     for await (const msg of q) {
       send({ jsonrpc: Version, method: MethodSDK, params: { message: msg } satisfies SDKParams });
+      if (msg.type === "system" && msg.subtype === "init") atInit = msg.mcp_servers;
       if (msg.type === "result") {
         result = msg;
         // A server still connecting may yet connect: it is not down.
-        down = (await q.mcpServerStatus())
+        down = (await endStatus(q, atInit))
           .filter((s) => s.status !== "connected" && s.status !== "pending")
           .map((s) => ({ name: s.name, status: s.status }));
       }
@@ -97,6 +99,21 @@ async function run(id: number, p: RunParams): Promise<void> {
     : { jsonrpc: Version, id, error: { code: -32000, message: String(failure ?? "no result") } };
   // Exit only once the answer is written: one run per process.
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
+}
+
+// endStatus is each MCP server's status once the run has its result. The SDK may close claude's
+// stdin after the result before the read is written, so a read that fails or takes over 2 s falls
+// back to the init message's statuses, which claude reports once its servers have started.
+async function endStatus(q: Query, atInit: ServerStatus[]): Promise<ServerStatus[]> {
+  try {
+    return await Promise.race([
+      q.mcpServerStatus(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), 2000)),
+    ]);
+  } catch (e) {
+    console.error(`MCP server status at the end of the run: ${e}; using the init message's`);
+    return atInit;
+  }
 }
 
 // connectors answers `connectors`: the MCP servers in the owner's Claude Code settings and how each
