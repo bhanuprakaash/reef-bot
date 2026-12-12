@@ -252,4 +252,15 @@ export interface RunResult {
   usage: unknown;
   error?: string;
   rateLimitResetsAt?: any /* time.Time */;
+  /**
+   * Down are the MCP servers that were neither connected nor pending when the result came.
+   */
+  down?: ServerStatus[];
+}
+/**
+ * ServerStatus is an MCP server's status as the SDK reports it: "failed", "needs-auth"…
+ */
+export interface ServerStatus {
+  name: string;
+  status: string;
 }

@@ -665,7 +665,7 @@ func TestTimerTools(t *testing.T) {
 
 	servers := func(req json.RawMessage) []string {
 		var out []string
-		for _, name := range toolNames(t, req) {
+		for _, name := range offered(t, req) {
 			if !strings.HasPrefix(name, "mcp__") {
 				continue
 			}

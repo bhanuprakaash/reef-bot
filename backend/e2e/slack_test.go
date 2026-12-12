@@ -15,6 +15,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakegithub"
 	"reefbot/internal/fakeslack"
 )
 
@@ -39,7 +40,7 @@ func TestSlack(t *testing.T) {
 		talk := newTalk(t, r, fake)
 
 		talk.say(t) // Slack is off
-		if got := slackTools(toolNames(t, fake.Requests()[0])); len(got) != 0 {
+		if got := slackTools(offered(t, fake.Requests()[0])); len(got) != 0 {
 			t.Fatalf("a bot without Slack has %v", got)
 		}
 		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}, {Name: "github", Status: "missing"}}) {
@@ -51,7 +52,7 @@ func TestSlack(t *testing.T) {
 			slackCall("read_channel", `{"channel_id":"eng"}`),
 			slackCall("read_thread", fmt.Sprintf(`{"channel_id":"eng","message_ts":%q}`, root)),
 		)
-		tools := slackTools(toolNames(t, fake.Requests()[1]))
+		tools := slackTools(deferred(t, fake.Requests()[1]))
 		for _, want := range []string{"mcp__slack__slack_read_channel", "mcp__slack__slack_read_thread"} {
 			if !slices.Contains(tools, want) {
 				t.Errorf("tools %v lack %s", tools, want)
@@ -85,7 +86,7 @@ func TestSlack(t *testing.T) {
 		}
 		calls = append(calls, slackCall("pin_message", `{"channel_id":"C_ENG","timestamp":"1"}`))
 		got := talk.say(t, calls...)
-		tools := slackTools(toolNames(t, fake.Requests()[0]))
+		tools := slackTools(offered(t, fake.Requests()[0]))
 		for _, w := range fakeslack.Writes {
 			if slices.Contains(tools, "mcp__slack__slack_"+w) {
 				t.Errorf("the model can see %s in %v", w, tools)
@@ -214,7 +215,7 @@ func TestSlack(t *testing.T) {
 		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
 			t.Errorf("reply %q", reply)
 		}
-		if tools := slackTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+		if tools := slackTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
 			t.Errorf("a connector that needs auth has tools %v", tools)
 		}
 
@@ -230,7 +231,7 @@ func TestSlack(t *testing.T) {
 		reqs := fake.Requests()
 		last := reqs[len(reqs)-1]
 		newSession(t, userTexts(t, last), "go")
-		if tools := slackTools(toolNames(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
+		if tools := slackTools(deferred(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
 			t.Errorf("after signing in the tools are %v, want Slack's reads", tools)
 		}
 	})
@@ -272,6 +273,97 @@ func TestSlack(t *testing.T) {
 		logged, err := os.ReadFile(filepath.Join(r.home, "logs", "reefd.log"))
 		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d down=false`, r.bot); err != nil || !strings.Contains(string(logged), want) {
 			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
+		}
+	})
+
+	t.Run("slack.13 a chat run with Slack and GitHub on has their tools deferred behind ToolSearch and all of Reef's loaded", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		fakeslack.New(t, fake, fakeslack.Config{})
+		_, env := startGitHub(t, home, fakegithub.Config{})
+		r := start(t, home, fake, env...)
+		talk := newTalk(t, r, fake)
+		r.signInGitHub(t)
+		r.connect(t, `["slack","github","github:code"]`)
+
+		talk.say(t)
+		req := fake.Requests()[0]
+		loaded := slices.DeleteFunc(toolNames(t, req), func(n string) bool { return n == "DeferredToolPlaceholder" })
+		slices.Sort(loaded)
+		wantLoaded := []string{
+			"Edit", "Glob", "Read", "ToolSearch", "Write",
+			"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember",
+			"mcp__progress__drop_progress", "mcp__progress__read_progress", "mcp__progress__save_progress",
+			"mcp__routines__set_routine", "mcp__send__send_message", "mcp__setup__set_persona",
+			"mcp__skills__read_skill", "mcp__skills__set_skill",
+			"mcp__timers__cancel_followup", "mcp__timers__list_timers", "mcp__timers__schedule_followup",
+		}
+		if !slices.Equal(loaded, wantLoaded) {
+			t.Errorf("the tools in the request are %v, want %v", loaded, wantLoaded)
+		}
+		later := slices.Sorted(slices.Values(deferred(t, req)))
+		wantLater := []string{
+			"mcp__github__get_commit", "mcp__github__get_file_contents", "mcp__github__get_me",
+			"mcp__github__list_branches", "mcp__github__list_commits", "mcp__github__search_code",
+			"mcp__github__search_repositories",
+			"mcp__slack__slack_pin_message", "mcp__slack__slack_read_channel", "mcp__slack__slack_read_thread",
+			"mcp__slack__slack_search_channels", "mcp__slack__slack_search_public",
+		}
+		if !slices.Equal(later, wantLater) {
+			t.Errorf("the deferred tools are %v, want %v", later, wantLater)
+		}
+	})
+
+	t.Run("slack.14 the send run has Slack's send loaded and no ToolSearch", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		sent := d.r.recordEngineInput(t)
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		d.goesOut(_shipOut)
+		if _, got := d.click(t, c.ID, `{"accept":true}`); got.State != api.CardDone {
+			t.Fatalf("card %+v", got)
+		}
+
+		req := d.fake.Requests()[2] // the send run's first model call
+		tools := toolNames(t, req)
+		if !slices.Contains(tools, "mcp__slack__slack_send_message") {
+			t.Errorf("the send run's tools %v lack Slack's send", tools)
+		}
+		if slices.Contains(tools, "ToolSearch") || len(deferred(t, req)) != 0 {
+			t.Errorf("the send run has ToolSearch or deferred tools: %v, %v", tools, deferred(t, req))
+		}
+		var loaded []any // alwaysLoad in the Slack server config of each run the engine got
+		for _, line := range strings.Split(readFile(t, sent), "\n") {
+			var msg struct {
+				Params struct {
+					Options struct {
+						MCPServers map[string]map[string]any `json:"mcpServers"`
+					} `json:"options"`
+				} `json:"params"`
+			}
+			if json.Unmarshal([]byte(line), &msg) == nil && msg.Params.Options.MCPServers["slack"] != nil {
+				loaded = append(loaded, msg.Params.Options.MCPServers["slack"]["alwaysLoad"])
+			}
+		}
+		if !slices.Equal(loaded, []any{nil, true}) {
+			t.Errorf("alwaysLoad in the Slack config of the chat run and the send run is %v, want [<nil> true]", loaded)
+		}
+	})
+
+	t.Run("slack.16 a Slack tool on neither list has no schema in the request and is denied at the gate", func(t *testing.T) {
+		t.Parallel()
+		r, fake, slack := startSlack(t, fakeslack.Config{})
+		talk := newTalk(t, r, fake)
+
+		got := talk.say(t, slackCall("pin_message", `{"channel_id":"C_ENG","timestamp":"1"}`))
+		if tools := slackTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+			t.Errorf("the request has Slack's tools %v, want none loaded", tools)
+		}
+		if len(got) != 1 || got[0] != "Slack is read-only in this test." {
+			t.Errorf("the call of slack_pin_message got %q", got)
+		}
+		if calls := slack.Calls(); len(calls) != 0 {
+			t.Errorf("Slack was called: %+v", calls)
 		}
 	})
 

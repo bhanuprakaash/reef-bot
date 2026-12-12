@@ -3,6 +3,7 @@ package cards
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -39,13 +40,21 @@ func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessa
 		Message   string `json:"message"`
 		ThreadTS  string `json:"thread_ts,omitempty"`
 	}{channel, text, replyTo})
+	servers := make(map[string]json.RawMessage, len(slack))
+	for name, config := range slack {
+		loaded, err := alwaysLoad(config)
+		if err != nil {
+			return Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}, err
+		}
+		servers[name] = loaded
+	}
 	var allowed string // the tool_use id of the one call let through
 	var outcome *Outcome
 	spec := engine.Spec{
 		Prompt: "Call the tool " + _slackSend + " exactly once with exactly this JSON input, then stop. " +
 			"Call nothing else.\n" + string(input),
 		Model:      "haiku",
-		MCPServers: slack,
+		MCPServers: servers,
 		Message:    first,
 		Settings:   json.RawMessage(`{"autoMemoryEnabled":false}`),
 		Gate: func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -81,6 +90,17 @@ func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessa
 	}
 	out.USD = res.CostUSD
 	return out, err
+}
+
+// alwaysLoad adds alwaysLoad to a connector's config: the send run's one call must find Slack's send
+// in the request, never behind tool search.
+func alwaysLoad(config json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(config, &fields); err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	fields["alwaysLoad"] = json.RawMessage("true")
+	return json.Marshal(fields)
 }
 
 // answered is the outcome a hook of the one call carries: done with what Slack said, or failed
