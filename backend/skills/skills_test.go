@@ -130,7 +130,7 @@ func TestBlock_capsTheBlockAtTwelveKB(t *testing.T) {
 		if len(got) > 12_288 {
 			t.Errorf("block is %d bytes, want at most 12288", len(got))
 		}
-		if !strings.HasSuffix(got, "\n- "+long(179)+"\n- and 21 more: read_skill with any name lists them all\n</skills>") {
+		if !strings.HasSuffix(got, "\n- "+long(179)+"\n- and 21 more: read_skill with a name not listed here lists them all\n</skills>") {
 			t.Errorf("block ends %q, want the 179th name, then the count of the 21 left out", got[len(got)-200:])
 		}
 		if strings.Contains(got, long(180)+"\n") {

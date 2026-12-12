@@ -180,7 +180,7 @@ func (s *Skills) Block(botID int64, leave []string) (string, error) {
 	block := func(kept int) string {
 		list := names[:kept:kept]
 		if kept < len(names) {
-			list = append(list, fmt.Sprintf("- and %d more: read_skill with any name lists them all", len(names)-kept))
+			list = append(list, fmt.Sprintf("- and %d more: read_skill with a name not listed here lists them all", len(names)-kept))
 		}
 		return "\n<skills>\nThe owner's own ways of doing tasks, listed by name only because there are too " +
 			"many to describe; read one with read_skill to see what it covers and how to do it:\n" +

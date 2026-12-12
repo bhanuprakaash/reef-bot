@@ -6,14 +6,14 @@ lives with the evals, not here.
 ## Reading
 
 - `skills.1` A skill is the folder `bots/<id>/skills/<name>/` with its `SKILL.md`; a bot sees only its own skills.
-- `skills.2` A new session's `<known>` lists each skill as `- <name>: <description>` inside a `<skills>` block; a bot with no skills gets no block.
+- `skills.2` A new session's `<known>` lists each skill as `- <name>: <description>` inside a `<skills>` block while it is within 12,288 bytes (past that, `skills.37`); a bot with no skills gets no block.
 - `skills.3` The system prompt and tools are byte-identical before and after adding a skill and after editing one; `read_skill` is there before the first skill.
 - `skills.4` `read_skill` returns `SKILL.md` after `This is <owner>'s own way of doing this task. Follow it.`, or with `file` another file in the skill's folder; over 16k characters it pages.
 - `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with fixed texts (`no skill X; available: …`).
 - `skills.6` `read_skill` has a fixed name, description and input schema, word for word.
 - `skills.35` A skill created or deleted between two resumed messages is in the next prompt's list: `<known>` is sent again in the same session, the system prompt and tools unchanged; a message after no change sends nothing again.
 - `skills.37` Past 12,288 bytes, `<skills>` lists names only, after a line that says to read one with `read_skill`; the block stays within 12,288 bytes.
-- `skills.38` When the names alone pass 12,288 bytes, `<skills>` lists the names that fit and ends with a line counting the rest and saying `read_skill` lists them all.
+- `skills.38` When the names alone pass 12,288 bytes, `<skills>` lists the names that fit and ends with a line counting the rest and saying `read_skill` with a name not listed lists them all (`skills.5`).
 - `skills.39` The cap counts bytes, not characters: descriptions in two-byte characters pass it with fewer characters.
 
 ## Saving
