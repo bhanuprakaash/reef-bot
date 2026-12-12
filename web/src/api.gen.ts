@@ -379,6 +379,12 @@ export interface Timer {
    * Skills are the names of the bot's skills its run gets in its first message.
    */
   skills: string[];
+  /**
+   * LastOutcome is how its latest fire ended: told, quiet, skipped, failed or waiting; "" before
+   * it first fires. LastOutcomeAt is when, in unix ms, null with it.
+   */
+  last_outcome: string;
+  last_outcome_at?: number /* int64 */;
 }
 /**
  * NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the

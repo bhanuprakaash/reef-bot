@@ -246,15 +246,17 @@ type JobBadge struct {
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
-// when it fired, the sources it failed to read or read only part of, and why it couldn't run.
+// when it fired, when its run started, the sources it failed to read or read only part of, and why
+// it couldn't run. Started is zero in a brief written before it was recorded.
 type Brief struct {
-	Timer  int64     `json:"timer"`
-	Kind   string    `json:"kind"`
-	Due    time.Time `json:"due"`
-	Fired  time.Time `json:"fired"`
-	Failed []string  `json:"failed"`
-	Half   []string  `json:"half"`
-	Error  string    `json:"error,omitempty"`
+	Timer   int64     `json:"timer"`
+	Kind    string    `json:"kind"`
+	Due     time.Time `json:"due"`
+	Fired   time.Time `json:"fired"`
+	Started time.Time `json:"started"`
+	Failed  []string  `json:"failed"`
+	Half    []string  `json:"half"`
+	Error   string    `json:"error,omitempty"`
 }
 
 // Said is what a timer run left for the owner: its text, the sources it failed to read or read only
@@ -499,12 +501,25 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 }
 
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
-// to pending (run_id NULL); the rest stay on it and so read as failed. Card events and held job ends
-// always go back. Running it twice changes nothing the second time.
+// to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
+// fire left so tells the owner. Card events and held job ends always go back. Running it twice
+// changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
+		spent, err := spentFires(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, runID := range spent {
+			if err = addBrief(ctx, tx, runID, "", Said{Error: "Couldn't run: interrupted"}, Meta{}); err != nil {
+				return err
+			}
+			if err = setOutcome(ctx, tx, runID, _failed); err != nil {
+				return err
+			}
+		}
 		// A card's end and a held job end are told with the next message, however many runs were cut off.
-		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
+		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
 			WHERE (attempts < ? OR source = 'card' OR (source = 'job' AND payload->>'held'))
 			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
 		if err != nil {
@@ -517,6 +532,28 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 		}
 		return nil
 	})
+}
+
+// spentFires are the open runs whose timer event has been tried _maxAttempts times.
+func spentFires(ctx context.Context, tx *sql.Tx) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT run_id FROM events WHERE source = 'timer' AND attempts >= ?
+		AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`, _maxAttempts)
+	if err != nil {
+		return nil, fmt.Errorf("find spent fires: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var runs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan spent fire: %w", err)
+		}
+		runs = append(runs, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find spent fires: %w", err)
+	}
+	return runs, nil
 }
 
 // Bots returns every bot: pinned ones first in pin order, then the rest by latest activity,
@@ -839,6 +876,17 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				c.Timer = new(Fire)
 				err = json.Unmarshal([]byte(payload), c.Timer)
 			}
+			// The timer may have been edited since it fired; a deleted one runs as it fired.
+			var skills string
+			if err == nil {
+				err = tx.QueryRowContext(ctx, "SELECT prompt, skills FROM timers WHERE id = ?", c.Timer.Timer).
+					Scan(&c.Timer.Prompt, &skills)
+				if errors.Is(err, sql.ErrNoRows) {
+					err = nil
+				} else if err == nil {
+					c.Timer.Skills, err = decodeNames(skills)
+				}
+			}
 			if err != nil {
 				return fmt.Errorf("read timer event: %w", err)
 			}
@@ -936,7 +984,10 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 			return err
 		}
 		if said == nil {
-			return nil
+			return setOutcome(ctx, tx, runID, _quiet)
+		}
+		if err := setOutcome(ctx, tx, runID, _told); err != nil {
+			return err
 		}
 		return addBrief(ctx, tx, runID, prompt, *said, m)
 	})
@@ -949,11 +1000,26 @@ func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said 
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
 			return err
 		}
+		if err := setOutcome(ctx, tx, runID, _failed); err != nil {
+			return err
+		}
 		return addBrief(ctx, tx, runID, "", said, Meta{})
 	})
 }
 
-// addBrief stores the run's outbox row; the timer, the slot and the fire time come from its event.
+// setOutcome records how the run's timer fire ended; a run with no timer event changes nothing.
+func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE timers SET last_outcome = ?, last_outcome_at = ?
+		WHERE id = (SELECT payload->>'timer' FROM events WHERE run_id = ? AND source = 'timer')`,
+		outcome, nowMs(), runID)
+	if err != nil {
+		return fmt.Errorf("record outcome: %w", err)
+	}
+	return nil
+}
+
+// addBrief stores the run's outbox row; the timer, the slot and the fire time come from its event,
+// and the start from the run.
 // A system timer's run leaves none, however it ended.
 func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said Said, m Meta) error {
 	var payload string
@@ -969,7 +1035,14 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 	if fire.Kind == TimerSystem {
 		return nil
 	}
-	brief, err := json.Marshal(fire.Brief(said))
+	b := fire.Brief(said)
+	var started int64
+	err = tx.QueryRowContext(ctx, "SELECT started_at FROM runs WHERE id = ?", runID).Scan(&started)
+	if err != nil {
+		return fmt.Errorf("read run start: %w", err)
+	}
+	b.Started = time.UnixMilli(started)
+	brief, err := json.Marshal(b)
 	if err != nil {
 		return fmt.Errorf("encode brief: %w", err)
 	}
@@ -1074,6 +1147,11 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
 			return err
+		}
+		if !w.ServerError {
+			if err := setOutcome(ctx, tx, runID, _waiting); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
 			attempts = attempts - 1, waits = waits + ? WHERE run_id = ?`,
