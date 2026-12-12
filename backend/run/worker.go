@@ -575,6 +575,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
 			func(u engine.Update) { b.update(c.RunID, u, names) })
 		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
+		wk.addUsage(ctx, b, c.RunID, res, pl.Turn)
 	}
 	return wk.finish(ctx, runCtx, b, c, err, func(ctx context.Context) error {
 		return wk.commit(ctx, c, events, res, pl, outside, tools)
@@ -626,6 +627,20 @@ func (wk *Worker) addCost(ctx context.Context, b *bot, runID int64, usd float64)
 	}
 	if err := wk.store.AddRunUSD(context.WithoutCancel(ctx), runID, usd); err != nil {
 		wk.log.Warn("run's cost not stored", "bot", b.id, "run", runID, "err", err)
+	}
+}
+
+// addUsage records what the run's model calls used and its place in its session; a store error is
+// logged, as addCost's is. A resumed run that read nothing from the prompt cache paid for the whole
+// session again: its cache was cold, or the session's start changed.
+func (wk *Worker) addUsage(ctx context.Context, b *bot, runID int64, res engine.Result, turn int) {
+	u := store.Usage{Input: res.Input, CacheRead: res.CacheRead, CacheCreation: res.CacheCreation,
+		Output: res.Output, Turn: turn}
+	if err := wk.store.AddRunUsage(context.WithoutCancel(ctx), runID, u); err != nil {
+		wk.log.Warn("run's token usage not stored", "bot", b.id, "run", runID, "err", err)
+	}
+	if turn >= 2 && u.Input+u.CacheRead+u.CacheCreation > 0 && u.CacheRead == 0 {
+		wk.log.Warn("resumed run read nothing from the prompt cache", "bot", b.id, "run", runID, "turn", turn)
 	}
 }
 

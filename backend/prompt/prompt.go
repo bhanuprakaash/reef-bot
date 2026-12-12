@@ -37,6 +37,21 @@ var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
 }
 
+// A resumed session ends when it has grown _growth input tokens past its first model call, or is over
+// _ceiling in all: the first call is the session's own weight, the rest is what the chat added.
+const (
+	_growth  = 35_000
+	_ceiling = 80_000
+)
+
+// A new session whose last run ended under _handoffWithin ago holds _handoffExchanges of recent chat
+// in place of _exchanges: the owner is likely still on the same thing.
+const (
+	_exchanges        = 5
+	_handoffExchanges = 10
+	_handoffWithin    = 15 * time.Minute
+)
+
 // Plan is what one run sends the model.
 type Plan struct {
 	System string // the system prompt
@@ -48,6 +63,13 @@ type Plan struct {
 	Seen   map[string]string
 	// Outside is what the session this run resumes has read from outside: it starts the run's.
 	Outside store.Reads
+	// Base is the session's first model call's input tokens when it is a resumed one's; a new
+	// session's is known only when its run ends.
+	Base int
+	// Mark is the highest outbox id when the prompt was built: the briefs above it are for the next run.
+	Mark int64
+	// Turn is the run's place in its session, from 1.
+	Turn int
 }
 
 // Build plans the run that claimed events (the owner's messages, joined, or a timer's text) at now. tools says which
@@ -65,6 +87,10 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
+	mark, err := st.BriefMark(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
 	snap, err := mem.Snapshot(botID)
 	if err != nil {
 		return Plan{}, err
@@ -72,21 +98,30 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	system := systemPrompt(c.Owner, c.Persona)
 	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
-		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes)}
+		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes), Mark: mark, Turn: 1}
 	knownSum := sha256.Sum256([]byte(seen))
 	p.Seen[_knownKey] = hex.EncodeToString(knownSum[:])
 
 	if c.Timer == nil && resumes(last, now, p.Date, p.Hash) {
 		p.Resume, p.Prompt, p.Spent = last.Session.ID, events, last.SpentUSD
-		p.Outside = last.Session.Outside
+		p.Outside, p.Base, p.Turn = last.Session.Outside, last.Session.Base, last.Turn+1
+		briefs, err := st.BriefsSince(ctx, botID, last.Session.Mark, mark)
+		if err != nil {
+			return Plan{}, err
+		}
+		p.Prompt = sinceLastTurn(c.Owner, briefs) + events
 		if changed := changedFiles(last.Session.Seen, p.Seen); len(changed) > 0 {
 			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
 				". This copy replaces the earlier one; read a changed file again before relying " +
-				"on what you read before:\n" + snap.Known + known + "\n</known>\n\n" + events
+				"on what you read before:\n" + snap.Known + known + "\n</known>\n\n" + p.Prompt
 		}
 		return p, nil
 	}
-	exchanges, err := st.Exchanges(ctx, botID, 5)
+	n := _exchanges
+	if c.Timer == nil && now.Sub(last.EndedAt) < _handoffWithin {
+		n = _handoffExchanges
+	}
+	exchanges, err := st.Exchanges(ctx, botID, n)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -114,14 +149,15 @@ func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction str
 
 // resumes is the one rule for a chat run (a timer run always starts a new session): it continues
 // the bot's last session only when that run
-// committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call was
-// under 40k tokens, today in the bot's zone is the date it ran on, and the system prompt and tools
-// (as one hash) are the session's: claude keeps a resumed session's first of each. Otherwise a new
-// session.
+// committed, ended under 60 minutes ago (the prompt cache lasts an hour), its last model call is
+// within _growth of the session's first and under _ceiling, today in the bot's zone is the date it
+// ran on, and the system prompt and tools (as one hash) are the session's: claude keeps a resumed
+// session's first of each. Otherwise a new session.
 func resumes(last store.Last, now time.Time, today, system string) bool {
 	return last.Session.ID != "" &&
 		now.Sub(last.EndedAt) < 60*time.Minute &&
-		last.Session.Tokens < 40_000 &&
+		last.Session.Tokens-last.Session.Base <= _growth &&
+		last.Session.Tokens <= _ceiling &&
 		last.Session.Date == today &&
 		last.Session.System == system
 }
@@ -146,6 +182,21 @@ func recentChat(owner string, exchanges []store.Exchange) string {
 	if len(exchanges) == 0 {
 		return ""
 	}
+	return "<recent_chat>\nThe last messages of this chat:\n\n" + chatLines(owner, exchanges) +
+		"\n</recent_chat>\n\n"
+}
+
+// sinceLastTurn is the briefs a resumed session has not seen: they were posted in the chat after
+// its last run's prompt was built.
+func sinceLastTurn(owner string, briefs []store.Exchange) string {
+	if len(briefs) == 0 {
+		return ""
+	}
+	return "<since_last_turn>\nPosted in this chat since your last turn:\n\n" + chatLines(owner, briefs) +
+		"\n</since_last_turn>\n\n"
+}
+
+func chatLines(owner string, exchanges []store.Exchange) string {
 	lines := make([]string, len(exchanges))
 	for i, e := range exchanges {
 		lines[i] = owner + ": " + e.Say + "\nYou: " + strings.TrimSpace(e.Reply)
@@ -153,8 +204,7 @@ func recentChat(owner string, exchanges []store.Exchange) string {
 			lines[i] = "(" + e.Label + ")\nYou: " + strings.TrimSpace(e.Reply)
 		}
 	}
-	return "<recent_chat>\nThe last messages of this chat:\n\n" + strings.Join(lines, "\n\n") +
-		"\n</recent_chat>\n\n"
+	return strings.Join(lines, "\n\n")
 }
 
 // Stamp is t in loc as [Now: …] shows it: "Thu, Dec 3, 2026, 16:46 UTC (UTC)".
