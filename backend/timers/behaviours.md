@@ -24,7 +24,7 @@ lives with the evals, not here.
 - `timers.9` ~~A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief, when it tells something; the run's prompt has no late line.~~ Retired: the line says when it ran; replaced by `timers.41`.
 - `timers.10` A routine more than half its interval late is skipped to its next slot, with no run.
 - `timers.11` A follow-up missed while the Mac slept always fires, however late.
-- `timers.12` While reefd runs it checks every bot's timers every 10 s, by wall-clock time, also while a timer run of the bot works or waits for an engine slot, so a clock jump fires what is due.
+- `timers.12` While reefd runs it checks every bot's timers every 10 s, by wall-clock time, also while a timer run of the bot works or waits for an engine slot, so a clock jump fires what is due, and a fire that waits (a rate limit) is claimed within 10 s of its wait passing, also after the Mac slept.
 
 ## Follow-ups
 

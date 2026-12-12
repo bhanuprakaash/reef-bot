@@ -144,7 +144,7 @@ func Lines(b store.Brief, zone string) []string {
 		due, fired := local(b.Due), local(b.Fired)
 		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
 			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
-	case routine && !b.Started.IsZero() && b.Started.Sub(b.Fired) > _late:
+	case routine && b.Started.Sub(b.Fired) > _late:
 		due, started := local(b.Due), local(b.Started)
 		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
 			started.Hour(), started.Minute(), due.Hour(), due.Minute()))

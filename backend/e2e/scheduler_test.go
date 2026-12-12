@@ -71,6 +71,41 @@ func TestScheduler(t *testing.T) {
 		runsEnded(t, home, before+2)
 	})
 
+	t.Run("timers.12 a fire that waits is claimed within 10 s once its wait has passed by the wall clock", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		home := t.TempDir()
+		r := start(t, home, fake)
+		routine := r.newRoutine(t, api.NewRoutine{Name: "Waits", Schedule: dailyAt(thisMinute().Add(-time.Hour)), Prompt: "zz-waits: look around"})
+		fake.Queue(fakeapi.Reply{Match: "zz-waits", Text: "Done."})
+
+		// A fire put back for an hour, as a rate limit does; the edit wakes the bot, which claims
+		// nothing and waits for it.
+		now := time.Now()
+		payload := fmt.Sprintf(`{"timer":%d,"kind":"routine","name":"Waits","prompt":"zz-waits: look around","skills":[],"due":%q,"fired":%q}`,
+			routine.ID, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		db := openDB(t, home)
+		_, err := db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, created_at, not_before)
+			VALUES (?, 'timer', ?, ?, ?, ?)`, r.bot, fmt.Sprintf("%d:waits", routine.ID), payload, now.UnixMilli(),
+			now.Add(time.Hour).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.patchTimer(t, routine.ID, `{"prompt":"zz-waits: look around"}`)
+		time.Sleep(time.Second)
+
+		// As if the Mac slept through the wait: the wall clock passed it, the bot's timer did not.
+		ready := time.Now()
+		if _, err := db.Exec("UPDATE events SET not_before = ? WHERE source = 'timer'", ready.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		runsEnded(t, home, 1)
+		started := time.UnixMilli(number(t, home, "SELECT max(started_at) FROM runs"))
+		if after := started.Sub(ready); after > 11*time.Second {
+			t.Errorf("the fire was claimed %s after its wait passed, want within 10 s", after)
+		}
+	})
+
 	t.Run("timers.51 deleting a bot while its timers come due leaves reefd running and the other bots' timers firing", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

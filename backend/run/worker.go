@@ -75,7 +75,8 @@ var (
 
 const (
 	_rateLimit = "rate_limit"
-	// _poll is how often every bot's due timers are fired.
+	// _poll is how often every bot's due timers are fired, and the longest a run's loop waits for an
+	// event that waits before it looks at the clock again.
 	_poll = 10 * time.Second
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
@@ -744,11 +745,13 @@ func validZone(name string) bool {
 	return err == nil
 }
 
-// idle waits until wake fills, ctx is done, or next, the time an event that waits becomes ready.
+// idle waits until wake fills, ctx is done, or next, the time an event that waits becomes ready. It
+// looks again at least every _poll: a Go timer stops while the Mac sleeps, so only the wall clock
+// says that a wait has passed.
 func (b *bot) idle(ctx context.Context, next time.Time, wake <-chan struct{}) bool {
 	var due <-chan time.Time
 	if !next.IsZero() {
-		t := time.NewTimer(time.Until(next))
+		t := time.NewTimer(min(time.Until(next), _poll))
 		defer t.Stop()
 		due = t.C
 	}
