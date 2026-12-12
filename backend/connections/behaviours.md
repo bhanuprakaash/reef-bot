@@ -17,12 +17,15 @@ lives with the evals, not here.
 - `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.
 - `slack.11` A chat run whose Slack failed at start-up gets "Couldn't reach Slack" in its reply and a reefd.log entry, and the next run starts a new session.
 - `slack.12` A chat run with Slack on but not set up in Claude Code gets the "Not set up in Claude Code" line and a reefd.log entry.
+- `slack.13` A chat run with Slack and GitHub on has none of their tools in the request, only named in the deferred list; ToolSearch and all of Reef's tools are in it.
+- `slack.14` The send run has Slack's send loaded in its request, and no ToolSearch.
+- `slack.16` A Slack tool on neither list has no schema in the request, and a call to it is denied at the gate.
 
 ## GitHub
 
 - `github.1` Connect GitHub shows the device code; once approved, the card says "Signed in as @login" and the token is in the keychain under an entry named for the home.
 - `github.2` Sign out deletes the token; the bots keep their switch.
-- `github.3` A bot with GitHub on gets GitHub's read-only server with only its groups' tools, always loaded; a bot without it has no GitHub tools.
+- `github.3` ~~A bot with GitHub on gets GitHub's read-only server with only its groups' tools, always loaded; a bot without it has no GitHub tools.~~ Retired: GitHub's tools are deferred behind ToolSearch; replaced by `github.17`.
 - `github.4` A GitHub tool outside the bot's groups is denied.
 - `github.5` Turning GitHub or one of its groups on or off starts a new session on the next run.
 - `github.6` A token with under an hour left is refreshed before the run; a rejected token or refresh runs without GitHub and the reply gets the sign-in line.
@@ -36,4 +39,6 @@ lives with the evals, not here.
 - `github.14` Sign out during a token refresh answers at once and stays signed out once the refresh ends.
 - `github.15` With a refresh held, a bot without GitHub runs at once and Settings › Connections answers at once; bots with GitHub share one refresh request and wait at most 10 s.
 - `github.16` A run whose token another bot's refresh replaced gets no sign-in line, and the sign-in stays.
+- `github.17` A bot with GitHub on gets GitHub's read-only server with only its groups' tools, deferred behind ToolSearch; a bot without it has no GitHub tools.
 - `github.18` fakegithub serves github-mcp-server v2.3.0's description and inputSchema for each of its tools.
+- `github.19` A chat run loads a GitHub tool with ToolSearch, the call is allowed, and the GitHub call then runs.

@@ -22,14 +22,14 @@ func TestWeb(t *testing.T) {
 		talk := newTalk(t, r, fake)
 
 		talk.say(t)
-		if tools := toolNames(t, fake.Requests()[0]); slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
+		if tools := offered(t, fake.Requests()[0]); slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a bot with Web off has %v", tools)
 		}
 
 		r.web(t, true)
 		talk.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
 		got := talk.say(t)
-		tools := toolNames(t, fake.Requests()[1])
+		tools := offered(t, fake.Requests()[1])
 		if !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
@@ -42,7 +42,7 @@ func TestWeb(t *testing.T) {
 		r.runNow(t, routine.ID)
 		runsEnded(t, r.home, 3)
 		reqs := fake.Requests()
-		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
+		if tools := offered(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a routine run of a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
 
@@ -52,7 +52,7 @@ func TestWeb(t *testing.T) {
 		r = start(t, r.home, fake)
 		runsEnded(t, r.home, 4)
 		reqs = fake.Requests()
-		if tools := toolNames(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
+		if tools := offered(t, reqs[len(reqs)-1]); !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a follow-up run of a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
 	})
