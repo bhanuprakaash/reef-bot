@@ -26,6 +26,7 @@ const (
 	_maxName        = 64
 	_maxDescription = 1_024
 	_maxText        = 8_000
+	_maxBlock       = 12 << 10
 )
 
 var (
@@ -154,23 +155,42 @@ func (s *Skills) Raw(botID int64, name string) (string, error) {
 
 // Block is the `<skills>` block of a session's first message, with its leading newline: each
 // skill's name and description, but for those in leave, which the message holds in full. "" when
-// there is nothing to list.
+// there is nothing to list. Descriptions run to 1,024 characters each, so past _maxBlock bytes the
+// block names the skills only, and the first message stays small however many skills there are.
 func (s *Skills) Block(botID int64, leave []string) (string, error) {
 	all, err := s.List(botID)
 	if err != nil {
 		return "", err
 	}
-	var lines []string
+	var names, lines []string
 	for _, sk := range all {
 		if !slices.Contains(leave, sk.Name) {
+			names = append(names, "- "+sk.Name)
 			lines = append(lines, "- "+sk.Name+": "+sk.Description)
 		}
 	}
 	if len(lines) == 0 {
 		return "", nil
 	}
-	return "\n<skills>\nThe owner's own ways of doing tasks (read one with read_skill before doing " +
-		"that task):\n" + strings.Join(lines, "\n") + "\n</skills>", nil
+	full := "\n<skills>\nThe owner's own ways of doing tasks (read one with read_skill before doing " +
+		"that task):\n" + strings.Join(lines, "\n") + "\n</skills>"
+	if len(full) <= _maxBlock {
+		return full, nil
+	}
+	block := func(kept int) string {
+		list := names[:kept:kept]
+		if kept < len(names) {
+			list = append(list, fmt.Sprintf("- and %d more: read_skill with any name lists them all", len(names)-kept))
+		}
+		return "\n<skills>\nThe owner's own ways of doing tasks, listed by name only because there are too " +
+			"many to describe; read one with read_skill to see what it covers and how to do it:\n" +
+			strings.Join(list, "\n") + "\n</skills>"
+	}
+	kept := len(names)
+	for kept > 0 && len(block(kept)) > _maxBlock {
+		kept--
+	}
+	return block(kept), nil
 }
 
 // Loaded is the text a timer run's first message holds for the skills its timer names, each with
