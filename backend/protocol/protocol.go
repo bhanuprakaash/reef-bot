@@ -202,4 +202,12 @@ type RunResult struct {
 	Usage             json.RawMessage `json:"usage"`
 	Error             string          `json:"error,omitempty"`
 	RateLimitResetsAt *time.Time      `json:"rateLimitResetsAt,omitempty"`
+	// Down are the MCP servers that were neither connected nor pending when the result came.
+	Down []ServerStatus `json:"down,omitempty"`
+}
+
+// ServerStatus is an MCP server's status as the SDK reports it: "failed", "needs-auth"…
+type ServerStatus struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }

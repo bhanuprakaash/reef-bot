@@ -572,7 +572,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
 	}
-	// A connector that is on but missing never reaches the init message, so the run counts it down.
+	// A connector that is on but missing is never among the run's servers, so the run counts it down.
 	down := res.Down
 	if _, ok := t.mcp[connections.Slack]; !ok && slices.Contains(c.Connections, connections.Slack) {
 		down = append(down, connections.Slack)
@@ -807,7 +807,7 @@ func routineError(err error) error {
 	return err
 }
 
-// lost are the connections whose server the run's init reported not connected, needing a sign-in or
+// lost are the connections whose server was not connected when the run ended, needing a sign-in or
 // not: claude reports a GitHub token it rejected as not connected, since the server's config holds
 // the Authorization header and it then doesn't ask for OAuth. The session lacks their tools either
 // way.
@@ -850,7 +850,7 @@ func reply(res engine.Result, signIn []string, slack string) string {
 	return out
 }
 
-// sessionHash is the system hash a run stores. A run whose init reported a connector not connected
+// sessionHash is the system hash a run stores. A run that ended with a connector not connected
 // (lost) has no tools of it, and claude keeps a resumed session's first tool list, so the owner
 // signing in or the connector coming back would change nothing: a hash no later run sends makes the
 // next run start a new session.

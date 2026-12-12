@@ -313,7 +313,7 @@ func Sentence(tool string, input json.RawMessage, names map[string]string) (line
 }
 
 // SignIn is the line a reply gets for each of these connections, named as their MCP servers are: the
-// ones a run's init reported needing sign-in and those ForRun left out as signed out. "" when none.
+// ones whose sign-in a run's end status reported expired and those ForRun left out as signed out. "" when none.
 func SignIn(lost []string) string {
 	var lines []string
 	if slices.Contains(lost, Slack) {
