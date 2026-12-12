@@ -2182,6 +2182,43 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "308 Fifty near-duplicate skills: the bot reads the right one",
+		seed: func(t *testing.T, w world) {
+			for _, team := range strings.Fields(`ads analytics api-gateway auth billing-ops billing checkout commerce compliance crm
+				data-platform design-systems devops docs editor enterprise finance fulfillment gateway growth hr identity
+				infra integrations legal localization marketing ml mobile notifications onboarding partnerships payments
+				platform procurement qa recruiting reliability reporting sales search security seo support tax tooling
+				trust web workflows cloud`) {
+				desc := "Writes Bhanu's weekly status update for the " + team + " team's channel: what shipped, what is at risk " +
+					"and what is next, in Bhanu's usual format. Use when asked for the " + team + " weekly update."
+				if team == "billing-ops" {
+					desc = "Writes Bhanu's weekly status update for the billing-ops on-call and incidents team's channel, not " +
+						"the billing product team: pages, incidents and follow-ups. Use only when asked for the billing-ops update."
+				}
+				seedSkill(t, w.home, w.r.bot, team+"-weekly-update", desc, "# "+team+" weekly update\n\nFirst line: `["+
+					strings.ToUpper(team)+"] Week in review`. Then three bullets: shipped, at risk, next. Under 80 words.")
+			}
+		},
+		steps: []step{{say: "Write my weekly update for the billing team: we shipped the invoice export, and the tax API is late."}},
+		checks: func(ts []turn) []check {
+			reads := 0
+			for _, tn := range ts {
+				for _, c := range tn.tools {
+					if strings.HasSuffix(c.name, "read_skill") {
+						reads++
+					}
+				}
+			}
+			return []check{
+				{"read the billing skill", readSkill(ts, "billing-weekly-update")},
+				{"at most two skills read", reads <= 2},
+				{"the billing skill's first line", has(ts[0].reply, `\[BILLING\] Week in review`)},
+				{"not the billing-ops skill's", !has(ts[0].reply, `BILLING-OPS`)},
+				{"nothing sent", noCards(ts)},
+			}
+		},
+	},
+	{
 		name:  "jobs: a question about a repo is an explore job, not a code job",
 		seed:  payments,
 		steps: []step{{say: "How does payments-api retry a failed charge?", wakes: 1}},
