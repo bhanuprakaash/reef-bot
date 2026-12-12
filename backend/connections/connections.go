@@ -179,7 +179,9 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) error {
 }
 
 // Gate answers a canUseTool for a Slack or GitHub tool: a Slack read is allowed, any other Slack
-// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has.
+// tool is denied, and a GitHub tool is allowed when it is in github, the tools the run's bot has,
+// except that without the CI group a pull request's check runs and status are denied too, as is one
+// whose method isn't a plain string.
 // ok is false for a tool that is neither's.
 func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseToolResult, ok bool) {
 	switch {
@@ -191,10 +193,31 @@ func Gate(p protocol.CanUseToolParams, github []string) (res protocol.CanUseTool
 		if !slices.Contains(github, p.ToolName) {
 			return protocol.CanUseToolResult{Behavior: "deny", Message: "That GitHub tool is off for this bot."}, true
 		}
+		if p.ToolName == "mcp__github__pull_request_read" && !ciOn(github) {
+			var in map[string]json.RawMessage
+			var method any
+			err := json.Unmarshal(p.Input, &in)
+			if err == nil {
+				err = json.Unmarshal(in["method"], &method)
+			}
+			m, isString := method.(string)
+			if err != nil || !isString || m == "get_check_runs" || m == "get_status" {
+				return protocol.CanUseToolResult{Behavior: "deny", Message: "CI is off for this bot."}, true
+			}
+		}
 	default:
 		return protocol.CanUseToolResult{}, false
 	}
 	return protocol.CanUseToolResult{Behavior: "allow"}, true
+}
+
+// ciOn is true when github, the tools a run's bot has, holds a tool of the CI group.
+func ciOn(github []string) bool {
+	return slices.ContainsFunc(_githubGroupData, func(g Group) bool {
+		return g.ID == "ci" && slices.ContainsFunc(g.Tools, func(t string) bool {
+			return slices.Contains(github, "mcp__"+GitHub+"__"+t)
+		})
+	})
 }
 
 // Names reads the channels a Slack tool result names, as name by id ("C0ENG": "eng"). reefd has no
