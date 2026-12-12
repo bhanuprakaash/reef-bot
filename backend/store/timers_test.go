@@ -136,6 +136,28 @@ func TestFireDue_queuedFire(t *testing.T) {
 	})
 }
 
+func TestFireDue_goneBot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("timers.51 a bot deleted after the pass listed it has nothing to fire and no error", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now().Truncate(time.Minute)
+		s, bot := openBot(t)
+		_, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+			Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteBot(t.Context(), bot); err != nil {
+			t.Fatal(err)
+		}
+		f, err := s.FireDue(t.Context(), bot, now, every30)
+		if err != nil || f.Moved {
+			t.Errorf("FireDue of the deleted bot = %+v, %v; want nothing moved and no error", f, err)
+		}
+	})
+}
+
 func TestClaim_kinds(t *testing.T) {
 	t.Parallel()
 	t.Run("timers.3 a chat run takes the owner's message with the card outcome, a timer run only the oldest fire", func(t *testing.T) {
