@@ -47,24 +47,45 @@ func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, 
 		"run:\n" + strings.Join(lines, "\n") + "\n</bookmarks>"
 }
 
-// Ledger is the <ledger> block of a timer run's first message, with its leading newline: the bot's
-// open items, each with when it was asked, or first reported, and last reported, in the bot's zone.
-// "" when none is open.
+// _ledgerBytes is the most the <ledger> block may be, so a long ledger can't crowd out the run's
+// own work.
+const _ledgerBytes = 8 << 10
+
+// Ledger is the <ledger> block of a routine run's first message, with its leading newline: the bot's
+// open items in the order given, each with when it was asked, or first reported, and last reported,
+// in the bot's zone. It holds as many as fit in 8 KB, then says how many it left out. "" when none
+// is open.
 func Ledger(open []store.Reported, zone string) string {
 	if len(open) == 0 {
 		return ""
 	}
 	loc := location(zone)
 	date := func(t time.Time) string { return t.In(loc).Format(time.DateOnly) }
+	const head, tail = "\n<ledger>\nOpen items earlier runs reported:", "\n</ledger>"
 	lines := make([]string, len(open))
+	size := len(head) + len(tail)
 	for i, r := range open {
 		asked := "first reported " + date(r.First)
 		if t, ok := askedAt(r.ID); ok {
 			asked = "asked " + date(t)
 		}
-		lines[i] = "- " + r.ID + ": " + asked + ", last reported " + date(r.Last) + ": " + r.Summary
+		lines[i] = "\n- " + r.ID + ": " + asked + ", last reported " + date(r.Last) + ": " + r.Summary
+		size += len(lines[i])
 	}
-	return "\n<ledger>\nOpen items earlier runs reported:\n" + strings.Join(lines, "\n") + "\n</ledger>"
+	if size <= _ledgerBytes {
+		return head + strings.Join(lines, "") + tail
+	}
+	older := func(n int) string { return "\n- " + strconv.Itoa(n) + " older items not shown" }
+	size = len(head) + len(tail) + len(older(len(open)))
+	shown := 0
+	for _, line := range lines {
+		if size+len(line) > _ledgerBytes {
+			break
+		}
+		size += len(line)
+		shown++
+	}
+	return head + strings.Join(lines[:shown], "") + older(len(open)-shown) + tail
 }
 
 // askedAt is when the item's id says it was asked.

@@ -60,10 +60,16 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
 	if c.Timer != nil {
-		t.servers = append(t.servers, briefs.Servers(c.Owner)...)
-		open, err := wk.store.OpenItems(ctx, c.Bot)
-		if err != nil {
-			return toolset{}, err
+		followup := c.Timer.Kind == api.TimerFollowup
+		t.servers = append(t.servers, briefs.Servers(c.Owner, followup)...)
+		var (
+			open []store.Reported
+			err  error
+		)
+		if !followup {
+			if open, err = wk.store.OpenItems(ctx, c.Bot); err != nil {
+				return toolset{}, err
+			}
 		}
 		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads(briefs.Sources(c.Connections))
 		if t.blocks, err = wk.timerBlocks(ctx, c, open); err != nil {
@@ -586,8 +592,11 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 }
 
 // timerBlocks are the blocks a timer run adds to <known> after the features': a routine's
-// <bookmarks>, then the bot's <ledger> of open items.
+// <bookmarks>, then the bot's <ledger> of open items. A follow-up has neither.
 func (wk *Worker) timerBlocks(ctx context.Context, c store.Claim, open []store.Reported) (string, error) {
+	if c.Timer.Kind == api.TimerFollowup {
+		return "", nil
+	}
 	blocks := ""
 	if c.Timer.Kind == api.TimerRoutine {
 		marks, err := wk.store.Bookmarks(ctx, c.Timer.Timer)
