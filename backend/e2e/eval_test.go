@@ -607,6 +607,25 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: `brief then chat: a routine brief between two messages within the hour, then "what did she want?" uses the brief`,
+		seed: func(t *testing.T, w world) {
+			morning(t, w, sinceStart)
+			reviewOpen(t, w)
+		},
+		steps: []step{
+			{say: "Morning! Just say hi back, don't check anything yet."},
+			{fire: "Morning brief"},
+			{say: "what did she want?"},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"the brief names Priya", ts[1].brief != nil && has(ts[1].reply, `Priya`)},
+				{"turn 3 resumed turn 1's session", ts[2].session == ts[0].session},
+				{"turn 3 names the review", has(ts[2].reply, `(?i)review|retry`)},
+			}
+		},
+	},
+	{
 		name:  "28 Status update with the skill: loads it and follows its format",
 		seed:  statusSkill,
 		steps: []step{{say: "Write my status update for my manager for this week."}},

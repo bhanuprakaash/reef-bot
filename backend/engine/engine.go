@@ -102,8 +102,12 @@ type Result struct {
 	Turns    int
 	// SessionID is the model session the run ended in.
 	SessionID string
-	// Tokens is the input of the run's last model call, cache reads and writes included.
-	Tokens int
+	// Tokens is the input of the run's last model call, cache reads and writes included;
+	// FirstTokens is the first call's.
+	Tokens, FirstTokens int
+	// Input, CacheRead, CacheCreation and Output are what all the run's model calls used. claude
+	// reports them for the run alone, unlike the cost, which a resumed session keeps adding to.
+	Input, CacheRead, CacheCreation, Output int
 	// NeedsAuth names the MCP servers whose sign-in has expired, as the status at the run's end said.
 	NeedsAuth []string
 	// Down names the MCP servers that had not connected, and were not still connecting, when the
@@ -157,7 +161,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	var closeT, killT <-chan time.Time
 	done := ctx.Done()
 	var answer *protocol.Message
-	var tokens int
+	var tokens, firstTokens int
 	for lines := p.lines; lines != nil; {
 		select {
 		case m, ok := <-lines:
@@ -176,6 +180,9 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				}
 				if n := callTokens(m.Params); n > 0 {
 					tokens = n
+					if firstTokens == 0 {
+						firstTokens = n
+					}
 				}
 			case m.Method == protocol.MethodCanUseTool:
 				res, _ := json.Marshal(gate(m, spec))
@@ -230,7 +237,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
 	res, err := outcome(r)
-	res.SessionID, res.Tokens = r.SessionID, tokens
+	res.SessionID, res.Tokens, res.FirstTokens = r.SessionID, tokens, firstTokens
 	for _, s := range r.Down {
 		res.Down = append(res.Down, s.Name)
 		if s.Status == "needs-auth" {
@@ -497,7 +504,7 @@ func outcome(r protocol.RunResult) (Result, error) {
 			msg = r.Result
 		}
 		// A failed run cost what it spent before it failed.
-		spent := Result{CostUSD: r.TotalCostUSD}
+		spent := withUsage(Result{CostUSD: r.TotalCostUSD}, r.Usage)
 		if r.Error == "" {
 			return spent, errors.New(msg)
 		}
@@ -507,12 +514,25 @@ func outcome(r protocol.RunResult) (Result, error) {
 		}
 		return spent, e
 	}
-	return Result{
+	return withUsage(Result{
 		Reply:    r.Result,
 		CostUSD:  r.TotalCostUSD,
 		Duration: time.Duration(r.DurationMS) * time.Millisecond,
 		Turns:    r.NumTurns,
-	}, nil
+	}, r.Usage), nil
+}
+
+// withUsage is res with the token counts of a run's usage; one that doesn't decode counts nothing.
+func withUsage(res Result, usage json.RawMessage) Result {
+	var u struct {
+		Input         int `json:"input_tokens"`
+		CacheRead     int `json:"cache_read_input_tokens"`
+		CacheCreation int `json:"cache_creation_input_tokens"`
+		Output        int `json:"output_tokens"`
+	}
+	_ = json.Unmarshal(usage, &u)
+	res.Input, res.CacheRead, res.CacheCreation, res.Output = u.Input, u.CacheRead, u.CacheCreation, u.Output
+	return res
 }
 
 // tailWriter keeps the last _tailBytes written, for an error that says why the engine died. It is

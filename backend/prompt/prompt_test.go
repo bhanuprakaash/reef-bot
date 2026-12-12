@@ -10,11 +10,14 @@ import (
 func TestResumes(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
-	committed := func(ended time.Duration, tokens int, date string) store.Last {
+	grown := func(ended time.Duration, base, tokens int, date string) store.Last {
 		return store.Last{
-			Session: store.Session{ID: "s1", Tokens: tokens, Date: date, System: "p1"},
+			Session: store.Session{ID: "s1", Base: base, Tokens: tokens, Date: date, System: "p1"},
 			EndedAt: now.Add(-ended),
 		}
+	}
+	committed := func(ended time.Duration, tokens int, date string) store.Last {
+		return grown(ended, 0, tokens, date)
 	}
 	tests := []struct {
 		name string
@@ -24,8 +27,12 @@ func TestResumes(t *testing.T) {
 		{"just under 60 minutes", committed(59*time.Minute+59*time.Second, 1, "2026-12-04"), true},
 		{"60 minutes", committed(60*time.Minute, 1, "2026-12-04"), false},
 		{"over 60 minutes", committed(61*time.Minute, 1, "2026-12-04"), false},
-		{"just under 40k tokens", committed(time.Minute, 39_999, "2026-12-04"), true},
-		{"40k tokens", committed(time.Minute, 40_000, "2026-12-04"), false},
+		{"growth of 35,000 over the first call", grown(time.Minute, 10_000, 45_000, "2026-12-04"), true},
+		{"growth of 35,001 over the first call", grown(time.Minute, 10_000, 45_001, "2026-12-04"), false},
+		{"80,000 tokens", grown(time.Minute, 50_000, 80_000, "2026-12-04"), true},
+		{"80,001 tokens", grown(time.Minute, 50_000, 80_001, "2026-12-04"), false},
+		{"35,000 tokens with no first call known", committed(time.Minute, 35_000, "2026-12-04"), true},
+		{"35,001 tokens with no first call known", committed(time.Minute, 35_001, "2026-12-04"), false},
 		{"same date", committed(time.Minute, 1, "2026-12-04"), true},
 		{"another date in the same zone", committed(time.Minute, 1, "2026-12-03"), false},
 		{"no last run", store.Last{}, false},

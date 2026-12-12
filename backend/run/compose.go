@@ -578,8 +578,12 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				signIn = append(signIn, name)
 			}
 		}
+		base := pl.Base
+		if pl.Resume == "" {
+			base = res.FirstTokens
+		}
 		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, wk.noSlack(c, res, t)), meta,
-			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
+			store.Session{ID: res.SessionID, Tokens: res.Tokens, Base: base, Mark: pl.Mark, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
 	}

@@ -372,7 +372,8 @@ func TestTimerRuns(t *testing.T) {
 		c.msgs += 2
 		c.feed.until(t, "the chat run commits", committed(c.msgs))
 		reqs := s.fake.Requests()
-		resumed(t, userTexts(t, reqs[len(reqs)-1]), 2, "second")
+		resumed(t, userTexts(t, reqs[len(reqs)-1]), 2, "<since_last_turn>\nPosted in this chat since your last turn:\n\n"+
+			"(Routine \"Standup\")\nYou: Standup is quiet today.\n</since_last_turn>\n\nsecond")
 	})
 
 	t.Run("timers.5 a routine run doesn't end the chat's session: idle rollover counts chat runs only", func(t *testing.T) {

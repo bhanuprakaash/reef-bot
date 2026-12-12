@@ -161,11 +161,18 @@ type Meta struct {
 	Turns    int
 }
 
+// Usage is what a run's model calls used in all, and the run's place in its session.
+type Usage struct {
+	Input, CacheRead, CacheCreation, Output, Turn int
+}
+
 // Session is what a committed run records for the next run: the model session it ran in and what
 // that session knew.
 type Session struct {
 	ID       string
 	Tokens   int    // input tokens of its last model call, cache reads and writes included
+	Base     int    // the same of the session's first model call, which its growth is measured from
+	Mark     int64  // the bot's highest outbox id its last run's prompt was built from
 	Date     string // YYYY-MM-DD in Timezone
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, and the rest of <known> under one name, as the session last saw them
@@ -209,6 +216,8 @@ type Last struct {
 	// SpentUSD is what the session has cost so far, the sum of its runs' recorded costs. claude
 	// reports a resumed session's total, so a resumed run's own cost is its total less this.
 	SpentUSD float64
+	// Turn is the run's place in its session, from 1.
+	Turn int
 }
 
 // Exchange is what the owner said in one run and the bot's reply. A timer run's has no Say, but its
@@ -971,10 +980,11 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?,
-			local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ?, reads = ? WHERE id = ?`,
-			sess.ID, sess.Tokens, sess.Date, sess.Timezone, string(seen), sess.System, len(sess.Outside) > 0,
-			string(reads), runID)
+		_, err := tx.ExecContext(ctx, `UPDATE runs SET session_id = ?, call_tokens = ?, base_tokens = ?,
+			brief_mark = ?, local_date = ?, timezone = ?, files_seen = ?, system_hash = ?, outside = ?,
+			reads = ? WHERE id = ?`,
+			sess.ID, sess.Tokens, sess.Base, sess.Mark, sess.Date, sess.Timezone, string(seen), sess.System,
+			len(sess.Outside) > 0, string(reads), runID)
 		if err != nil {
 			return fmt.Errorf("record session: %w", err)
 		}
@@ -1122,14 +1132,15 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	var ended int64
 	var seen, reads string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(session_id, ''), ended_at,
-		COALESCE(call_tokens, 0), COALESCE(local_date, ''), COALESCE(timezone, ''),
+		COALESCE(call_tokens, 0), COALESCE(base_tokens, 0), COALESCE(brief_mark, 0),
+		COALESCE(turn_no, 1), COALESCE(local_date, ''), COALESCE(timezone, ''),
 		COALESCE(files_seen, '{}'), COALESCE(system_hash, ''), COALESCE(reads, '[]'),
 		COALESCE((SELECT sum(o.meta->>'usd') FROM outbox o JOIN runs s ON s.id = o.run_id
 			WHERE s.session_id = runs.session_id), 0)
 		FROM runs WHERE bot_id = ? AND kind = 'chat' AND ended_at IS NOT NULL
 		ORDER BY id DESC LIMIT 1`, botID).
-		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Date, &l.Session.Timezone, &seen,
-			&l.Session.System, &reads, &l.SpentUSD)
+		Scan(&l.Session.ID, &ended, &l.Session.Tokens, &l.Session.Base, &l.Session.Mark, &l.Turn,
+			&l.Session.Date, &l.Session.Timezone, &seen, &l.Session.System, &reads, &l.SpentUSD)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return Last{}, nil
@@ -1144,6 +1155,50 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 		return Last{}, fmt.Errorf("decode outside reads: %w", err)
 	}
 	return l, nil
+}
+
+// BriefMark returns the bot's highest outbox id, 0 when it has none. The mark is per bot because
+// outbox ids are reused after another bot's rows are deleted.
+func (s *Store) BriefMark(ctx context.Context, botID int64) (int64, error) {
+	var mark int64
+	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(max(id), 0) FROM outbox WHERE bot_id = ?", botID).Scan(&mark); err != nil {
+		return 0, fmt.Errorf("read brief mark: %w", err)
+	}
+	return mark, nil
+}
+
+// BriefsSince returns the bot's briefs with an outbox id above after and up to upto, oldest first,
+// as Exchanges returns them: a brief that said nothing is none.
+func (s *Store) BriefsSince(ctx context.Context, botID, after, upto int64) ([]Exchange, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT reply, label, brief->>'kind' FROM outbox
+		WHERE bot_id = ? AND brief IS NOT NULL AND reply != '' AND id > ? AND id <= ? ORDER BY id`,
+		botID, after, upto)
+	if err != nil {
+		return nil, fmt.Errorf("list briefs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Exchange
+	for rows.Next() {
+		var e Exchange
+		var name, kind string
+		if err := rows.Scan(&e.Reply, &name, &kind); err != nil {
+			return nil, fmt.Errorf("scan brief: %w", err)
+		}
+		e.Label = Label(kind, name)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// AddRunUsage records what the run's model calls used, failed runs too.
+func (s *Store) AddRunUsage(ctx context.Context, runID int64, u Usage) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET input_tokens = ?, cache_read_tokens = ?,
+		cache_creation_tokens = ?, output_tokens = ?, turn_no = ? WHERE id = ?`,
+		u.Input, u.CacheRead, u.CacheCreation, u.Output, u.Turn, runID)
+	if err != nil {
+		return fmt.Errorf("record run usage: %w", err)
+	}
+	return nil
 }
 
 // Exchanges returns the bot's last n exchanges, oldest first: replies to the owner and briefs. The

@@ -93,16 +93,26 @@ its reason. Model judgement lives with the evals, not here.
 
 ## Sessions
 
-- `sessions.1` A message within 60 min of the last, after a run under 40k tokens, resumes the session.
+- `sessions.1` ~~A message within 60 min of the last, after a run under 40k tokens, resumes the session.~~ Retired: the size rule is the growth limit and the ceiling; replaced by `sessions.16`.
 - `sessions.2` A message over 60 min after the last starts a new session.
-- `sessions.3` After a run whose last model call was over 40k tokens, the next message starts a new session.
+- `sessions.3` ~~After a run whose last model call was over 40k tokens, the next message starts a new session.~~ Retired: replaced by `sessions.14` and `sessions.15`.
 - `sessions.4` A message on a new local date in the bot's time zone starts a new session, even under 60 min.
 - `sessions.5` After a failed, stopped, interrupted or put-back-to-wait run, the next run starts a new session; a failed, stopped or waiting message is not in it.
 - `sessions.6` After a `reefd` restart, the next message resumes the session when the rules above allow.
-- `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges, then `[Now: …]` in the bot's zone, then the message.
+- `sessions.7` A new session's first message is `<known>`, then the last 5 exchanges (10 in `sessions.17`), then `[Now: …]` in the bot's zone, then the message.
 - `sessions.8` A resumed run names a memory or `progress/` file changed since its session saw it; another bot's write counts, also when the run then writes the same file.
 - `sessions.9` After the persona or the owner's name changes, or after a run whose connection needed sign-in, the next message starts a new session: `claude` keeps a resumed session's first system prompt and tools.
 - `sessions.10` Every engine reefd starts for a bot, a chat run, a tidy run or a Send run, has `claude`'s auto-memory off.
+- `sessions.11` A routine's brief posted since the last turn is in the next resumed run's prompt, in `<since_last_turn>` after `<known>` when that is there and before the message; the run after it does not repeat it.
+- `sessions.12` A brief committed while a chat run's engine works is in the run after it, not in the one working.
+- `sessions.13` A resumed run gets `<known>` again, naming the changed skills, routines, cards, Slack links and GitHub settings, when a routine or a pending card changed since its session saw them; a card the run before proposed counts.
+- `sessions.14` A session whose last model call is over 35,000 input tokens past its first call (the first call of its first run) starts a new session on the next message; exactly 35,000 past resumes.
+- `sessions.15` A session whose last model call is over 80,000 input tokens starts a new session on the next message, however little it has grown; exactly 80,000 resumes.
+- `sessions.16` A message within 60 min of the last, after a run inside the growth limit and the ceiling, resumes the session.
+- `sessions.17` A new session whose last run ended under 15 min ago has the last 10 exchanges in `<recent_chat>`; one whose last run ended 15 min or more ago has the last 5.
+- `sessions.18` Each chat run stores the input, cache read, cache creation and output tokens its model calls used, and its place in its session, from 1.
+- `sessions.19` A resumed run that made a model call and read nothing from the prompt cache writes a warning to `reefd.log`; one that read from it writes none.
+- `sessions.20` A failed chat run stores the token counts its model calls used before it failed, and its place in its session, as a run that committed does.
 
 ## Bots
 

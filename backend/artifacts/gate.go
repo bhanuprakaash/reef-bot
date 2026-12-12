@@ -14,8 +14,8 @@ import (
 	"reefbot/protocol"
 )
 
-// _maxWrite is the most a Write's content or an Edit's new_string may hold, in bytes: about 2k tokens
-// of a 40k session.
+// _maxWrite is the most a Write's content or an Edit's new_string may hold, in bytes: about 2k tokens,
+// a small part of the 35,000-token growth a session may reach.
 const _maxWrite = 8 * 1024
 
 // Tools are the built-in tools a bot gets for its artifacts.
