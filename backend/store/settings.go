@@ -1,7 +1,7 @@
 package store
 
 // settings.go is what Settings reads and writes beyond the bots: the owner's name and the
-// personas that use it, what runs and jobs cost, and when a tidy last ran.
+// personas that use it, what runs and jobs cost, and how each bot's latest tidy went.
 
 import (
 	"context"
@@ -89,20 +89,34 @@ func (s *Store) AddSendRun(ctx context.Context, botID int64, usd float64) error 
 	return nil
 }
 
-// TidyLast is when the latest nightly tidy, of any bot, ended without failing; zero before the
-// first.
-func (s *Store) TidyLast(ctx context.Context) (time.Time, error) {
-	var last sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT max(r.ended_at) FROM runs r
-		JOIN events e ON e.run_id = r.id AND e.source = 'timer'
-		WHERE e.payload->>'kind' = ? AND r.error IS NULL`, TimerSystem).Scan(&last)
+// Tidies is each bot's latest nightly tidy that ended or waits out a rate limit, by bot; a bot
+// with none is left out. A deferred tidy's event has no run until it is claimed again, so the wait
+// is read from the event, and a queued or running tidy counts for nothing yet.
+func (s *Store) Tidies(ctx context.Context) ([]api.BotTidy, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT name, state, at, COALESCE(error, '') FROM (
+			SELECT b.name, b.id,
+				CASE WHEN e.run_id IS NULL THEN ? WHEN r.error IS NULL THEN ? ELSE ? END AS state,
+				CASE WHEN e.run_id IS NULL THEN e.not_before ELSE r.ended_at END AS at, r.error,
+				row_number() OVER (PARTITION BY e.bot_id ORDER BY e.id DESC) AS n
+			FROM events e JOIN bots b ON b.id = e.bot_id LEFT JOIN runs r ON r.id = e.run_id
+			WHERE e.source = 'timer' AND e.payload->>'kind' = ?
+				AND (r.ended_at IS NOT NULL OR (e.run_id IS NULL AND e.not_before IS NOT NULL)))
+		WHERE n = 1 ORDER BY id`,
+		api.TidyRetrying, api.TidyOK, api.TidyFailed, TimerSystem)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("read last tidy: %w", err)
+		return nil, fmt.Errorf("read tidies: %w", err)
 	}
-	if !last.Valid {
-		return time.Time{}, nil
+	defer func() { _ = rows.Close() }()
+	out := []api.BotTidy{}
+	for rows.Next() {
+		var t api.BotTidy
+		if err := rows.Scan(&t.Bot, &t.State, &t.At, &t.Error); err != nil {
+			return nil, fmt.Errorf("read tidies: %w", err)
+		}
+		out = append(out, t)
 	}
-	return time.UnixMilli(last.Int64), nil
+	return out, rows.Err()
 }
 
 // Costs lists the runs and jobs with a cost that started at since or later.

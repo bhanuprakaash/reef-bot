@@ -63,24 +63,20 @@ func (wk *Worker) RefreshClaude(ctx context.Context) api.Claude {
 	return wk.claude.Refresh(ctx)
 }
 
-// SharedMemory is me.md and people.md, with when the latest nightly tidy ran.
+// SharedMemory is me.md and people.md, with how each bot's latest nightly tidy went.
 func (wk *Worker) SharedMemory(ctx context.Context) (api.SharedMemory, error) {
 	files, err := wk.memory.Shared()
 	if err != nil {
 		return api.SharedMemory{}, err
 	}
-	last, err := wk.store.TidyLast(ctx)
+	tidies, err := wk.store.Tidies(ctx)
 	if err != nil {
 		return api.SharedMemory{}, err
 	}
 	out := api.SharedMemory{Files: make([]api.MemoryFile, 0, len(files)),
-		TidyAt: strings.TrimPrefix(timers.TidySchedule, "daily ")}
+		TidyAt: strings.TrimPrefix(timers.TidySchedule, "daily "), Tidies: tidies}
 	for _, f := range files {
 		out.Files = append(out.Files, api.MemoryFile(f))
-	}
-	if !last.IsZero() {
-		ms := last.UnixMilli()
-		out.TidyLast = &ms
 	}
 	return out, nil
 }

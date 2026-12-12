@@ -663,12 +663,25 @@ const (
 
 // SharedMemory is what Settings › Shared memory shows.
 type SharedMemory struct {
-	Files []MemoryFile `json:"files"` // me.md, then people.md
-	// TidyAt is the nightly tidy's time in each bot's zone ("03:00"); TidyLast is when the latest
-	// one across bots ended, absent before the first.
-	TidyAt   string `json:"tidyAt"`
-	TidyLast *int64 `json:"tidyLast"` // unix ms, null before the first
+	Files  []MemoryFile `json:"files"`  // me.md, then people.md
+	TidyAt string       `json:"tidyAt"` // the nightly tidy's time in each bot's zone ("03:00")
+	Tidies []BotTidy    `json:"tidies"` // each bot's latest tidy, in bot order; a bot with none is left out
 }
+
+// BotTidy is how a bot's latest nightly tidy went.
+type BotTidy struct {
+	Bot   string `json:"bot"`   // the bot's name
+	State string `json:"state"` // TidyOK, TidyFailed or TidyRetrying
+	At    int64  `json:"at"`    // unix ms: when the tidy ended, or for TidyRetrying when it runs again
+	Error string `json:"error"` // why it failed, for TidyFailed
+}
+
+// Tidy states.
+const (
+	TidyOK       = "ok"
+	TidyFailed   = "failed"
+	TidyRetrying = "retrying" // waiting out a rate limit
+)
 
 // Usage is the API-equivalent cost of runs and jobs, from claude's own numbers, in USD. Days are
 // this Mac's local days; the last 7 are today and the 6 before it.
