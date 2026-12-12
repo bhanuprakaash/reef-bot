@@ -12,6 +12,9 @@ lives with the evals, not here.
 - `skills.5` `read_skill` refuses a path outside the skill's folder, a missing file and an unknown name, with fixed texts (`no skill X; available: …`).
 - `skills.6` `read_skill` has a fixed name, description and input schema, word for word.
 - `skills.35` A skill created or deleted between two resumed messages is in the next prompt's list: `<known>` is sent again in the same session, the system prompt and tools unchanged; a message after no change sends nothing again.
+- `skills.37` Past 12,288 bytes, `<skills>` lists names only, after a line that says to read one with `read_skill`; the block stays within 12,288 bytes.
+- `skills.38` When the names alone pass 12,288 bytes, `<skills>` lists the names that fit and ends with a line counting the rest and saying `read_skill` lists them all.
+- `skills.39` The cap counts bytes, not characters: descriptions in two-byte characters pass it with fewer characters.
 
 ## Saving
 
