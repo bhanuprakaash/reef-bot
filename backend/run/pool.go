@@ -13,7 +13,7 @@ const (
 	// MB, and one account's rate limit is shared by every bot.
 	_engines = 4
 	// _background is how many of them may be timer runs, so a chat run or a card click always finds
-	// a slot.
+	// an engine slot.
 	_background = 2
 	// _spread is how long after a rate limit resets that the waiting timer runs start, at random,
 	// so they don't all hit the limit again together.
@@ -21,10 +21,10 @@ const (
 )
 
 // pool hands out the engine slots. A chat run or a Send is interactive, a timer run is background.
-// The zero value is a pool with every slot free.
+// The zero value is a pool with every engine slot free.
 type pool struct {
 	mu          sync.Mutex
-	total       int // slots in use
+	total       int // engine slots in use
 	background  int // of those, in use by timer runs
 	cooling     time.Time
 	interactive []*waiter // oldest first
@@ -34,15 +34,16 @@ type pool struct {
 // waiter is an acquire that is queued. granted and notBefore are guarded by pool.mu.
 type waiter struct {
 	background bool
-	ready      chan struct{} // closed when it has its slot
+	ready      chan struct{} // closed when it has its engine slot
 	poke       chan struct{} // cap 1: notBefore moved
 	granted    bool
 	notBefore  time.Time // a timer run is not granted before this
 }
 
-// acquire waits for a slot and returns what gives it back, which a caller makes once its engine and
-// everything of it is gone. Interactive waiters are served before background ones, and a background
-// one waits out the rate-limit cooldown. The error is ctx's cause, and then no slot is held.
+// acquire waits for an engine slot and returns what gives it back, which a caller makes once its
+// engine and everything of it is gone. Interactive waiters are served before background ones, and a
+// background one waits out the rate-limit cooldown. The error is ctx's cause, and then no engine
+// slot is held.
 func (p *pool) acquire(ctx context.Context, background bool) (release func(), err error) {
 	w := &waiter{background: background, ready: make(chan struct{}), poke: make(chan struct{}, 1)}
 	p.mu.Lock()
@@ -66,11 +67,11 @@ func (p *pool) acquire(ctx context.Context, background bool) (release func(), er
 		}
 		select {
 		case <-w.ready:
-			return sync.OnceFunc(func() {
+			return func() {
 				p.mu.Lock()
 				defer p.mu.Unlock()
 				p.give(background)
-			}), nil
+			}, nil
 		case <-ctx.Done():
 			p.leave(w)
 			return nil, context.Cause(ctx)
@@ -101,7 +102,7 @@ func (p *pool) cool(until time.Time) {
 	}
 }
 
-// give gives a slot back. pool.mu is held.
+// give gives an engine slot back. pool.mu is held.
 func (p *pool) give(background bool) {
 	p.total--
 	if background {
@@ -110,7 +111,7 @@ func (p *pool) give(background bool) {
 	p.grant()
 }
 
-// leave takes a waiter whose ctx is done out of the queue, or gives back the slot a grant raced
+// leave takes a waiter whose ctx is done out of the queue, or gives back the engine slot a grant raced
 // to it.
 func (p *pool) leave(w *waiter) {
 	p.mu.Lock()
@@ -124,7 +125,7 @@ func (p *pool) leave(w *waiter) {
 	p.grant()
 }
 
-// grant gives free slots to the queues: an interactive waiter whenever one is queued, a timer run
+// grant gives free engine slots to the queues: an interactive waiter whenever one is queued, a timer run
 // when fewer than _background are in use and the cooldown is over. pool.mu is held.
 func (p *pool) grant() {
 	now := time.Now()

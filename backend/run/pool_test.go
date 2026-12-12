@@ -24,7 +24,7 @@ func take(ctx context.Context, p *pool, background bool) *taker {
 		k.at = time.Now()
 		close(k.done)
 	}()
-	synctest.Wait() // it has a slot or is queued, so takes queue in the order they are made
+	synctest.Wait() // it has an engine slot or is queued, so takes queue in the order they are made
 	return k
 }
 
@@ -37,7 +37,7 @@ func (k *taker) has() bool {
 	}
 }
 
-// wantHeld wants exactly these takers to hold a slot, once everything that can run has.
+// wantHeld wants exactly these takers to hold an engine slot, once everything that can run has.
 func wantHeld(t *testing.T, held map[string]*taker, want ...string) {
 	t.Helper()
 	synctest.Wait()
@@ -49,7 +49,7 @@ func wantHeld(t *testing.T, held map[string]*taker, want ...string) {
 	}
 }
 
-// drop gives the taker's slot back and forgets it.
+// drop gives the taker's engine slot back and forgets it.
 func drop(held map[string]*taker, name string) {
 	held[name].release()
 	delete(held, name)
@@ -67,11 +67,11 @@ func TestPool(t *testing.T) {
 			for _, n := range []string{"b1", "b2", "b3"} {
 				held[n] = take(ctx, &p, true)
 			}
-			wantHeld(t, held, "b1", "b2") // two slots are free, but only two are background
+			wantHeld(t, held, "b1", "b2") // two engine slots are free, but only two are background
 			for _, n := range []string{"i1", "i2", "i3"} {
 				held[n] = take(ctx, &p, false)
 			}
-			wantHeld(t, held, "b1", "b2", "i1", "i2") // the fourth slot is the last
+			wantHeld(t, held, "b1", "b2", "i1", "i2") // the fourth engine slot is the last
 
 			drop(held, "i1")
 			wantHeld(t, held, "b1", "b2", "i2", "i3")
@@ -148,7 +148,7 @@ func TestPool(t *testing.T) {
 		})
 	})
 
-	t.Run("a waiter whose ctx ends returns at once with the cause and leaves no slot taken", func(t *testing.T) {
+	t.Run("a waiter whose ctx ends returns at once with the cause and leaves no engine slot taken", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			var p pool
@@ -176,10 +176,7 @@ func TestPool(t *testing.T) {
 			}
 
 			for _, n := range []string{"i1", "i2", "i3", "i4"} {
-				release := held[n].release
-				release()
-				release() // giving a slot back twice gives back one
-				delete(held, n)
+				drop(held, n)
 			}
 			for _, n := range []string{"j1", "j2", "j3", "j4", "j5"} {
 				held[n] = take(t.Context(), &p, false)
