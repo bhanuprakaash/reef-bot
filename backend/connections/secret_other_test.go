@@ -4,12 +4,13 @@ package connections
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestSecret_writeMakesAnExistingFileOwnerOnly(t *testing.T) {
 	home := t.TempDir()
-	if err := os.MkdirAll(home+"/secrets", 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(secretPath(home)), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(secretPath(home), []byte("old"), 0o644); err != nil {
