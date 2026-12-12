@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/protocol"
@@ -72,11 +74,12 @@ type Connections struct {
 	probed bool
 	slack  found
 
-	ghMu        sync.Mutex // held while GitHub's sign-in changes, so a token refreshes one at a time
+	ghMu        sync.Mutex // held to read or write the GitHub record and the sign-in state, never across a request
 	signing     *signing   // the device-flow sign-in in progress, nil when none
 	signInError string     // why the latest sign-in failed
 	closed      bool
-	wg          sync.WaitGroup // the sign-in's goroutine
+	wg          sync.WaitGroup     // the sign-in's goroutine and a token refresh in flight
+	refreshes   singleflight.Group // token refreshes by provider, so callers share one
 }
 
 // found is the Slack connector as last probed.

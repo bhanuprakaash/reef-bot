@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +48,58 @@ func mcpRequests(gh *fakegithub.Server) []fakegithub.Request {
 	return slices.DeleteFunc(gh.Requests(), func(r fakegithub.Request) bool {
 		return r.Path != "/mcp/readonly"
 	})
+}
+
+// refreshRequests are the refresh tokens the fake was asked to spend, in order.
+func refreshRequests(gh *fakegithub.Server) []string {
+	var tokens []string
+	for _, req := range gh.Requests() {
+		if req.Form.Get("grant_type") == "refresh_token" {
+			tokens = append(tokens, req.Form.Get("refresh_token"))
+		}
+	}
+	return tokens
+}
+
+// refreshHeld waits until the fake has been asked to refresh, so the refresh waits on the hold.
+func refreshHeld(t *testing.T, gh *fakegithub.Server) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); len(refreshRequests(gh)) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("waited 30 s for a refresh request")
+		}
+	}
+}
+
+// holdRefresh is a HoldRefresh channel and the func that closes it; the test's end closes it too, so
+// a failing test doesn't leave reefd waiting.
+func holdRefresh(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	hold := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(hold) }) }
+	t.Cleanup(release)
+	return hold, release
+}
+
+// storedToken waits until the record for home holds the access token want. A read that fails while
+// reefd writes the entry is tried again.
+func storedToken(t *testing.T, home, want string) {
+	t.Helper()
+	var rec connections.GitHubRecord
+	var err error
+	for deadline := time.Now().Add(15 * time.Second); rec.AccessToken != want; time.Sleep(10 * time.Millisecond) {
+		if rec, err = connections.ReadGitHub(home); rec.AccessToken != want && time.Now().After(deadline) {
+			t.Fatalf("waited 15 s for the record to hold %s, it holds %+v (%v)", want, rec, err)
+		}
+	}
+}
+
+// quickly is r's client with a limit, for a request that must answer while a refresh is held.
+func (r *reefd) quickly() *http.Client {
+	c := *r.client
+	c.Timeout = 3 * time.Second
+	return &c
 }
 
 func TestGitHub(t *testing.T) {
@@ -350,6 +403,156 @@ func TestGitHub(t *testing.T) {
 			}
 			newSession(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), "two")
 		})
+	})
+
+	t.Run("github.12 Stop during a token refresh keeps the sign-in: the next run gets the refreshed token, not the sign-in line", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		hold, release := holdRefresh(t)
+		gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, HoldRefresh: hold})
+		r := start(t, home, fake, env...)
+		feed := r.watch(t)
+		r.signInGitHub(t)
+		r.connect(t, _allGroups)
+
+		r.send(t, "stopped", "go")
+		runID := feed.until(t, "the run shows", running).Running.RunID
+		refreshHeld(t, gh)
+		r.stop(t, runID)
+		feed.until(t, "the run ends", func(s api.Snapshot) bool { return s.Running == nil })
+		release()
+		storedToken(t, home, "gho_2")
+
+		talk := newTalk(t, r, fake)
+		got := talk.say(t, githubCall("get_me", `{}`))
+		if !strings.Contains(got[0], `"login":"octocat"`) {
+			t.Errorf("get_me: %q", got[0])
+		}
+		snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+			t.Errorf("reply %q, want no sign-in line", reply)
+		}
+		if refreshed := refreshRequests(gh); !slices.Equal(refreshed, []string{"ghr_1"}) {
+			t.Errorf("refreshed with %v, want ghr_1 once", refreshed)
+		}
+		if c := r.github(t); c.Status != api.ConnectionConnected {
+			t.Errorf("GitHub is %+v, want connected", c)
+		}
+	})
+
+	t.Run("github.13 reefd quitting during a token refresh keeps the sign-in: after the restart the next run gets the refreshed token", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		hold, release := holdRefresh(t)
+		gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, HoldRefresh: hold})
+		r := start(t, home, fake, env...)
+		feed := r.watch(t)
+		r.signInGitHub(t)
+		r.connect(t, _allGroups)
+
+		r.send(t, "quit", "go")
+		feed.until(t, "the run shows", running)
+		refreshHeld(t, gh)
+		_ = r.stdin.Close()
+		select {
+		case <-r.exited:
+			t.Fatal("reefd quit while a token refresh was in flight")
+		case <-time.After(time.Second):
+		}
+		release()
+		if err := r.wait(15 * time.Second); err != nil {
+			t.Fatalf("quit: %v", err)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "Resumed."})
+		r = start(t, home, fake, env...)
+		snap := r.watch(t).until(t, "the interrupted message runs again", committed(2))
+		if reply := snap.Messages[1].Text; reply != "Resumed." {
+			t.Errorf("reply %q, want no sign-in line", reply)
+		}
+		talk := newTalk(t, r, fake)
+		got := talk.say(t, githubCall("get_me", `{}`))
+		if !strings.Contains(got[0], `"login":"octocat"`) {
+			t.Errorf("get_me: %q", got[0])
+		}
+		if refreshed := refreshRequests(gh); !slices.Equal(refreshed, []string{"ghr_1"}) {
+			t.Errorf("refreshed with %v, want ghr_1 once", refreshed)
+		}
+	})
+
+	t.Run("github.14 Sign out during a token refresh answers at once and stays signed out once the refresh ends", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		hold, release := holdRefresh(t)
+		gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, HoldRefresh: hold})
+		r := start(t, home, fake, env...)
+		feed := r.watch(t)
+		r.signInGitHub(t)
+		r.connect(t, _allGroups)
+
+		fake.Queue(fakeapi.Reply{Text: "Done."})
+		r.send(t, "m1", "go")
+		refreshHeld(t, gh)
+		if res := request(t, r.quickly(), http.MethodDelete, r.url+"/api/connections/github", ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("DELETE: %d", res.StatusCode)
+		}
+		release()
+		snap := feed.until(t, "the reply", func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == 2 })
+		if reply := snap.Messages[1].Text; reply != "Done.\n\n"+_githubSignIn {
+			t.Errorf("reply %q, want the run to have no GitHub", reply)
+		}
+		if rec, err := connections.ReadGitHub(home); err != nil || rec != (connections.GitHubRecord{}) {
+			t.Errorf("after the refresh ended the record is %+v, %v, want none", rec, err)
+		}
+		if c := r.github(t); c.Status != api.ConnectionMissing {
+			t.Errorf("after signing out GitHub is %+v, want missing", c)
+		}
+	})
+
+	t.Run("github.15 with a refresh held, a bot without GitHub runs at once and Settings answers at once; bots with GitHub share one refresh request and wait at most 10 s", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		hold, _ := holdRefresh(t)
+		gh, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, HoldRefresh: hold})
+		r := start(t, home, fake, env...)
+		r.signInGitHub(t)
+		scout, wren := r.as(r.create(t, "Scout")), r.as(r.create(t, "Wren"))
+		scout.connect(t, _allGroups)
+		wren.connect(t, _allGroups)
+		scoutTalk, wrenTalk := newTalk(t, scout, fake), newTalk(t, wren, fake)
+		plain := newTalk(t, r, fake)
+
+		scoutTalk.n++
+		wrenTalk.n++
+		began := time.Now()
+		scout.send(t, "m1", "go")
+		wren.send(t, "m1", "go")
+		refreshHeld(t, gh)
+
+		plain.say(t)
+		var listed []api.Connection
+		decode(t, request(t, r.quickly(), http.MethodGet, r.url+"/api/connections", ""), &listed)
+		if len(listed) != 2 || listed[1].Name != "github" || listed[1].Status != api.ConnectionConnected {
+			t.Errorf("Settings listed %+v while the refresh was held, want GitHub connected", listed)
+		}
+		fake.Queue(fakeapi.Reply{Text: "Scout."}, fakeapi.Reply{Text: "Wren."})
+
+		scoutTalk.feed.until(t, "Scout's reply", committed(scoutTalk.base+2*scoutTalk.n))
+		wrenTalk.feed.until(t, "Wren's reply", committed(wrenTalk.base+2*wrenTalk.n))
+		if took := time.Since(began); took > 25*time.Second {
+			t.Errorf("the bots with GitHub waited %s for a refresh that was never answered, want at most 10 s and a run", took)
+		}
+		if refreshed := refreshRequests(gh); !slices.Equal(refreshed, []string{"ghr_1"}) {
+			t.Errorf("refreshed with %v, want ghr_1 once for both bots", refreshed)
+		}
+		if len(mcpRequests(gh)) == 0 {
+			t.Error("the server saw no request")
+		}
+		for _, req := range mcpRequests(gh) {
+			if req.Auth != "Bearer gho_1" {
+				t.Errorf("the server got %q, want the stored token, which still had 50 minutes", req.Auth)
+			}
+		}
 	})
 
 	t.Run("github.7 after a session reads GitHub, set_persona and me.md changes are cards", func(t *testing.T) {

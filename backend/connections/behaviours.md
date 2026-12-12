@@ -29,3 +29,8 @@ lives with the evals, not here.
 - `github.9` `<known>` lists the GitHub groups that are off for the bot.
 - `github.10` Profile's GitHub card shows the four group switches, all on for a bot that just turned GitHub on.
 - `github.11` With CI off, `pull_request_read`'s check runs and status are denied with "CI is off for this bot."; the rest of the pull request still reads.
+- `github.12` Stop during a token refresh keeps the sign-in: the next run gets the refreshed token, not the sign-in line.
+- `github.13` reefd quitting during a token refresh keeps the sign-in: after the restart the next run gets the refreshed token.
+- `github.14` Sign out during a token refresh answers at once and stays signed out once the refresh ends.
+- `github.15` With a refresh held, a bot without GitHub runs at once and Settings › Connections answers at once; bots with GitHub share one refresh request and wait at most 10 s.
+- `github.16` A run whose token another bot's refresh replaced gets no sign-in line, and the sign-in stays.

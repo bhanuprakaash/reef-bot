@@ -12,9 +12,12 @@
 // and a test is fast; with Config.Approve the interval is one second, so the held sign-in isn't
 // polled in a tight loop. The first POST /login/oauth/access_token of a device code answers
 // authorization_pending, the next a token pair; with Config.Approve, each answers authorization_pending until it is closed. A
-// refresh_token grant answers a new pair, or bad_refresh_token with
-// Config.BadRefresh. Tokens are gho_1, gho_2, … with refresh tokens ghr_1, ghr_2, …; GET /user
-// answers login "octocat" for a token the fake issued and 401 for any other. Revoke makes every
+// refresh_token grant answers a new pair and ends the access token of the pair it spends, as GitHub
+// does; a refresh token is single use, so a reused or unknown one gets bad_refresh_token, as does
+// every grant with Config.BadRefresh. With Config.HoldRefresh the refresh token is spent when the
+// request arrives and the answer, with the new pair, comes once the channel is closed. Tokens are
+// gho_1, gho_2, … with refresh tokens ghr_1, ghr_2, …; GET /user
+// answers login "octocat" for a token the fake issued and still accepts, and 401 for any other. Revoke makes every
 // token issued so far one GitHub no longer accepts.
 //
 // The MCP server is /mcp/readonly, as GitHub's is at api.githubcopilot.com/mcp/readonly. It has the
@@ -59,6 +62,9 @@ type Config struct {
 	// Approve, when set, holds the device sign-in until it is closed, so a test sees the code
 	// before the sign-in ends.
 	Approve <-chan struct{}
+	// HoldRefresh, when set, holds the answer to each refresh_token grant until it is closed. The
+	// refresh token is spent when the request arrives, so a client that gives up has lost it.
+	HoldRefresh <-chan struct{}
 }
 
 // Request is one request the fake received.
@@ -76,8 +82,9 @@ type Server struct {
 	cfg Config
 
 	mu       sync.Mutex
-	polls    int             // device grant polls so far
-	issued   map[string]bool // each token the fake issued, true while it accepts it
+	polls    int               // device grant polls so far
+	issued   map[string]bool   // each token the fake issued, true while it accepts it
+	unspent  map[string]string // each refresh token not yet spent, with the access token issued beside it
 	requests []Request
 	calls    []string
 }
@@ -85,7 +92,7 @@ type Server struct {
 // New starts a fake GitHub, stopped when the test ends.
 func New(t testing.TB, cfg Config) *Server {
 	t.Helper()
-	s := &Server{cfg: cfg, issued: map[string]bool{}}
+	s := &Server{cfg: cfg, issued: map[string]bool{}, unspent: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /login/device/code", s.deviceCode)
 	mux.HandleFunc("POST /login/oauth/access_token", s.accessToken)
@@ -148,30 +155,58 @@ func (s *Server) deviceCode(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) accessToken(w http.ResponseWriter, r *http.Request) {
+	if r.PostForm.Get("grant_type") == "refresh_token" {
+		s.refresh(w, r)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r.PostForm.Get("grant_type") == "refresh_token" {
-		if s.cfg.BadRefresh {
-			reply(w, http.StatusOK, map[string]any{"error": "bad_refresh_token"})
-			return
+	s.polls++
+	held := false
+	if s.cfg.Approve != nil {
+		select {
+		case <-s.cfg.Approve:
+		default:
+			held = true
 		}
-	} else {
-		s.polls++
-		held := false
-		if s.cfg.Approve != nil {
-			select {
-			case <-s.cfg.Approve:
-			default:
-				held = true
-			}
-		}
-		if s.polls == 1 || held {
-			reply(w, http.StatusOK, map[string]any{"error": "authorization_pending"})
+	}
+	if s.polls == 1 || held {
+		reply(w, http.StatusOK, map[string]any{"error": "authorization_pending"})
+		return
+	}
+	s.issue(w)
+}
+
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	token := r.PostForm.Get("refresh_token")
+	s.mu.Lock()
+	spent, ok := s.unspent[token]
+	if ok && !s.cfg.BadRefresh {
+		delete(s.unspent, token)
+	}
+	s.mu.Unlock()
+	if !ok || s.cfg.BadRefresh {
+		reply(w, http.StatusOK, map[string]any{"error": "bad_refresh_token"})
+		return
+	}
+	if s.cfg.HoldRefresh != nil {
+		select {
+		case <-s.cfg.HoldRefresh:
+		case <-r.Context().Done():
 			return
 		}
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.issued[spent] = false
+	s.issue(w)
+}
+
+// issue answers a new token pair; mu is held.
+func (s *Server) issue(w http.ResponseWriter) {
 	n := strconv.Itoa(len(s.issued) + 1)
 	s.issued["gho_"+n] = true
+	s.unspent["ghr_"+n] = "gho_" + n
 	expires := 28800
 	if s.cfg.SignInLife != 0 && len(s.issued) == 1 {
 		expires = int(s.cfg.SignInLife.Seconds())
