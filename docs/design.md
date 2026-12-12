@@ -46,6 +46,11 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   reefd that runs for weeks.
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
   then a temp file and a rename. Migrations are embedded, forward-only, one transaction each.
+- **The chat's and sidebar's reads use their own connection pool,** deferred and `query_only`, opened
+  after the migrations. The write pool's transactions are immediate and take the write lock, so a
+  read in one makes a save wait and can fail it with `SQLITE_BUSY`, and a failed store write in the
+  run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
+  can never write.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy saves.
@@ -136,6 +141,13 @@ instructions.
 - **A refresh token is single-use,** so one refresh per provider is shared by every caller. It runs
   on a context that Stop and quit don't cut, and its result is written only if the stored refresh
   token is still the one it spent.
+- **Connector tools are deferred behind `ToolSearch` in chat and timer runs:** the first request
+  only names them, and the model loads a schema before it calls one. Reef's own tools and the
+  Send run's Slack stay loaded, and the Send run has no `ToolSearch`.
+- **`WebSearch` is deferred too** once `ToolSearch` is on: a bot with Web on loads it with a
+  `ToolSearch` call first, one more model call before a search.
+- **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
+  still `pending` is never down, so it adds no failed line and the next run resumes the session.
 - **Connector configs carry sign-in headers:** kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 

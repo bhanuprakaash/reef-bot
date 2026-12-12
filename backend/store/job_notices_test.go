@@ -64,7 +64,7 @@ func TestMigrate_jobNotices(t *testing.T) {
 		t.Fatalf("a notice with no run: %v", err)
 	}
 
-	chat, err := (&Store{db: db}).Chat(ctx, 1, 40)
+	chat, err := (&Store{db: db, read: db}).Chat(ctx, 1, 40)
 	if err != nil {
 		t.Fatal(err)
 	}

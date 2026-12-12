@@ -13,8 +13,11 @@ import (
 
 // _afterID is the id the chat knows an event by, for the event a card or notice goes after: an
 // owner message's id, or the id of the reply its timer run or job-end run left. A timer fire put back
-// to wait has no run, so its cards and notices follow no message and go at the end.
-const _afterID = `CASE WHEN e.source IN ('timer', 'job') THEN COALESCE('r' || e.run_id, '') ELSE e.source_id END`
+// to wait has no run, and a run that left no reply (a quiet brief, a tidy) has no message, so their
+// cards and notices follow no message (an empty id) and go at the end.
+const _afterID = `CASE WHEN e.source IN ('timer', 'job')
+	THEN COALESCE((SELECT 'r' || o.run_id FROM outbox o WHERE o.run_id = e.run_id), '')
+	ELSE e.source_id END`
 
 // _cardColumns are the columns every card read selects, in scan order; the third is the id of the
 // message the chat shows the card after (see _afterID).

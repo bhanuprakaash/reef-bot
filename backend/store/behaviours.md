@@ -12,3 +12,5 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.8` `reefd` refuses a database newer than it knows: it exits non-zero with one plain line on stderr and in `reefd.log`, before any backup or write.
 - `home.9` A deleted bot's id goes to no new bot, on a home made before bot ids were `AUTOINCREMENT` too.
 - `home.11` A `reefd.log` that reaches 10 MB is rotated to `reefd.log.1` (3 old files kept, the oldest dropped) and `reefd` keeps logging to a new `reefd.log`.
+- `home.12` The chat and sidebar queries find each reply's sort key through the `events_run` index, not a scan of `events`.
+- `home.13` A save made during a chat or sidebar read never gets `SQLITE_BUSY`: those reads take no write lock.

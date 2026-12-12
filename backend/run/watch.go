@@ -188,6 +188,7 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill, brok
 	h := history(c)
 	s := api.Snapshot{
 		Messages:     h.Messages,
+		More:         h.More,
 		Notices:      h.Notices,
 		Questions:    h.Questions,
 		Cards:        h.Cards,
@@ -220,6 +221,7 @@ func history(c store.Chat) api.History {
 		Notices:   make([]api.Notice, 0, len(c.Notices)),
 		Questions: make([]api.Question, 0, len(c.Questions)),
 		Cards:     make([]api.Card, 0, len(c.Cards)),
+		More:      c.More,
 	}
 	for _, m := range c.Messages {
 		from := api.FromOwner

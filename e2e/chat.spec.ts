@@ -559,8 +559,8 @@ test("chat.45 a grouped notice opens its file, and a reload groups the same", as
   await expect(page.getByRole("dialog", { name: "loops.md" })).toBeVisible();
 });
 
-// backend/e2e/ui_test.go gives chat.39 to chat.42 a chat of 100 messages: 50 questions, each with
-// an answer, and a snapshot holds the last 40.
+// backend/e2e/ui_test.go gives chat.39 to chat.42, chat.61 to chat.63 and chat.67 a chat of 100
+// messages: 50 questions, each with an answer, and a snapshot holds the last 40. chat.64's has 80.
 const messages = (page: Page) => page.locator("[data-from]");
 const olderRequests = (page: Page) => {
   const urls: string[] = [];
@@ -703,6 +703,86 @@ test("chat.42 a snapshot after older messages loaded keeps them", async ({ page,
   await expect(owner(page, "Question 011")).toHaveCount(1);
   await expect(owner(page, "Question 031")).toHaveCount(1);
   await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
+});
+
+test("chat.61 an ended card waits for its message: it shows under it once the older page loads", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const discarded = page.locator('[data-card][data-state="discarded"]');
+  await expect(messages(page)).toHaveCount(40);
+  await expect(discarded).toHaveCount(0);
+  // A tidy's approved me.md change follows no message, so the end is its place.
+  await expect(page.locator('[data-card][data-state="done"]')).toHaveCount(1);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
+  await expect(beside.nth(0)).toHaveText("Discarded");
+  await expect(discarded).toHaveCount(1);
+});
+
+test("chat.62 after an older page loads, the cards after a message show in id order", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await expect(page.locator("[data-card]")).toHaveCount(1);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
+  await expect(beside.nth(0)).toContainText("Later");
+  await expect(beside.nth(1)).toContainText("Sent to Sam Lee");
+});
+
+test("chat.63 an answered card stays under its message after 40 new messages", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const beside = owner(page, "Question 045").locator("xpath=following-sibling::*");
+  await expect(beside.nth(0)).toHaveAttribute("data-state", "answered");
+
+  await reef.hook();
+  await expect(bot(page, "Reply 021")).toBeVisible();
+  await expect(owner(page, "Question 045")).toHaveCount(1);
+  await expect(beside.nth(0)).toHaveAttribute("data-state", "answered");
+});
+
+test("chat.64 a chat with exactly 40 older messages makes no request for more", async ({
+  page,
+  reef,
+}) => {
+  const urls = olderRequests(page);
+  await open(page, reef);
+  await expect(messages(page)).toHaveCount(40);
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+
+  const another = page.waitForRequest(/messages\?before=/, { timeout: 1500 });
+  await scrollUp(page);
+  await expect(another).rejects.toThrow("Timeout");
+  expect(urls).toHaveLength(1);
+});
+
+test("chat.67 an open card edit survives an older page with a notice of the same id", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await reef.hook();
+  const card = page.locator('[data-card][data-state="pending"]');
+  await card.getByRole("button", { name: "Edit" }).click();
+  const text = card.getByRole("textbox", { name: "Card text" });
+  await text.fill("Shipping 4.2 today, 10am");
+
+  await scrollUp(page);
+  await expect(messages(page)).toHaveCount(80);
+  await expect(page.locator("[data-notice]")).toHaveText(["Updated people.md"]);
+  await expect(text).toHaveValue("Shipping 4.2 today, 10am");
 });
 
 test("chat.46 a failed load of older messages says so, and the next scroll to the top tries again", async ({

@@ -1,6 +1,14 @@
 import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { FromOwner, type MemoryFile, type Message, type Notice, StatusFailed } from "@/api.gen";
+import {
+  CardAnswered,
+  CardPending,
+  FromOwner,
+  type MemoryFile,
+  type Message,
+  type Notice,
+  StatusFailed,
+} from "@/api.gen";
 import { roundButton } from "@/components/button";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
@@ -12,7 +20,7 @@ import { JobReply } from "@/modules/chat/components/job-reply";
 import { Live } from "@/modules/chat/components/live";
 import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
-import type { ChatState } from "@/modules/chat/hooks/use-chat";
+import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 import { artifactPath } from "@/utils/artifact";
 
@@ -124,15 +132,16 @@ export function Chat({
 }) {
   const seen = useRef<Set<string>>(undefined);
   if (loaded && !seen.current) {
-    seen.current = new Set(
-      [...messages, ...notices, ...cards, ...questions].map((item) => String(item.id)),
-    );
+    seen.current = new Set(keys({ messages, notices, questions, cards }));
   }
-  const live = (id: string | number) =>
-    seen.current !== undefined && !seen.current.has(String(id)) && !old.has(String(id));
-  // The notices and cards that follow the messages whose ids match; those of a message that is no
-  // longer in the window go at the end.
-  const following = (match: (id: string) => boolean) => (
+  const live = (kind: string, id: string | number) => {
+    const key = itemKey(kind, id);
+    return seen.current !== undefined && !seen.current.has(key) && !old.has(key);
+  };
+  // The notices and cards that follow the messages whose ids match; those of a message that is not
+  // loaded go at the end, and there `waiting` drops an ended card that follows a message: it shows
+  // once that message loads. A card that follows no message ("") has only the end.
+  const following = (match: (id: string) => boolean, waiting = false) => (
     <>
       {grouped(
         notices.filter((n) => match(n.after)),
@@ -141,7 +150,7 @@ export function Chat({
       ).map(({ n, said, count }) => {
         const words = count > 1 ? `${said.words} ×${count}` : said.words;
         return (
-          <Live key={n.id} on={live(n.id)}>
+          <Live key={n.id} on={live("notice", n.id)}>
             {said.open === "artifact" ? (
               <Link
                 data-notice
@@ -180,8 +189,12 @@ export function Chat({
         botId={botId}
         botName={botName}
         zone={zone}
-        cards={cards.filter((c) => match(c.after))}
-        live={live}
+        cards={cards.filter(
+          (c) =>
+            match(c.after) &&
+            (!waiting || c.after === "" || c.state === CardPending || c.state === CardAnswered),
+        )}
+        live={(id) => live("card", id)}
       />
     </>
   );
@@ -268,7 +281,7 @@ export function Chat({
           )}
           {messages.map((m) => (
             <Fragment key={m.id}>
-              <Live on={live(m.id)}>
+              <Live on={live("message", m.id)}>
                 {m.from === FromOwner ? (
                   <div
                     data-from={m.from}
@@ -296,7 +309,7 @@ export function Chat({
               {asked.states
                 .filter((s) => s.question.after === m.id)
                 .map((s) => (
-                  <Live key={s.question.id} on={live(s.question.id)}>
+                  <Live key={s.question.id} on={live("question", s.question.id)}>
                     <SetupQuestion
                       botId={botId}
                       colour={colour}
@@ -309,7 +322,7 @@ export function Chat({
               {following((id) => id === m.id)}
             </Fragment>
           ))}
-          {following((id) => !messages.some((m) => m.id === id))}
+          {following((id) => !messages.some((m) => m.id === id), true)}
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
               <div role="status" className="flex items-center gap-2.25 text-[13.5px]">

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,6 +35,12 @@ func uiFixtures() map[string]uiFixture {
 	// more than 40 is more than a snapshot holds.
 	chat := func(pairs int) func(*testing.T, *reefd) {
 		return func(t *testing.T, r *reefd) { seedChat(t, r.home, r.bot, pairs) }
+	}
+	// wake makes the open chat read the database again: a write to the owner is a change it sees.
+	wake := func(t *testing.T, r *reefd) {
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Errorf("PUT /api/owner: %d", res.StatusCode)
+		}
 	}
 	// said gives the bot one owner message and its reply, as a run that answered it leaves them.
 	said := func(message, reply string) func(*testing.T, *reefd) {
@@ -177,6 +184,78 @@ func uiFixtures() map[string]uiFixture {
 				exec(t, r, q)
 			}
 		}},
+		// An ended card past the window whose change is recent, so the snapshot holds it: it waits
+		// for its message, m15, to load.
+		"chat.61": {seed: func(t *testing.T, r *reefd) {
+			chat(50)(t, r)
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'send', 'dropped', 'Sam Lee', 'Hi Sam', 'discarded', created_at + 500, ?
+				FROM events WHERE source_id = 'm15'`, time.Now().UnixMilli())
+			// A tidy's me.md change, approved: its run left no reply, so it follows no message.
+			now := time.Now().UnixMilli()
+			exec(t, r, `INSERT INTO runs (bot_id, kind, started_at, ended_at) VALUES (?, 'timer', ?, ?)`, r.bot, now, now)
+			exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+				SELECT bot_id, 'timer', 'tidy', '{}', id, ? FROM runs WHERE bot_id = ? ORDER BY id DESC LIMIT 1`, now, r.bot)
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+				SELECT bot_id, run_id, id, 'memory', 'tidy', 'Likes oat milk', 'done', ?, ? FROM events
+				WHERE bot_id = ? AND source_id = 'tidy'`, now, now, r.bot)
+		}},
+		// After m15 a pending card, then an ended one that only the older page holds.
+		"chat.62": {seed: func(t *testing.T, r *reefd) {
+			chat(50)(t, r)
+			for _, q := range []string{
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'waiting', 'Later', 'pending', created_at + 500, created_at + 500
+					FROM events WHERE source_id = 'm15'`,
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'ended', 'Sam Lee', 'Hi Sam', 'done', created_at + 500, created_at + 600
+					FROM events WHERE source_id = 'm15'`,
+			} {
+				exec(t, r, q)
+			}
+		}},
+		// An answered card after m45. The hook adds 42 messages, so the window moves past m45, and
+		// ends the card before the new window: the snapshot no longer has it.
+		"chat.63": {
+			seed: func(t *testing.T, r *reefd) {
+				chat(50)(t, r)
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, label, text, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'send', 'answered', 'Sam Lee', 'Hi Sam', 'answered', created_at + 500, created_at + 500
+					FROM events WHERE source_id = 'm45'`)
+			},
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+				base := time.Now().Add(-10 * time.Minute).UnixMilli()
+				for i := 1; i <= 21; i++ {
+					at := base + int64(2*i)*1000
+					exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, r.bot, at, at+900)
+					exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+						SELECT ?, 'chat', ?, ?, id, ? FROM runs WHERE bot_id = ? ORDER BY id DESC LIMIT 1`,
+						r.bot, fmt.Sprintf("n%d", i), fmt.Sprintf(`{"text":"New %03d"}`, i), at, r.bot)
+					exec(t, r, `INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at)
+						SELECT ?, id, ?, ?, '{}', ? FROM runs WHERE bot_id = ? ORDER BY id DESC LIMIT 1`,
+						r.bot, fmt.Sprintf("n%d", i), fmt.Sprintf("Reply %03d", i), at+900, r.bot)
+				}
+				exec(t, r, `UPDATE cards SET state = 'done', updated_at = ? WHERE key = 'answered'`,
+					time.Now().Add(-20*time.Minute).UnixMilli())
+				wake(t, r)
+			},
+		},
+		"chat.64": {seed: chat(40)},
+		// A notice on m15 and, once the hook adds it, a pending card after m50 with the same id.
+		"chat.67": {
+			seed: func(t *testing.T, r *reefd) {
+				chat(50)(t, r)
+				exec(t, r, `INSERT INTO notices (id, run_id, after_event, tool, file, created_at)
+					SELECT 900, run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`)
+			},
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+				now := time.Now().UnixMilli()
+				exec(t, r, `INSERT INTO cards (id, bot_id, run_id, after_event, kind, key, channel, text, state, created_at, updated_at)
+					SELECT 900, bot_id, run_id, id, 'send', 'edited', 'eng', 'Shipping 4.2 today', 'pending', ?, ?
+					FROM events WHERE source_id = 'm50'`, now, now)
+				wake(t, r)
+			},
+		},
 		"cards.25": {seed: func(t *testing.T, r *reefd) {
 			chat(50)(t, r)
 			// Two me.md changes waiting after m15 and two after m16, past the snapshot's window.
