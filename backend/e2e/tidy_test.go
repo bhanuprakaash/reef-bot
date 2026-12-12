@@ -472,6 +472,43 @@ func TestTidyRateLimited(t *testing.T) {
 	})
 }
 
+func TestTidyClaim(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.29 a tidy that is stopped gives back people.md: another bot's tidy then takes it", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		bot, second := b.r.bot, b.r.create(t, "Second")
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead)
+		writeFile(t, b.shared("people.md"), _peopleHead+"- Priya Shah: infra lead.\n")
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "loops.md", "done.md")
+		other := *b
+		other.r = b.r.as(second)
+		writeFile(t, other.own("loops.md"), _loopsHead)
+		writeFile(t, other.own("done.md"), _doneHead)
+		other.tidied(t, "loops.md", "done.md")
+		b.fake.Queue(
+			fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})},
+			fakeapi.Reply{Text: "Tidied."},
+		)
+		b.rouse(t)
+		answering(t, b.fake, 1)
+		b.r.as(bot).stop(t, number(t, b.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
+		b.finished(t)
+
+		timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", second)
+		setNext(t, b.home, timer, b.base.Add(-time.Minute))
+		timerRunsEnded(t, b.home, b.fake, 2)
+
+		if prompts := b.fake.Prompts(); len(prompts) != 2 || !strings.Contains(prompts[1], tidyMessage("Sam", "people.md")) {
+			t.Errorf("model calls %q, want 2, the second, the other bot's, naming people.md", prompts)
+		}
+	})
+}
+
 func cmpOr(a, b string) string {
 	if a != "" {
 		return a
