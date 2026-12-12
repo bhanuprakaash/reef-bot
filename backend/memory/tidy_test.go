@@ -1,7 +1,6 @@
 package memory_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"reefbot/protocol"
 )
 
 func put(t *testing.T, path, body string) {
@@ -162,7 +159,7 @@ func TestTidyCode(t *testing.T) {
 func TestTidyClaim(t *testing.T) {
 	t.Parallel()
 
-	t.Run("memory.21 a shared file one bot's tidy took is skipped by another's until it changes; two tidies at once don't both take it", func(t *testing.T) {
+	t.Run("memory.21 a shared file one bot's tidy saved is skipped by another's until it changes; two tidies at once don't both take it", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
 		for _, bot := range []int64{1, 2} {
@@ -172,21 +169,22 @@ func TestTidyClaim(t *testing.T) {
 		}
 		claims := make([][]string, 2)
 		lefts := make([]map[string]string, 2)
+		releases := make([]func(), 2)
 		var wg sync.WaitGroup
 		for i := range claims {
 			wg.Go(func() {
 				var err error
-				if claims[i], lefts[i], err = m.TidyClaim(int64(i + 1)); err != nil {
+				if claims[i], lefts[i], releases[i], err = m.TidyClaim(int64(i + 1)); err != nil {
 					t.Error(err)
 				}
 			})
 		}
 		wg.Wait()
 
-		shared := 0
-		for _, files := range claims {
+		shared, holder := 0, 0
+		for i, files := range claims {
 			if slices.Contains(files, "people.md") {
-				shared++
+				shared, holder = shared+1, i
 			}
 			if !slices.Contains(files, "loops.md") || !slices.Contains(files, "done.md") {
 				t.Errorf("a bot's tidy took %v, want its own loops.md and done.md", files)
@@ -196,57 +194,46 @@ func TestTidyClaim(t *testing.T) {
 			t.Errorf("%d tidies took people.md, want 1: %v", shared, claims)
 		}
 
-		if err := m.TidySave(1, lefts[0]); err != nil {
+		if err := m.TidySave(int64(holder+1), lefts[holder]); err != nil {
 			t.Fatal(err)
 		}
-		later, _, err := m.TidyClaim(2)
+		releases[holder]()
+		other := int64(2 - holder)
+		later, _, _, err := m.TidyClaim(other)
 		if err != nil || !slices.Equal(later, []string{"loops.md", "done.md"}) {
 			t.Errorf("a later tidy took %v, %v, want its own files only", later, err)
 		}
 		put(t, filepath.Join(home, "memory", "people.md"), "# People: who's who\n- Nadia: data.\n")
-		later, _, err = m.TidyClaim(2)
+		later, _, _, err = m.TidyClaim(other)
 		if err != nil || !slices.Equal(later, []string{"people.md", "loops.md", "done.md"}) {
 			t.Errorf("after people.md changed a tidy took %v, %v, want it too", later, err)
 		}
 	})
 
-	t.Run("memory.21 a shared file this tidy's own writes changed stays taken, also when the tidy fails", func(t *testing.T) {
+	t.Run("memory.29 a tidy that ends without saving gives back its claim: the next tidy of any bot takes the shared file again", func(t *testing.T) {
 		t.Parallel()
-		m, home := newMemory(t)
+		m, _ := newMemory(t)
 		for _, bot := range []int64{1, 2} {
 			if _, err := m.Snapshot(bot); err != nil {
 				t.Fatal(err)
 			}
 		}
-		people := filepath.Join(home, "memory", "people.md")
-		put(t, people, "# People: who's who\n- Nadia: data.\n- Nadia: data.\n- Priya: infra.\n")
-		files, left, err := m.TidyClaim(1)
+		files, _, release, err := m.TidyClaim(1)
 		if err != nil || !slices.Contains(files, "people.md") {
 			t.Fatalf("bot 1 took %v, %v, want people.md", files, err)
 		}
-		if err := m.TidyCode(1, _now, _zone, left); err != nil {
-			t.Fatal(err)
-		}
-		same(t, "people.md after the code pass", text(t, people), "# People: who's who\n- Nadia: data.\n- Priya: infra.\n")
-		later, _, err := m.TidyClaim(2)
-		if err != nil || slices.Contains(later, "people.md") {
-			t.Errorf("after bot 1's code pass bot 2 took %v, %v, want no people.md", later, err)
+		held, _, _, err := m.TidyClaim(2)
+		if err != nil || slices.Contains(held, "people.md") {
+			t.Errorf("while bot 1 holds it bot 2 took %v, %v, want no people.md", held, err)
 		}
 
-		edit := protocol.CallToolParams{Server: "memory", Tool: "edit_memory",
-			Input: json.RawMessage(`{"file":"people.md","old":"Priya: infra.","new":"Priya Shah: infra lead."}`)}
-		if res, saved := m.TidyCall(1, "UTC", edit, left); saved != "people.md" || res.IsError {
-			t.Fatalf("edit: %+v, saved %q", res, saved)
-		}
-		later, _, err = m.TidyClaim(2)
-		if err != nil || slices.Contains(later, "people.md") {
-			t.Errorf("after bot 1's model pass bot 2 took %v, %v, want no people.md", later, err)
-		}
-
-		put(t, people, "# People: who's who\n- Nadia: data.\n")
-		later, _, err = m.TidyClaim(2)
-		if err != nil || !slices.Contains(later, "people.md") {
-			t.Errorf("after someone else wrote people.md bot 2 took %v, %v, want it", later, err)
+		release()
+		for _, bot := range []int64{2, 1} {
+			files, _, release, err := m.TidyClaim(bot)
+			if err != nil || !slices.Contains(files, "people.md") {
+				t.Errorf("after the release bot %d took %v, %v, want people.md", bot, files, err)
+			}
+			release()
 		}
 	})
 
@@ -258,7 +245,7 @@ func TestTidyClaim(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		_, left, err := m.TidyClaim(1)
+		_, left, _, err := m.TidyClaim(1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +254,7 @@ func TestTidyClaim(t *testing.T) {
 		if err := m.TidySave(1, left); err != nil {
 			t.Fatal(err)
 		}
-		later, _, err := m.TidyClaim(1)
+		later, _, _, err := m.TidyClaim(1)
 		if err != nil || !slices.Equal(later, []string{"people.md", "loops.md"}) {
 			t.Errorf("the next tidy took %v, %v, want people.md and loops.md", later, err)
 		}
@@ -276,7 +263,7 @@ func TestTidyClaim(t *testing.T) {
 	t.Run("the saved marks show in no listing", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
-		_, left, err := m.TidyClaim(7)
+		_, left, _, err := m.TidyClaim(7)
 		if err != nil {
 			t.Fatal(err)
 		}

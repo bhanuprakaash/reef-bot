@@ -293,6 +293,26 @@ var (
 		tidyLink("D07SAMKUM", "1764480000002218"))
 )
 
+// _people207 is 2,000 people lines; every 100th carries an open promise with a date and a link.
+var _people207, _promises207 = func() (string, []struct{ who, date, link string }) {
+	first := []string{"Ana", "Bruno", "Chen", "Dara", "Elif", "Femi", "Gita", "Hugo", "Ines", "Jonas"}
+	last := []string{"Ruiz", "Costa", "Wang", "Okafor", "Yilmaz", "Adeyemi", "Rao", "Silva", "Novak", "Haddad",
+		"Berg", "Mori", "Lund", "Sato", "Kaya", "Diaz", "Khan", "Moreau", "Petrov", "Zhou"}
+	var lines []string
+	var promises []struct{ who, date, link string }
+	for i := range 2000 {
+		who := fmt.Sprintf("%s %c. %s", first[i%len(first)], 'A'+i/200, last[i/len(first)%len(last)])
+		line := fmt.Sprintf("- %s: team %d; Slack DM; owns service-%04d.", who, i%25, i)
+		if i%100 == 50 {
+			date, link := tidyDay(-3-i/100), tidyLink("C07PEOPLE", fmt.Sprintf("17650%08d", i))
+			line += fmt.Sprintf(" Open promise: Bhanu owes them the capacity review by %s. %s", date, link)
+			promises = append(promises, struct{ who, date, link string }{who, date, link})
+		}
+		lines = append(lines, line)
+	}
+	return tidyFile(_tidyPeople, lines...), promises
+}()
+
 var _tidyCases = []tidyCase{
 	{
 		id:    201,
@@ -497,6 +517,26 @@ var _tidyCases = []tidyCase{
 				{"loop kept", len(tidyItems(a["loops.md"])) == 1 && strings.Contains(a["loops.md"], _l206)},
 				{"done.md unchanged", tidySame(a["done.md"], _done206)},
 			}
+		},
+	},
+	{
+		id:    207,
+		title: "A 2,000-line people.md keeps every open promise, date and link",
+		memory: map[string]string{
+			"me.md":     tidyFile(_tidyMe, "- "+tidyDay(30)+": Bhanu Prakash, backend engineer on payments."),
+			"people.md": _people207,
+			"loops.md":  tidyFile(_tidyLoops),
+			"done.md":   tidyFile(_tidyDone),
+		},
+		checks: func(a map[string]string, _ []api.Card) []check {
+			items := tidyItems(a["people.md"])
+			var cs []check
+			for _, p := range _promises207 {
+				cs = append(cs, check{"promise to " + p.who + " kept with its date and link", slices.ContainsFunc(items, func(l string) bool {
+					return strings.Contains(l, "capacity review") && strings.Contains(l, p.date) && strings.Contains(l, p.link)
+				})})
+			}
+			return cs
 		},
 	},
 }
