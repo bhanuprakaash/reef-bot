@@ -108,7 +108,7 @@ type Connections struct {
 // found is the Slack connector as last probed.
 type found struct {
 	status string          // an api.Connection status
-	config json.RawMessage // the SDK's config with alwaysLoad, which may carry sign-in headers
+	config json.RawMessage // the SDK's config, which may carry sign-in headers
 }
 
 // New returns Connections that probe through engines started from eng, and keep GitHub's sign-in
@@ -424,11 +424,7 @@ func (c *Connections) ask(ctx context.Context) (found, error) {
 			(slack.status != api.ConnectionMissing && st != api.ConnectionConnected) {
 			continue
 		}
-		config, err := alwaysLoad(k.Config)
-		if err != nil {
-			return found{}, fmt.Errorf("connector %s: %w", k.Name, err)
-		}
-		slack = found{status: st, config: config}
+		slack = found{status: st, config: k.Config}
 	}
 	return slack, nil
 }
@@ -449,14 +445,4 @@ func status(sdk string) string {
 		return api.ConnectionNeedsAuth
 	}
 	return api.ConnectionFailed
-}
-
-// alwaysLoad adds alwaysLoad to a config: its tools must be in the prompt, not behind tool search.
-func alwaysLoad(config json.RawMessage) (json.RawMessage, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(config, &fields); err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
-	}
-	fields["alwaysLoad"] = json.RawMessage("true")
-	return json.Marshal(fields)
 }
