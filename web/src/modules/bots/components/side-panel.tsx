@@ -101,6 +101,11 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
           </div>
         ))}
       </div>
+      {stop.error && (
+        <p role="alert" className="px-2.5 text-xs text-danger">
+          {stop.error.message}
+        </p>
+      )}
     </Section>
   );
 }

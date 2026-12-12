@@ -105,6 +105,11 @@ function Row({ bot }: { bot: Bot }) {
           ]}
         />
       )}
+      {pin.error && (
+        <p role="alert" className="px-2.5 text-xs text-danger">
+          {pin.error.message}
+        </p>
+      )}
       {looking && <ChangeLook bot={bot} onClose={() => setLooking(false)} />}
     </div>
   );

@@ -21,22 +21,29 @@ export function ClaudeBanner() {
   });
   if (!problem) return null;
   return (
-    <div
-      role="alert"
-      className="flex h-10 flex-none items-center gap-2.5 rounded-xl border border-warn/25 bg-warn/8 pr-2.5 pl-3.5 text-[13px]"
-    >
-      <Icon name="clock" size={15} className="text-warn" />
-      <span className="flex-1">
-        Bots are paused: Claude Code {problem === ClaudeOld ? "is too old" : "isn't installed"}.
-      </span>
-      <button
-        type="button"
-        className={secondaryButton}
-        disabled={check.isPending}
-        onClick={() => check.mutate()}
+    <>
+      <div
+        role="alert"
+        className="flex h-10 flex-none items-center gap-2.5 rounded-xl border border-warn/25 bg-warn/8 pr-2.5 pl-3.5 text-[13px]"
       >
-        Check again
-      </button>
-    </div>
+        <Icon name="clock" size={15} className="text-warn" />
+        <span className="flex-1">
+          Bots are paused: Claude Code {problem === ClaudeOld ? "is too old" : "isn't installed"}.
+        </span>
+        <button
+          type="button"
+          className={secondaryButton}
+          disabled={check.isPending}
+          onClick={() => check.mutate()}
+        >
+          Check again
+        </button>
+      </div>
+      {check.error && (
+        <p role="alert" className="px-3.5 text-xs text-danger">
+          {check.error.message}
+        </p>
+      )}
+    </>
   );
 }

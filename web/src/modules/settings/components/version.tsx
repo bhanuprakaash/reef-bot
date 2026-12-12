@@ -75,6 +75,11 @@ export function VersionRow() {
     <Row label="Version" action={action}>
       {version}
       {text && <span className={`${sub} truncate`}>{text}</span>}
+      {ask.error && (
+        <span role="alert" className="text-[12.5px] text-danger">
+          {ask.error.message}
+        </span>
+      )}
       {stopping && (
         <Modal
           label="Install update"
