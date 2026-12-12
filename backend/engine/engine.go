@@ -104,9 +104,10 @@ type Result struct {
 	SessionID string
 	// Tokens is the input of the run's last model call, cache reads and writes included.
 	Tokens int
-	// NeedsAuth names the MCP servers whose sign-in has expired, as the run's init message said.
+	// NeedsAuth names the MCP servers whose sign-in has expired, as the status at the run's end said.
 	NeedsAuth []string
-	// Down names the MCP servers the run's init message said had not connected.
+	// Down names the MCP servers that had not connected, and were not still connecting, when the
+	// run ended: a server still pending is not down.
 	Down []string
 }
 
@@ -157,7 +158,6 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	done := ctx.Done()
 	var answer *protocol.Message
 	var tokens int
-	var needsAuth, down []string
 	for lines := p.lines; lines != nil; {
 		select {
 		case m, ok := <-lines:
@@ -177,8 +177,6 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				if n := callTokens(m.Params); n > 0 {
 					tokens = n
 				}
-				needsAuth = append(needsAuth, initServers(m.Params, "needs-auth")...)
-				down = append(down, notConnected(m.Params)...)
 			case m.Method == protocol.MethodCanUseTool:
 				res, _ := json.Marshal(gate(m, spec))
 				send(protocol.Message{ID: m.ID, Result: res})
@@ -232,7 +230,13 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 		return Result{}, fmt.Errorf("decode run result: %w", err)
 	}
 	res, err := outcome(r)
-	res.SessionID, res.Tokens, res.NeedsAuth, res.Down = r.SessionID, tokens, needsAuth, down
+	res.SessionID, res.Tokens = r.SessionID, tokens
+	for _, s := range r.Down {
+		res.Down = append(res.Down, s.Name)
+		if s.Status == "needs-auth" {
+			res.NeedsAuth = append(res.NeedsAuth, s.Name)
+		}
+	}
 	return res, err
 }
 
@@ -392,12 +396,7 @@ func read(r io.Reader, lines chan<- protocol.Message) error {
 
 // sdkMessage is the part of an SDK message reefd reads. Everything else passes through unread.
 type sdkMessage struct {
-	Type       string `json:"type"`    // "assistant" or "system"
-	Subtype    string `json:"subtype"` // "init"
-	MCPServers []struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-	} `json:"mcp_servers"`
+	Type    string `json:"type"` // "assistant"
 	Message struct {
 		Usage struct {
 			Input         int `json:"input_tokens"`
@@ -442,32 +441,6 @@ func callTokens(params json.RawMessage) int {
 	}
 	u := m.Message.Usage
 	return u.Input + u.CacheRead + u.CacheCreation
-}
-
-// initServers returns the MCP servers an init message reports with this status.
-func initServers(params json.RawMessage, status string) []string {
-	return initMatching(params, func(s string) bool { return s == status })
-}
-
-// notConnected returns the MCP servers an init message reports with any status but connected.
-func notConnected(params json.RawMessage) []string {
-	return initMatching(params, func(s string) bool { return s != "connected" })
-}
-
-func initMatching(params json.RawMessage, status func(string) bool) []string {
-	var p protocol.SDKParams
-	var m sdkMessage
-	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil ||
-		m.Type != "system" || m.Subtype != "init" {
-		return nil
-	}
-	var names []string
-	for _, s := range m.MCPServers {
-		if status(s.Status) {
-			names = append(names, s.Name)
-		}
-	}
-	return names
 }
 
 // gate answers a canUseTool request.

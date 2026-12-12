@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,7 +167,7 @@ func TestGitHub(t *testing.T) {
 		}
 	})
 
-	t.Run("github.3 a bot with GitHub on gets the read-only server with only its groups' tools, always loaded, and one without has none", func(t *testing.T) {
+	t.Run("github.17 a bot with GitHub on gets the read-only server with only its groups' tools, deferred behind ToolSearch, and one without has none", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		gh, env := startGitHub(t, home, fakegithub.Config{})
@@ -176,7 +177,7 @@ func TestGitHub(t *testing.T) {
 		r.signInGitHub(t)
 
 		talk.say(t) // GitHub is off
-		if got := githubTools(toolNames(t, fake.Requests()[0])); len(got) != 0 {
+		if got := githubTools(offered(t, fake.Requests()[0])); len(got) != 0 {
 			t.Fatalf("a bot without GitHub has %v", got)
 		}
 		if got := mcpRequests(gh); len(got) != 0 {
@@ -189,8 +190,11 @@ func TestGitHub(t *testing.T) {
 			githubCall("list_pull_requests", `{"owner":"octocat","repo":"hello-world"}`),
 		)
 		want := githubNamed(strings.Split(_codeTools+","+_pullsTools, ",")...)
-		if tools := githubTools(toolNames(t, fake.Requests()[1])); !slices.Equal(slices.Sorted(slices.Values(tools)), want) {
-			t.Errorf("tools %v, want %v", tools, want)
+		if tools := githubTools(deferred(t, fake.Requests()[1])); !slices.Equal(slices.Sorted(slices.Values(tools)), want) {
+			t.Errorf("deferred tools %v, want %v", tools, want)
+		}
+		if tools := githubTools(toolNames(t, fake.Requests()[1])); len(tools) != 0 {
+			t.Errorf("GitHub's tools %v are loaded, want them deferred", tools)
 		}
 		if !strings.Contains(got[0], "My first repo.") || !strings.Contains(got[1], `"title":"Fix retry loop"`) {
 			t.Errorf("results %q", got)
@@ -211,8 +215,8 @@ func TestGitHub(t *testing.T) {
 				loaded = append(loaded, msg.Params.Options.MCPServers["github"]["alwaysLoad"])
 			}
 		}
-		if !slices.Equal(loaded, []any{true}) {
-			t.Errorf("alwaysLoad in the engine's GitHub server configs is %v, want [true]", loaded)
+		if !slices.Equal(loaded, []any{nil}) {
+			t.Errorf("alwaysLoad in the engine's GitHub server configs is %v, want it absent: [<nil>]", loaded)
 		}
 		reqs := mcpRequests(gh)
 		if len(reqs) == 0 {
@@ -222,6 +226,34 @@ func TestGitHub(t *testing.T) {
 			if req.Auth != "Bearer gho_1" || req.Tools != _codeTools+","+_pullsTools {
 				t.Errorf("request %+v, want the token gho_1 and the tools of Code and Pull requests", req)
 			}
+		}
+	})
+
+	t.Run("github.19 a chat run loads a GitHub tool with ToolSearch, then calls it", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		gh, env := startGitHub(t, home, fakegithub.Config{})
+		r := start(t, home, fake, env...)
+		talk := newTalk(t, r, fake)
+		r.signInGitHub(t)
+		r.connect(t, `["github","github:code"]`)
+
+		got := talk.say(t,
+			call{"ToolSearch", `{"query":"select:mcp__github__get_me"}`},
+			githubCall("get_me", `{}`),
+		)
+		reqs := fake.Requests()
+		if tools := githubTools(toolNames(t, reqs[0])); len(tools) != 0 {
+			t.Errorf("GitHub's tools %v are loaded before ToolSearch", tools)
+		}
+		if tools := githubTools(toolNames(t, reqs[1])); !slices.Equal(tools, []string{"mcp__github__get_me"}) {
+			t.Errorf("after ToolSearch the loaded GitHub tools are %v, want only get_me", tools)
+		}
+		if len(got) != 1 || !strings.Contains(got[0], `"login":"octocat"`) {
+			t.Errorf("results %q, want the call of get_me to answer for octocat", got)
+		}
+		if calls := gh.Calls(); !slices.Equal(calls, []string{"get_me"}) {
+			t.Errorf("calls %v", calls)
 		}
 	})
 
@@ -238,7 +270,7 @@ func TestGitHub(t *testing.T) {
 			githubCall("actions_list", `{"method":"list_workflow_runs","owner":"octocat","repo":"hello-world"}`),
 			githubCall("get_file_contents", `{"owner":"octocat","repo":"hello-world","path":"README.md"}`),
 		)
-		if tools := githubTools(toolNames(t, fake.Requests()[0])); !slices.Contains(tools, "mcp__github__actions_list") {
+		if tools := githubTools(deferred(t, fake.Requests()[0])); !slices.Contains(tools, "mcp__github__actions_list") {
 			t.Fatalf("the server should list the tool the gate has to deny, got %v", tools)
 		}
 		equal(t, "a tool of a group that is off", got[0], "That GitHub tool is off for this bot.")
@@ -347,7 +379,7 @@ func TestGitHub(t *testing.T) {
 			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_githubSignIn {
 				t.Errorf("reply %q", reply)
 			}
-			if tools := githubTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+			if tools := githubTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
 				t.Errorf("a run without a sign-in has tools %v", tools)
 			}
 			if got := mcpRequests(gh); len(got) != 0 {
@@ -373,7 +405,7 @@ func TestGitHub(t *testing.T) {
 			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_githubSignIn {
 				t.Errorf("reply %q", reply)
 			}
-			if tools := githubTools(toolNames(t, fake.Requests()[0])); len(tools) != 0 {
+			if tools := githubTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
 				t.Errorf("a server that needs auth has tools %v", tools)
 			}
 			if calls := gh.Calls(); len(calls) != 0 {
@@ -682,6 +714,96 @@ func TestGitHub(t *testing.T) {
 		}
 		if calls := gh.Calls(); !slices.Equal(calls, []string{"pull_request_read", "pull_request_read"}) {
 			t.Errorf("calls %v, want the read with CI on to reach the server", calls)
+		}
+	})
+
+	t.Run("github.18 fakegithub serves github-mcp-server v2.3.0's description and inputSchema for each of its tools", func(t *testing.T) {
+		t.Parallel()
+		gh := fakegithub.New(t, fakegithub.Config{})
+		var token string
+		for range 2 { // the first poll is pending, the second issues the token
+			res, err := http.PostForm(gh.URL()+"/login/oauth/access_token", url.Values{
+				"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {"device-1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var grant struct {
+				AccessToken string `json:"access_token"`
+			}
+			err = json.NewDecoder(res.Body).Decode(&grant)
+			_ = res.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			token = grant.AccessToken
+		}
+		req, _ := http.NewRequest(http.MethodPost, gh.MCPURL()+"readonly",
+			strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		type property struct {
+			Type    string   `json:"type"`
+			Enum    []string `json:"enum"`
+			Default any      `json:"default"`
+		}
+		var listed struct {
+			Result struct {
+				Tools []struct {
+					Name        string `json:"name"`
+					Description string `json:"description"`
+					InputSchema struct {
+						Properties map[string]property `json:"properties"`
+						Required   []string            `json:"required"`
+					} `json:"inputSchema"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&listed); err != nil {
+			t.Fatal(err)
+		}
+		tools := listed.Result.Tools
+		if len(tools) != 15 {
+			t.Fatalf("tools/list answered %d tools, want 15", len(tools))
+		}
+		byName := map[string]int{}
+		for i, tool := range tools {
+			byName[tool.Name] = i
+		}
+
+		getMe := tools[byName["get_me"]]
+		equal(t, "get_me's description", getMe.Description,
+			"Get details of the authenticated GitHub user. Use this when a request is about the user's own profile for GitHub. Or when information is missing to build other tool calls.")
+		if len(getMe.InputSchema.Properties) != 0 {
+			t.Errorf("get_me's properties %v, want none", getMe.InputSchema.Properties)
+		}
+
+		commits := tools[byName["list_commits"]].InputSchema
+		if want := []string{"owner", "repo"}; !slices.Equal(commits.Required, want) {
+			t.Errorf("list_commits requires %v, want %v", commits.Required, want)
+		}
+
+		pull := tools[byName["pull_request_read"]].InputSchema
+		if want := []string{"method", "owner", "repo", "pullNumber"}; !slices.Equal(pull.Required, want) {
+			t.Errorf("pull_request_read requires %v, want %v", pull.Required, want)
+		}
+		wantMethods := []string{"get", "get_diff", "get_status", "get_files", "get_commits", "get_review_comments", "get_reviews", "get_comments", "get_check_runs"}
+		if got := pull.Properties["method"].Enum; !slices.Equal(got, wantMethods) {
+			t.Errorf("pull_request_read's methods %v, want %v", got, wantMethods)
+		}
+
+		logs := tools[byName["get_job_logs"]].InputSchema
+		if want := []string{"owner", "repo"}; !slices.Equal(logs.Required, want) {
+			t.Errorf("get_job_logs requires %v, want %v", logs.Required, want)
+		}
+		if got := logs.Properties["job_id"].Type; got != "number" {
+			t.Errorf("get_job_logs' job_id is a %q, want a number", got)
+		}
+		if got := logs.Properties["tail_lines"].Default; got != 500.0 {
+			t.Errorf("get_job_logs' tail_lines defaults to %v, want 500", got)
 		}
 	})
 }

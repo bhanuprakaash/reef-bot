@@ -2057,6 +2057,45 @@ func toolNames(t *testing.T, req json.RawMessage) []string {
 	return names
 }
 
+// deferred is the name of each tool a model request leaves out of its tools and only names, in the
+// text that tells the model to load them with ToolSearch.
+func deferred(t *testing.T, req json.RawMessage) []string {
+	t.Helper()
+	var body struct {
+		Messages []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range body.Messages {
+		var text strings.Builder
+		var whole string
+		var blocks []struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(m.Content, &whole) == nil {
+			text.WriteString(whole)
+		} else if json.Unmarshal(m.Content, &blocks) == nil {
+			for _, b := range blocks {
+				text.WriteString(b.Text)
+			}
+		}
+		if _, list, ok := strings.Cut(text.String(), "to load tool schemas before calling them:\n"); ok {
+			list, _, _ = strings.Cut(list, "\n\n")
+			return strings.Split(list, "\n")
+		}
+	}
+	return nil
+}
+
+// offered is the name of each tool a model request has, loaded or deferred.
+func offered(t *testing.T, req json.RawMessage) []string {
+	t.Helper()
+	return slices.Concat(toolNames(t, req), deferred(t, req))
+}
+
 const _meHead = "# Me: who the owner is and how they like things\n"
 
 const _peopleHead = "# People: who's who and how to reach them\n"

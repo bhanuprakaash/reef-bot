@@ -105,7 +105,7 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		return
 	}
 	config, _ := json.Marshal(map[string]any{
-		"type": "http", "url": githubMCPURL() + "readonly", "alwaysLoad": true,
+		"type": "http", "url": githubMCPURL() + "readonly",
 		"headers": map[string]string{
 			"Authorization": "Bearer " + token, "X-MCP-Tools": strings.Join(tools, ","),
 		},
