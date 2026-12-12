@@ -24,6 +24,7 @@ func take(ctx context.Context, p *pool, background bool) *taker {
 		k.at = time.Now()
 		close(k.done)
 	}()
+	synctest.Wait() // it has a slot or is queued, so takes queue in the order they are made
 	return k
 }
 
@@ -61,7 +62,7 @@ func TestPool(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			var p pool
-			ctx := context.Background()
+			ctx := t.Context()
 			held := map[string]*taker{}
 			for _, n := range []string{"b1", "b2", "b3"} {
 				held[n] = take(ctx, &p, true)
@@ -83,7 +84,7 @@ func TestPool(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			var p pool
-			ctx := context.Background()
+			ctx := t.Context()
 			held := map[string]*taker{}
 			for _, n := range []string{"i1", "i2", "i3", "i4"} {
 				held[n] = take(ctx, &p, false)
@@ -105,7 +106,7 @@ func TestPool(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			var p pool
-			ctx := context.Background()
+			ctx := t.Context()
 			begun := time.Now()
 			reset := begun.Add(10 * time.Second)
 			p.cool(reset)
@@ -127,7 +128,7 @@ func TestPool(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			var p pool
-			ctx := context.Background()
+			ctx := t.Context()
 			held := map[string]*taker{}
 			for _, n := range []string{"b1", "b2", "b3"} {
 				held[n] = take(ctx, &p, true)
@@ -153,9 +154,9 @@ func TestPool(t *testing.T) {
 			var p pool
 			held := map[string]*taker{}
 			for _, n := range []string{"i1", "i2", "i3", "i4"} {
-				held[n] = take(context.Background(), &p, false)
+				held[n] = take(t.Context(), &p, false)
 			}
-			ctx, cancel := context.WithCancelCause(context.Background())
+			ctx, cancel := context.WithCancelCause(t.Context())
 			errGone := errors.New("gone")
 			waiting := take(ctx, &p, false)
 			synctest.Wait()
@@ -181,7 +182,36 @@ func TestPool(t *testing.T) {
 				delete(held, n)
 			}
 			for _, n := range []string{"j1", "j2", "j3", "j4", "j5"} {
-				held[n] = take(context.Background(), &p, false)
+				held[n] = take(t.Context(), &p, false)
+			}
+			wantHeld(t, held, "j1", "j2", "j3", "j4")
+		})
+	})
+
+	t.Run("a slot granted as the waiter's ctx ends is given back", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var p pool
+			for range 100 {
+				full := map[string]*taker{}
+				for _, n := range []string{"i1", "i2", "i3", "i4"} {
+					full[n] = take(t.Context(), &p, false)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				waiting := take(ctx, &p, false)
+				cancel()
+				drop(full, "i1") // a grant and the end of ctx together: the waiter takes either
+				synctest.Wait()
+				if waiting.err == nil {
+					waiting.release()
+				}
+				for n := range full {
+					drop(full, n)
+				}
+			}
+			held := map[string]*taker{}
+			for _, n := range []string{"j1", "j2", "j3", "j4"} {
+				held[n] = take(t.Context(), &p, false)
 			}
 			wantHeld(t, held, "j1", "j2", "j3", "j4")
 		})
