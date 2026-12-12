@@ -524,8 +524,8 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
-// fire left so tells the owner. Card events and held job ends always go back. Running it twice
-// changes nothing the second time.
+// fire left so tells the owner, unless its routine was deleted or paused since (see routinePosts).
+// Card events and held job ends always go back. Running it twice changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		spent, err := spentFires(ctx, tx)
@@ -1021,7 +1021,8 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 }
 
 // FailTimer fails a timer run as Fail does and leaves its row in the same transaction, which tells
-// the owner why it couldn't run.
+// the owner why it couldn't run; a routine deleted or paused while it ran gets no row (see
+// routinePosts).
 func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said Said) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {

@@ -613,7 +613,8 @@ func timerBlocks(c store.Claim, marks map[string]time.Time, open []store.Reporte
 }
 
 // fail ends the run failed with reason. A timer run also leaves its error row in the same
-// transaction, so the chat shows why it couldn't run.
+// transaction, so the chat shows why it couldn't run, unless its routine was deleted or paused while
+// it ran.
 func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error {
 	if c.Timer == nil {
 		return wk.store.Fail(ctx, c.RunID, reason)
@@ -625,7 +626,7 @@ func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error 
 	return wk.store.FailTimer(ctx, c.RunID, reason, store.Said{Error: text})
 }
 
-// stopped ends a run the owner stopped. A timer run leaves its error box, as fail does.
+// stopped ends a run the owner stopped. A timer run leaves its error box when fail would.
 func (wk *Worker) stopped(ctx context.Context, runID int64, timer bool) error {
 	reason := errStopped.Error()
 	if !timer {
