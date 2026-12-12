@@ -176,11 +176,11 @@ func TestEnginePool(t *testing.T) {
 		r = start(t, home, fake)
 		g := sample(t, r)
 
-		callsStay(t, fake, 2) // the two background slots; the other four routines wait
+		callsStay(t, fake, 2) // the two background engine slots; the other four routines wait
 		for i := range 3 {
 			r.as(ids[i]).send(t, "m1", fmt.Sprintf("zz-chat-%d: hello", i))
 		}
-		callsStay(t, fake, 4) // two chats take the reserved slots; the third waits
+		callsStay(t, fake, 4) // two chats take the reserved engine slots; the third waits
 
 		prompts := fake.Prompts()
 		var running, waiting []int
@@ -215,6 +215,50 @@ func TestEnginePool(t *testing.T) {
 		if got := len(fake.Requests()); got != 9 {
 			t.Errorf("%d model calls, want 9", got)
 		}
+	})
+
+	t.Run("a bot whose timer run waits for an engine slot still fires a routine that falls due", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		home := t.TempDir()
+		r := start(t, home, fake)
+		ids := moreBots(t, r, 2)
+		slot := thisMinute().Add(-time.Minute)
+		routine := func(id int64, prompt string) int64 {
+			return r.as(id).newRoutine(t, api.NewRoutine{Name: strings.SplitN(prompt, ":", 2)[0], Schedule: dailyAt(slot), Prompt: prompt}).ID
+		}
+		holders := []int64{routine(ids[1], "zz-hold-1: look around"), routine(ids[2], "zz-hold-2: look around")}
+		first, second := routine(ids[0], "zz-first: look around"), routine(ids[0], "zz-second: look around")
+		r.quit(t)
+		for _, id := range holders {
+			setNext(t, home, id, slot) // only these are due as reefd starts
+		}
+		before := endedRuns(t, home)
+		holds := []chan struct{}{holdReply(fake, "zz-hold-1"), holdReply(fake, "zz-hold-2")}
+		fake.Queue(fakeapi.Reply{Match: "zz-first", Text: "Done."}, fakeapi.Reply{Match: "zz-second", Text: "Done."})
+		t.Cleanup(func() { letGo(holds...) })
+		start(t, home, fake)
+		callsStay(t, fake, 2) // both background engine slots are held
+
+		fired := func(id int64) bool {
+			return number(t, home, "SELECT count(*) FROM events WHERE source = 'timer' AND source_id LIKE ?",
+				fmt.Sprintf("%d:%%", id)) == 1
+		}
+		setNext(t, home, first, time.Now().Add(-time.Second))
+		for end := time.Now().Add(20 * time.Second); !fired(first); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the first routine did not fire within 20 s")
+			}
+		}
+		// The bot's timer loop now waits for an engine slot: its first routine's run can't start.
+		setNext(t, home, second, time.Now().Add(-time.Second))
+		for end := time.Now().Add(15 * time.Second); !fired(second); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the bot waiting for an engine slot did not fire its second due routine within 15 s")
+			}
+		}
+		letGo(holds...)
+		runsEnded(t, home, before+4)
 	})
 
 	t.Run("chat.58 a message that waits for a slot is claimed only when it gets one, and its run starts then", func(t *testing.T) {
@@ -326,20 +370,33 @@ func TestEnginePool(t *testing.T) {
 		}
 	})
 
-	t.Run("chat.57 a card click's Send waits for a slot like a chat run", func(t *testing.T) {
+	t.Run("chat.57 a card click's Send starts before a waiting timer run", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		c := newest(t, d.propose(t, sendCall(_ship)))
-		ids := moreBots(t, d.r, 4)[1:]
-		var holds []chan struct{}
-		for i, id := range ids {
-			holds = append(holds, holdReply(d.fake, fmt.Sprintf("zz-hold-%d", i)))
-			d.r.as(id).send(t, "m1", fmt.Sprintf("zz-hold-%d", i))
+		ids := moreBots(t, d.r, 2) // the card's bot, then the two that hold engines
+		slot := thisMinute().Add(-time.Minute)
+		var routines, chats []chan struct{}
+		for i, id := range ids[1:] {
+			tm := d.r.as(id).newRoutine(t, api.NewRoutine{
+				Name: "Watch", Schedule: dailyAt(slot), Prompt: fmt.Sprintf("zz-routine-%d: look around", i)})
+			routines = append(routines, holdReply(d.fake, fmt.Sprintf("zz-routine-%d", i)))
+			d.r.as(id).runNow(t, tm.ID)
 		}
-		t.Cleanup(func() { letGo(holds...) })
-		calls := len(d.fake.Requests()) + 4
-		answering(t, d.fake, calls)
+		t.Cleanup(func() { letGo(routines...); letGo(chats...) })
+		calls := len(d.fake.Requests()) + 2
+		answering(t, d.fake, calls) // both timer engine slots
 
+		for i, id := range ids[1:] {
+			chats = append(chats, holdReply(d.fake, fmt.Sprintf("zz-chat-%d", i)))
+			d.r.as(id).send(t, "m1", fmt.Sprintf("zz-chat-%d: hello", i))
+		}
+		calls += 2
+		answering(t, d.fake, calls) // all four engine slots
+
+		late := d.r.newRoutine(t, api.NewRoutine{Name: "Late", Schedule: dailyAt(slot), Prompt: "zz-routine-late: look around"})
+		d.fake.Queue(fakeapi.Reply{Match: "zz-routine-late", Text: "Done."})
+		d.r.runNow(t, late.ID)
 		d.goesOut(_shipOut)
 		status := make(chan int, 1)
 		go func() {
@@ -354,16 +411,28 @@ func TestEnginePool(t *testing.T) {
 		}()
 		callsStay(t, d.fake, calls)
 		if got := d.posted(); len(got) != 0 {
-			t.Fatalf("sent %v while every slot was taken", got)
+			t.Fatalf("sent %v while every engine slot was taken", got)
 		}
 
-		letGo(holds[0])
-		if got := <-status; got != http.StatusOK {
-			t.Fatalf("click: %d", got)
+		letGo(chats[0]) // a chat's engine slot: only an interactive waiter may take it
+		select {
+		case got := <-status:
+			if got != http.StatusOK {
+				t.Fatalf("click: %d", got)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("the Send did not start when a chat's engine slot freed")
 		}
 		d.cardIn(t, c.ID, api.CardDone)
 		if got := d.posted(); len(got) != 1 {
 			t.Errorf("sent %v, want one send", got)
+		}
+		callsStay(t, d.fake, calls+2) // the Send's two model calls, and the waiting timer run none yet
+
+		letGo(routines[0])
+		answering(t, d.fake, calls+3)
+		if got := d.fake.Prompts()[calls+2]; !strings.Contains(got, "zz-routine-late") {
+			t.Errorf("the model call after the timer engine slot freed was %q, want the waiting timer run", got)
 		}
 	})
 }
