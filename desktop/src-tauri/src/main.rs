@@ -192,7 +192,7 @@ fn supervise(app: AppHandle, window: WebviewWindow) {
         // Once up, the page stays and is redrawn, so Try now's next failure shows too.
         if backoff.show_window() || error_page_up {
             if !error_page_up {
-                let _ = window.show();
+                show_main(&app);
             }
             error_page_up = true;
             show_error(&window, &last_line, wait);
