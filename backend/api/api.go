@@ -390,7 +390,9 @@ type SharedFile struct {
 // skills and own memory files for the Memory tab.
 type Snapshot struct {
 	Messages []Message `json:"messages"`
-	Notices  []Notice  `json:"notices"`
+	// More says a message older than the first here exists.
+	More    bool     `json:"more"`
+	Notices []Notice `json:"notices"`
 	// Questions are the setup questions the bot asked with its ask tool, each after its reply.
 	Questions []Question `json:"questions"`
 	Cards     []Card     `json:"cards"`
@@ -437,13 +439,15 @@ type ArtifactDetail struct {
 }
 
 // History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
-// the notices, setup questions and ended cards that go with them. Pending and answered cards are
+// the notices, setup questions and ended cards of those messages. Pending and answered cards are
 // always in the Snapshot.
 type History struct {
 	Messages  []Message  `json:"messages"`
 	Notices   []Notice   `json:"notices"`
 	Questions []Question `json:"questions"`
 	Cards     []Card     `json:"cards"`
+	// More says a message older than this page's first exists.
+	More bool `json:"more"`
 }
 
 // Job is a job as Work lists it.
