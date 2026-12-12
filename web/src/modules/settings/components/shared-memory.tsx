@@ -95,8 +95,10 @@ export function SharedMemory() {
               <span className="flex min-w-0 flex-1 flex-col leading-snug">
                 <span>Daily tidy</span>
                 <span className={sub}>
-                  Every night at {data.tidyAt} ·{" "}
-                  {lastRan ? `last ran ${when(lastRan, zone)}` : "Not run yet"}
+                  Every night at {data.tidyAt}
+                  {lastRan
+                    ? ` · last ran ${when(lastRan, zone)}`
+                    : data.tidies.length === 0 && " · Not run yet"}
                 </span>
                 {data.tidies
                   .filter((t) => t.state === TidyFailed)
