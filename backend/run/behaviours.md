@@ -79,6 +79,9 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.54` Stop does nothing to a waiting message: it has no run, and it still runs again at its reset.
 - `chat.55` A chat run whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): its message shows "took too long", no engine or claude is left, and the message is not run again.
 - `chat.56` A tool call that is waiting on git, such as a job start naming a repo, ends with its run at the limit; the run fails with "took too long" and nothing is left.
+- `chat.57` At most 4 engines of chat, timer and Send runs work at once across all bots, at most 2 of them timer runs; a waiting chat run or card click starts before waiting timer runs.
+- `chat.58` A run that waits for an engine is claimed only when it gets one: its start time is then, and a restart while it waits uses up none of its tries.
+- `chat.59` Deleting a bot whose run waits for an engine returns at once.
 
 ## Sessions
 

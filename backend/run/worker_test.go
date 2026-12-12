@@ -2,7 +2,9 @@ package run
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"reefbot/engine"
 	"reefbot/prompt"
@@ -48,4 +50,34 @@ func TestFinish(t *testing.T) {
 			t.Errorf("Chat = %+v, want the one message failed as stopped, no reply and no open run", chat)
 		}
 	})
+}
+
+func TestEnd_rateLimit(t *testing.T) {
+	t.Parallel()
+	wk, id := worker(t)
+	if err := wk.store.AddMessage(t.Context(), id, "m1", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := wk.store.Claim(t.Context(), id, store.KindChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := &engine.APIError{Kind: _rateLimit, ResetsAt: time.Now().Add(time.Hour), Message: "limit"}
+	if err := wk.end(t.Context(), c, limit); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if release, err := wk.pool.acquire(ctx, true); err == nil {
+		release()
+		t.Error("a timer run got an engine slot before the rate limit reset")
+	} else if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("timer run acquire = %v, want its ctx's deadline", err)
+	}
+	release, err := wk.pool.acquire(t.Context(), false)
+	if err != nil {
+		t.Fatalf("a chat run waits out a rate limit: %v", err)
+	}
+	release()
 }
