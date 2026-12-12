@@ -114,7 +114,7 @@ type bot struct {
 	id        int64
 	wk        *Worker
 	chatWake  chan struct{} // cap 1: an owner message may be waiting
-	timerWake chan struct{} // cap 1: a timer may be due
+	timerWake chan struct{} // cap 1: a timer event may be waiting
 	gone      chan struct{} // closed when the bot is deleted, which ends its watchers
 
 	sends sync.WaitGroup // Send clicks in progress; added to under Worker.mu while the bot is live
@@ -784,8 +784,8 @@ func (b *bot) ended(runID int64) {
 	b.bump()
 }
 
-// nudge tells watchers the store changed and wakes both kinds of run: a message may be ready, or a
-// timer due.
+// nudge tells watchers the store changed and wakes both kinds of run: a message or a timer event
+// may be ready.
 func (b *bot) nudge() {
 	b.changed()
 	for _, wake := range []chan struct{}{b.chatWake, b.timerWake} {
