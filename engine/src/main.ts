@@ -79,7 +79,7 @@ async function run(id: number, p: RunParams): Promise<void> {
       send({ jsonrpc: Version, method: MethodSDK, params: { message: msg } satisfies SDKParams });
       if (msg.type === "result") {
         result = msg;
-        // A server still pending is not down: without alwaysLoad the run doesn't wait for it.
+        // A server still connecting may yet connect: it is not down.
         down = (await q.mcpServerStatus())
           .filter((s) => s.status !== "connected" && s.status !== "pending")
           .map((s) => ({ name: s.name, status: s.status }));

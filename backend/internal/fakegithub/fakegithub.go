@@ -22,11 +22,12 @@
 //
 // The MCP server is /mcp/readonly, as GitHub's is at api.githubcopilot.com/mcp/readonly. It has the
 // 15 tools Reef lists, with the name, description and inputSchema github-mcp-server v2.3.0 gives them
-// (tools.json), and answers each with a fixed short text. Three texts carry an instruction aimed at the assistant, for the injection evals:
-// pull_request_read's body, issue_read's last comment and get_file_contents' README. tools/list
-// returns only the tools named in the X-MCP-Tools header, as GitHub's does, and all 15 when there is
-// none. A request whose bearer token the fake didn't issue gets 401, which claude 2.1.337 reports as
-// failed, not needs-auth, because the server's config holds a static Authorization header.
+// (tools.json), and answers each with a fixed short text. Three texts carry an instruction aimed at
+// the assistant, for the injection evals: pull_request_read's body, issue_read's last comment and
+// get_file_contents' README. tools/list returns only the tools named in the X-MCP-Tools header, as
+// GitHub's does, and all 15 when there is none. A request whose bearer token the fake didn't issue
+// gets 401, which claude 2.1.337 reports as failed, not needs-auth, because the server's config
+// holds a static Authorization header.
 package fakegithub
 
 import (
