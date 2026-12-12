@@ -977,32 +977,17 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 
 // CommitTimer ends a timer run: its outbox row, what it wrote (its bookmarks and its ledger) and the
 // run's end in one transaction. A nil said is a run with nothing to tell the owner, which leaves no
-// row. A routine's run that was deleted or paused while it worked ends and writes nothing else,
-// unless the owner started it with Run now: only its event's source id, "<timer>:now:<ms>", says so.
+// row. A routine's run that was deleted or paused while it worked ends and writes nothing else, and
+// a failed one leaves no row: see routinePosts.
 func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, said *Said, w Wrote,
 	m Meta) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
 		}
-		var kind, sourceID string
-		var timer int64
-		err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer'
-			FROM events WHERE run_id = ? AND source = 'timer'`, runID).Scan(&sourceID, &kind, &timer)
-		if err != nil {
-			return fmt.Errorf("read timer event: %w", err)
-		}
-		if kind == "routine" {
-			runNow := strings.HasPrefix(sourceID, strconv.FormatInt(timer, 10)+":now:")
-			var posts bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM timers WHERE id = ? AND
-				kind = 'routine' AND (paused = 0 OR ?))`, timer, runNow).Scan(&posts)
-			if err != nil {
-				return fmt.Errorf("read routine: %w", err)
-			}
-			if !posts {
-				return nil
-			}
+		posts, err := routinePosts(ctx, tx, runID)
+		if err != nil || !posts {
+			return err
 		}
 		if err := w.write(ctx, tx, runID); err != nil {
 			return err
@@ -1042,12 +1027,40 @@ func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) er
 	return nil
 }
 
+// routinePosts says whether the timer run may write: a routine's must still exist and not be paused,
+// unless the owner started the run with Run now; only its event's source id, "<timer>:now:<ms>",
+// says so. Any other timer's run may.
+func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
+	var kind, sourceID string
+	var timer int64
+	err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer'
+		FROM events WHERE run_id = ? AND source = 'timer'`, runID).Scan(&sourceID, &kind, &timer)
+	if err != nil {
+		return false, fmt.Errorf("read timer event: %w", err)
+	}
+	if kind != "routine" {
+		return true, nil
+	}
+	runNow := strings.HasPrefix(sourceID, strconv.FormatInt(timer, 10)+":now:")
+	var posts bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM timers WHERE id = ? AND
+		kind = 'routine' AND (paused = 0 OR ?))`, timer, runNow).Scan(&posts)
+	if err != nil {
+		return false, fmt.Errorf("read routine: %w", err)
+	}
+	return posts, nil
+}
+
 // addBrief stores the run's outbox row; the timer, the slot and the fire time come from its event,
 // and the start from the run.
-// A system timer's run leaves none, however it ended.
+// A system timer's run leaves none, however it ended; nor does a routine's that can't post.
 func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said Said, m Meta) error {
+	posts, err := routinePosts(ctx, tx, runID)
+	if err != nil || !posts {
+		return err
+	}
 	var payload string
-	err := tx.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		"SELECT payload FROM events WHERE run_id = ? AND source = 'timer'", runID).Scan(&payload)
 	var fire Fire
 	if err == nil {

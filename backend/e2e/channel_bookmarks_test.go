@@ -54,8 +54,14 @@ func TestChannelBookmarks(t *testing.T) {
 	})
 
 	t.Run("briefs.29 a channel with a bookmark newer than its source's has a line of its own, with its own oldest", func(t *testing.T) {
+		at := _mark.Add(2 * _day)
+		setMark(t, d.home, standup.ID, _mark)
+		_, err := openDB(t, d.home).Exec(`INSERT OR REPLACE INTO bookmarks (timer_id, source, since, updated_at)
+			VALUES (?, 'slack:C_ENG', ?, ?)`, standup.ID, at.UnixMilli(), at.UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
 		d.quiet()
-		at := time.UnixMilli(first)
 		channel := "- slack:C_ENG: since " + at.UTC().Format("2006-01-02T15:04") + "Z (" + botTime(at) + "). " + readLine("it", at)
 		wantMarks(t, d.run(t, standup.ID), markLine(_mark.UnixMilli())+"\n"+channel)
 	})
@@ -83,6 +89,13 @@ func TestLookBack(t *testing.T) {
 		text := d.run(t, standup.ID)
 		wantMarks(t, text, markLine(lastStart(t, d.home)-7*_day.Milliseconds()))
 		wantLines(t, d.brief(t), "Two PRs wait.", "Slack had messages from more than 7 days ago; I skipped those.")
+	})
+
+	t.Run("briefs.31 a quiet run that skipped a source still leaves a brief with just that line", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
+		d.quiet()
+		d.run(t, standup.ID)
+		wantLines(t, d.brief(t), "", "Slack had messages from more than 7 days ago; I skipped those.")
 	})
 }
 
@@ -155,4 +168,34 @@ func TestGuardedCommit(t *testing.T) {
 		timerRunsEnded(t, d.home, d.fake, 1)
 		left(t, d, routine.ID)
 	})
+
+	for _, how := range []string{"paused", "deleted"} {
+		t.Run("briefs.36 a run that fails after its routine was "+how+" posts nothing", func(t *testing.T) {
+			t.Parallel()
+			d := newDiary(t)
+			slot := thisMinute().Add(-time.Minute)
+			routine := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise Slack."})
+			release := make(chan struct{})
+			// claude retries after an error mid-stream; the retry gets the 403.
+			d.fake.Queue(fakeapi.Reply{Text: "Half a thought, then an error", Pause: release, Fail: true},
+				fakeapi.Reply{Status: http.StatusForbidden})
+			d.asleepAt(t, routine.ID, slot)
+			answering(t, d.fake, 1)
+			if how == "paused" {
+				if res := d.r.patchTimer(t, routine.ID, `{"paused":true}`); res.StatusCode != http.StatusOK {
+					t.Fatalf("pause: %d", res.StatusCode)
+				}
+			} else if res := d.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", routine.ID), ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
+			}
+			close(release)
+			timerRunsEnded(t, d.home, d.fake, 1)
+			if failed := number(t, d.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND error IS NOT NULL"); failed != 1 {
+				t.Fatalf("%d timer runs failed, want 1", failed)
+			}
+			if briefs := number(t, d.home, "SELECT count(*) FROM outbox"); briefs != 0 {
+				t.Errorf("%d briefs, want none: the run's routine can't post", briefs)
+			}
+		})
+	}
 }
