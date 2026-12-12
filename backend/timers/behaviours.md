@@ -71,3 +71,4 @@ lives with the evals, not here.
 - `timers.52` A routine's or follow-up's fire that a crash or quit cut off 3 times leaves "Couldn't run: interrupted" in the chat, once; a tidy cut off 3 times leaves nothing.
 - `timers.53` A routine edited while its fire waits unclaimed runs the edited prompt and skills.
 - `timers.54` Each routine's last outcome (`told`, `quiet`, `skipped`, `failed` or `waiting`) and its time are stored where it happens and listed with the routine by the API: `waiting` when a rate limit puts its fire back, `skipped` when its slot is too late to run.
+- `timers.55` A routine paused or deleted while its fire runs: a rate limit, server error or restart that ends that run doesn't put the fire back and gives the routine no outcome; a Run now fire of a paused routine is put back.

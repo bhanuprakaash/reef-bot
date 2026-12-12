@@ -198,3 +198,33 @@ func TestGuardedCommit(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimitedAfterPause(t *testing.T) {
+	t.Parallel()
+	env := append(_retryEnv, "ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")
+	t.Run("timers.55 a rate limit that ends the run of a routine paused meanwhile does not put the fire back", func(t *testing.T) {
+		d := newDiary(t, env...)
+		slot := thisMinute().Add(-time.Minute)
+		routine := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Summarise Slack."})
+		release := make(chan struct{})
+		o := d.owner("Two PRs wait.", "[]")
+		d.fake.Queue(fakeapi.Reply{Tool: &o, Pause: release}, fakeapi.Reply{Status: http.StatusTooManyRequests})
+		d.r.quit(t)
+		setNext(t, d.home, routine.ID, slot)
+		d.r = start(t, d.home, d.fake, env...)
+		answering(t, d.fake, 1)
+		if res := d.r.patchTimer(t, routine.ID, `{"paused":true}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("pause: %d", res.StatusCode)
+		}
+		close(release)
+		timerRunsEnded(t, d.home, d.fake, 1)
+		if n := number(t, d.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); n != 0 {
+			t.Errorf("%d timer fires waiting, want 0: the run's routine was paused", n)
+		}
+		var outcome string
+		err := openDB(t, d.home).QueryRow("SELECT COALESCE(last_outcome, '') FROM timers WHERE id = ?", routine.ID).Scan(&outcome)
+		if err != nil || outcome != "" {
+			t.Errorf("last outcome %q, %v; want none", outcome, err)
+		}
+	})
+}

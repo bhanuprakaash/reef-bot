@@ -134,6 +134,109 @@ func TestFireDue_queuedFire(t *testing.T) {
 			}
 		}
 	})
+
+	stop := func(t *testing.T, s *Store, bot int64, r Timer, drop string) {
+		t.Helper()
+		var err error
+		if drop == "pause" {
+			paused := true
+			_, err = s.UpdateRoutine(t.Context(), bot, r.ID, RoutinePatch{Paused: &paused})
+		} else {
+			err = s.DeleteTimer(t.Context(), bot, r.ID)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", drop, err)
+		}
+	}
+	claimsNothing := func(t *testing.T, s *Store, bot int64, drop string) {
+		t.Helper()
+		if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID != 0 {
+			t.Errorf("%s: Claim = run %d, %v; want nothing to run", drop, c.RunID, err)
+		}
+	}
+
+	t.Run("timers.55 a rate limit that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
+		t.Parallel()
+		for _, drop := range []string{"pause", "delete"} {
+			s, bot, r := routine(t)
+			c, err := s.Claim(t.Context(), bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("%s: Claim = %+v, %v", drop, c, err)
+			}
+			stop(t, s, bot, r, drop)
+			wait := Wait{Until: time.Now().Add(-time.Second), Reason: "rate_limit"}
+			if err := s.Defer(t.Context(), c.RunID, wait); err != nil {
+				t.Fatalf("%s: %v", drop, err)
+			}
+			claimsNothing(t, s, bot, drop)
+			if drop == "pause" {
+				if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
+					t.Errorf("last outcome %q, want none", outcome)
+				}
+			}
+		}
+	})
+
+	t.Run("timers.55 a restart that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
+		t.Parallel()
+		for _, drop := range []string{"pause", "delete"} {
+			s, bot, r := routine(t)
+			if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID == 0 {
+				t.Fatalf("%s: Claim = %+v, %v", drop, c, err)
+			}
+			stop(t, s, bot, r, drop)
+			if err := recoverRuns(t.Context(), s.db); err != nil {
+				t.Fatal(err)
+			}
+			claimsNothing(t, s, bot, drop)
+		}
+	})
+
+	t.Run("timers.55 a restart that spends the fire of a routine paused meanwhile gives it no outcome and no brief", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		for i := range 3 {
+			if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			if i == 2 {
+				stop(t, s, bot, r, "pause")
+			}
+			if err := recoverRuns(t.Context(), s.db); err != nil {
+				t.Fatal(err)
+			}
+		}
+		chat, err := s.Chat(t.Context(), bot, 10)
+		if err != nil || len(chat.Messages) != 0 {
+			t.Errorf("messages %+v, %v; want none", chat.Messages, err)
+		}
+		if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
+			t.Errorf("last outcome %q, want none", outcome)
+		}
+	})
+
+	t.Run("timers.55 a Run now fire of a paused routine is put back by a rate limit", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		stop(t, s, bot, r, "pause")
+		if err := s.RunNow(t.Context(), bot, r.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		wait := Wait{Until: time.Now().Add(-time.Second), Reason: "rate_limit"}
+		if err := s.Defer(t.Context(), c.RunID, wait); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := s.Claim(t.Context(), bot, KindTimer); err != nil || again.RunID == 0 {
+			t.Errorf("Claim = %+v, %v; want the fire again", again, err)
+		}
+		if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "waiting" {
+			t.Errorf("last outcome %q, want waiting", outcome)
+		}
+	})
 }
 
 func TestFireDue_goneBot(t *testing.T) {

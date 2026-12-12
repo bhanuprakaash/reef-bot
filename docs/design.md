@@ -97,8 +97,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 - **A brief reaches the owner only at commit,** with its bookmarks and ledger in one transaction.
   A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
-  and writes nothing; a failed run of such a routine posts nothing too. Follow-ups are not checked:
-  their row stays after they fire.
+  and writes nothing; a failed run of such a routine posts nothing too, and a rate limit or restart
+  that ends it does not put its fire back. Follow-ups are not checked: their row stays after they fire.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
