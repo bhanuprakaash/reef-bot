@@ -119,6 +119,8 @@ instructions.
 - **Connector tools are deferred behind `ToolSearch` in chat and timer runs:** the first request
   only names them, and the model loads a schema before it calls one. Reef's own tools and the
   Send run's Slack stay loaded, and the Send run has no `ToolSearch`.
+- **`WebSearch` is deferred too** once `ToolSearch` is on: a bot with Web on loads it with a
+  `ToolSearch` call first, one more model call before a search.
 - **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
   still `pending` is never down, so it adds no failed line and the next run resumes the session.
 - **Connector configs carry sign-in headers:** kept in memory, never logged.
