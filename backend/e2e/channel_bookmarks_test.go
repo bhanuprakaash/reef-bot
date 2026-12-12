@@ -25,7 +25,6 @@ func TestChannelBookmarks(t *testing.T) {
 	rows := func(timer int64) int64 {
 		return number(t, d.home, "SELECT count(*) FROM bookmarks WHERE timer_id = ?", timer)
 	}
-	var first int64
 
 	t.Run("briefs.30 a channel read back to its oldest and paged to the end moves its own bookmark, one left half read or not read back keeps its own", func(t *testing.T) {
 		setMark(t, d.home, standup.ID, _mark)
@@ -35,7 +34,7 @@ func TestChannelBookmarks(t *testing.T) {
 			d.slack("read_channel", `{"channel_id":"releases","limit":1}`),
 			d.slack("read_channel", `{"channel_id":"random",`+oldest(_mark.Add(time.Hour))+`}`))
 		d.run(t, standup.ID)
-		first = lastStart(t, d.home)
+		first := lastStart(t, d.home)
 
 		if got := markFor(standup.ID, "slack:C_ENG"); got != first {
 			t.Errorf("slack:C_ENG %d, want the run's start %d", got, first)

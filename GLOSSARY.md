@@ -25,8 +25,8 @@ meaning is easy to get wrong are here.
   not a job's follow-up.
 - **Brief:** what a routine run tells the owner through `notify_owner`. **Brief status:** the line
   Reef adds at its top (late, failed or half read), not the live status line.
-- **Bookmark:** where a routine last read a source, or a Slack channel, up to. **Ledger:** what a bot's briefs reported,
-  and what is still open.
+- **Bookmark:** where a routine last read a source, or a Slack channel, up to. **Ledger:** what a
+  bot's briefs reported, and what is still open.
 - **Tidy:** the nightly pass over a bot's memory: code drops repeats and archives, the model
   rewords changed files.
 - **Connection:** a source a bot can read, **borrowed** from Claude (Slack) or **provided** by Reef

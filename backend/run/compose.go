@@ -587,8 +587,8 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	failed, half, read := t.reads.Outcome(down)
 	skipped := t.reads.Skipped()
 	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half, Skipped: skipped}
-	status := len(failed) > 0 || slices.ContainsFunc(skipped, func(s string) bool { return !slices.Contains(failed, s) })
-	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || !status) {
+	unread := slices.ContainsFunc(skipped, func(s string) bool { return !slices.Contains(failed, s) })
+	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || (len(failed) == 0 && !unread)) {
 		told = nil
 	}
 	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}

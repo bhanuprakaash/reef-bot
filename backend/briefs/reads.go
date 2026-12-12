@@ -31,8 +31,8 @@ var (
 	// _reading are the tools that read messages; slack_search_channels reads none.
 	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public)$`)
 	// _channel is the channel a read_channel result names in its header line, "Channel: #eng (C0ENG)",
-	// as connections.Names reads it: a feature can't import that package. A message's text can't add
-	// one: it is not at the start of a line.
+	// as connections.Names reads it: a feature can't import that package. A channel mentioned in a
+	// message's text can't add one: it is not at the start of a line.
 	_channel = regexp.MustCompile(`(?m)^Channel: #[\p{L}\p{N}_-]+ \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 )
 
