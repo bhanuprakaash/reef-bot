@@ -82,7 +82,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if c.Coding != api.CodingOff || c.Web {
 		t.servers = append(t.servers, jobs.Servers(jobs.Access{Coding: c.Coding, Web: c.Web})...)
 	}
-	t.builtin = artifacts.Tools()
+	t.builtin = append(artifacts.Tools(), _toolSearch)
 	if c.Web {
 		t.builtin = append(t.builtin, _webSearch)
 	}
@@ -170,6 +170,9 @@ func (wk *Worker) isResearch(ctx context.Context, bot int64, id string) bool {
 // _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
 // through the address it opens.
 const _webSearch = "WebSearch"
+
+// _toolSearch loads the schema of a connector tool the run starts without.
+const _toolSearch = "ToolSearch"
 
 // _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
 // in a hook: each is an outside read, the last when the job is a research job.
@@ -532,12 +535,13 @@ func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, erro
 	return timers.Prompt(c.Owner, *c.Timer, loaded, gone), nil
 }
 
-// engineFor is the engine config for the run. A timer run starts a session nothing resumes, so its
-// prompt is cached for 5 minutes, not an hour.
+// engineFor is the engine config for the run: connector tools are deferred behind ToolSearch. A
+// timer run starts a session nothing resumes, so its prompt is cached for 5 minutes, not an hour.
 func (wk *Worker) engineFor(c store.Claim) engine.Config {
 	cfg := wk.engine
+	cfg.Env = append(slices.Clone(cfg.Env), "ENABLE_TOOL_SEARCH=true")
 	if c.Timer != nil {
-		cfg.Env = append(slices.Clone(cfg.Env),
+		cfg.Env = append(cfg.Env,
 			"CLAUDE_CODE_PROMPT_CACHE_TTL=5m", "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m")
 	}
 	return cfg
