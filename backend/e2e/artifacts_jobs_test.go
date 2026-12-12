@@ -116,6 +116,17 @@ func TestJobsArtifacts(t *testing.T) {
 	t.Run("art.4 a job that ends blocked, failed, limited or stuck moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
 		t.Parallel()
 		leave := bash("toolu_leave", `printf 'note\n' > "$PWD-artifacts/note.md"`)
+		movedFiles := func(t *testing.T, c *coder, snap api.Snapshot, id, state, prefix string) {
+			t.Helper()
+			report := jobIn(t, c.home, id, state)
+			if !strings.HasPrefix(report, prefix) || !strings.HasSuffix(report, "\n\nArtifacts added: note.md.") {
+				t.Errorf("the report %q, want it to start with %q and end with the added artifact", report, prefix)
+			}
+			equal(t, "note.md", readFile(t, filepath.Join(c.r.artifactsDir(), "note.md")), "note\n")
+			equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"), "job "+id+": Added note.md")
+			equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "), "job artifacts/note.md")
+			folderGone(t, filesDir(c.home, id))
+		}
 
 		for _, tt := range []struct {
 			name, state string
@@ -128,8 +139,6 @@ func TestJobsArtifacts(t *testing.T) {
 				"No report from the job (it ended without the report headings). Last activity: "},
 			{"limited", "limited", []string{"CLAUDE_CODE_MAX_RETRIES=0"}, fakeapi.Reply{Status: http.StatusTooManyRequests},
 				"No report from the job (the rate limit was reached). Last activity: "},
-			{"stuck", "stuck", []string{"REEF_JOB_STUCK=2s"}, held(),
-				"No report from the job (no message for 2s, so it was stopped). Last activity: "},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -139,18 +148,30 @@ func TestJobsArtifacts(t *testing.T) {
 				c.say("go", startCall(marker+" x", c.repo))
 				c.wakes("It ended.")
 				snap := c.ended(t, 3)
-				id := c.soleJob(t)
-
-				report := jobIn(t, c.home, id, tt.state)
-				if !strings.HasPrefix(report, tt.report) || !strings.HasSuffix(report, "\n\nArtifacts added: note.md.") {
-					t.Errorf("the report %q, want it to start with %q and end with the added artifact", report, tt.report)
-				}
-				equal(t, "note.md", readFile(t, filepath.Join(c.r.artifactsDir(), "note.md")), "note\n")
-				equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"), "job "+id+": Added note.md")
-				equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "), "job artifacts/note.md")
-				folderGone(t, filesDir(c.home, id))
+				movedFiles(t, c, snap, c.soleJob(t), tt.state, tt.report)
 			})
 		}
+
+		t.Run("stuck", func(t *testing.T) {
+			t.Parallel()
+			// The 2s clock also runs while claude runs the Bash tool, so under load it could stop the job before
+			// it writes the file: the job leaves its file under the default clock, then reefd restarts with 2s.
+			c := newCoder(t)
+			c.job("K4stuck", leave, held())
+			c.say("go", startCall("K4stuck x", c.repo))
+			c.wakes("It ended.")
+			c.ended(t, 2)
+			id := c.soleJob(t)
+			c.jobCalled(t, "K4stuck", 2)
+
+			c.r.kill(t)
+			c.job("K4stuck", held())
+			c.r = start(t, c.home, c.fake, "REEF_JOB_STUCK=2s")
+			c.feed = c.r.watch(t)
+			snap := c.ended(t, 3)
+			movedFiles(t, c, snap, id, "stuck",
+				"No report from the job (no message for 2s, so it was stopped). Last activity: ")
+		})
 
 		t.Run("stopped", func(t *testing.T) {
 			t.Parallel()
