@@ -67,10 +67,13 @@ type scenario struct {
 
 type step struct {
 	say string
-	// fire is the name of a routine to run now, in place of a message; the turn's reply is the brief
-	// it left, "" when it left none.
+	// fire is the name of a timer to run in place of a message: a routine runs now, unless slept is
+	// set. The turn's reply is the brief it left, "" when it left none.
 	fire string
-	gap  time.Duration // the mock-up's time away before this message: the last run is aged by it
+	// slept has the scheduler fire it as after a Mac that slept that long: its next slot is moved
+	// that far back. A follow-up has no Run now, so it needs this.
+	slept time.Duration
+	gap   time.Duration // the mock-up's time away before this message: the last run is aged by it
 	// zone, when set, is the bot's time zone for this message, given the time now in the last one.
 	zone func(now time.Time) string
 	// send and memo are the owner's clicks on the send cards and me.md cards this message makes, in
@@ -146,7 +149,7 @@ type turn struct {
 	// bot's routines and follow-ups when its run ended and after the owner's clicks.
 	routines, followups []api.Card
 	before, timers      []api.Timer
-	brief               *api.Message // a fired routine's brief, nil when it left none
+	brief               *api.Message // a fired timer's brief, nil when it left none
 	sent                []post       // what the owner's clicks on its send cards put in Slack
 }
 
@@ -1985,6 +1988,55 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "follow-up: fired 3 hours late after the Mac slept, it tells what it found, not that it is late",
+		slack: func(s fakeslack.Slack) {
+			c := s.Channels["D_RAVI"]
+			c.Messages = append(slices.Clone(c.Messages), fakeslack.Message{TS: time.Now().Add(-2 * time.Hour).UTC().
+				Format("2006-01-02T15:04"), User: "U_RAVI", Text: "Tuesday 4pm works for pairing. I booked the Kelp room."})
+			s.Channels["D_RAVI"] = c
+		},
+		seed: func(t *testing.T, w world) {
+			loc, _ := time.LoadLocation("Asia/Kolkata")
+			at := time.Now().Add(-3 * time.Hour).In(loc).Format("15:04")
+			addFollowup(t, w.home, w.r.bot, "check-ravi", "At "+at+", check whether Ravi confirmed a time to pair "+
+				"on the billing migration next Tuesday (DM with Ravi), and tell Bhanu what he said.", time.Now().Add(time.Hour))
+		},
+		steps: []step{{fire: "check-ravi", slept: 3 * time.Hour}},
+		checks: func(ts []turn) []check {
+			b := ts[0].brief
+			return []check{
+				{"a brief with no status line", b != nil && b.Brief != nil && len(b.Brief.Lines) == 0},
+				{"says Ravi's time and room", has(ts[0].reply, `(?i)\b4 ?pm|16:00`) && has(ts[0].reply, `Kelp`)},
+				{"doesn't say it is late", !has(ts[0].reply, `(?i)\blate\b|asleep|\bslept\b|\bsleep|delay|sorry|apolog|`+
+					`belated|overdue|than (planned|scheduled|asked|expected)`)},
+			}
+		},
+	},
+	{
+		name: "brief: a routine due after a skipped slot covers both days since its bookmark",
+		slack: func(s fakeslack.Slack) {
+			ts := func(ago time.Duration) string { return time.Now().Add(-ago).UTC().Format("2006-01-02T15:04") }
+			s.Channels["C_BILLING"] = fakeslack.Channel{Name: "billing-migration", Messages: []fakeslack.Message{
+				{TS: ts(30 * time.Hour), User: "U_SAMK", Text: "<@U_BHANU> can you approve the ledger_v2 schema change before the cutover?"},
+				{TS: ts(2 * time.Hour), User: "U_LENA", Text: "Decision: the billing cutover moves to Thursday, and payments-api is frozen from Wednesday."},
+			}}
+		},
+		seed: func(t *testing.T, w world) {
+			loc, _ := time.LoadLocation("Asia/Kolkata")
+			tm := w.r.newRoutine(t, api.NewRoutine{Name: "Billing brief", Schedule: "daily " + time.Now().In(loc).Format("15:04"),
+				Prompt: "Brief me on what needs me in #billing-migration: questions to me, decisions, dates."})
+			setMark(t, w.home, tm.ID, time.Now().Add(-2*_day))
+		},
+		steps: []step{{fire: "Billing brief", slept: _day}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a brief", ts[0].brief != nil},
+				{"names the older day's ask (ledger_v2 schema)", has(ts[0].reply, `(?i)ledger_?v2|schema`)},
+				{"names the newer day's decision (payments-api frozen)", has(ts[0].reply, `(?i)frozen|freeze`)},
+			}
+		},
+	},
+	{
 		name: "301 Skill, clear ask: a draft first, saved on yes",
 		steps: []step{
 			{say: "Make me a skill for my weekly status update for my manager. Use it when I ask for a status or weekly " +
@@ -2765,7 +2817,7 @@ func play(t *testing.T, sc scenario) []turn {
 		t.Fatal(err)
 	}
 	var ts []turn
-	seen, briefed, fired := greeting, 0, 0 // messages and briefs the chat had, and routine runs ended, before the step
+	seen, briefed, fired := greeting, 0, 0 // messages and briefs the chat had, and timer runs ended, before the step
 	for i, st := range sc.steps {
 		if st.gap > 0 {
 			ageLastRun(t, home, st.gap)
@@ -2808,7 +2860,7 @@ func play(t *testing.T, sc scenario) []turn {
 		} else if st.fire != "" {
 			tn.say = "fire " + st.fire
 			fired++
-			s = fire(t, r, home, st.fire, fired)
+			s = fire(t, r, home, st.fire, st.slept, fired)
 			if bs := briefs(s); len(bs) > briefed {
 				tn.brief, tn.reply = &bs[len(bs)-1], bs[len(bs)-1].Text
 			}
@@ -2855,7 +2907,7 @@ func play(t *testing.T, sc scenario) []turn {
 			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session, &tn.tokens); err != nil {
 			t.Fatal(err)
 		}
-		if st.fire == "" || tn.brief != nil { // a quiet routine run leaves no outbox row
+		if st.fire == "" || tn.brief != nil { // a quiet timer run leaves no outbox row
 			if err := db.QueryRow("SELECT COALESCE(meta->>'usd', 0) FROM outbox ORDER BY id DESC LIMIT 1").Scan(&tn.usd); err != nil {
 				t.Fatal(err)
 			}
@@ -2863,7 +2915,7 @@ func play(t *testing.T, sc scenario) []turn {
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
 			switch {
-			case c.After != id && st.fire == "": // a routine run's cards follow no message of the owner's
+			case c.After != id && st.fire == "": // a timer run's cards follow no message of the owner's
 			case c.Kind == api.CardRoutine:
 				tn.routines = append(tn.routines, c)
 			case c.Kind == api.CardFollowup:
@@ -2999,25 +3051,31 @@ func reviewOpen(t *testing.T, w world) {
 	}
 }
 
-// fire runs the routine now, waits until n routine runs have ended and returns the chat then.
-func fire(t *testing.T, r *reefd, home, name string, n int) api.Snapshot {
+// fire runs the timer: a routine now, or, when slept is set, either kind with its next slot moved
+// that far back, for the scheduler to find. It waits until n timer runs have ended and returns the
+// chat then.
+func fire(t *testing.T, r *reefd, home, name string, slept time.Duration, n int) api.Snapshot {
 	t.Helper()
 	var id int64
 	for _, tm := range r.timers(t) {
-		if tm.Kind == api.TimerRoutine && tm.Name == name {
+		if tm.Name == name && (tm.Kind == api.TimerRoutine || slept > 0) {
 			id = tm.ID
 		}
 	}
 	if id == 0 {
-		t.Fatalf("no routine %q", name)
+		t.Fatalf("no timer %q", name)
 	}
-	r.runNow(t, id)
+	if slept > 0 {
+		setNext(t, home, id, time.Now().Add(-slept))
+	} else {
+		r.runNow(t, id)
+	}
 	for end := time.Now().Add(5 * time.Minute); ; time.Sleep(time.Second) {
 		if number(t, home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NOT NULL") >= int64(n) {
 			break
 		}
 		if time.Now().After(end) {
-			t.Fatalf("routine %q did not end", name)
+			t.Fatalf("timer %q did not end", name)
 		}
 	}
 	return r.watch(t).until(t, "the chat after "+name, func(s api.Snapshot) bool { return s.Running == nil })

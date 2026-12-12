@@ -328,6 +328,15 @@ export function SidePanel({
                       className={t.paused ? "text-hint" : "text-(--bot)"}
                     />
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                    {t.last_outcome && t.last_outcome_at && (
+                      <span
+                        className={`min-w-0 truncate text-xs ${t.last_outcome === "failed" ? "text-danger" : "text-hint"}`}
+                      >
+                        {t.last_outcome[0].toUpperCase()}
+                        {t.last_outcome.slice(1)}{" "}
+                        {past(t.last_outcome_at, bot.timezone).replace("today ", "")}
+                      </span>
+                    )}
                     <span className="flex-none text-xs text-label">
                       {t.paused ? "Paused" : describeSchedule(t.schedule)}
                     </span>

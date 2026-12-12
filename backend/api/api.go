@@ -288,6 +288,10 @@ type Timer struct {
 	Next     *int64 `json:"next"` // unix ms of its next run; null when paused
 	// Skills are the names of the bot's skills its run gets in its first message.
 	Skills []string `json:"skills"`
+	// LastOutcome is how its latest fire ended: told, quiet, skipped, failed or waiting; "" before
+	// it first fires. LastOutcomeAt is when, in unix ms, null with it.
+	LastOutcome   string `json:"last_outcome"`
+	LastOutcomeAt *int64 `json:"last_outcome_at"`
 }
 
 // NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the

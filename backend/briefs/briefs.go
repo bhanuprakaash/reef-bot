@@ -23,7 +23,7 @@ const (
 	Notify = "mcp__owner__notify_owner"
 )
 
-// _late is how long after its slot a routine may fire before its brief says so.
+// _late is how long a routine may fire after its slot, or start after it fired, before its brief says so.
 const _late = 5 * time.Minute
 
 // Staged is what one timer run has told notify_owner so far. It reaches the owner when the run
@@ -127,18 +127,27 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line. A follow-up's brief has no late line, and its other two say
-// nothing of a next brief: it has none.
+// failed line, then the half-read line. A routine has one late line at most: the Mac's sleep when
+// it fired late, else the queue or a rate limit when its run started late. A follow-up's brief has
+// no late line, and its other two say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
 	routine := b.Kind == api.TimerRoutine
-	if routine && b.Fired.Sub(b.Due) > _late {
-		due, fired := b.Due, b.Fired
+	local := func(t time.Time) time.Time {
 		if loc, err := time.LoadLocation(zone); err == nil {
-			due, fired = due.In(loc), fired.In(loc)
+			return t.In(loc)
 		}
+		return t
+	}
+	switch {
+	case routine && b.Fired.Sub(b.Due) > _late:
+		due, fired := local(b.Due), local(b.Fired)
 		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
 			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
+	case routine && b.Started.Sub(b.Fired) > _late:
+		due, started := local(b.Due), local(b.Started)
+		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
+			started.Hour(), started.Minute(), due.Hour(), due.Minute()))
 	}
 	if len(b.Failed) > 0 {
 		line := "Couldn't read " + names(b.Failed) + " this time, so this doesn't cover it"

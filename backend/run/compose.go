@@ -621,14 +621,18 @@ func (wk *Worker) stopped(ctx context.Context, runID int64, timer bool) error {
 	return wk.store.FailTimer(ctx, runID, reason, store.Said{Error: briefs.Error(reason)})
 }
 
-// fire turns the bot's due timers into events and tells watchers when a timer moved on. It reports
-// whether the bot has a timer that will come due.
-func (wk *Worker) fire(ctx context.Context, b *bot) (scheduled bool, err error) {
+// fire turns the bot's due timers into events and, when a timer moved on, tells watchers and wakes
+// the bot's timer runs.
+func (wk *Worker) fire(ctx context.Context, b *bot) error {
 	f, err := wk.store.FireDue(ctx, b.id, time.Now(), timers.Rule)
 	if err == nil && f.Moved {
 		b.changed()
+		select {
+		case b.timerWake <- struct{}{}:
+		default:
+		}
 	}
-	return f.Scheduled, err
+	return err
 }
 
 // ensureTidy gives the bot its nightly memory tidy, a system timer, unless it has one.

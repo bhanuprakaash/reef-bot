@@ -296,24 +296,16 @@ func TestLateQuiet(t *testing.T) {
 func TestClockJump(t *testing.T) {
 	t.Parallel()
 
-	t.Run("timers.12 while a routine is scheduled the bot checks at least every 10 s, so a jump of the clock fires what is due", func(t *testing.T) {
+	t.Run("timers.12 reefd checks every bot's timers every 10 s, so a jump of the clock fires what is due", func(t *testing.T) {
 		t.Parallel()
 		s := newShelf(t, fakeslack.Config{})
-		slot := thisMinute().Add(-time.Minute)
-		routine := s.r.newRoutine(t, api.NewRoutine{Name: "Jumpy", Schedule: dailyAt(slot), Prompt: "Look."})
-		quiet := s.r.newRoutine(t, api.NewRoutine{Name: "Quiet", Schedule: dailyAt(slot), Prompt: "Look."})
-		s.quiet()
+		routine := s.r.newRoutine(t, api.NewRoutine{
+			Name: "Jumpy", Schedule: dailyAt(thisMinute().Add(-time.Minute)), Prompt: "Look."})
 		s.quiet()
 
-		// Creating a routine wakes the bot, so the poll under test starts when its loop goes idle after
-		// a run, the one thing that ends with no wake after it.
-		s.r.runNow(t, quiet.ID)
-		runsEnded(t, s.home, 1)
-		idle := time.UnixMilli(number(t, s.home, "SELECT max(ended_at) FROM runs"))
-
-		// reefd keeps running: only the stored slot moves. The slot is a moment ahead, so the loop, which
-		// may not have reached its idle yet, can't fire it before the poll does.
-		setNext(t, s.home, routine.ID, time.Now().Add(2*time.Second))
+		// reefd keeps running and nothing wakes the bot: only the stored slot moves.
+		slot := time.Now().Add(2 * time.Second)
+		setNext(t, s.home, routine.ID, slot)
 		var fired int64
 		for end := time.Now().Add(20 * time.Second); fired == 0; time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
@@ -324,10 +316,10 @@ func TestClockJump(t *testing.T) {
 				_, _ = fmt.Sscan(rows[0], &fired)
 			}
 		}
-		if after := time.UnixMilli(fired).Sub(idle); after < 10*time.Second || after > 11*time.Second {
-			t.Errorf("fired %s after the loop went idle, want its poll, 10 s", after)
+		if after := time.UnixMilli(fired).Sub(slot); after > 11*time.Second {
+			t.Errorf("fired %s after its slot, want within 11 s", after)
 		}
-		runsEnded(t, s.home, 2)
+		runsEnded(t, s.home, 1)
 	})
 }
 

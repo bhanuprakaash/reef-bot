@@ -93,7 +93,7 @@ async function openPanel(page: Page) {
   await expect(panel(page)).toBeVisible();
 }
 
-test("panel.4 Routines lists each routine on one line with its schedule or Paused on the right, a row opens its dialog, and none says No routines yet", async ({
+test("panel.4 Routines lists each routine on one line with its schedule or Paused on the right and its last outcome once it has fired, a row opens its dialog, and none says No routines yet", async ({
   page,
   reef,
 }) => {
@@ -109,6 +109,15 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(panel(page).getByText("No routines yet")).toBeHidden();
   await expect(row(page, /^Morning brief/)).toHaveText("Morning briefWeekdays 8:30");
   await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFridays 17:00");
+  await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
+
+  await reef.hook(); // Morning brief told Nov 3 9:02 in the bot's zone, Weekly review failed 9:01
+  await expect(row(page, /^Morning brief/)).toHaveText("Morning briefTold Nov 3 9:02Weekdays 8:30");
+  await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFailed 9:01Fridays 17:00");
+  await expect(row(page, /^Weekly review/).getByText("Failed 9:01")).toHaveCSS(
+    "color",
+    "rgb(229, 72, 77)",
+  );
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
   expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(34);
   await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");

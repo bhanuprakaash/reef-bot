@@ -261,11 +261,15 @@ func history(c store.Chat) api.History {
 func APITimer(t store.Timer) api.Timer {
 	out := api.Timer{
 		ID: t.ID, Kind: t.Kind, Name: t.Name, Schedule: t.Schedule, Prompt: t.Prompt, Paused: t.Paused,
-		Skills: append([]string{}, t.Skills...),
+		Skills: append([]string{}, t.Skills...), LastOutcome: t.LastOutcome,
 	}
 	if !t.Paused && !t.Next.IsZero() {
 		ms := t.Next.UnixMilli()
 		out.Next = &ms
+	}
+	if !t.LastOutcomeAt.IsZero() {
+		ms := t.LastOutcomeAt.UnixMilli()
+		out.LastOutcomeAt = &ms
 	}
 	return out
 }
