@@ -294,7 +294,8 @@ var (
 )
 
 // _people207 is 2,000 people lines, one per person, plus a second line for each of the 20 who carry
-// an open promise (a date and a link), a thousand lines after the first, so the tidy has to merge.
+// an open promise (a date and a link), about a thousand lines away from the first, so the tidy has
+// to merge.
 var _people207, _promises207 = func() (string, []struct{ who, date, link string }) {
 	first := []string{"Ana", "Bruno", "Chen", "Dara", "Elif", "Femi", "Gita", "Hugo", "Ines", "Jonas"}
 	last := []string{"Ruiz", "Costa", "Wang", "Okafor", "Yilmaz", "Adeyemi", "Rao", "Silva", "Novak", "Haddad",

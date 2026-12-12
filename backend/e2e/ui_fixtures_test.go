@@ -49,6 +49,26 @@ func uiFixtures() map[string]uiFixture {
 		exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at, kind, usd)
 			VALUES (?, ?, ?, 'chat', ?)`, r.bot, now, now, 0.42)
 	}
+	// tidied is the latest nightly tidy of three bots: Reef's ended well, Scout's failed, and Ada's
+	// was rate-limited, so its run ended with the reason and its event waits, as Defer leaves them.
+	tidied := func(t *testing.T, r *reefd) {
+		now := time.Now().UnixMilli()
+		for _, name := range []string{"Scout", "Ada"} {
+			exec(t, r, `INSERT INTO bots (name, created_at) VALUES (?, ?)`, name, now)
+		}
+		ended := func(bot string, failure any) {
+			exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at, error)
+				SELECT id, ?, ?, ? FROM bots WHERE name = ?`, now-1, now, failure, bot)
+			exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+				SELECT bot_id, 'timer', 'tidy', '{"kind":"system"}', id, ? FROM runs
+				WHERE bot_id = (SELECT id FROM bots WHERE name = ?) ORDER BY id DESC LIMIT 1`, now, bot)
+		}
+		ended("Reef", nil)
+		ended("Scout", "took too long")
+		ended("Ada", "rate limited")
+		exec(t, r, `UPDATE events SET run_id = NULL, not_before = ?
+			WHERE bot_id = (SELECT id FROM bots WHERE name = 'Ada')`, now+3600*1000)
+	}
 	// memory puts these files in the seeded bot's memory folder.
 	memory := func(files map[string]string) func(*testing.T, *reefd) {
 		return func(t *testing.T, r *reefd) {
@@ -225,6 +245,7 @@ func uiFixtures() map[string]uiFixture {
 			},
 		},
 		"settings.23": {seed: running},
+		"settings.24": {seed: tidied},
 		"usage.1":     {seed: spent},
 		"usage.6": {seed: func(t *testing.T, r *reefd) {
 			spent(t, r)

@@ -14,7 +14,7 @@ lives with the evals, not here.
 - `settings.7` Show in Finder opens the home folder (reefd runs `open <home>`).
 - `settings.8` ~~Connections shows Slack as one tile in a grid, with its connected state. Check again in the tile's three-dots menu checks again and shows the new state. There is no workspace name, last read, Used by or Manage.~~ Retired: connections are cards with Check again on them; replaced by `settings.17`.
 - `settings.9` Shared memory lists `me.md` and `people.md`, each with what it holds. Each opens in the Memory tab's file dialog, its text editable. Save writes the file directly, with no card and no notice, and a bot's next run reads the new text.
-- `settings.10` Shared memory's Daily tidy row shows 03:00 and when a tidy last ran without failing (the latest across bots), or "Not run yet" before the first one.
+- `settings.10` Shared memory's Daily tidy row shows 03:00 and, among bots whose latest tidy didn't fail, when the latest one ended; "Not run yet" before any bot's first tidy.
 - `settings.13` An edit of `me.md` or `people.md` is saved against the text it was opened from. When a bot wrote the file since, Save is a 409, writes nothing, and the dialog says the file changed, keeping the owner's text and offering Reload, which shows the file's new text. A refetch while the dialog is open doesn't change the text in the box.
 - `settings.11` A save while typing stores only the name, trimmed, and leaves the personas as they are. Typing "I" and then "Ian" leaves "I mean it" in a persona as it was.
 - `settings.12` Typing "I", a pause, then "an" in the name, and then leaving the field, turns "You help Sam. I mean it." into "You help Ian. I mean it."; closing Settings with the field focused renames the personas too.
@@ -28,6 +28,7 @@ lives with the evals, not here.
 - `settings.21` When a newer version is found, the row shows "Reef <x.y.z> is ready" with Install. Install shows "Downloading…" until the download ends, then the app relaunches.
 - `settings.22` A check that fails shows "Couldn't check: <error>" with Check now, which checks again.
 - `settings.23` Install while a run or job is running asks first, naming what will stop ("1 job and 1 run will stop"); Cancel installs nothing and leaves them running. With nothing running, Install asks nothing.
+- `settings.24` Shared memory's Daily tidy row names each bot whose latest tidy failed, with its error; a bot whose tidy waits out a rate limit is not named.
 
 ## First run
 
@@ -52,4 +53,3 @@ lives with the evals, not here.
 - `avatar.1` A home with no avatar gets one of the 12 (shell, drop, anchor, lighthouse, sailboat, waves, sun, moon, buoy, compass, gem, island) at random when reefd starts, and keeps it: a restart shows the same one.
 - `avatar.2` Settings › General's picker shows the 12 in that order; picking one saves it at once, and the sidebar's footer and the Your name row show it with no reload.
 - `avatar.3` A stored avatar that isn't one of the 12 shows as the shell; saving one that isn't is a 400 and changes nothing.
-- `settings.24` Shared memory's Daily tidy row names each bot whose latest tidy failed, with its error; a bot whose tidy waits out a rate limit is not named.

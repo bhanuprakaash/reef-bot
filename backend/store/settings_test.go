@@ -61,7 +61,7 @@ func addTidy(t *testing.T, s *Store, bot, ended int64, failed string) {
 func TestTidies(t *testing.T) {
 	t.Parallel()
 
-	t.Run("settings.10 the latest tidy that did not fail, of any bot, is the Daily tidy time", func(t *testing.T) {
+	t.Run("settings.10 Tidies gives each bot's latest tidy, so a bot that failed after an ok one is failed", func(t *testing.T) {
 		s, first := openBot(t)
 		second, err := s.CreateBot(t.Context(), NewBot{Name: "Two"}, "")
 		if err != nil {
@@ -69,20 +69,18 @@ func TestTidies(t *testing.T) {
 		}
 		addTidy(t, s, first, 1000, "")
 		addTidy(t, s, second.ID, 2000, "")
-		addTidy(t, s, first, 3000, "boom")
+		addTidy(t, s, second.ID, 3000, "boom")
 
-		tidies, err := s.Tidies(t.Context())
+		got, err := s.Tidies(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		var last int64
-		for _, td := range tidies {
-			if td.State == api.TidyOK {
-				last = max(last, td.At)
-			}
+		want := []api.BotTidy{
+			{Bot: "Reef", State: api.TidyOK, At: 1000},
+			{Bot: "Two", State: api.TidyFailed, At: 3000, Error: "boom"},
 		}
-		if last != 2000 {
-			t.Errorf("the latest tidy that did not fail is at %d in %+v, want 2000 (Two's)", last, tidies)
+		if !slices.Equal(got, want) {
+			t.Errorf("Tidies = %+v, want %+v", got, want)
 		}
 	})
 
