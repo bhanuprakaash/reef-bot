@@ -30,9 +30,10 @@ var (
 	_answer = regexp.MustCompile(`^(execution_failed: )?(channel_not_found|not_in_channel|thread_not_found)`)
 	// _reading are the tools that read messages; slack_search_channels reads none.
 	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public)$`)
-	// _channel is a channel as a Slack result writes it, "#eng (C0ENG)", as connections.Names reads
-	// it: a feature can't import that package.
-	_channel = regexp.MustCompile(`#[\p{L}\p{N}_-]+ \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
+	// _channel is the channel a read_channel result names in its header line, "Channel: #eng (C0ENG)",
+	// as connections.Names reads it: a feature can't import that package. A message's text can't add
+	// one: it is not at the start of a line.
+	_channel = regexp.MustCompile(`(?m)^Channel: #[\p{L}\p{N}_-]+ \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 )
 
 // Reads is what one timer run did with its sources, from its tool calls: which it read, which
@@ -112,8 +113,12 @@ func (r *Reads) readChannel(source string, input map[string]json.RawMessage, res
 	more bool) {
 	var channel, oldest string
 	_ = json.Unmarshal(input["channel_id"], &channel)
+	var result struct {
+		Messages string `json:"messages"`
+	}
+	_ = json.Unmarshal([]byte(resultText(response)), &result)
 	var named []string
-	for _, m := range _channel.FindAllStringSubmatch(resultText(response), -1) {
+	for _, m := range _channel.FindAllStringSubmatch(result.Messages, -1) {
 		if !slices.Contains(named, m[1]) {
 			named = append(named, m[1])
 		}

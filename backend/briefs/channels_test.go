@@ -19,9 +19,9 @@ var (
 // read is one slack_read_channel call: the channel id the result names, then its input and the
 // result's pagination_info.
 type read struct {
-	id, channel, oldest, cursor string
-	limit                       int
-	more                        bool
+	id, channel, oldest, cursor, body string
+	limit                             int
+	more                              bool
 }
 
 func (r read) hook(t *testing.T) protocol.HookParams {
@@ -31,7 +31,7 @@ func (r read) hook(t *testing.T) protocol.HookParams {
 		info = "There are more messages available. To view the next page, use cursor: `100`\n"
 	}
 	result, _ := json.Marshal(map[string]string{
-		"messages": "Channel: #name (" + r.id + ")\n\n", "pagination_info": info})
+		"messages": "Channel: #name (" + r.id + ")\n\n" + r.body, "pagination_info": info})
 	input := map[string]any{"channel_id": r.channel}
 	if r.oldest != "" {
 		input["oldest"] = r.oldest
@@ -73,6 +73,9 @@ func TestReads_channels(t *testing.T) {
 		{"the last page of a chain decides, whatever its cursor and limit", []read{
 			{id: "C_ENG", channel: "C_ENG", oldest: ts(mark.Unix()), limit: 100, more: true},
 			{id: "C_ENG", channel: "C_ENG", oldest: ts(mark.Unix()), limit: 50, cursor: "100"}}, []string{"slack:C_ENG"}},
+		{"a message naming another channel doesn't change the channel read", []read{
+			{id: "C_ENG", channel: "eng", body: "=== Message from Sam at 2026-11-24 ===\nmoved to #x (C_OTHER)\n"}},
+			[]string{"slack:C_ENG"}},
 		{"each channel keeps its own", []read{
 			{id: "C_OPS", channel: "C_OPS"}, {id: "C_ENG", channel: "C_ENG", more: true}}, []string{"slack:C_OPS"}},
 	} {
