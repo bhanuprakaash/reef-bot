@@ -72,6 +72,8 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
 - `chat.49` Scrolled up from the bottom of a chat, a round button above the composer shows; clicking it goes to the newest message, and at the bottom it hides.
 - `chat.50` A request that fails shows the owner a plain sentence, never a method, path or status code: on a 401 "Reef restarted. Reopen it from the app.", on a 5xx "Something went wrong in Reef. Try again.", on any other 4xx "Reef couldn't do that. Try again." (a form the owner can fix says what to change), and with Reef unreachable "Reef lost its connection. Try again."
+- `chat.70` A control whose request fails shows its chat.50 sentence beside it, not nothing: Check again in the Claude banner, Stop job in the side panel, Pin to the top under the bot's row, Redraft under the stale card, the avatar picker, the check before Install and Open at login in Settings.
+- `chat.71` When the owner's request fails the app shows its chat.50 sentence and a Try again button in place of the page, not a blank screen; Try again asks again and, once it works, the app opens. A render crash shows the same.
 - `chat.51` A page opened with no Reef session (no session cookie) says "Open Reef from the app" and how, not a blank page.
 
 ## Waiting

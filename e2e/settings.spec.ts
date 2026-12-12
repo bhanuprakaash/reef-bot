@@ -697,3 +697,37 @@ test("usage.6 a bot's row shows its jobs' cost under its name", async ({ page, r
   await expect(dialog.getByText("$2.50", { exact: true }).first()).toBeVisible();
   await shot(page, "usage");
 });
+
+test("chat.70 a failed check before Install shows its sentence in the Version row", async ({
+  page,
+  reef,
+}) => {
+  await updater(page, "0.2.0");
+  await page.route("**/api/busy", (route) =>
+    route.fulfill({ status: 500, json: { error: "database is locked" } }),
+  );
+  const dialog = await settings(page, reef, "General");
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await expect(page.getByText("Something went wrong in Reef. Try again.")).toHaveCount(1);
+  await expect(dialog.getByText("Something went wrong in Reef. Try again.")).toBeVisible();
+  expect((await updates(page)).installs).toBe(0);
+});
+
+test("chat.70 a failed Open at login shows its sentence in its row", async ({ page, reef }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string) => {
+        if (cmd === "plugin:autostart|enable") throw "login items are off limits";
+        return false;
+      },
+    };
+  });
+  const dialog = await settings(page, reef, "General");
+  await dialog.getByRole("switch", { name: "Open at login" }).click();
+  await expect(page.getByText("Something went wrong in Reef. Try again.")).toHaveCount(1);
+  await expect(dialog.getByText("Something went wrong in Reef. Try again.")).toBeVisible();
+  await expect(dialog.getByRole("switch", { name: "Open at login" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+});

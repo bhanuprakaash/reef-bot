@@ -207,7 +207,9 @@ instructions.
   `http://127.0.0.1:*` (the capability files carry no comments, so this line is the record).
 - **Live views pull state, never replay events;** the server decides every order.
 - **Model text renders as limited markdown:** no raw HTML, no images, links only http, https, mailto.
-- **The owner never sees a method, path, status code or internal error.**
+- **The owner never sees a method, path, status code or internal error:** a failed request shows its
+  sentence beside the control that sent it, and a page that can't load shows the shared fallback, the
+  sentence and Try again.
 
 ## Lifecycle and failure
 

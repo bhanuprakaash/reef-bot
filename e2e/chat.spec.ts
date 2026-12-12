@@ -3,7 +3,8 @@ import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
 // lets a held reply go on; reef.answering(n) waits until model call n has begun its reply;
-// reef.hook(state) puts the fake claude of claude.9 in a state.
+// reef.hook(state) puts the fake claude of claude.9 in a state. chat.70 has a stale card after
+// the first message and a job running.
 
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
@@ -854,4 +855,85 @@ test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page
   for (const mark of ["---", "***", "___"]) expect(text).not.toContain(mark);
   await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(51, 51, 51)");
   await page.screenshot({ path: "test-results/rule.png" });
+});
+
+const sentence = "Something went wrong in Reef. Try again.";
+
+async function fails(page: Page, method: string, url: string) {
+  await page.route(url, (route) =>
+    route.request().method() === method
+      ? route.fulfill({ status: 500, json: { error: "database is locked" } })
+      : route.fallback(),
+  );
+}
+
+test("chat.70 a failed Check again shows its sentence in the banner", async ({ page, reef }) => {
+  await page.route("**/api/claude", (route) =>
+    route.fulfill({
+      json: {
+        path: "",
+        version: "",
+        minimum: "2.1.0",
+        signedIn: false,
+        method: "",
+        problem: "missing",
+        fix: "",
+        error: "",
+      },
+    }),
+  );
+  await fails(page, "POST", "**/api/claude/refresh");
+  await open(page, reef);
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByText(sentence)).toHaveCount(1);
+  await expect(page.getByText(sentence)).toBeVisible();
+});
+
+test("chat.70 a failed Stop job shows its sentence in the side panel", async ({ page, reef }) => {
+  await fails(page, "POST", "**/api/bots/*/jobs/*/stop");
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary");
+  await panel.getByRole("button", { name: "Stop job How late runs are skipped" }).click();
+  await expect(page.getByText(sentence)).toHaveCount(1);
+  await expect(panel.getByText(sentence)).toBeVisible();
+});
+
+test("chat.70 a failed Pin to the top shows its sentence under the bot's row", async ({
+  page,
+  reef,
+}) => {
+  await fails(page, "PATCH", "**/api/bots/*");
+  await open(page, reef);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await nav.getByRole("link").first().hover();
+  await nav.getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: "Pin to the top" }).click();
+  await expect(page.getByText(sentence)).toHaveCount(1);
+  await expect(nav.getByText(sentence)).toBeVisible();
+});
+
+test("chat.70 a failed Redraft shows its sentence under the stale card", async ({ page, reef }) => {
+  await fails(page, "POST", "**/api/bots/*/messages");
+  await open(page, reef);
+  const stale = page.locator('[data-card][data-state="stale"]');
+  await stale.getByRole("button", { name: "Redraft" }).click();
+  await expect(page.getByText(sentence)).toHaveCount(1);
+  await expect(page.getByText(sentence)).toBeVisible();
+  await expect(stale.getByRole("button", { name: "Redraft" })).toBeEnabled();
+});
+
+test("chat.71 a failed owner request shows the sentence and Try again, which loads the app", async ({
+  page,
+  reef,
+}) => {
+  await fails(page, "GET", "**/api/owner");
+  await page.goto(reef.url);
+  await expect(page.getByText(sentence)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+
+  await page.unroute("**/api/owner");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await expect(page.getByText(sentence)).toHaveCount(0);
 });

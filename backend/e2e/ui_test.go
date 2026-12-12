@@ -319,6 +319,8 @@ func TestUI(t *testing.T) {
 		{"chat.63", nil},
 		{"chat.64", nil},
 		{"chat.67", nil},
+		{"chat.70", nil},
+		{"chat.71", nil},
 		{"chat.46", nil},
 		{"chat.47", nil},
 		{"chat.42", func(chan struct{}) []fakeapi.Reply {

@@ -241,6 +241,14 @@ func uiFixtures() map[string]uiFixture {
 			},
 		},
 		"chat.64": {seed: chat(40)},
+		// A stale card after m1 and a running job: the controls that can fail are all there.
+		"chat.70": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, channel, label, text, state,
+				created_at, updated_at) SELECT bot_id, run_id, id, 'send', 'old', 'eng', 'Eng team',
+				'Shipping 4.2 today', 'stale', created_at + 500, created_at + 600 FROM events WHERE source_id = 'm1'`)
+			running(t, r)
+		}},
 		// A notice on m15 and, once the hook adds it, a pending card after m50 with the same id.
 		"chat.67": {
 			seed: func(t *testing.T, r *reefd) {
