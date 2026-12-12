@@ -224,6 +224,22 @@ func uiFixtures() map[string]uiFixture {
 				}
 			},
 		},
+		// The hook gives the routines Morning brief and Weekly review the outcomes of a fire at 9:02
+		// and 9:01 in the bot's zone, then wakes the open page.
+		"panel.4": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			zone, err := time.LoadLocation(_zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().In(zone)
+			exec(t, r, `UPDATE timers SET last_outcome = 'told', last_outcome_at = ? WHERE name = 'Morning brief'`,
+				time.Date(2025, 11, 3, 9, 2, 0, 0, zone).UnixMilli())
+			exec(t, r, `UPDATE timers SET last_outcome = 'failed', last_outcome_at = ? WHERE name = 'Weekly review'`,
+				time.Date(now.Year(), now.Month(), now.Day(), 9, 1, 0, 0, zone).UnixMilli())
+			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+				t.Errorf("PUT /api/owner: %d", res.StatusCode)
+			}
+		}},
 		"settings.23": {seed: running},
 		"usage.1":     {seed: spent},
 		"usage.6": {seed: func(t *testing.T, r *reefd) {
