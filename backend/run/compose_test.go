@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"reefbot/artifacts"
+	"reefbot/connections"
 	"reefbot/jobs"
 	"reefbot/prompt"
 	"reefbot/protocol"
@@ -119,6 +120,51 @@ func TestSpec_outsideReads(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				got := read(t, wk, bot, "PostToolUse", "Read", map[string]string{"file_path": filepath.Join(wk.art.Dir(bot), tt.give)})
 				if !slices.Equal(got, tt.want) {
+					t.Errorf("reads %v, want %v", got, tt.want)
+				}
+			})
+		}
+	})
+}
+
+func TestSpec_everyOutsideRead(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat.60 every connection's tools, WebSearch and a research job's report set the outside-read flag", func(t *testing.T) {
+		t.Parallel()
+		wk, bot := worker(t)
+		for _, j := range []store.NewJob{
+			{ID: "r1", Key: "r1", Bot: bot, Kind: jobs.KindResearch, Brief: "{}"},
+			{ID: "c1", Key: "c1", Bot: bot, Kind: jobs.KindCode, Brief: "{}", Repo: "/work/a", RepoName: "a"},
+		} {
+			if err := wk.store.AddJob(t.Context(), j); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range connections.All {
+			if !slices.Contains(store.ReadKinds, name) {
+				t.Errorf("connection %q is not a store read kind %v", name, store.ReadKinds)
+			}
+			if got := read(t, wk, bot, "PostToolUse", "mcp__"+name+"__x", map[string]string{}); !slices.Equal(got, store.Reads{name}) {
+				t.Errorf("a %s tool: reads %v, want %v", name, got, store.Reads{name})
+			}
+		}
+		tests := []struct {
+			name string
+			tool string
+			give map[string]string
+			want store.Reads
+		}{
+			{"slack", "mcp__slack__x", nil, store.Reads{"slack"}},
+			{"github", "mcp__github__x", nil, store.Reads{"github"}},
+			{"WebSearch", "WebSearch", map[string]string{"query": "fares"}, store.Reads{"web"}},
+			{"a research job's report", jobs.ReadTool, map[string]string{"id": "r1"}, store.Reads{"research"}},
+			{"a code job's report", jobs.ReadTool, map[string]string{"id": "c1"}, nil},
+			{"another server's tool", "mcp__other__x", nil, nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if got := read(t, wk, bot, "PostToolUse", tt.tool, tt.give); !slices.Equal(got, tt.want) {
 					t.Errorf("reads %v, want %v", got, tt.want)
 				}
 			})

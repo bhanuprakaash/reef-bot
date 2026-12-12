@@ -114,7 +114,10 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		run.MCPServers = map[string]json.RawMessage{}
 	}
 	run.MCPServers[GitHub] = config
-	run.GitHubToken = token
+	if run.Tokens == nil {
+		run.Tokens = map[string]string{}
+	}
+	run.Tokens[GitHub] = token
 	for _, t := range tools {
 		run.GitHub = append(run.GitHub, "mcp__"+GitHub+"__"+t)
 	}

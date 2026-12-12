@@ -27,6 +27,10 @@ import (
 // mcp__slack__<tool>.
 const Slack = "slack"
 
+// All are the connections, by the name their tools carry: mcp__<name>__<tool>. Every tool of one is
+// an outside read, flagged under its name, which is also a store read kind.
+var All = []string{Slack, GitHub}
+
 const (
 	_signedOut       = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
 	_githubSignedOut = "GitHub's sign-in expired: sign in again in Settings › Connections."
@@ -124,6 +128,19 @@ func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
 	return c.list(), nil
 }
 
+// Of is the connection a tool belongs to, as All names them; ok is false for any other tool.
+func Of(tool string) (name string, ok bool) {
+	rest, ok := strings.CutPrefix(tool, "mcp__")
+	name, _, _ = strings.Cut(rest, "__")
+	return name, ok && slices.Contains(All, name)
+}
+
+// Rejected asks the connection name whether it rejects token, the one a run gave its server, and when
+// it does, drops its stored sign-in. False for any other answer, or none.
+func (c *Connections) Rejected(ctx context.Context, name, token string) bool {
+	return name == GitHub && c.GitHubRejected(ctx, token)
+}
+
 // Valid is true for a connection name Reef knows: Slack, GitHub or one of GitHub's groups
 // ("github:code").
 func Valid(name string) bool {
@@ -143,8 +160,8 @@ type Run struct {
 	// GitHub are the GitHub tools the model may use, as mcp__github__<tool>: those of the bot's
 	// groups, when the run has GitHub's server.
 	GitHub []string
-	// GitHubToken is the token the run's GitHub server got, "" when it has none.
-	GitHubToken string
+	// Tokens are the tokens the run's servers got, by connection name; one with no token has none.
+	Tokens map[string]string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them: "github".
 	SignedOut []string

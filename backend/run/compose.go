@@ -32,15 +32,15 @@ import (
 
 // toolset is the tools of one run.
 type toolset struct {
-	servers     []protocol.Server          // ours, served in the engine
-	mcp         map[string]json.RawMessage // connectors claude connects to itself
-	disallowed  []string                   // tools hidden from the model
-	builtin     []string                   // the built-in tools the model gets
-	github      []string                   // the GitHub tools the model may use
-	signedOut   []string                   // connections that are on but have no usable sign-in
-	githubToken string                     // the token the run's GitHub server got
-	staged      *briefs.Staged             // what the run has told notify_owner; nil in a chat run
-	reads       *briefs.Reads              // what the run read of its sources; nil in a chat run
+	servers    []protocol.Server          // ours, served in the engine
+	mcp        map[string]json.RawMessage // connectors claude connects to itself
+	disallowed []string                   // tools hidden from the model
+	builtin    []string                   // the built-in tools the model gets
+	github     []string                   // the GitHub tools the model may use
+	signedOut  []string                   // connections that are on but have no usable sign-in
+	tokens     map[string]string          // the token each connection's server got
+	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
+	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
 	blocks string
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
@@ -75,7 +75,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		return toolset{}, err
 	}
 	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
-	t.github, t.signedOut, t.githubToken = conn.GitHub, conn.SignedOut, conn.GitHubToken
+	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -141,19 +141,19 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
-			switch {
+			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
 				if wk.isResearch(ctx, b.id, in.Input.ID) {
 					*outside = outside.With(store.ReadResearch)
 				}
 			case in.Tool == _webSearch:
 				*outside = outside.With(store.ReadWeb)
-			case strings.HasPrefix(in.Tool, "mcp__"+connections.GitHub+"__"):
-				*outside = outside.With(store.ReadGitHub)
-			case strings.HasPrefix(in.Tool, "mcp__"+connections.Slack+"__"):
-				*outside = outside.With(store.ReadSlack)
-				maps.Copy(names, connections.Names(in.Response))
-				wk.learnHost(ctx, in.Response)
+			case isConn:
+				*outside = outside.With(name)
+				if name == connections.Slack {
+					maps.Copy(names, connections.Names(in.Response))
+					wk.learnHost(ctx, in.Response)
+				}
 			}
 			return protocol.HookResult{}
 		},
@@ -173,7 +173,7 @@ const _webSearch = "WebSearch"
 
 // _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
 // in a hook: each is an outside read, the last when the job is a research job.
-const _outsideReads = "^(mcp__(" + connections.Slack + "|" + connections.GitHub + ")__|" +
+var _outsideReads = "^(mcp__(" + strings.Join(connections.All, "|") + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
 // _artifactCalls matches the artifact tools the hook acts on after a call; a Glob needs no hook.
@@ -558,8 +558,10 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 			res.Reply = answer
 		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
-		if slices.Contains(res.Down, connections.GitHub) && wk.conn.GitHubRejected(ctx, t.githubToken) {
-			signIn = append(signIn, connections.GitHub)
+		for _, name := range res.Down {
+			if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
+				signIn = append(signIn, name)
+			}
 		}
 		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Date: pl.Date,
