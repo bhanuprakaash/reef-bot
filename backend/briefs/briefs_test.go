@@ -2,7 +2,10 @@ package briefs
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +90,37 @@ func TestStaged_itemIDs(t *testing.T) {
 		}
 		if res := call(s, "slack:C_ENG:1733140000.1234"); res.IsError || s.Text() != "Lena is waiting." || len(s.Items) != 1 {
 			t.Errorf("a good id: %+v, staged %q %v; want it queued", res, s.Text(), s.Items)
+		}
+	})
+}
+
+func TestLedger_cap(t *testing.T) {
+	t.Parallel()
+	last := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	open := func(n int) []store.Reported {
+		var items []store.Reported
+		for i := range n {
+			items = append(items, store.Reported{
+				Item:  store.Item{ID: fmt.Sprintf("gmail:t_%04d", i), Summary: "Lena waits for the invoice, due Thursday", Status: "open"},
+				First: last.AddDate(0, 0, -9), Last: last})
+		}
+		return items
+	}
+	t.Run("briefs.33 a thousand open items stay within 8 KB and the cut ones are counted", func(t *testing.T) {
+		got := Ledger(open(1000), "UTC")
+		shown := strings.Count(got, "\n- gmail:t_")
+		if len(got) > 8192 || shown == 0 || shown == 1000 {
+			t.Fatalf("the block is %d bytes with %d of 1000 items, want at most 8192 and some cut", len(got), shown)
+		}
+		want := "\n- " + strconv.Itoa(1000-shown) + " older items not shown\n</ledger>"
+		if !strings.HasSuffix(got, want) {
+			t.Errorf("the block ends %q, want it to end %q", got[len(got)-80:], want)
+		}
+	})
+	t.Run("briefs.33 a ledger that fits says nothing was cut", func(t *testing.T) {
+		got := Ledger(open(3), "UTC")
+		if strings.Contains(got, "not shown") || strings.Count(got, "\n- gmail:t_") != 3 {
+			t.Errorf("the block is %q, want all 3 items and no cut line", got)
 		}
 	})
 }
