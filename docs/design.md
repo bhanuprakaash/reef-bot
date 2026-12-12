@@ -65,6 +65,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   `claude` keeps a resumed session's first prompt and tool list, so a change must start a new one.
 - **Memory goes in the first message (`<known>`), not the cached system prompt,** so a memory change
   never re-bills the prompt. Skills never change the system prompt or tools either.
+- **`<skills>` is capped at 12 KB:** past it the bot gets names only and reads a skill with
+  `read_skill`, so many skills never push the first message past the resume cut.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
   session saw it** (skills, routines, cards, Slack links and GitHub settings), in the same session.
   Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
