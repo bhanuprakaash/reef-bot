@@ -1,13 +1,57 @@
 # Sourced, not run (`. scripts/heavylock <suite>`): $$ must be the caller's pid, and the exit trap and
 # the hook's exit 0 must act on the caller.
-# Sets $lock: a caller that sets its own EXIT trap must remove $lock in it.
+# Sets $lock: a caller that sets its own EXIT trap must call heavyfree in it.
+# A suite runs its long commands as `heavy <command>`. After SIGKILL no trap runs, so a waiter takes
+# the dead owner's lock over only once those commands' process groups are empty.
+
+# heavybusy <lock>: succeeds while a process of a group recorded in that lock still runs.
+heavybusy() {
+	local f
+	for f in "$1"/g.*; do
+		[ -e "$f" ] && pgrep -g "${f##*/g.}" >/dev/null && return 0
+	done
+	return 1
+}
+
+# heavy <command...>: its own group (scripts/heavy.pl records it in the lock), because the caller's group
+# also holds the caller (and its caller), which neither the stop nor the wait may include. Ctrl-C only
+# reaches the caller's group, so it is forwarded to this one. A subshell, so the trap stays here.
+heavy() (
+	perl "$heavypl" "$lock" "$$" "$@" &
+	local g=$! s
+	trap 'kill -s INT -- "-$g" 2>/dev/null' INT
+	while :; do
+		wait "$g"
+		s=$?
+		kill -0 "$g" 2>/dev/null || break
+	done
+	pgrep -g "$g" >/dev/null || rm -f "$lock/g.$g"
+	exit "$s"
+)
+
+# heavyfree: stops the recorded groups, waits until they are empty, then frees the lock.
+heavyfree() {
+	local f i=0
+	: >"$lock/stop"
+	for f in "$lock"/g.*; do
+		[ -e "$f" ] && kill -s TERM -- "-${f##*/g.}" 2>/dev/null
+	done
+	while heavybusy "$lock"; do
+		# A command that ignores TERM would hold the lock for as long as it runs.
+		[ $((++i)) -eq 40 ] && for f in "$lock"/g.*; do kill -s KILL -- "-${f##*/g.}" 2>/dev/null; done
+		sleep 0.5
+	done
+	rm -rf "$lock"
+}
+
 # mkdir is atomic; macOS has no flock. The lock is in the common git dir, so worktrees share it.
 lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-heavy.lock"
+heavypl="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy.pl"
 said=
 until mkdir "$lock" 2>/dev/null; do
 	pid= name=
 	read -r pid name 2>/dev/null <"$lock/owner"
-	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && ! heavybusy "$lock"; then
 		# One waiter wins the claim inside the dead owner's lock, and takes it over only if that owner
 		# still holds it: another waiter may have taken it over since the read above.
 		mkdir "$lock/dead.$pid" 2>/dev/null && read -r p _ 2>/dev/null <"$lock/owner" && [ "$p" = "$pid" ] &&
@@ -17,8 +61,17 @@ until mkdir "$lock" 2>/dev/null; do
 		echo "$1: skipped, $name (pid $pid) holds the lock; CI runs these tests"
 		exit 0
 	fi
-	[ -z "$said" ] && [ -n "$pid" ] && echo "$1: waiting for $name (pid $pid) to finish" && said=1
+	if [ -z "$said" ] && [ -n "$pid" ]; then
+		if kill -0 "$pid" 2>/dev/null; then
+			echo "$1: waiting for $name (pid $pid) to finish"
+		else
+			echo "$1: $name (pid $pid) is gone, but its tests are still stopping; waiting for them"
+		fi
+		said=1
+	fi
 	sleep 2
 done
 echo "$$ $1" >"$lock/owner"
-trap 'rm -rf "$lock"' EXIT
+trap heavyfree EXIT
+# Without this, a Ctrl-C that heavy handles lets the caller carry on to its next command.
+trap 'exit 130' INT
