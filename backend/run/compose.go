@@ -63,18 +63,23 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		followup := c.Timer.Kind == api.TimerFollowup
 		t.servers = append(t.servers, briefs.Servers(c.Owner, followup)...)
 		var (
-			open []store.Reported
-			err  error
+			open  []store.Reported
+			marks map[string]time.Time
+			err   error
 		)
 		if !followup {
 			if open, err = wk.store.OpenItems(ctx, c.Bot); err != nil {
 				return toolset{}, err
 			}
 		}
-		t.staged, t.reads = briefs.NewStaged(open), briefs.NewReads(briefs.Sources(c.Connections))
-		if t.blocks, err = wk.timerBlocks(ctx, c, open); err != nil {
-			return toolset{}, err
+		if c.Timer.Kind == api.TimerRoutine {
+			if marks, err = wk.store.Bookmarks(ctx, c.Timer.Timer); err != nil {
+				return toolset{}, err
+			}
 		}
+		t.staged = briefs.NewStaged(open)
+		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
+		t.blocks = timerBlocks(c, marks, open)
 	}
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
@@ -580,7 +585,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		down = append(down, connections.Slack)
 	}
 	failed, half, read := t.reads.Outcome(down)
-	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half}
+	told := &store.Said{Reply: t.staged.Text(), Failed: failed, Half: half, Skipped: t.reads.Skipped()}
 	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || len(failed) == 0) {
 		told = nil
 	}
@@ -593,19 +598,15 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 
 // timerBlocks are the blocks a timer run adds to <known> after the features': a routine's
 // <bookmarks>, then the bot's <ledger> of open items. A follow-up has neither.
-func (wk *Worker) timerBlocks(ctx context.Context, c store.Claim, open []store.Reported) (string, error) {
+func timerBlocks(c store.Claim, marks map[string]time.Time, open []store.Reported) string {
 	if c.Timer.Kind == api.TimerFollowup {
-		return "", nil
+		return ""
 	}
 	blocks := ""
 	if c.Timer.Kind == api.TimerRoutine {
-		marks, err := wk.store.Bookmarks(ctx, c.Timer.Timer)
-		if err != nil {
-			return "", err
-		}
 		blocks = briefs.Bookmarks(briefs.Sources(c.Connections), marks, c.Started, c.Timezone)
 	}
-	return blocks + briefs.Ledger(open, c.Timezone), nil
+	return blocks + briefs.Ledger(open, c.Timezone)
 }
 
 // fail ends the run failed with reason. A timer run also leaves its error row in the same

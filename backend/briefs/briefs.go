@@ -136,9 +136,9 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line. A routine has one late line at most: the Mac's sleep when
+// failed line, then the half-read line, then the skipped line. A routine has one late line at most: the Mac's sleep when
 // it fired late, else the queue or a rate limit when its run started late. A follow-up's brief has
-// no late line, and its other two say nothing of a next brief: it has none.
+// no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
 	routine := b.Kind == api.TimerRoutine
@@ -172,6 +172,10 @@ func Lines(b store.Brief, zone string) []string {
 			line = names(half) + " had more than I read this time; the next brief picks up the rest."
 		}
 		lines = append(lines, line)
+	}
+	skipped := slices.DeleteFunc(slices.Clone(b.Skipped), func(s string) bool { return slices.Contains(b.Failed, s) })
+	if len(skipped) > 0 {
+		lines = append(lines, names(skipped)+" had messages from more than 7 days ago; I skipped those.")
 	}
 	return lines
 }
