@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"reefbot/connections"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -31,6 +30,9 @@ var (
 	_answer = regexp.MustCompile(`^(execution_failed: )?(channel_not_found|not_in_channel|thread_not_found)`)
 	// _reading are the tools that read messages; slack_search_channels reads none.
 	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public)$`)
+	// _channel is a channel as a Slack result writes it, "#eng (C0ENG)", as connections.Names reads
+	// it: a feature can't import that package.
+	_channel = regexp.MustCompile(`#[\p{L}\p{N}_-]+ \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 )
 
 // Reads is what one timer run did with its sources, from its tool calls: which it read, which
@@ -110,10 +112,14 @@ func (r *Reads) readChannel(source string, input map[string]json.RawMessage, res
 	more bool) {
 	var channel, oldest string
 	_ = json.Unmarshal(input["channel_id"], &channel)
-	if names := connections.Names([]byte(resultText(response))); len(names) == 1 {
-		for id := range names {
-			channel = id
+	var named []string
+	for _, m := range _channel.FindAllStringSubmatch(resultText(response), -1) {
+		if !slices.Contains(named, m[1]) {
+			named = append(named, m[1])
 		}
+	}
+	if len(named) == 1 {
+		channel = named[0]
 	}
 	back := input["oldest"] == nil
 	if !back && json.Unmarshal(input["oldest"], &oldest) == nil {
