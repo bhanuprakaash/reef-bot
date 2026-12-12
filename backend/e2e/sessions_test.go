@@ -527,6 +527,37 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 	})
 
+	t.Run("sessions.11 a brief is in the next run's prompt when the bot with the highest outbox ids was deleted meanwhile", func(t *testing.T) {
+		t.Parallel()
+		r, fake, c := samChat(t)
+		rt := r.newRoutine(t, morning)
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+
+		scout := r.as(r.create(t, "Scout"))
+		other := newChat(t, scout, fake)
+		other.ask(t, "hello", fakeapi.Reply{Text: "Hi."})
+		other.ask(t, "again", fakeapi.Reply{Text: "Hi again."})
+
+		// The run is built while Scout's rows hold the highest ids; Scout goes before it commits.
+		release := make(chan struct{})
+		fake.Queue(fakeapi.Reply{Text: "Two.", Pause: release})
+		call := len(fake.Requests()) + 1
+		c.sent++
+		c.msgs += 2
+		r.send(t, fmt.Sprintf("m%d", c.sent), "second")
+		answering(t, fake, call)
+		if res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, scout.bot), ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		close(release)
+		c.feed.until(t, "the run commits", committed(c.msgs))
+
+		since := told(fake, "Two PRs wait for you.")
+		r.runNow(t, rt.ID)
+		c.feed.until(t, "the brief shows", hasBriefs(1))
+		c.msgs++
+		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, since+"third")
+	})
 	t.Run("sessions.12 a brief committed while a chat run's engine works is in the run after it", func(t *testing.T) {
 		t.Parallel()
 		r, fake, c := samChat(t)
