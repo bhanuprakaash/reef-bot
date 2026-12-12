@@ -496,6 +496,10 @@ export interface SharedFile {
  */
 export interface Snapshot {
   messages: Message[];
+  /**
+   * More says a message older than the first here exists.
+   */
+  more: boolean;
   notices: Notice[];
   /**
    * Questions are the setup questions the bot asked with its ask tool, each after its reply.
@@ -554,7 +558,7 @@ export interface ArtifactDetail {
 }
 /**
  * History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
- * the notices, setup questions and ended cards that go with them. Pending and answered cards are
+ * the notices, setup questions and ended cards of those messages. Pending and answered cards are
  * always in the Snapshot.
  */
 export interface History {
@@ -562,6 +566,10 @@ export interface History {
   notices: Notice[];
   questions: Question[];
   cards: Card[];
+  /**
+   * More says a message older than this page's first exists.
+   */
+  more: boolean;
 }
 /**
  * Job is a job as Work lists it.

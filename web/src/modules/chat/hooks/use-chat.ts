@@ -1,10 +1,19 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { CardAnswered, CardPending, EventSnapshot, type Snapshot } from "@/api.gen";
+import { EventSnapshot, type Snapshot } from "@/api.gen";
 import { getHistory, streamUrl } from "@/lib/api-client";
 
-// The server's page of older messages: fewer means nothing is older.
-const page = 40;
+// itemKey names an item by its kind too: a notice, a question and a card can share an id.
+export const itemKey = (kind: string, id: string | number) => `${kind}:${id}`;
+
+export const keys = (c: Pick<Snapshot, "messages" | "notices" | "questions" | "cards">) => [
+  ...c.messages.map((m) => itemKey("message", m.id)),
+  ...c.notices.map((n) => itemKey("notice", n.id)),
+  ...c.questions.map((q) => itemKey("question", q.id)),
+  ...c.cards.map((k) => itemKey("card", k.id)),
+];
+
+const byId = (a: { id: number }, b: { id: number }) => a.id - b.id;
 
 // merge is before's items that after lacks, then after: after's version of an item wins by id.
 function merge<T extends { id: string | number }>(before: T[], after: T[]): T[] {
@@ -15,7 +24,7 @@ function merge<T extends { id: string | number }>(before: T[], after: T[]): T[] 
 // loaded is false until the first snapshot arrives: what is empty before it is only unknown, and
 // what is there then is old, so it doesn't animate. The chat keeps every message, notice, question
 // and card it has seen, so the snapshot's sliding window of the last 40 never drops what an older
-// page loaded; old holds the ids that came with older pages, which never animate. A caller keys
+// page loaded; old holds the keys of what came with older pages, which never animate. A caller keys
 // the hook by bot, as the state is per mount.
 export type ChatState = Snapshot & {
   loaded: boolean;
@@ -52,16 +61,12 @@ export function useChat(botId: number): ChatState {
         ...snap,
         running: snap.running, // omitted when none, which `...c` would keep
         loaded: true,
-        // A first snapshot short of a page holds the whole chat.
-        more: c.loaded ? c.more : snap.messages.length >= page,
+        more: c.loaded ? c.more : snap.more,
         messages: merge(c.messages, snap.messages),
         notices: merge(c.notices, snap.notices),
         questions: merge(c.questions, snap.questions),
-        // A card still waiting that the snapshot lacks has ended since, out of the window.
-        cards: merge(
-          c.cards.filter((k) => k.state !== CardPending && k.state !== CardAnswered),
-          snap.cards,
-        ),
+        // A card the snapshot lacks stays: its message is still held, and its line shows there.
+        cards: merge(c.cards, snap.cards).sort(byId),
       }));
     });
     return () => events.close();
@@ -72,18 +77,15 @@ export function useChat(botId: number): ChatState {
   const older = useMutation({
     mutationFn: (req: { before: string; beforeApply: () => void }) => getHistory(botId, req.before),
     onSuccess: (h, req) => {
-      const ids = [...h.messages, ...h.notices, ...h.questions, ...h.cards].map((i) =>
-        String(i.id),
-      );
       req.beforeApply();
       setChat((c) => ({
         ...c,
         messages: merge(h.messages, c.messages),
         notices: merge(h.notices, c.notices),
         questions: merge(h.questions, c.questions),
-        cards: merge(h.cards, c.cards),
-        more: h.messages.length === page,
-        old: new Set([...c.old, ...ids]),
+        cards: merge(h.cards, c.cards).sort(byId),
+        more: h.more,
+        old: new Set([...c.old, ...keys(h)]),
       }));
     },
   });

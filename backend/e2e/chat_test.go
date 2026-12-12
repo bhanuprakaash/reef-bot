@@ -506,6 +506,9 @@ func TestHistory(t *testing.T) {
 		if len(snap.Messages) != 40 || snap.Messages[0].ID != ids[60] || snap.Messages[39].ID != ids[99] {
 			t.Fatalf("snapshot has %d messages from %q", len(snap.Messages), snap.Messages[0].ID)
 		}
+		if !snap.More {
+			t.Fatal("snapshot says no older message, want one")
+		}
 		if len(snap.Cards) != 2 || snap.Cards[0].State != api.CardDone || snap.Cards[1].State != api.CardPending {
 			t.Fatalf("snapshot cards %+v, want the pending one and the one that ended since the window began",
 				snap.Cards)
@@ -513,6 +516,9 @@ func TestHistory(t *testing.T) {
 
 		older := r.before(t, snap.Messages[0].ID)
 		assertIDs(t, older.Messages, ids[20:60])
+		if !older.More {
+			t.Fatal("the first older page says no older message, want one")
+		}
 		if len(older.Notices) != 1 || older.Notices[0].After != "m15" || older.Notices[0].File != "people.md" {
 			t.Fatalf("notices %+v, want people.md after m15", older.Notices)
 		}
@@ -525,6 +531,9 @@ func TestHistory(t *testing.T) {
 
 		oldest := r.before(t, older.Messages[0].ID)
 		assertIDs(t, oldest.Messages, slices.Concat(ids[:10], []string{brief}, ids[10:20]))
+		if oldest.More {
+			t.Fatal("the last page says an older message exists, want none")
+		}
 		if b := oldest.Messages[10].Brief; b == nil ||
 			!slices.Equal(b.Lines, []string{"Late: ran at 16:00, the Mac was asleep at 14:30"}) {
 			t.Fatalf("brief %+v, want its late line in the bot's zone, Asia/Kolkata", b)
@@ -551,6 +560,87 @@ func TestHistory(t *testing.T) {
 			if got := r.get(t, path).StatusCode; got != want {
 				t.Errorf("GET %s: %d, want %d", path, got, want)
 			}
+		}
+	})
+
+	t.Run("chat.65 a notice comes with its own message, also for a message sent during a run", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		ids := seedChat(t, home, r.bot, 21)
+		db := openDB(t, home)
+		// m2 was sent while the run that answered m1 worked: it sorts after m1's reply but was made
+		// before it, and m1's notice was made after m2.
+		for _, q := range []string{
+			`UPDATE events SET created_at = (SELECT created_at FROM outbox
+				WHERE run_id = (SELECT run_id FROM events WHERE source_id = 'm1')) - 300 WHERE source_id = 'm2'`,
+			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'remember', 'people.md', created_at + 800 FROM events WHERE source_id = 'm1'`,
+			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'remember', 'loops.md', created_at + 500 FROM events WHERE source_id = 'm3'`,
+		} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		snap := r.watch(t).until(t, "the first snapshot", first)
+		assertIDs(t, snap.Messages, ids[2:])
+		if len(snap.Notices) != 1 || snap.Notices[0].After != "m3" || snap.Notices[0].File != "loops.md" {
+			t.Fatalf("snapshot notices %+v, want loops.md after m3 and not m1's", snap.Notices)
+		}
+		older := r.before(t, "m2")
+		assertIDs(t, older.Messages, ids[:2])
+		if len(older.Notices) != 1 || older.Notices[0].After != "m1" || older.Notices[0].File != "people.md" {
+			t.Fatalf("older notices %+v, want people.md after m1", older.Notices)
+		}
+	})
+
+	t.Run("chat.66 a routine brief first in the window shows with its notices", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		ids := seedChat(t, home, r.bot, 20)
+		db := openDB(t, home)
+		res, err := db.Exec(`INSERT INTO runs (bot_id, kind, started_at, ended_at)
+			SELECT bot_id, 'timer', created_at + 1100, created_at + 1150 FROM events WHERE source_id = 'm1'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, _ := res.LastInsertId()
+		brief := fmt.Sprintf("r%d", run)
+		for _, q := range []string{
+			fmt.Sprintf(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+				SELECT bot_id, 'timer', 'fire-1', '{"timer":1}', %d, created_at + 1100 FROM events WHERE source_id = 'm1'`, run),
+			`INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'remember', 'people.md', created_at + 20 FROM events WHERE source_id = 'fire-1'`,
+			fmt.Sprintf(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, label, brief, created_at, seq)
+				SELECT bot_id, %d, '', 'Nothing new.', '{}', 'Standup',
+				       '{"timer":1,"kind":"routine","due":"2026-12-01T09:00:00Z","fired":"2026-12-01T10:30:00Z","failed":[],"half":[]}',
+				       created_at + 1150, id + 0.5 FROM events WHERE source_id = 'm1'`, run),
+		} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// One more message, so the brief is the 40th from the end.
+		if _, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at, error)
+			SELECT bot_id, created_at + 5000, created_at + 5100, 'stopped' FROM events WHERE source_id = 'm1'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
+			SELECT bot_id, 'chat', 'm21', '{"text":"Question 021"}', (SELECT max(id) FROM runs), created_at + 6000
+			FROM events WHERE source_id = 'm1'`); err != nil {
+			t.Fatal(err)
+		}
+
+		snap := r.watch(t).until(t, "the first snapshot", first)
+		assertIDs(t, snap.Messages, slices.Concat([]string{brief}, ids[2:], []string{"m21"}))
+		if snap.Messages[0].Brief == nil {
+			t.Fatalf("first message %+v, want the brief", snap.Messages[0])
+		}
+		if len(snap.Notices) != 1 || snap.Notices[0].After != brief || snap.Notices[0].File != "people.md" {
+			t.Fatalf("notices %+v, want people.md after %s", snap.Notices, brief)
 		}
 	})
 }
