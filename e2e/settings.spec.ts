@@ -549,6 +549,17 @@ test("settings.10 the Daily tidy row shows its time and that it hasn't run yet",
   await shot(page, "memory");
 });
 
+test("settings.24 the Daily tidy row names the bot whose latest tidy failed, with its error, and not the one waiting out a rate limit", async ({
+  page,
+  reef,
+}) => {
+  const dialog = await settings(page, reef, "Shared memory");
+  await expect(dialog.getByText("Scout's last tidy failed: took too long")).toBeVisible();
+  await expect(dialog.getByText(/Every night at 03:00 · last ran/)).toBeVisible();
+  await expect(dialog.getByText("Ada")).toHaveCount(0);
+  await expect(dialog.getByText("Not run yet")).toHaveCount(0);
+});
+
 test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, with no model pickers", async ({
   page,
   reef,

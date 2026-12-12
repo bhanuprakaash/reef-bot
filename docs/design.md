@@ -47,6 +47,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
   then a temp file and a rename. Migrations are embedded, forward-only, one transaction each.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
+- **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
+  a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy saves.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and

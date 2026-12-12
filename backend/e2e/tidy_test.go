@@ -391,7 +391,7 @@ func TestTidyFails(t *testing.T) {
 		{"Stop", nil, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, true, "stopped"},
 		{"the time limit", []string{"REEF_TIMER_LIMIT=2s"}, fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})}, false, "took too long"},
 	} {
-		t.Run("memory.23 a failed tidy ("+tt.name+") leaves nothing in the chat, isn't retried, and the next night's tidy runs as usual", func(t *testing.T) {
+		t.Run("memory.23 a failed tidy other than a rate limit ("+tt.name+") leaves nothing in the chat, isn't retried, and the next night's tidy runs as usual", func(t *testing.T) {
 			t.Parallel()
 			b := newTidyBot(t, tt.env...)
 			b.sleep(t)
@@ -428,6 +428,85 @@ func TestTidyFails(t *testing.T) {
 			b.nothingInChat(t, b.r.watch(t).until(t, "the first snapshot", first))
 		})
 	}
+}
+
+func TestTidyRateLimited(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.30 a tidy that hits a rate limit runs again after the reset and still tidies people.md", func(t *testing.T) {
+		t.Parallel()
+		const in = 2 * time.Second
+		// claude reports a reset time only to a subscription login, so this one has a token and no key.
+		b := newTidyBot(t, append(_retryEnv, "ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
+		b.sleep(t)
+		const (
+			before = "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n"
+			after  = "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"
+		)
+		writeFile(t, b.shared("me.md"), _meHead)
+		writeFile(t, b.shared("people.md"), _peopleHead+before)
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "loops.md", "done.md")
+		input, _ := json.Marshal(map[string]string{"file": "people.md", "old": before, "new": after})
+		b.fake.Queue(
+			rateLimited(in),
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_people", Name: "mcp__memory__edit_memory", Input: string(input)}},
+			fakeapi.Reply{Text: "Tidied."},
+		)
+		b.rouse(t)
+		timerRunsEnded(t, b.home, b.fake, 2) // the rate-limited run, then the retry
+
+		prompts, calls, reset := b.fake.Prompts(), b.fake.RequestTimes(), time.Unix(resetOf(b.fake, in), 0)
+		if len(prompts) != 3 || !strings.Contains(prompts[1], tidyMessage("Sam", "people.md")) {
+			t.Fatalf("model calls %q, want 3, the second naming people.md", prompts)
+		}
+		if calls[1].Before(reset) {
+			t.Errorf("the tidy ran again at %s, before the reset at %s", calls[1], reset)
+		}
+		equal(t, "people.md", readFile(t, b.shared("people.md")), _peopleHead+after)
+		if n := number(t, b.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND error IS NULL"); n != 1 {
+			t.Errorf("%d tidies ended without an error, want the one after the retry", n)
+		}
+		b.nothingInChat(t, b.r.watch(t).until(t, "the first snapshot", first))
+	})
+}
+
+func TestTidyClaim(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.29 a tidy that is stopped gives back people.md: another bot's tidy then takes it", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		bot, second := b.r.bot, b.r.create(t, "Second")
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead)
+		writeFile(t, b.shared("people.md"), _peopleHead+"- Priya Shah: infra lead.\n")
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "loops.md", "done.md")
+		other := *b
+		other.r = b.r.as(second)
+		writeFile(t, other.own("loops.md"), _loopsHead)
+		writeFile(t, other.own("done.md"), _doneHead)
+		other.tidied(t, "loops.md", "done.md")
+		b.fake.Queue(
+			fakeapi.Reply{Text: "Reading.", Pause: make(chan struct{})},
+			fakeapi.Reply{Text: "Tidied."},
+		)
+		b.rouse(t)
+		answering(t, b.fake, 1)
+		b.r.as(bot).stop(t, number(t, b.home, "SELECT id FROM runs WHERE kind = 'timer' AND ended_at IS NULL"))
+		b.finished(t)
+
+		timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", second)
+		setNext(t, b.home, timer, b.base.Add(-time.Minute))
+		timerRunsEnded(t, b.home, b.fake, 2)
+
+		if prompts := b.fake.Prompts(); len(prompts) != 2 || !strings.Contains(prompts[1], tidyMessage("Sam", "people.md")) {
+			t.Errorf("model calls %q, want 2, the second, the other bot's, naming people.md", prompts)
+		}
+	})
 }
 
 func cmpOr(a, b string) string {

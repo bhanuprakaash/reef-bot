@@ -55,12 +55,14 @@ type Memory struct {
 	home string
 	log  *slog.Logger
 	mu   sync.Mutex
+	// held is the bot whose tidy holds each shared file while it runs; it lives only in this process.
+	held map[string]int64
 }
 
 // New returns the memory under home. A tool failure is logged in full, and the model is told only
 // which file it was about.
 func New(home string, log *slog.Logger) *Memory {
-	return &Memory{home: home, log: log}
+	return &Memory{home: home, log: log, held: map[string]int64{}}
 }
 
 // change is what one tool call did to the memory, and the run's map of the memory its session has

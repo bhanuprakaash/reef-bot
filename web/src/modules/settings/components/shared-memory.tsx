@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { TidyFailed, TidyOK } from "@/api.gen";
 import { ghostButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
@@ -54,6 +55,10 @@ export function SharedMemory() {
   const { data } = useQuery({ queryKey: sharedKey, queryFn: getSharedMemory });
   const [open, setOpen] = useState<string>();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const lastRan = Math.max(
+    0,
+    ...(data?.tidies ?? []).filter((t) => t.state === TidyOK).map((t) => t.at),
+  );
   return (
     <Page title="Shared memory" lead="What every bot knows about you and the people around you.">
       {data && (
@@ -90,9 +95,18 @@ export function SharedMemory() {
               <span className="flex min-w-0 flex-1 flex-col leading-snug">
                 <span>Daily tidy</span>
                 <span className={sub}>
-                  Every night at {data.tidyAt} ·{" "}
-                  {data.tidyLast ? `last ran ${when(data.tidyLast, zone)}` : "Not run yet"}
+                  Every night at {data.tidyAt}
+                  {lastRan
+                    ? ` · last ran ${when(lastRan, zone)}`
+                    : data.tidies.length === 0 && " · Not run yet"}
                 </span>
+                {data.tidies
+                  .filter((t) => t.state === TidyFailed)
+                  .map((t) => (
+                    <span key={`${t.bot}-${t.at}`} className="text-[12.5px] text-del">
+                      {t.bot}'s last tidy failed: {t.error}
+                    </span>
+                  ))}
               </span>
             </div>
           </Section>

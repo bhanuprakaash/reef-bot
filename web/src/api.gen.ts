@@ -897,13 +897,30 @@ export const ClaudeUnchecked = "unchecked";
  */
 export interface SharedMemory {
   files: MemoryFile[]; // me.md, then people.md
-  /**
-   * TidyAt is the nightly tidy's time in each bot's zone ("03:00"); TidyLast is when the latest
-   * one across bots ended, absent before the first.
-   */
-  tidyAt: string;
-  tidyLast?: number /* int64 */; // unix ms, null before the first
+  tidyAt: string; // the nightly tidy's time in each bot's zone ("03:00")
+  tidies: BotTidy[]; // each bot's latest tidy, in bot order; a bot with none is left out
 }
+/**
+ * BotTidy is how a bot's latest nightly tidy went.
+ */
+export interface BotTidy {
+  bot: string; // the bot's name
+  state: string; // TidyOK, TidyFailed or TidyRetrying
+  at: number /* int64 */; // unix ms: when the tidy ended, or for TidyRetrying when it runs again
+  error: string; // why it failed, for TidyFailed
+}
+/**
+ * Tidy states.
+ */
+export const TidyOK = "ok";
+/**
+ * Tidy states.
+ */
+export const TidyFailed = "failed";
+/**
+ * Tidy states.
+ */
+export const TidyRetrying = "retrying"; // waiting out a rate limit
 /**
  * Usage is the API-equivalent cost of runs and jobs, from claude's own numbers, in USD. Days are
  * this Mac's local days; the last 7 are today and the 6 before it.

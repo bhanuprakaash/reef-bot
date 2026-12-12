@@ -341,7 +341,7 @@ func TestSharedMemory(t *testing.T) {
 		b := newTidyBot(t)
 		var m api.SharedMemory
 		decode(t, b.r.get(t, "/api/shared-memory"), &m)
-		if m.TidyAt != "03:00" || m.TidyLast != nil {
+		if m.TidyAt != "03:00" || len(m.Tidies) != 0 {
 			t.Fatalf("before a tidy: %+v", m)
 		}
 		before := time.Now()
@@ -354,8 +354,21 @@ func TestSharedMemory(t *testing.T) {
 		b.tidied(t, "me.md", "people.md", "loops.md", "done.md") // nothing to tidy: no model call
 		b.night(t)
 		decode(t, b.r.get(t, "/api/shared-memory"), &m)
-		if m.TidyLast == nil || time.UnixMilli(*m.TidyLast).Before(before.Add(-time.Second)) {
+		if len(m.Tidies) != 1 || m.Tidies[0].State != api.TidyOK || time.UnixMilli(m.Tidies[0].At).Before(before.Add(-time.Second)) {
 			t.Errorf("after a tidy: %+v", m)
+		}
+	})
+
+	t.Run("settings.24 the Daily tidy row names a bot whose latest tidy failed, with its error", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t, _retryEnv...)
+		b.sleep(t)
+		b.fake.Queue(fakeapi.Reply{Status: http.StatusInternalServerError})
+		b.wake(t)
+		var m api.SharedMemory
+		decode(t, b.r.get(t, "/api/shared-memory"), &m)
+		if len(m.Tidies) != 1 || m.Tidies[0].Bot != "Reef" || m.Tidies[0].State != api.TidyFailed || m.Tidies[0].Error == "" {
+			t.Errorf("after a failed tidy: %+v, want Reef's as failed with an error", m.Tidies)
 		}
 	})
 }

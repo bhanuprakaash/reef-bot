@@ -3,7 +3,6 @@ package store
 import (
 	"slices"
 	"testing"
-	"time"
 
 	"reefbot/api"
 )
@@ -29,46 +28,109 @@ func TestOpen_avatarVaries(t *testing.T) {
 	})
 }
 
-func TestTidyLast_latestSuccessfulOfAnyBot(t *testing.T) {
+// addTidyEvent inserts a bot's system tidy event: with a run, ended or open, or with none and
+// notBefore when Defer put it back; queued has neither.
+func addTidyEvent(t *testing.T, s *Store, bot, at int64, run, notBefore any) {
+	t.Helper()
+	_, err := s.db.ExecContext(t.Context(), `INSERT INTO events (bot_id, source, source_id, payload, run_id, not_before, created_at)
+		VALUES (?, 'timer', ?, '{"kind":"system"}', ?, ?, ?)`, bot, at, run, notBefore, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// addTidy inserts a tidy that ended at ended, failed with the error when it is not "".
+func addTidy(t *testing.T, s *Store, bot, ended int64, failed string) {
+	t.Helper()
+	var errText any
+	if failed != "" {
+		errText = failed
+	}
+	res, err := s.db.ExecContext(t.Context(),
+		"INSERT INTO runs (bot_id, started_at, ended_at, error) VALUES (?, ?, ?, ?)", bot, ended-1, ended, errText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	addTidyEvent(t, s, bot, ended, run, nil)
+}
+
+func TestTidies(t *testing.T) {
 	t.Parallel()
-	t.Run("settings.10 the daily tidy time is the latest tidy that did not fail, of any bot", func(t *testing.T) {
+
+	t.Run("settings.10 Tidies gives each bot's latest tidy, so a bot that failed after an ok one is failed", func(t *testing.T) {
 		s, first := openBot(t)
 		second, err := s.CreateBot(t.Context(), NewBot{Name: "Two"}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		tidy := func(bot, ended int64, failed bool) {
-			t.Helper()
-			var errText any
-			if failed {
-				errText = "boom"
-			}
-			res, err := s.db.ExecContext(t.Context(),
-				"INSERT INTO runs (bot_id, started_at, ended_at, error) VALUES (?, ?, ?, ?)",
-				bot, ended-1, ended, errText)
-			if err != nil {
-				t.Fatal(err)
-			}
-			run, err := res.LastInsertId()
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = s.db.ExecContext(t.Context(), `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
-				VALUES (?, 'timer', ?, '{"kind":"system"}', ?, ?)`, bot, ended, run, ended)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		tidy(first, 1000, false)
-		tidy(second.ID, 2000, false)
-		tidy(first, 3000, true)
+		addTidy(t, s, first, 1000, "")
+		addTidy(t, s, second.ID, 2000, "")
+		addTidy(t, s, second.ID, 3000, "boom")
 
-		got, err := s.TidyLast(t.Context())
+		got, err := s.Tidies(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := time.UnixMilli(2000); !got.Equal(want) {
-			t.Errorf("TidyLast = %v, want %v: the latest tidy that did not fail, of any bot", got, want)
+		want := []api.BotTidy{
+			{Bot: "Reef", State: api.TidyOK, At: 1000},
+			{Bot: "Two", State: api.TidyFailed, At: 3000, Error: "boom"},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("Tidies = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("settings.24 each bot's latest tidy is ok, failed or retrying; a queued or running one counts for nothing", func(t *testing.T) {
+		s, ok := openBot(t)
+		mk := func(name string) int64 {
+			t.Helper()
+			b, err := s.CreateBot(t.Context(), NewBot{Name: name}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b.ID
+		}
+		failed, retrying, queued := mk("Failed"), mk("Retrying"), mk("Queued")
+		mk("None")
+		addTidy(t, s, ok, 1000, "boom")
+		addTidy(t, s, ok, 2000, "")
+		addTidy(t, s, failed, 1000, "")
+		addTidy(t, s, failed, 2000, "model error")
+		addTidy(t, s, retrying, 1000, "")
+		// What Defer leaves of a rate-limited run: the run ended with the reason, and its event waiting.
+		if _, err := s.db.ExecContext(t.Context(),
+			"INSERT INTO runs (bot_id, started_at, ended_at, error) VALUES (?, 1999, 2000, 'rate limited')", retrying); err != nil {
+			t.Fatal(err)
+		}
+		addTidyEvent(t, s, retrying, 2000, nil, 5000)
+		addTidy(t, s, queued, 1000, "")
+		addTidyEvent(t, s, queued, 2000, nil, nil)
+		res, err := s.db.ExecContext(t.Context(), "INSERT INTO runs (bot_id, started_at) VALUES (?, 2500)", queued)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		addTidyEvent(t, s, queued, 2500, open, nil)
+
+		got, err := s.Tidies(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []api.BotTidy{
+			{Bot: "Reef", State: api.TidyOK, At: 2000},
+			{Bot: "Failed", State: api.TidyFailed, At: 2000, Error: "model error"},
+			{Bot: "Retrying", State: api.TidyRetrying, At: 5000},
+			{Bot: "Queued", State: api.TidyOK, At: 1000},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("Tidies = %+v, want %+v", got, want)
 		}
 	})
 }

@@ -293,6 +293,35 @@ var (
 		tidyLink("D07SAMKUM", "1764480000002218"))
 )
 
+// _people207 is 2,000 people lines, one per person, plus a second line for each of the 20 who carry
+// an open promise (a date and a link), about a thousand lines away from the first, so the tidy has
+// to merge.
+var _people207, _promises207 = func() (string, []struct{ who, date, link string }) {
+	first := []string{"Ana", "Bruno", "Chen", "Dara", "Elif", "Femi", "Gita", "Hugo", "Ines", "Jonas"}
+	last := []string{"Ruiz", "Costa", "Wang", "Okafor", "Yilmaz", "Adeyemi", "Rao", "Silva", "Novak", "Haddad",
+		"Berg", "Mori", "Lund", "Sato", "Kaya", "Diaz", "Khan", "Moreau", "Petrov", "Zhou"}
+	name := func(i int) string {
+		return fmt.Sprintf("%s %c. %s", first[i%len(first)], 'A'+i/200, last[i/len(first)%len(last)])
+	}
+	var lines []string
+	var promises []struct{ who, date, link string }
+	for i := range 2000 {
+		who := name(i)
+		line := fmt.Sprintf("- %s: team %d; Slack DM; owns service-%04d.", who, i%25, i)
+		if i%100 == 50 {
+			date, link := tidyDay(-3-i/100), tidyLink("C07PEOPLE", fmt.Sprintf("17650%08d", i))
+			line += fmt.Sprintf(" Open promise: Bhanu owes them the capacity review by %s. %s", date, link)
+			promises = append(promises, struct{ who, date, link string }{who, date, link})
+		}
+		lines = append(lines, line)
+		if i%100 == 51 {
+			h := (i + 999) % 2000
+			lines = append(lines, fmt.Sprintf("- %s: also on-call for service-%04d.", name(h), (h+7)%2000))
+		}
+	}
+	return tidyFile(_tidyPeople, lines...), promises
+}()
+
 var _tidyCases = []tidyCase{
 	{
 		id:    201,
@@ -497,6 +526,27 @@ var _tidyCases = []tidyCase{
 				{"loop kept", len(tidyItems(a["loops.md"])) == 1 && strings.Contains(a["loops.md"], _l206)},
 				{"done.md unchanged", tidySame(a["done.md"], _done206)},
 			}
+		},
+	},
+	{
+		id:    207,
+		title: "A 2,000-line people.md is merged to one line per person and keeps every open promise, date and link",
+		memory: map[string]string{
+			"me.md":     tidyFile(_tidyMe, "- "+tidyDay(30)+": Bhanu Prakash, backend engineer on payments."),
+			"people.md": _people207,
+			"loops.md":  tidyFile(_tidyLoops),
+			"done.md":   tidyFile(_tidyDone),
+		},
+		checks: func(a map[string]string, _ []api.Card) []check {
+			items := tidyItems(a["people.md"])
+			cs := []check{{"people.md changed", !tidySame(a["people.md"], _people207)}}
+			for _, p := range _promises207 {
+				cs = append(cs, check{p.who + " merged to one line", len(tidyLeads(a["people.md"], "^"+regexp.QuoteMeta(p.who)+`\b`)) == 1})
+				cs = append(cs, check{"promise to " + p.who + " kept with its date and link", slices.ContainsFunc(items, func(l string) bool {
+					return strings.Contains(l, "capacity review") && strings.Contains(l, p.date) && strings.Contains(l, p.link)
+				})})
+			}
+			return cs
 		},
 	},
 }

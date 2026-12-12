@@ -660,7 +660,7 @@ func (wk *Worker) notice(ctx context.Context, b *bot, runID int64, tool, file st
 func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 	reason := runErr.Error()
 	var apiErr *engine.APIError
-	if errors.As(runErr, &apiErr) && !tidying(c) {
+	if errors.As(runErr, &apiErr) && (!tidying(c) || apiErr.Kind == _rateLimit) {
 		now := time.Now()
 		switch {
 		case apiErr.Kind == _rateLimit:

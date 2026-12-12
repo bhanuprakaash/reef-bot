@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -50,67 +49,88 @@ func TidyPrompt(owner string, files []string) string {
 }
 
 // TidyClaim returns the tidied files (me.md, people.md, loops.md, done.md) that differ from what
-// the last tidy saved, and claims the shared ones among them: another bot's tidy then finds them
-// saved and skips them. Both happen under the memory lock, so two tidies at once can't both take
-// a shared file. left is each tidied file at the hash this tidy last left it: TidyCode and
-// TidyCall move it as they write, and TidySave keeps only what still matches.
-func (m *Memory) TidyClaim(botID int64) (changed []string, left map[string]string, err error) {
+// the last tidy saved. A shared file is held for this bot in memory, changed or not, so another
+// bot's tidy skips it; one another bot holds is left out. Both happen under the memory lock, so
+// two tidies at once can't both take a shared file. An unchanged one is held too, so TidySave can
+// move its mark when the code pass rewrites it. release drops this bot's holds: the tidy defers
+// it, so a tidy that ends without TidySave doesn't keep the file from the next one. left is each
+// tidied file at the hash this tidy last left it: TidyCode and TidyCall move it as they write,
+// and TidySave keeps only what still matches.
+func (m *Memory) TidyClaim(botID int64) (changed []string, left map[string]string, release func(), err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	saved := map[string]map[string]string{}
 	left = map[string]string{}
-	claimed := false
+	var held []string
 	for _, name := range _tidied {
 		path, _, _ := m.file(botID, name)
 		dir := filepath.Dir(path)
 		if saved[dir] == nil {
 			marks, err := readMarks(dir)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			saved[dir] = marks
 		}
 		now, err := sum(path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", name, err)
+			return nil, nil, nil, fmt.Errorf("read %s: %w", name, err)
 		}
 		left[name] = now
-		if now == saved[dir][name] {
-			continue
-		}
-		changed = append(changed, name)
 		if dir == m.shared() {
-			saved[dir][name], claimed = now, true
+			if holder, ok := m.held[name]; ok && holder != botID {
+				continue
+			}
+			held = append(held, name)
+		}
+		if now != saved[dir][name] {
+			changed = append(changed, name)
 		}
 	}
-	if claimed {
-		if err := writeMarks(m.shared(), saved[m.shared()]); err != nil {
-			return nil, nil, err
-		}
+	for _, name := range held {
+		m.held[name] = botID
 	}
-	return changed, left, nil
+	return changed, left, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, name := range held {
+			if m.held[name] == botID {
+				delete(m.held, name)
+			}
+		}
+	}, nil
 }
 
-// TidySave records the bot's own files as the tidy left them, so the next tidy gives the model
-// only what changes after it. A file someone else wrote since keeps its old mark. A shared file
-// is not saved here: it was marked as the tidy wrote it, or left to the tidy that took it.
+// TidySave records the files as the tidy left them, so the next tidy gives the model only what
+// changes after it. A file someone else wrote since keeps its old mark. A shared file is marked
+// only when this tidy holds it: a tidy that didn't claim it would erase the claimer's give-back,
+// and a tidy that fails never gets here, so its files stay changed for the next one.
 func (m *Memory) TidySave(botID int64, left map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
 		return err
 	}
-	marks, err := readMarks(m.own(botID))
+	own, err := readMarks(m.own(botID))
 	if err != nil {
 		return err
 	}
+	shared, err := readMarks(m.shared())
+	if err != nil {
+		return err
+	}
+	sharedHeld := false
 	for _, name := range _tidied {
 		path, _, _ := m.file(botID, name)
+		marks := own
 		if filepath.Dir(path) != m.own(botID) {
-			continue
+			if m.held[name] != botID {
+				continue
+			}
+			marks, sharedHeld = shared, true
 		}
 		h, err := sum(path)
 		if err != nil {
@@ -120,7 +140,12 @@ func (m *Memory) TidySave(botID int64, left map[string]string) error {
 			marks[name] = h
 		}
 	}
-	return writeMarks(m.own(botID), marks)
+	if sharedHeld {
+		if err := writeMarks(m.shared(), shared); err != nil {
+			return err
+		}
+	}
+	return writeMarks(m.own(botID), own)
 }
 
 // TidyCall is Call for the tidy's model: a file of left that the call writes, and that was as the
@@ -138,9 +163,8 @@ func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
 }
 
 // leaving runs f, which writes memory files, and moves each file of left that f changed from the
-// hash the tidy left it at to the new one. A shared file's mark moves with it at once, so another
-// bot's tidy doesn't take the file for a change, even if this tidy then fails. A file someone else
-// wrote first is not as the tidy left it: it stays, and the next tidy takes it. The lock is held.
+// hash the tidy left it at to the new one; TidySave marks it. A file someone else wrote first is
+// not as the tidy left it: it stays, and the next tidy takes it. The lock is held.
 func (m *Memory) leaving(botID int64, left map[string]string, f func()) error {
 	from, err := m.sums(botID, left)
 	f()
@@ -151,26 +175,12 @@ func (m *Memory) leaving(botID int64, left map[string]string, f func()) error {
 	if err != nil {
 		return err
 	}
-	var marks map[string]string
 	for name, h := range to {
-		if from[name] != left[name] || h == from[name] {
-			continue
+		if from[name] == left[name] && h != from[name] {
+			left[name] = h
 		}
-		left[name] = h
-		if !slices.Contains(_shared, name) {
-			continue
-		}
-		if marks == nil {
-			if marks, err = readMarks(m.shared()); err != nil {
-				return err
-			}
-		}
-		marks[name] = h
 	}
-	if marks == nil {
-		return nil
-	}
-	return writeMarks(m.shared(), marks)
+	return nil
 }
 
 // sums is the hash now of each tidied file in left.
