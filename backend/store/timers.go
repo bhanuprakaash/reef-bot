@@ -69,7 +69,7 @@ func (f Fire) Brief(said Said) Brief {
 	return Brief{
 		Timer: f.Timer, Kind: f.Kind, Due: f.Due, Fired: f.Fired,
 		Failed: append([]string{}, said.Failed...), Half: append([]string{}, said.Half...),
-		Error: said.Error,
+		Skipped: said.Skipped, Error: said.Error,
 	}
 }
 

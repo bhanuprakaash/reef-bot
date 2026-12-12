@@ -247,8 +247,9 @@ type JobBadge struct {
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
-// when it fired, when its run started, the sources it failed to read or read only part of, and why
-// it couldn't run. Started is zero in a brief written before it was recorded.
+// when it fired, when its run started, the sources it failed to read, read only part of or skipped
+// the older part of, and why it couldn't run. Started is zero in a brief written before it was
+// recorded.
 type Brief struct {
 	Timer   int64     `json:"timer"`
 	Kind    string    `json:"kind"`
@@ -257,16 +258,18 @@ type Brief struct {
 	Started time.Time `json:"started"`
 	Failed  []string  `json:"failed"`
 	Half    []string  `json:"half"`
+	Skipped []string  `json:"skipped,omitempty"`
 	Error   string    `json:"error,omitempty"`
 }
 
-// Said is what a timer run left for the owner: its text, the sources it failed to read or read only
-// part of, and the error of a run that couldn't run.
+// Said is what a timer run left for the owner: its text, the sources it failed to read, read only
+// part of or skipped the older part of, and the error of a run that couldn't run.
 type Said struct {
-	Reply  string
-	Failed []string
-	Half   []string
-	Error  string
+	Reply   string
+	Failed  []string
+	Half    []string
+	Skipped []string
+	Error   string
 }
 
 // Notice is a memory or progress save, shown after the owner message its run answered.
@@ -974,12 +977,32 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 
 // CommitTimer ends a timer run: its outbox row, what it wrote (its bookmarks and its ledger) and the
 // run's end in one transaction. A nil said is a run with nothing to tell the owner, which leaves no
-// row.
+// row. A routine's run that was deleted or paused while it worked ends and writes nothing else,
+// unless the owner started it with Run now: only its event's source id, "<timer>:now:<ms>", says so.
 func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, said *Said, w Wrote,
 	m Meta) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, nil); err != nil {
 			return err
+		}
+		var kind, sourceID string
+		var timer int64
+		err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer'
+			FROM events WHERE run_id = ? AND source = 'timer'`, runID).Scan(&sourceID, &kind, &timer)
+		if err != nil {
+			return fmt.Errorf("read timer event: %w", err)
+		}
+		if kind == "routine" {
+			runNow := strings.HasPrefix(sourceID, strconv.FormatInt(timer, 10)+":now:")
+			var posts bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM timers WHERE id = ? AND
+				kind = 'routine' AND (paused = 0 OR ?))`, timer, runNow).Scan(&posts)
+			if err != nil {
+				return fmt.Errorf("read routine: %w", err)
+			}
+			if !posts {
+				return nil
+			}
 		}
 		if err := w.write(ctx, tx, runID); err != nil {
 			return err

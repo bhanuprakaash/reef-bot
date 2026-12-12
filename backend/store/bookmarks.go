@@ -13,6 +13,10 @@ import (
 // at.
 const FirstWindow = 24 * time.Hour
 
+// LookBack is the furthest back a routine's run reads a source or a channel, whatever its bookmark
+// says: after a long pause or an outage a run skips what is older.
+const LookBack = 7 * 24 * time.Hour
+
 const (
 	// _ledgerAge is how long after it was last reported an open item stays in a run's ledger, and
 	// _ledgerItems how many open items a run's ledger holds. The rest stay in the table, unread.
@@ -46,7 +50,8 @@ type Wrote struct {
 	// Sources are a routine's sources: each without a bookmark gets one at the run's start minus
 	// FirstWindow, the time its run was told to read from.
 	Sources []string
-	// Moved are the sources whose bookmark moves to the run's start.
+	// Moved are the bookmarks that move to the run's start, by source: "slack", or "slack:<channel>",
+	// which has no row until its first move.
 	Moved []string
 	// Items are what the run's briefs reported, and Resolved the ids it closed.
 	Items    []Item
@@ -143,8 +148,10 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 		}
 	}
 	for _, source := range w.Moved {
-		_, err := tx.ExecContext(ctx, "UPDATE bookmarks SET since = ?, updated_at = ? "+
-			"WHERE timer_id = ? AND source = ?", started, now, timer, source)
+		_, err := tx.ExecContext(ctx, `INSERT INTO bookmarks (timer_id, source, since, updated_at)
+			SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM timers WHERE id = ?)
+			ON CONFLICT (timer_id, source) DO UPDATE SET since = excluded.since,
+			updated_at = excluded.updated_at`, timer, source, started, now, timer)
 		if err != nil {
 			return fmt.Errorf("move bookmark: %w", err)
 		}
