@@ -66,7 +66,7 @@ type Plan struct {
 	// Base is the session's first model call's input tokens when it is a resumed one's; a new
 	// session's is known only when its run ends.
 	Base int
-	// Mark is the highest outbox id when the prompt was built: the briefs above it are for the next run.
+	// Mark is the bot's highest outbox id when the prompt was built: the briefs above it are for the next run.
 	Mark int64
 	// Turn is the run's place in its session, from 1.
 	Turn int
@@ -87,7 +87,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
-	mark, err := st.BriefMark(ctx)
+	mark, err := st.BriefMark(ctx, botID)
 	if err != nil {
 		return Plan{}, err
 	}

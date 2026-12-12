@@ -172,7 +172,7 @@ type Session struct {
 	ID       string
 	Tokens   int    // input tokens of its last model call, cache reads and writes included
 	Base     int    // the same of the session's first model call, which its growth is measured from
-	Mark     int64  // the highest outbox id its last run's prompt was built from
+	Mark     int64  // the bot's highest outbox id its last run's prompt was built from
 	Date     string // YYYY-MM-DD in Timezone
 	Timezone string
 	Seen     map[string]string // memory file name -> hash, and the rest of <known> under one name, as the session last saw them
@@ -1120,10 +1120,11 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	return l, nil
 }
 
-// BriefMark returns the highest outbox id, 0 when the outbox is empty.
-func (s *Store) BriefMark(ctx context.Context) (int64, error) {
+// BriefMark returns the bot's highest outbox id, 0 when it has none. The mark is per bot because
+// outbox ids are reused after another bot's rows are deleted.
+func (s *Store) BriefMark(ctx context.Context, botID int64) (int64, error) {
 	var mark int64
-	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(max(id), 0) FROM outbox").Scan(&mark); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(max(id), 0) FROM outbox WHERE bot_id = ?", botID).Scan(&mark); err != nil {
 		return 0, fmt.Errorf("read brief mark: %w", err)
 	}
 	return mark, nil
