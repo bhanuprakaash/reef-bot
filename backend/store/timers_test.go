@@ -155,25 +155,47 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	}
 
-	t.Run("timers.55 a rate limit that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
+	t.Run("timers.55 a rate limit or server error that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
 		t.Parallel()
 		for _, drop := range []string{"pause", "delete"} {
-			s, bot, r := routine(t)
-			c, err := s.Claim(t.Context(), bot, KindTimer)
-			if err != nil || c.RunID == 0 {
-				t.Fatalf("%s: Claim = %+v, %v", drop, c, err)
-			}
-			stop(t, s, bot, r, drop)
-			wait := Wait{Until: time.Now().Add(-time.Second), Reason: "rate_limit"}
-			if err := s.Defer(t.Context(), c.RunID, wait); err != nil {
-				t.Fatalf("%s: %v", drop, err)
-			}
-			claimsNothing(t, s, bot, drop)
-			if drop == "pause" {
-				if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
-					t.Errorf("last outcome %q, want none", outcome)
+			for _, serverError := range []bool{false, true} {
+				s, bot, r := routine(t)
+				c, err := s.Claim(t.Context(), bot, KindTimer)
+				if err != nil || c.RunID == 0 {
+					t.Fatalf("%s: Claim = %+v, %v", drop, c, err)
+				}
+				stop(t, s, bot, r, drop)
+				wait := Wait{Until: time.Now().Add(-time.Second), Reason: "rate_limit", ServerError: serverError}
+				if err := s.Defer(t.Context(), c.RunID, wait); err != nil {
+					t.Fatalf("%s: %v", drop, err)
+				}
+				claimsNothing(t, s, bot, drop)
+				if drop == "pause" {
+					if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
+						t.Errorf("%s, server error %v: last outcome %q, want none", drop, serverError, outcome)
+					}
 				}
 			}
+		}
+	})
+
+	t.Run("timers.55 a failure that ends the run of a routine paused meanwhile gives it no outcome and no brief", func(t *testing.T) {
+		t.Parallel()
+		s, bot, r := routine(t)
+		c, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		stop(t, s, bot, r, "pause")
+		if err := s.FailTimer(t.Context(), c.RunID, "boom", Said{Error: "Couldn't run: boom"}); err != nil {
+			t.Fatal(err)
+		}
+		chat, err := s.Chat(t.Context(), bot, 10)
+		if err != nil || len(chat.Messages) != 0 {
+			t.Errorf("messages %+v, %v; want none", chat.Messages, err)
+		}
+		if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
+			t.Errorf("last outcome %q, want none", outcome)
 		}
 	})
 

@@ -944,7 +944,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				c.Timer = new(Fire)
 				err = json.Unmarshal([]byte(payload), c.Timer)
 			}
-			// The timer may have been edited since it fired; a deleted one runs as it fired.
+			// The timer may have been edited since it fired. A deleted routine's queued fires are dropped
+			// with it, so one with no row is a fire an earlier version put back; it runs as it fired.
 			var skills string
 			if err == nil {
 				err = tx.QueryRowContext(ctx, "SELECT prompt, skills FROM timers WHERE id = ?", c.Timer.Timer).
@@ -1068,8 +1069,8 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 }
 
 // FailTimer fails a timer run as Fail does and leaves its row in the same transaction, which tells
-// the owner why it couldn't run; a routine deleted or paused while it ran gets no row (see
-// routinePosts).
+// the owner why it couldn't run; a routine deleted or paused while it ran gets no row and no outcome
+// (see routinePosts).
 func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said Said) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
