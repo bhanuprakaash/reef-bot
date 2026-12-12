@@ -74,7 +74,8 @@ const _marksClose = "\n</bookmarks>"
 
 const _day = 24 * time.Hour
 
-var _mark = time.Date(2026, 12, 3, 23, 30, 0, 0, time.UTC)
+// _mark is a routine's bookmark inside the 7 days a run reads back.
+var _mark = time.Now().Add(-3 * _day).Truncate(time.Minute)
 
 // diary is a shelf whose routine runs a test counts, to run one and wait for it to end.
 type diary struct {
@@ -179,7 +180,7 @@ func setMark(t *testing.T, home string, timer int64, at time.Time) {
 // markOf is the routine's slack bookmark in unix ms, 0 when it has none.
 func markOf(t *testing.T, home string, timer int64) int64 {
 	t.Helper()
-	return number(t, home, "SELECT COALESCE(max(since), 0) FROM bookmarks WHERE timer_id = ?", timer)
+	return number(t, home, "SELECT COALESCE(max(since), 0) FROM bookmarks WHERE timer_id = ? AND source = 'slack'", timer)
 }
 
 // lastStart is when the latest timer run started, in unix ms.
@@ -195,7 +196,13 @@ func markLine(ms int64) string {
 		botTime(at) + "). " +
 		"To search it from then, give slack_search_public after \"" + strconv.FormatInt(at.Unix(), 10) +
 		"\", or put after:" + at.UTC().AddDate(0, 0, -1).Format(time.DateOnly) + " in the query; a Unix time " +
-		"in the query finds nothing, and search takes keywords, with no OR."
+		"in the query finds nothing, and search takes keywords, with no OR. " + readLine("a channel", at)
+}
+
+// readLine is how <bookmarks> says to read what from a time: slack_read_channel's oldest.
+func readLine(what string, at time.Time) string {
+	return "To read " + what + " from then, give slack_read_channel oldest \"" +
+		strconv.FormatInt(at.Unix(), 10) + ".000000\" and page to the end."
 }
 
 // wantMarks wants the first message's <bookmarks> block to hold just this line.

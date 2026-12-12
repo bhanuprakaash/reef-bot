@@ -15,7 +15,8 @@ lives with the evals, not here.
 
 ## Bookmarks
 
-- `briefs.8` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.
+- `briefs.8` ~~A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none; Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR). A late run reads from the routine's last brief, so nothing is skipped.~~ Retired: replaced by `briefs.29`.
+- `briefs.29` A routine run's `<bookmarks>` gives each source's time to read from: that routine's bookmark, or 24 hours before the run's start when the routine has none, never earlier than 7 days before the run's start. Slack's line says how to search from it (`after` with its Unix time, or `after:` the day before in the query; no Unix time in the query, no OR) and to read a channel with `slack_read_channel` `oldest` at that time and page to the end; a channel with its own newer bookmark gets a line of its own with its own `oldest`. A late run within 7 days reads from the routine's last brief, so nothing is skipped.
 - `briefs.9` A source read with no failed call moves that routine's bookmark to the run's start, in the transaction that commits the brief; other routines' bookmarks, in this bot or another, don't move.
 - `briefs.10` A source the run didn't read keeps its bookmark. Reads are `slack_read_channel`, `slack_read_thread` and `slack_search_public`; `slack_search_channels` alone isn't one.
 - `briefs.11` A follow-up's reads never move a bookmark.
@@ -27,6 +28,9 @@ lives with the evals, not here.
 - `briefs.13` On a first run, a source that failed or wasn't read keeps the window `<bookmarks>` showed, not a fresh 24 hours next time.
 - `briefs.21` Deleting a routine deletes its bookmarks.
 - `briefs.22` Two routines reading the same source keep their own bookmarks: a clean read by one leaves the other reading from its own last brief.
+- `briefs.30` A channel read back to its `oldest` and paged to the end moves that routine's `slack:<channel>` bookmark to the run's start; a channel left half read keeps its own; other routines' bookmarks don't move; a failed source moves none.
+- `briefs.31` A bookmark older than 7 days reads from 7 days before the run's start, and the brief has the status line "Slack had messages from more than 7 days ago; I skipped those." after the half-read line; a run that tells nothing still leaves a brief with just that line.
+- `briefs.36` A routine's brief posts at commit only if the routine still exists and is not paused, or the fire was a Run now; otherwise the run leaves no brief, no outcome, no bookmark move and no ledger write. A deleted routine never posts. A failed run of such a routine posts nothing either. A follow-up is not guarded.
 
 ## Failed and half reads
 
@@ -40,5 +44,10 @@ lives with the evals, not here.
 
 - `briefs.17` `notify_owner`'s items are written to the bot's ledger at commit; a failed run writes none.
 - `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused ("no open item <id>: use an id from <ledger>"); ids must match `^(slack|gmail):\S+$`.
-- `briefs.19` A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.
+- `briefs.19` ~~A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.~~ Retired: replaced by `briefs.32`.
 - `briefs.20` An item reported again keeps its first-reported date and updates its last-reported date.
+- `briefs.32` A routine run's `<ledger>` lists its bot's open items last reported in the past 30 days, the most recently reported first, at most 50, each with the asked date: from the id's ts, else the first-reported date, labelled so.
+- `briefs.33` `<ledger>` stays within 8 KB; items cut end it with "N older items not shown".
+- `briefs.34` An open item last reported over 30 days ago leaves `<ledger>` and `resolve_item`'s open list; its row stays.
+- `briefs.35` A stamp id and a ts id of the same Slack channel and minute are one item, whichever is written first, in `notify_owner`'s items and in `resolve_item`; two different ts ids are two items, even in one minute; with no open match the id is kept as given; gmail ids are kept as given.
+- `briefs.37` A follow-up run's first message has no `<ledger>` and it has no `resolve_item` tool.

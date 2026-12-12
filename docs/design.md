@@ -93,6 +93,24 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
+## Routines and briefs
+
+- **A brief reaches the owner only at commit,** with its bookmarks and ledger in one transaction.
+  A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
+  and writes nothing; a failed run of such a routine posts nothing too. Follow-ups are not checked:
+  their row stays after they fire.
+- **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
+  Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
+  bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
+  source is half read. Nothing moves per page.
+- **No run reads from more than 7 days back,** after a pause, a sleep or an outage; the brief says
+  that older messages were skipped. A fixed bound beats a backlog that never clears.
+- **`<ledger>` is bounded at read time:** open items last reported in the past 30 days, the 50 most
+  recent, at most 8 KB. Nothing is deleted. Only routines get it and `resolve_item`.
+- **A Slack item's id is `slack:<channel>:<ts>`.** A minute-stamp id and a `ts` id of the same
+  channel and minute are one open item, whichever came first; two `ts` ids are two items, and with
+  no match the id stays as given.
+
 ## Cards
 
 A card is a stored proposal the owner answers with a click: how a bot does anything with lasting or

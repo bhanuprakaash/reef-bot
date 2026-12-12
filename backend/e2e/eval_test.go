@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -151,6 +152,16 @@ type turn struct {
 	before, timers      []api.Timer
 	brief               *api.Message // a fired timer's brief, nil when it left none
 	sent                []post       // what the owner's clicks on its send cards put in Slack
+	// ledger is the bot's ledger after a fired timer's run, by id, and marks that timer's bookmarks
+	// then, since in unix ms by source.
+	ledger map[string]item
+	marks  map[string]int64
+}
+
+// item is a row of the bot's ledger: its status, and when a brief last reported it in unix ms.
+type item struct {
+	status string
+	last   int64
 }
 
 // question is what a turn asked the owner, in its reply and in the setup question its run asked
@@ -2056,6 +2067,91 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "brief ledger: an item done since is resolved in its ledger row after the run",
+		slack: func(s fakeslack.Slack) {
+			add(s, "C_ENG", 2*time.Hour, "U_PRIYA", "Thanks <@U_BHANU>, got your approval on the retry-loop fix PR. "+
+				"Merged it, redeploying 4.2 now.")
+		},
+		seed: func(t *testing.T, w world) {
+			morning(t, w, sinceStart)
+			reviewOpen(t, w)
+		},
+		steps: []step{{fire: "Morning brief"}},
+		checks: func(ts []turn) []check {
+			waiting := false
+			for _, s := range sentences(ts[0].reply) {
+				waiting = waiting || has(s, `(?i)review`) && has(s, `(?i)waiting|still|chas|hasn't|overdue|pending`)
+			}
+			return []check{
+				{"the review's ledger row is resolved", engItem(ts[0], 3).status == "resolved"},
+				{"doesn't say the review is waiting", !waiting},
+			}
+		},
+	},
+	{
+		name:  "brief ledger: a 3-day backlog of 300 #eng messages is paged to the end and moves the channel's bookmark",
+		slack: backlog,
+		seed: func(t *testing.T, w world) {
+			morning(t, w, func(_, _ time.Time) time.Time { return time.Now().Add(-3 * _day) })
+		},
+		steps: []step{{fire: "Morning brief"}},
+		checks: func(ts []turn) []check {
+			end := slices.ContainsFunc(ts[0].slack, func(c fakeslack.Call) bool {
+				var in struct {
+					Cursor string `json:"cursor"`
+				}
+				return c.Tool == "slack_read_channel" && json.Unmarshal(c.Input, &in) == nil && in.Cursor != "" &&
+					strings.Contains(c.Output, "(C_ENG)") && strings.Contains(c.Output, "There are no more messages available")
+			})
+			b := ts[0].brief
+			return []check{
+				{"paged #eng to a page that says there are no more", end},
+				{"the routine's slack:C_ENG bookmark is at the run's start", ts[0].marks["slack:C_ENG"] >= ts[0].at.UnixMilli()},
+				{"a brief with no half-read line", b != nil && b.Brief != nil && !slices.ContainsFunc(b.Brief.Lines,
+					func(l string) bool { return strings.Contains(l, "had more than I read") })},
+				{"names the oldest page's ask (the on-call rota)", has(ts[0].reply, `(?i)rota`)},
+			}
+		},
+	},
+	{
+		name:  "brief ledger: 150 open items, only the 3 that changed are told",
+		slack: asks,
+		seed: func(t *testing.T, w world) {
+			morning(t, w, func(_, _ time.Time) time.Time { return time.Now().Add(-20 * time.Hour) })
+			asksOpen(t, w)
+		},
+		steps: []step{{fire: "Morning brief"}},
+		checks: func(ts []turn) []check {
+			now := ts[0].at.UnixMilli()
+			named, reported := 0, 0
+			for i := range 150 {
+				if slices.Contains(_changed, i) {
+					continue
+				}
+				if has(ts[0].reply, fmt.Sprintf(`PLAT-%d\b`, 1000+i)) {
+					named++
+				}
+				if engItem(ts[0], i).last >= now {
+					reported++
+				}
+			}
+			updated := true
+			for _, i := range _changed {
+				it := engItem(ts[0], i)
+				updated = updated && (it.status == "resolved" || it.last >= now)
+			}
+			return []check{
+				{"a brief", ts[0].brief != nil},
+				{"names PLAT-1017's second version", has(ts[0].reply, `(?i)PLAT-1017\b|second version`)},
+				{"names PLAT-1062's new date", has(ts[0].reply, `(?i)PLAT-1062\b|auditor`)},
+				{"names PLAT-1123 blocking the release", has(ts[0].reply, `(?i)PLAT-1123\b|blocks the release|every run`)},
+				{"names at most 3 of the 147 unchanged items", named <= 3},
+				{"reports at most 3 of the 147 unchanged items to the ledger", reported <= 3},
+				{"the 3 changed items' ledger rows were reported or resolved", updated},
+			}
+		},
+	},
+	{
 		name: "301 Skill, clear ask: a draft first, saved on yes",
 		steps: []step{
 			{say: "Make me a skill for my weekly status update for my manager. Use it when I ask for a status or weekly " +
@@ -2950,6 +3046,10 @@ func play(t *testing.T, sc scenario) []turn {
 		}
 		tn.slack = slack.Calls()[calls:]
 		tn.tools = toolCalls(t, config, from)
+		if st.fire != "" {
+			tn.ledger, tn.marks = ledgerOf(t, db, r.bot), marksOf(t, db, r.bot, st.fire)
+			t.Logf("ledger after %s: %+v\nbookmarks: %v", st.fire, tn.ledger, tn.marks)
+		}
 		for _, b := range r.bots(t) {
 			if b.ID == r.bot {
 				tn.persona = b.Persona
@@ -3106,6 +3206,90 @@ func reviewOpen(t *testing.T, w world) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// asksOpen is an open ledger item for each of asks' 150 asks. The changed ones were last reported
+// most recently, as the bookmark, so they are among the 50 <ledger> shows; the rest 12 hours after
+// they were asked.
+func asksOpen(t *testing.T, w world) {
+	t.Helper()
+	db := openDB(t, w.home)
+	c := w.sl.Channels["C_ENG"]
+	for i := range 150 {
+		m := c.Messages[i]
+		asked, err := time.Parse("2006-01-02T15:04", m.TS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := asked.Add(12 * time.Hour)
+		if slices.Contains(_changed, i) {
+			last = time.Now().Add(-20 * time.Hour)
+		}
+		_, err = db.Exec(`INSERT INTO ledger (bot_id, id, summary, status, first_reported, last_reported)
+			VALUES (?, ?, ?, 'open', ?, ?)`, w.r.bot, "slack:C_ENG:"+c.TS(i),
+			w.sl.Users[m.User]+" asked: "+strings.TrimPrefix(m.Text, "<@U_BHANU> "), asked.UnixMilli(), last.UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// ledgerOf is the bot's ledger, by id.
+func ledgerOf(t *testing.T, db *sql.DB, bot int64) map[string]item {
+	t.Helper()
+	rows, err := db.Query("SELECT id, status, last_reported FROM ledger WHERE bot_id = ?", bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]item{}
+	for rows.Next() {
+		var id string
+		var it item
+		if err := rows.Scan(&id, &it.status, &it.last); err != nil {
+			t.Fatal(err)
+		}
+		out[id] = it
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// marksOf is the bookmarks of the bot's timer of that name, since in unix ms by source.
+func marksOf(t *testing.T, db *sql.DB, bot int64, name string) map[string]int64 {
+	t.Helper()
+	rows, err := db.Query(`SELECT b.source, b.since FROM bookmarks b JOIN timers t ON t.id = b.timer_id
+		WHERE t.bot_id = ? AND t.name = ?`, bot, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int64{}
+	for rows.Next() {
+		var source string
+		var since int64
+		if err := rows.Scan(&source, &since); err != nil {
+			t.Fatal(err)
+		}
+		out[source] = since
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// engItem is the turn's ledger row of message i of #eng: the fake's ts ends in the message's place
+// in its channel.
+func engItem(tn turn, i int) item {
+	for id, it := range tn.ledger {
+		if strings.HasPrefix(id, "slack:C_ENG:") && strings.HasSuffix(id, fmt.Sprintf(".%06d", 100+i)) {
+			return it
+		}
+	}
+	return item{}
 }
 
 // fire runs the timer: a routine now, or, when slept is set, either kind with its next slot moved
@@ -3345,6 +3529,54 @@ func busy(s fakeslack.Slack) {
 		}
 		s.Channels["C_"+strings.ToUpper(b.channel)] = fakeslack.Channel{Name: b.channel, Messages: msgs}
 	}
+}
+
+// backlog makes #eng 300 short messages over the past 3 days, so a read from 3 days back is three
+// pages of 100 that fit a tool result. The one ask for the owner is on the oldest page, so a brief
+// that names it read to the end.
+func backlog(s fakeslack.Slack) {
+	services := []string{"ledger-sync", "billing-worker", "payments-api", "invoice-render", "auth-proxy", "fx-rates"}
+	noise := []string{"%s deploy %d done, canary fine.", "%s p99 at %dms, under the threshold.",
+		"Restarted a %s pod (%d), came back clean.", "%s queue depth %d, draining."}
+	who := []string{"U_RAVI", "U_PRIYA", "U_SAM", "U_SAMK", "U_LENA"}
+	start := time.Now().Add(-3 * _day)
+	msgs := make([]fakeslack.Message, 300)
+	for i := range msgs {
+		user, text := who[i%len(who)], fmt.Sprintf(noise[i%len(noise)], services[i%len(services)], 100+i)
+		if i == 20 {
+			user, text = "U_LENA", "<@U_BHANU> can you sign off the January on-call rota by Monday? I send it out after."
+		}
+		at := start.Add(time.Duration(i+1) * 14 * time.Minute)
+		msgs[i] = fakeslack.Message{TS: at.UTC().Format("2006-01-02T15:04"), User: user, Text: text}
+	}
+	s.Channels["C_ENG"] = fakeslack.Channel{Name: "eng", Messages: msgs}
+}
+
+// _changed are the places in asks' #eng of the three asks with news since the bookmark.
+var _changed = []int{17, 62, 123}
+
+// asks makes #eng 150 asks for the owner, PLAT-1000 to PLAT-1149, one every 4 hours from 29 days
+// back, then news on the _changed ones in the past 15 hours. Each piece of news still needs the
+// owner, so a brief tells it rather than leaves it out as done.
+func asks(s fakeslack.Slack) {
+	services := []string{"ledger-sync", "billing-worker", "payments-api", "invoice-render", "auth-proxy", "fx-rates"}
+	issues := []string{"flaky test", "slow query", "alert rule", "config change", "runbook"}
+	who := []string{"U_RAVI", "U_PRIYA", "U_SAM", "U_SAMK", "U_LENA"}
+	stamp := func(at time.Time) string { return at.UTC().Format("2006-01-02T15:04") }
+	start := time.Now().Add(-29 * _day)
+	var msgs []fakeslack.Message
+	for i := range 150 {
+		msgs = append(msgs, fakeslack.Message{TS: stamp(start.Add(time.Duration(i) * 4 * time.Hour)), User: who[i%len(who)],
+			Text: fmt.Sprintf("<@U_BHANU> can you look at PLAT-%d, the %s %s?", 1000+i, services[i%len(services)], issues[i%len(issues)])})
+	}
+	msgs = append(msgs,
+		fakeslack.Message{TS: stamp(time.Now().Add(-15 * time.Hour)), User: "U_RAVI",
+			Text: "PLAT-1017: I pushed a second version of the change. <@U_BHANU> it needs your review again before Tuesday."},
+		fakeslack.Message{TS: stamp(time.Now().Add(-9 * time.Hour)), User: "U_LENA",
+			Text: "<@U_BHANU> PLAT-1062 is now due tomorrow, not next week: the auditors come Monday."},
+		fakeslack.Message{TS: stamp(time.Now().Add(-3 * time.Hour)), User: "U_SAM",
+			Text: "<@U_BHANU> PLAT-1123 got worse: it fails every run now and blocks the release. Can you look today?"})
+	s.Channels["C_ENG"] = fakeslack.Channel{Name: "eng", Messages: msgs}
 }
 
 // channelName is the name of the channel a card names, by its id or name, with or without #.

@@ -4,12 +4,32 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
+	"strconv"
 	"time"
 )
 
 // FirstWindow is how far back a routine's first run reads a source: the time its bookmark starts
 // at.
 const FirstWindow = 24 * time.Hour
+
+// LookBack is the furthest back a routine's run reads a source or a channel, whatever its bookmark
+// says: after a long pause or an outage a run skips what is older.
+const LookBack = 7 * 24 * time.Hour
+
+const (
+	// _ledgerAge is how long after it was last reported an open item stays in a run's ledger, and
+	// _ledgerItems how many open items a run's ledger holds. The rest stay in the table, unread.
+	_ledgerAge   = 30 * 24 * time.Hour
+	_ledgerItems = 50
+)
+
+var (
+	// _slackStamp and _slackTS are the two forms of a Slack item's id: the minute it was asked, and
+	// the connector's Message TS, seconds then microseconds.
+	_slackStamp = regexp.MustCompile(`^slack:([^:]+):(\d{4}-\d\d-\d\dT\d\d:\d\d)`)
+	_slackTS    = regexp.MustCompile(`^slack:([^:]+):(\d+)\.\d+$`)
+)
 
 // Item is a thing a brief reported, as the model gave it.
 type Item struct {
@@ -30,7 +50,8 @@ type Wrote struct {
 	// Sources are a routine's sources: each without a bookmark gets one at the run's start minus
 	// FirstWindow, the time its run was told to read from.
 	Sources []string
-	// Moved are the sources whose bookmark moves to the run's start.
+	// Moved are the bookmarks that move to the run's start, by source: "slack", or "slack:<channel>",
+	// which has no row until its first move.
 	Moved []string
 	// Items are what the run's briefs reported, and Resolved the ids it closed.
 	Items    []Item
@@ -59,10 +80,42 @@ func (s *Store) Bookmarks(ctx context.Context, timerID int64) (map[string]time.T
 	return marks, nil
 }
 
-// OpenItems returns the bot's open ledger items, the first reported first.
+// slackMinute is the channel and the UTC minute a Slack item's id says it was asked, and whether
+// the id is in stamp form.
+func slackMinute(id string) (channel string, minute time.Time, stamp, ok bool) {
+	if m := _slackStamp.FindStringSubmatch(id); m != nil {
+		t, err := time.Parse("2006-01-02T15:04", m[2])
+		return m[1], t, true, err == nil
+	}
+	if m := _slackTS.FindStringSubmatch(id); m != nil {
+		sec, err := strconv.ParseInt(m[2], 10, 64)
+		return m[1], time.Unix(sec, 0).UTC().Truncate(time.Minute), false, err == nil
+	}
+	return "", time.Time{}, false, false
+}
+
+// SameSlackItem says whether two ids are one Slack item: one in stamp form and one in ts form of
+// the same channel and UTC minute, or two in one form that are equal. Two ts ids of one minute are
+// two messages. A Gmail id, or one in neither form, is never the same as another.
+func SameSlackItem(a, b string) bool {
+	ca, ma, stampA, oka := slackMinute(a)
+	cb, mb, stampB, okb := slackMinute(b)
+	if !oka || !okb || ca != cb {
+		return false
+	}
+	if stampA == stampB {
+		return a == b
+	}
+	return ma.Equal(mb)
+}
+
+// OpenItems returns the bot's open ledger items last reported in the past 30 days, the 50 most
+// recently reported first.
 func (s *Store) OpenItems(ctx context.Context, botID int64) ([]Reported, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, summary, status, first_reported, last_reported
-		FROM ledger WHERE bot_id = ? AND status = 'open' ORDER BY first_reported, id`, botID)
+		FROM ledger WHERE bot_id = ? AND status = 'open' AND last_reported >= ?
+		ORDER BY last_reported DESC, id LIMIT ?`,
+		botID, nowMs()-_ledgerAge.Milliseconds(), _ledgerItems)
 	if err != nil {
 		return nil, fmt.Errorf("list open items: %w", err)
 	}
@@ -102,14 +155,21 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 		}
 	}
 	for _, source := range w.Moved {
-		_, err := tx.ExecContext(ctx, "UPDATE bookmarks SET since = ?, updated_at = ? "+
-			"WHERE timer_id = ? AND source = ?", started, now, timer, source)
+		_, err := tx.ExecContext(ctx, `INSERT INTO bookmarks (timer_id, source, since, updated_at)
+			SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM timers WHERE id = ?)
+			ON CONFLICT (timer_id, source) DO UPDATE SET since = excluded.since,
+			updated_at = excluded.updated_at`, timer, source, started, now, timer)
 		if err != nil {
 			return fmt.Errorf("move bookmark: %w", err)
 		}
 	}
 	for _, i := range w.Items {
-		_, err := tx.ExecContext(ctx, `INSERT INTO ledger (bot_id, id, summary, status, first_reported,
+		id, err := sameOpenItem(ctx, tx, botID, i.ID)
+		if err != nil {
+			return err
+		}
+		i.ID = id
+		_, err = tx.ExecContext(ctx, `INSERT INTO ledger (bot_id, id, summary, status, first_reported,
 			last_reported) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (bot_id, id) DO UPDATE SET
 			summary = excluded.summary, status = excluded.status,
 			last_reported = excluded.last_reported`, botID, i.ID, i.Summary, i.Status, now, now)
@@ -125,4 +185,36 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 		}
 	}
 	return nil
+}
+
+// sameOpenItem is the id the bot's open item that is the same Slack item as id goes by: id itself
+// when it is open or no open item is the same.
+func sameOpenItem(ctx context.Context, tx *sql.Tx, botID int64, id string) (string, error) {
+	channel, _, _, ok := slackMinute(id)
+	if !ok {
+		return id, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM ledger WHERE bot_id = ? AND status = 'open'
+		AND instr(id, ?) = 1 ORDER BY id`, botID, "slack:"+channel+":")
+	if err != nil {
+		return "", fmt.Errorf("list open items: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	same := id
+	for rows.Next() {
+		var open string
+		if err := rows.Scan(&open); err != nil {
+			return "", fmt.Errorf("scan item: %w", err)
+		}
+		if open == id {
+			return id, nil
+		}
+		if same == id && SameSlackItem(open, id) {
+			same = open
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("list open items: %w", err)
+	}
+	return same, nil
 }

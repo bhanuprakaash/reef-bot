@@ -2,7 +2,9 @@ package briefs
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +63,15 @@ func TestLines(t *testing.T) {
 		{"briefs.16 a follow-up failed and half read of one source says only failed", store.Brief{Kind: api.TimerFollowup, Due: due,
 			Fired: due, Failed: []string{"slack"}, Half: []string{"slack"}}, "Asia/Tokyo",
 			[]string{"Couldn't read Slack this time, so this doesn't cover it."}},
+		{"briefs.31 a source skipped after the half-read line", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Half: []string{"gmail"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
+			[]string{
+				"Gmail had more than I read this time; the next brief picks up the rest.",
+				"Slack had messages from more than 7 days ago; I skipped those.",
+			}},
+		{"briefs.31 a source that failed is not also skipped", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Failed: []string{"slack"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
+			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -91,6 +102,36 @@ func TestStaged_itemIDs(t *testing.T) {
 	})
 }
 
+func TestLedger_cap(t *testing.T) {
+	t.Parallel()
+	last := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	open := func(n int) []store.Reported {
+		var items []store.Reported
+		for i := range n {
+			items = append(items, store.Reported{
+				Item:  store.Item{ID: fmt.Sprintf("gmail:t_%04d", i), Summary: "Lena waits for the invoice, due Thursday", Status: "open"},
+				First: last.AddDate(0, 0, -9), Last: last})
+		}
+		return items
+	}
+	t.Run("briefs.33 a thousand open items stay within 8 KB and the cut ones are counted", func(t *testing.T) {
+		got := Ledger(open(1000), "UTC")
+		if shown := strings.Count(got, "\n- gmail:t_"); len(got) > 8192 || shown != 73 {
+			t.Fatalf("the block is %d bytes with %d of 1000 items, want at most 8192 with 73", len(got), shown)
+		}
+		want := "\n- 927 older items not shown\n</ledger>"
+		if !strings.HasSuffix(got, want) {
+			t.Errorf("the block ends %q, want it to end %q", got[len(got)-80:], want)
+		}
+	})
+	t.Run("briefs.33 a ledger that fits says nothing was cut", func(t *testing.T) {
+		got := Ledger(open(3), "UTC")
+		if strings.Contains(got, "not shown") || strings.Count(got, "\n- gmail:t_") != 3 {
+			t.Errorf("the block is %q, want all 3 items and no cut line", got)
+		}
+	})
+}
+
 func TestReads_knownAnswers(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -108,7 +149,7 @@ func TestReads_knownAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := NewReads([]string{"slack"})
+			r := NewReads([]string{"slack"}, nil, time.Now())
 			r.Hook(protocol.HookParams{Event: "PostToolUseFailure", Input: input})
 			failed, _, read := r.Outcome(nil)
 			if slices.Contains(failed, "slack") != c.failed || slices.Contains(read, "slack") == c.failed {
