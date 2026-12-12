@@ -75,7 +75,7 @@ var (
 
 const (
 	_rateLimit = "rate_limit"
-	// _poll is the longest a bot with a timer sleeps before it looks at the clock again.
+	// _poll is how often every bot's due timers are fired.
 	_poll = 10 * time.Second
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
@@ -187,6 +187,7 @@ func (wk *Worker) Run(ctx context.Context) error {
 			cancel(fmt.Errorf("jobs: %w", err))
 		}
 	})
+	wk.wg.Go(func() { wk.fireDue(ctx, cancel) })
 	wk.mu.Unlock()
 
 	<-ctx.Done()
@@ -200,6 +201,32 @@ func (wk *Worker) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// fireDue fires every live bot's due timers at once and then every _poll, by the wall clock, so a
+// clock that jumped fires what is due. It is no part of a bot's loops: a run in progress or waiting
+// for an engine slot never delays it. A store write that fails ends Run.
+func (wk *Worker) fireDue(ctx context.Context, abort context.CancelCauseFunc) {
+	tick := time.NewTicker(_poll)
+	defer tick.Stop()
+	for {
+		wk.mu.Lock()
+		bots := slices.Collect(maps.Values(wk.bots))
+		wk.mu.Unlock()
+		for _, b := range bots {
+			if err := wk.fire(ctx, b); err != nil {
+				if ctx.Err() == nil {
+					abort(fmt.Errorf("fire timers of bot %d: %w", b.id, err))
+				}
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // SignInGitHub starts GitHub's device sign-in and returns the connection as signing-in.
@@ -459,40 +486,19 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 }
 
 // claimLoop claims and runs the bot's events of one kind, one run at a time, until ctx is done.
-// Messages sent during a chat run are claimed together by the next one. The timer runs' loop fires
-// the bot's due timers first. A loop takes its engine slot before it claims, so waiting for one
-// counts toward no time limit, no start time and no try. A loop with nothing to claim holds an
-// engine slot for the length of the claim: the store can't say first whether an event is ready. A
-// timer loop waits for its engine slot at most _poll, then fires its due timers again, so a bot
-// keeps firing them while it waits.
+// Messages sent during a chat run are claimed together by the next one; fireDue makes the timer
+// events. A loop takes its engine slot before it claims, so waiting for one counts toward no time
+// limit, no start time and no try. A loop with nothing to claim holds an engine slot for the length
+// of the claim: the store can't say first whether an event is ready.
 func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 	wake := b.chatWake
 	if kind == store.KindTimer {
 		wake = b.timerWake
 	}
 	for {
-		scheduled := false
-		if kind == store.KindTimer {
-			var err error
-			scheduled, err = wk.fire(ctx, b)
-			if ctx.Err() != nil {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-		}
-		slotCtx, stop := ctx, func() {}
-		if kind == store.KindTimer {
-			slotCtx, stop = context.WithTimeout(ctx, _poll)
-		}
-		release, err := wk.pool.acquire(slotCtx, kind == store.KindTimer)
-		stop()
+		release, err := wk.pool.acquire(ctx, kind == store.KindTimer)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			continue // a timer loop waited _poll
+			return nil // ctx is done
 		}
 		c, err := wk.store.Claim(ctx, b.id, kind)
 		if ctx.Err() != nil {
@@ -505,7 +511,7 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 		}
 		if c.RunID == 0 {
 			release()
-			if !b.idle(ctx, c.Next, scheduled, wake) {
+			if !b.idle(ctx, c.Next, wake) {
 				return nil
 			}
 			continue
@@ -738,18 +744,11 @@ func validZone(name string) bool {
 	return err == nil
 }
 
-// idle waits until wake fills, ctx is done, or next, the time an event that waits becomes ready. A
-// bot that has a timer (scheduled) also looks at the clock at least every _poll, so a clock that
-// jumped fires what is due.
-func (b *bot) idle(ctx context.Context, next time.Time, scheduled bool,
-	wake <-chan struct{}) bool {
+// idle waits until wake fills, ctx is done, or next, the time an event that waits becomes ready.
+func (b *bot) idle(ctx context.Context, next time.Time, wake <-chan struct{}) bool {
 	var due <-chan time.Time
-	wait, timed := time.Until(next), !next.IsZero()
-	if scheduled && (!timed || wait > _poll) {
-		wait, timed = _poll, true
-	}
-	if timed {
-		t := time.NewTimer(wait)
+	if !next.IsZero() {
+		t := time.NewTimer(time.Until(next))
 		defer t.Stop()
 		due = t.C
 	}

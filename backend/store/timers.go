@@ -70,8 +70,7 @@ type Due struct {
 
 // Fired is what a pass over a bot's due timers found.
 type Fired struct {
-	Moved     bool // a timer's next slot changed
-	Scheduled bool // the bot has a timer that will come due
+	Moved bool // a timer's next slot changed
 }
 
 // NewRoutine is a routine to store. Next is its first slot, zero when it is made paused.
@@ -297,13 +296,16 @@ func reslotRoutines(ctx context.Context, tx *sql.Tx, botID int64, zone string, n
 
 // FireDue turns the bot's due timers (not paused, next slot at or before now) into timer events and
 // moves each on, in one transaction. rule decides each, in the bot's zone. A slot that already has
-// its event makes no second one.
+// its event makes no second one. A bot that is gone has nothing to fire: no error, nothing moved.
 func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 	rule func(t Timer, zone string, now time.Time) (Due, error)) (Fired, error) {
 	var f Fired
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var zone string
 		err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", botID).Scan(&zone)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("read time zone: %w", err)
 		}
@@ -333,11 +335,6 @@ func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 				return fmt.Errorf("move timer %d on: %w", t.ID, err)
 			}
 			f.Moved = true
-		}
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM timers
-			WHERE bot_id = ? AND paused = 0 AND next_run_at IS NOT NULL)`, botID).Scan(&f.Scheduled)
-		if err != nil {
-			return fmt.Errorf("find scheduled timers: %w", err)
 		}
 		return nil
 	})

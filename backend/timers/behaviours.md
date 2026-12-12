@@ -24,7 +24,7 @@ lives with the evals, not here.
 - `timers.9` ~~A routine fired more than 5 minutes after its slot shows "Late: due HH:MM, your Mac was asleep." at the top of its brief, when it tells something; the run's prompt has no late line.~~ Retired: the line says when it ran; replaced by `timers.41`.
 - `timers.10` A routine more than half its interval late is skipped to its next slot, with no run.
 - `timers.11` A follow-up missed while the Mac slept always fires, however late.
-- `timers.12` While anything is scheduled a bot checks at least every 10 s, by wall-clock time, so a clock jump fires what is due.
+- `timers.12` While reefd runs it checks every bot's timers every 10 s, by wall-clock time, also while a timer run of the bot works or waits for an engine slot, so a clock jump fires what is due.
 
 ## Follow-ups
 
@@ -66,3 +66,5 @@ lives with the evals, not here.
 - `timers.47` A slot that comes due while the routine's last fire still waits unclaimed makes no second fire; the next slot moves on.
 - `timers.48` Pausing or deleting a routine drops a fire it has waiting, also one put back to wait after its first try made a card.
 - `timers.49` A routine whose skill is gone or broken runs without it: its run starts with the notice "<routine> uses <skill>, which is gone or broken", which the chat shows as a notice too, and the routine keeps the name, so restoring the folder fixes it.
+- `timers.50` While routine A's run is held running, routine B that falls due gets its timer event within 15 s of its slot.
+- `timers.51` Deleting a bot while its timers come due leaves reefd running, and other bots' timers still fire.
