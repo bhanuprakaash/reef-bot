@@ -46,6 +46,11 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   reefd that runs for weeks.
 - **reefd is the only writer:** it locks the home at start. Memory writes run under one Go mutex,
   then a temp file and a rename. Migrations are embedded, forward-only, one transaction each.
+- **The chat's and sidebar's reads use their own connection pool,** deferred and `query_only`, opened
+  after the migrations. Reads in the write pool's immediate transactions took the write lock, so a
+  save waited behind them and could fail with `SQLITE_BUSY` after 5 s, and a failed store write in
+  the run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this
+  pool can never write.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy saves.
