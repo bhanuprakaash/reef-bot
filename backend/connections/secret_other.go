@@ -25,6 +25,10 @@ func writeSecret(home, value string) error {
 	if err := os.MkdirAll(filepath.Dir(secretPath(home)), 0o700); err != nil {
 		return err
 	}
+	// WriteFile's mode applies only when it creates the file, so an older file is narrowed first.
+	if err := os.Chmod(secretPath(home), 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return os.WriteFile(secretPath(home), []byte(value), 0o600)
 }
 
