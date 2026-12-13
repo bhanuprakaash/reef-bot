@@ -53,6 +53,8 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.65` A notice comes with its own message, in the snapshot or the older page that holds it, also for a message sent during a run, which sorts after that run's reply.
 - `chat.66` A routine brief first in the window shows with its notices.
 - `chat.67` An open card edit survives an older page that holds a notice with the same id.
+- `chat.68` A failed load of older messages shows Try again beside its sentence, also in a chat that doesn't fill the window; Try again loads the page.
+- `chat.69` A send that fails after the owner switched to another bot leaves its text in that bot's composer and its sentence under it, shown when the owner comes back.
 
 ## Stop
 
@@ -173,3 +175,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.18` A second `ask` in one run is refused ("You already asked this turn. End your turn with no more text."), and so is one with fewer than 2 different options ("give 2 to 4 different options"); neither shows a question.
 - `setup.19` A later session sees each setup question in `<recent_chat>`: the bot's reply carries "I asked: <question> (a / b / c)".
 - `setup.20` While a setup question is open, keys typed in a dialog stay in the dialog: a digit types and Enter adds a line; no option is picked and nothing is sent.
+- `setup.21` A reopened setup question stays open while an older page loads above it, and the next message sent answers it.

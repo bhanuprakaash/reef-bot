@@ -286,13 +286,20 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   const held = new Promise<void>((resolve) => {
     go = resolve;
   });
+  let goLast = () => {};
+  const last = new Promise<void>((resolve) => {
+    goLast = resolve;
+  });
   // The clicks come one after another: me.md can't be written for the first, and can again for
-  // the last.
+  // the last, which waits until the test lets it go.
   let answered = 0;
   await page.route("**/api/bots/*/cards/*", async (route) => {
     await held;
     if (answered === 0) await reef.hook("break");
-    if (answered === 2) await reef.hook("mend");
+    if (answered === 2) {
+      await last;
+      await reef.hook("mend");
+    }
     answered++;
     await route.continue();
   });
@@ -301,6 +308,15 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
     await expect(stack(page).getByRole("button", { name, exact: true })).toBeDisabled();
   }
   go();
+
+  // Two changes have ended, so the last one shows alone, while its answer is held.
+  await expect(card(page).nth(1)).toContainText("Stale — redraft?");
+  await expect(stack(page)).toHaveCount(1);
+  await expect(stack(page)).not.toContainText(" of ");
+  for (const name of ["Approve", "Edit", "Discard"]) {
+    await expect(stack(page).getByRole("button", { name, exact: true })).toBeDisabled();
+  }
+  goLast();
 
   await expect(card(page)).toHaveCount(3);
   await expect(card(page).nth(0)).toHaveText("Not done — me.md could not be written");
@@ -311,6 +327,30 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   expect(await meText(page, reef)).toMatch(
     new RegExp(`^${meHead}- Reviews PRs at noon\\n- ${day}: Prefers tea\\n$`),
   );
+});
+
+test("cards.34 a failed last answer of Approve all shows its error under the card", async ({
+  page,
+  reef,
+}) => {
+  await askStack(page, reef);
+  let answered = 0;
+  await page.route("**/api/bots/*/cards/*", (route) =>
+    answered++ < 2
+      ? route.continue()
+      : route.fulfill({ status: 500, json: { error: "database is locked" } }),
+  );
+  await stack(page).getByRole("button", { name: "Approve all" }).click();
+
+  await expect(card(page).nth(0)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(1)).toHaveText("Saved to me.md");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Couldn't do that: Something went wrong in Reef. Try again.",
+  );
+  await expect(stack(page)).toHaveCount(1);
+  await expect(stack(page)).not.toContainText(" of ");
+  await expect(stack(page).getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await expect(stack(page).getByRole("button", { name: "Discard", exact: true })).toBeEnabled();
 });
 
 test("cards.24 Discard all discards every stacked change", async ({ page, reef }) => {

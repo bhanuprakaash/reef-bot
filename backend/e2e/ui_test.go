@@ -323,6 +323,8 @@ func TestUI(t *testing.T) {
 		{"chat.71", nil},
 		{"chat.46", nil},
 		{"chat.47", nil},
+		{"chat.68", nil},
+		{"chat.69", nil},
 		{"chat.42", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}}
 		}},
@@ -344,6 +346,7 @@ func TestUI(t *testing.T) {
 		{"cards.22", stack},
 		{"cards.23", stack},
 		{"cards.24", stack},
+		{"cards.34", stack},
 		{"cards.25", nil},
 		{"slack.8", nil},
 		{"github.1", nil},
@@ -456,6 +459,9 @@ func TestUI(t *testing.T) {
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
+		{"setup.21", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Got it."}}
+		}},
 		{"jobs.57", nil},
 		{"jobs.61", nil},
 		{"jobs.62", nil},

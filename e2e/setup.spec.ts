@@ -260,3 +260,31 @@ test("setup.14 Change and Back reopen a question; Next sends the new answer", as
   await expect(answered(page).filter({ hasText: "Only on Fridays" })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Is that all?" })).toBeVisible();
 });
+
+test("setup.21 a reopened setup question stays open while an older page loads, and the next message answers it", async ({
+  page,
+  reef,
+}) => {
+  await page.goto(reef.url);
+  await expect(answered(page)).toContainText("Question 025");
+  await answered(page).getByRole("button", { name: "Change" }).click();
+  const q = card(page, 1, 1);
+  await expect(q).toBeVisible();
+
+  await log(page).evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        el.addEventListener("scroll", () => done(), { once: true });
+        el.scrollTop = 0;
+      }),
+  );
+  await expect(log(page).locator("[data-from]")).toHaveCount(50);
+  await expect(q).toBeVisible();
+
+  await q.getByRole("button", { name: /Docs/ }).click();
+  await q.getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Docs");
+  await expect(q).toHaveCount(0);
+  await expect(answered(page)).toHaveCount(1);
+  await expect(answered(page)).toContainText("Docs");
+});
