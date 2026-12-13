@@ -3,7 +3,7 @@ import { ghostButton, primaryButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { said, sendMessage } from "@/lib/api-client";
 import type { SetupState } from "@/modules/chat/hooks/use-setup-questions";
-import { setHeldDraft, useHeldDraft } from "@/utils/held-draft";
+import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft";
 
 const skip = "Skip";
 
@@ -87,27 +87,37 @@ function Open({
   onSent: (message: string, text: string) => void;
   onBack?: () => void;
 }) {
-  // A send that fails after the owner switched bots leaves its answer and sentence here.
+  // A send that fails after the owner switched bots leaves its answer and sentence in the bot's held
+  // draft; the question takes them when it opens again, once.
   const slot = `question ${id}`;
-  const held = useHeldDraft(botId, slot);
+  const [held] = useState(() => takeHeldDraft(botId, slot));
   const start = held.text || initial;
   const first = start === undefined ? -1 : options.indexOf(start);
   const [picked, setPicked] = useState(first);
   const [other, setOther] = useState(start && first < 0 && start !== skip ? start : "");
   const [sending, setSending] = useState(false);
-  const problem = held.problem;
+  const [problem, setProblem] = useState(held.problem);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    clearHeldDraft(botId, slot);
+    return () => {
+      mounted.current = false;
+    };
+  }, [botId, slot]);
   const typed = useRef<HTMLInputElement>(null);
   const answer = other.trim() || options[picked] || "";
 
   async function send(text: string) {
-    setHeldDraft(botId, slot, () => ({ text: "", problem: "" }));
+    setProblem("");
     setSending(true);
     try {
       const message = crypto.randomUUID();
       await sendMessage(botId, { id: message, text });
       onSent(message, text);
     } catch (err) {
-      setHeldDraft(botId, slot, () => ({ text, problem: said(err) }));
+      if (mounted.current) setProblem(said(err));
+      else setHeldDraft(botId, slot, () => ({ text, problem: said(err) }));
     } finally {
       setSending(false);
     }

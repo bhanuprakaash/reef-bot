@@ -39,6 +39,12 @@ export function useHeldDraft(botId: number, slot: string, initial?: () => string
   return useSyncExternalStore(subscribe, () => held.get(botId)?.get(slot) ?? empty);
 }
 
+// takeHeldDraft reads a slot without watching it; clearHeldDraft empties it once it is taken.
+export const takeHeldDraft = (botId: number, slot: string) => held.get(botId)?.get(slot) ?? empty;
+export function clearHeldDraft(botId: number, slot: string) {
+  held.get(botId)?.delete(slot);
+}
+
 export function forgetHeldDrafts(botId: number) {
   held.delete(botId);
 }
