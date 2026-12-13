@@ -4,6 +4,7 @@ import { Icon } from "@/components/icons";
 import { TextArea } from "@/components/text-field";
 import { said, sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
+import { setHeldDraft, useHeldDraft } from "@/utils/held-draft";
 
 const accent = "bg-accent text-accent-ink hover:bg-white";
 
@@ -46,9 +47,12 @@ export function Composer({
   asking: boolean;
   paused: boolean;
 }) {
-  const [text, setText] = useState(() => readDraft(botId));
+  // The text and the last failed send's sentence live above the bot's page: a send that fails after
+  // the owner switched bots still gives its text back.
+  const { text, problem } = useHeldDraft(botId, "composer", () => readDraft(botId));
+  const setText = (t: string) => setHeldDraft(botId, "composer", (d) => ({ ...d, text: t }));
+  const setProblem = (p: string) => setHeldDraft(botId, "composer", (d) => ({ ...d, problem: p }));
   const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const canSend = !sending && text.trim() !== "";
 
@@ -72,7 +76,12 @@ export function Composer({
     if (!canSend) return;
     const body = text.trim();
     setText("");
-    await send(body, () => setText((now) => [body, now].filter(Boolean).join("\n")));
+    await send(body, () =>
+      setHeldDraft(botId, "composer", (d) => ({
+        ...d,
+        text: [body, d.text].filter(Boolean).join("\n"),
+      })),
+    );
   }
 
   async function send(body: string, giveBack?: () => void) {

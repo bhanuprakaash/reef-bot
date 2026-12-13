@@ -260,3 +260,80 @@ test("setup.14 Change and Back reopen a question; Next sends the new answer", as
   await expect(answered(page).filter({ hasText: "Only on Fridays" })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Is that all?" })).toBeVisible();
 });
+
+test("setup.21 a reopened setup question stays open while an older page loads, and the next message answers it", async ({
+  page,
+  reef,
+}) => {
+  await page.goto(reef.url);
+  await expect(answered(page)).toContainText("Question 025");
+  await answered(page).getByRole("button", { name: "Change" }).click();
+  const q = card(page, 1, 1);
+  await expect(q).toBeVisible();
+
+  await log(page).evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        el.addEventListener("scroll", () => done(), { once: true });
+        el.scrollTop = 0;
+      }),
+  );
+  await expect(log(page).locator("[data-from]")).toHaveCount(50);
+  await expect(q).toBeVisible();
+
+  await q.getByRole("button", { name: /Docs/ }).click();
+  await q.getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Docs");
+  await expect(q).toHaveCount(0);
+  await expect(answered(page)).toHaveCount(1);
+  await expect(answered(page)).toContainText("Docs");
+  await expect(log(page)).toContainText("Got it.");
+});
+
+test("setup.22 a setup answer whose send fails after switching bots is picked again with its sentence", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  const q = card(page, 1);
+  await expect(q).toBeVisible();
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  let sent = () => {};
+  const sending = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  await page.route("**/api/bots/*/messages", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent();
+    await held;
+    await route.fulfill({ status: 500, json: { error: "database is locked" } });
+  });
+  await q.getByRole("button", { name: /Docs/ }).click();
+  await q.getByRole("button", { name: "Next" }).click();
+  await sending;
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await nav.getByRole("link", { name: /Reef/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Reef" })).toBeVisible();
+  fail();
+  await page.waitForResponse((r) => r.url().includes("/messages") && r.status() === 500);
+
+  await nav.getByRole("link", { name: /Scout/ }).click();
+  await expect(q.getByRole("button", { name: /Docs/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(q.getByRole("alert")).toHaveText("Something went wrong in Reef. Try again.");
+
+  // Taken once: opened again, the question shows no old failure.
+  await page.unroute("**/api/bots/*/messages");
+  await nav.getByRole("link", { name: /Reef/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Reef" })).toBeVisible();
+  await nav.getByRole("link", { name: /Scout/ }).click();
+  await expect(q).toBeVisible();
+  await expect(q.getByRole("alert")).toHaveCount(0);
+  await q.getByRole("button", { name: /Emails/ }).click();
+  await q.getByRole("button", { name: "Next" }).click();
+  await expect(owner(page).last()).toHaveText("Emails");
+  await expect(log(page)).toContainText("Noted.");
+});

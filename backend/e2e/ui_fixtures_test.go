@@ -134,9 +134,11 @@ func uiFixtures() map[string]uiFixture {
 		"chat.42":  {seed: chat(50)},
 		"chat.46":  {seed: chat(50)},
 		"chat.47":  {seed: chat(50)},
+		"chat.68":  {seed: chat(50)},
 		"cards.21": {seed: stacked},
 		"cards.22": {seed: stacked},
 		"cards.24": {seed: stacked},
+		"cards.34": {seed: stacked},
 		// The hook with no state is a bot rewriting me.md. A write is a temp file renamed over it:
 		// a folder in the temp file's place fails the write until it is taken away.
 		"cards.23": {
@@ -385,6 +387,14 @@ func uiFixtures() map[string]uiFixture {
 			} else {
 				slack.Stop()
 			}
+		}},
+		// 25 messages and replies, the 24th reply asked a setup question that the 25th message
+		// answered: the question is in the last 40 and an older page is above it.
+		"setup.21": {seed: func(t *testing.T, r *reefd) {
+			chat(25)(t, r)
+			exec(t, r, `INSERT INTO questions (run_id, question, options, answer, n, total, created_at)
+				SELECT run_id, 'What do you write most?', '["Emails","Slack replies","Docs"]', '', 1, 1,
+				created_at FROM events WHERE source_id = 'm24' AND bot_id = ?`, r.bot)
 		}},
 		// Scout asks its first question with no owner message before it: a reply that asked, stored
 		// like any other.

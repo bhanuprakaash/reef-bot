@@ -955,3 +955,63 @@ test("chat.71 a render crash shows the sentence and Try again, which renders the
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   await expect(page.getByText(sentence)).toHaveCount(0);
 });
+
+test("chat.68 a failed first load in a chat that doesn't fill the window loads on Try again", async ({
+  page,
+  reef,
+}) => {
+  let down = true;
+  await page.route(/messages\?before=/, (route) =>
+    down
+      ? route.fulfill({ status: 500, json: { error: "the history is down" } })
+      : route.continue(),
+  );
+  await page.setViewportSize({ width: 1280, height: tall });
+  await open(page, reef);
+  const alert = log(page).getByRole("alert");
+  await expect(alert).toHaveText(
+    "Couldn't load older messages: Something went wrong in Reef. Try again.",
+  );
+  await expect(messages(page)).toHaveCount(40);
+
+  down = false;
+  await log(page).getByRole("button", { name: "Try again" }).click();
+  await expect(messages(page)).toHaveCount(100);
+  await expect(owner(page, "Question 001")).toBeInViewport();
+  await expect(alert).toHaveCount(0);
+});
+
+test("chat.69 a send that fails after switching bots leaves its text and sentence in the composer", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const res = await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  expect(res.status()).toBe(201);
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  let sent = () => {};
+  const sending = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  await page.route("**/api/bots/*/messages", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent();
+    await held;
+    await route.fulfill({ status: 500, json: { error: "database is locked" } });
+  });
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await page.getByRole("textbox", { name: "Message Reef" }).fill("Ship 4.2 today");
+  await page.getByRole("button", { name: "Send" }).click();
+  await sending;
+  await nav.getByRole("link", { name: /Scout/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Scout" })).toBeVisible();
+  fail();
+  await page.waitForResponse((r) => r.url().includes("/messages") && r.status() === 500);
+
+  await nav.getByRole("link", { name: /Reef/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message Reef" })).toHaveValue("Ship 4.2 today");
+  await expect(page.getByRole("alert")).toHaveText("Something went wrong in Reef. Try again.");
+});

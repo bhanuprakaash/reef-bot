@@ -25,7 +25,7 @@ lives with the evals, not here.
 - `cards.20` A persona card shows the new persona with what it adds to the current one highlighted.
 - `cards.21` Pending `me.md` cards after the same message show as one card: "1 of N", Back and Next step through the changes, and Approve, Edit and Discard act on the change on screen. A single `me.md` card looks as it did before.
 - `cards.22` Answering the change on screen ends that card alone: it shows its own outcome line, and the stacked card shows the next change with the count one lower.
-- `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest. While it works, the buttons of the change on screen are disabled.
+- `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest. While it works, the buttons of the change on screen are disabled, also those of the last change once it shows alone and its answer is still on its way.
 - `cards.24` Discard all discards every stacked change, each showing "Discarded".
 - `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.
 - `cards.26` A held card's result names what the session read, in this order: Slack, GitHub, a research job's report, a file a job made, a web search ("this run has read Slack and searched the web"); a source read in an earlier run of the session counts.
@@ -36,3 +36,4 @@ lives with the evals, not here.
 - `cards.31` Deleting a bot stops its Send in progress before the bot is gone: no engine or claude of the Send is left.
 - `cards.32` A Send whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): the card fails with nothing sent, and the Send is not run again.
 - `cards.33` A delete that fails after it stopped a Send in progress leaves the card failed, as the Send ended, not answered; the bot works again and Slack was sent nothing.
+- `cards.34` When the last answer of an Approve all fails, "Couldn't do that" and the request's sentence show under that change's card, and its buttons work again.

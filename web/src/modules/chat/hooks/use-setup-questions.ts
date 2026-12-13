@@ -17,14 +17,15 @@ export type SetupState = {
 // answered shows nothing, and while one is reopened the newest is hidden too, since the new answer
 // moves the setup on.
 export function useSetupQuestions(questions: Question[], messages: Message[]) {
-  const [reopened, setReopened] = useState<{ id: number; sent: number }>();
+  // last is the newest message when the question reopened: an older page loads above it, so it
+  // still marks where the messages sent since begin.
+  const [reopened, setReopened] = useState<{ id: number; last?: string }>();
   const [saved, setSaved] = useState<{ question: number; message: string; text: string }[]>([]);
-  const owner = messages.filter((m) => m.from === FromOwner);
-  const sent = owner.length;
-  const again = reopened?.sent === sent ? reopened.id : undefined;
   // The first message sent after a reopen answers the reopened question, whether it came from Next or
   // the composer.
-  const after = reopened && owner[reopened.sent];
+  const since = reopened ? messages.findIndex((m) => m.id === reopened.last) + 1 : messages.length;
+  const after = reopened && messages.slice(since).find((m) => m.from === FromOwner);
+  const again = reopened && !after ? reopened.id : undefined;
   const late = after ? [{ question: reopened.id, message: after.id, text: after.text }] : [];
   const fixes = [...saved, ...late];
   const states: SetupState[] = [];
@@ -48,7 +49,7 @@ export function useSetupQuestions(questions: Question[], messages: Message[]) {
     asking: states.some((s) => s.open),
     reopen: (id: number) => {
       setSaved((f) => [...f, ...late]);
-      setReopened({ id, sent });
+      setReopened({ id, last: messages.at(-1)?.id });
     },
     answered: (question: number, message: string, text: string) =>
       setSaved((f) => [...f, { question, message, text }]),

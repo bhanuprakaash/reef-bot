@@ -10,6 +10,7 @@ import {
   StatusFailed,
 } from "@/api.gen";
 import { roundButton } from "@/components/button";
+import { ErrorFallback } from "@/components/error-fallback";
 import { Icon, type IconName } from "@/components/icons";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
@@ -240,7 +241,7 @@ export function Chat({
       }
     });
   // A log that does not fill its box has no scroll to reach the top with, so it loads on its own,
-  // until it fills or an error stops it.
+  // until it fills or an error stops it; then the error's Try again is the way to load.
   // biome-ignore lint/correctness/useExhaustiveDependencies: loadOlder is new each render
   useEffect(() => {
     const el = log.current;
@@ -275,9 +276,12 @@ export function Chat({
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
           {olderError && (
-            <small role="alert" className="self-center text-[12.5px] text-del">
-              Couldn't load older messages: {olderError.message}
-            </small>
+            <ErrorFallback
+              inline
+              what="Couldn't load older messages"
+              error={olderError}
+              onRetry={loadOlder}
+            />
           )}
           {messages.map((m) => (
             <Fragment key={m.id}>

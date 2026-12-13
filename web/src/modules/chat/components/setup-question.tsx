@@ -3,6 +3,7 @@ import { ghostButton, primaryButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { said, sendMessage } from "@/lib/api-client";
 import type { SetupState } from "@/modules/chat/hooks/use-setup-questions";
+import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft";
 
 const skip = "Skip";
 
@@ -31,6 +32,7 @@ export function SetupQuestion({
       {open ? (
         <Open
           botId={botId}
+          id={question.id}
           question={question.question}
           options={question.options}
           n={question.n}
@@ -66,6 +68,7 @@ export function SetupQuestion({
 
 function Open({
   botId,
+  id,
   question,
   options,
   n,
@@ -75,6 +78,7 @@ function Open({
   onBack,
 }: {
   botId: number;
+  id: number;
   question: string;
   options: string[];
   n: number;
@@ -83,11 +87,24 @@ function Open({
   onSent: (message: string, text: string) => void;
   onBack?: () => void;
 }) {
-  const first = initial === undefined ? -1 : options.indexOf(initial);
+  // A send that fails after the owner switched bots leaves its answer and sentence in the bot's held
+  // draft; the question takes them when it opens again, once.
+  const slot = `question ${id}`;
+  const [held] = useState(() => takeHeldDraft(botId, slot));
+  const start = held.text || initial;
+  const first = start === undefined ? -1 : options.indexOf(start);
   const [picked, setPicked] = useState(first);
-  const [other, setOther] = useState(initial && first < 0 && initial !== skip ? initial : "");
+  const [other, setOther] = useState(start && first < 0 && start !== skip ? start : "");
   const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(held.problem);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    clearHeldDraft(botId, slot);
+    return () => {
+      mounted.current = false;
+    };
+  }, [botId, slot]);
   const typed = useRef<HTMLInputElement>(null);
   const answer = other.trim() || options[picked] || "";
 
@@ -95,11 +112,12 @@ function Open({
     setProblem("");
     setSending(true);
     try {
-      const id = crypto.randomUUID();
-      await sendMessage(botId, { id, text });
-      onSent(id, text);
+      const message = crypto.randomUUID();
+      await sendMessage(botId, { id: message, text });
+      onSent(message, text);
     } catch (err) {
-      setProblem(said(err));
+      if (mounted.current) setProblem(said(err));
+      else setHeldDraft(botId, slot, () => ({ text, problem: said(err) }));
     } finally {
       setSending(false);
     }
