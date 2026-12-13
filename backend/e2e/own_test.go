@@ -12,11 +12,9 @@ import (
 )
 
 const (
-	_meHeld = "Not written yet: Sam sees a card for this change to me.md. Don't retry, don't say it " +
-		"is saved, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+	_meHeld      = `{"status":"pending_approval","action":"memory","visible_to_owner":true}`
 	_meStarter   = "# Me: who the owner is and how they like things\n"
-	_personaHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+	_personaHeld = `{"status":"pending_approval","action":"persona","visible_to_owner":true}`
 )
 
 func setPersona(text string) call {
@@ -42,7 +40,7 @@ func TestOwnCards(t *testing.T) {
 			t.Errorf("cards %+v", snap.Cards)
 		}
 		got := d.results(t)
-		equal(t, "the answer", got[0], _meHeld+_unseen)
+		equal(t, "the answer", got[0], _meHeld)
 		equal(t, "an equal one", got[1], "This change to me.md is already waiting for Sam's answer.")
 		equal(t, "me.md before the click", readFile(t, me), _meStarter)
 
@@ -73,7 +71,7 @@ func TestOwnCards(t *testing.T) {
 			edit.Old != "Likes oat milk" || edit.Text != "Likes oat milk, no sugar" {
 			t.Errorf("cards %+v", snap.Cards)
 		}
-		equal(t, "the answer", d.results(t)[0], _meHeld+_unseen)
+		equal(t, "the answer", d.results(t)[0], _meHeld)
 		if body := readFile(t, me); !strings.Contains(body, "Likes oat milk\n") {
 			t.Errorf("me.md written before the click: %q", body)
 		}
@@ -118,7 +116,7 @@ func TestOwnCards(t *testing.T) {
 		d.heard(t, "tea again", `[Update: Sam discarded your change to me.md: "Prefers tea"]`)
 		got := d.results(t)
 		equal(t, "after a discard", got[0], "Sam already declined this change to me.md; don't propose it again.")
-		equal(t, "another change", got[1], _meHeld+_unseen)
+		equal(t, "another change", got[1], _meHeld)
 		if len(snap.Cards) != 2 || newest(t, snap).Text != "Prefers coffee" {
 			t.Errorf("cards %+v, want only the other change added", snap.Cards)
 		}

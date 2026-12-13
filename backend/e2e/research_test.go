@@ -17,6 +17,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/store"
 )
 
 const (
@@ -27,10 +28,13 @@ const (
 		"blocked and put the question under Notes."
 )
 
-// heldAfter is set_persona's result during setup once the session has read what read says.
-func heldAfter(read string) string {
-	return "Not set yet: this run has " + read + ", so Sam sees a card for it. Don't retry, don't say it is " +
-		"set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+// _jobWebHeld is the result of a job card held after a web search.
+const _jobWebHeld = `{"status":"pending_approval","action":"job","visible_to_owner":true,"read":["web"]}`
+
+// heldAfter is set_persona's result during setup once the session has read the sources in read.
+func heldAfter(read ...string) string {
+	return `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":["` +
+		strings.Join(read, `","`) + `"]}`
 }
 
 // newResearcher is a coder whose bot has Web on and Coding as mode.
@@ -145,7 +149,7 @@ func TestJobsResearch(t *testing.T) {
 			c.research("R5card", finishes(_findings))
 			c.say("go deeper", researchCall("R5card fares BLR to DEL", nil))
 			snap := c.ended(t, 2)
-			if got := c.results(t); len(got) != 2 || !strings.HasPrefix(got[1], "Not started yet") {
+			if got := c.results(t); len(got) != 2 || got[1] != _jobWebHeld {
 				t.Errorf("start answered %q, want a held card", got)
 			}
 			if ids := jobIDs(t, c.home); len(ids) != 0 || len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardJob ||
@@ -178,7 +182,7 @@ func TestJobsResearch(t *testing.T) {
 				Input: `{"query":"fares BLR to DEL Tuesday"}`}}, fakeapi.Reply{Match: _searchType, Text: "Tuesday fares vary."})
 			c.say("and Tuesday?", followUpCall(id, "Check Tuesday too."))
 			snap := c.ended(t, 5)
-			if got := c.results(t); len(got) != 2 || !strings.HasPrefix(got[1], "Not sent yet") {
+			if got := c.results(t); len(got) != 2 || got[1] != _jobWebHeld {
 				t.Errorf("follow_up answered %q, want a held card", got)
 			}
 			var run int
@@ -375,7 +379,7 @@ func TestJobsResearch(t *testing.T) {
 			if len(got) != 2 || !strings.Contains(got[0], "report:\n"+_findings) {
 				t.Fatalf("the wake run's results %q, want the report then set_persona's", got)
 			}
-			equal(t, "set_persona after the read", got[1], heldAfter("read a research job's report"))
+			equal(t, "set_persona after the read", got[1], heldAfter(store.ReadResearch))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
@@ -394,14 +398,14 @@ func TestJobsResearch(t *testing.T) {
 			ageLastRun(t, c.home, 2*time.Hour)
 			c.say("show me", jobsCall(map[string]any{"id": id}), setPersona)
 			snap := c.ended(t, 5)
-			equal(t, "set_persona after the read", c.results(t)[1], heldAfter("read a research job's report"))
+			equal(t, "set_persona after the read", c.results(t)[1], heldAfter(store.ReadResearch))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
 			}
 		})
 
-		t.Run("cards.26 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
+		t.Run("cards.44 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)
@@ -418,7 +422,7 @@ func TestJobsResearch(t *testing.T) {
 				call{"WebSearch", `{"query":"fares BLR to DEL today"}`}, setPersona)
 			c.ended(t, 7)
 			equal(t, "set_persona after the reads", c.results(t)[2],
-				heldAfter("read a research job's report and a file a job made and searched the web"))
+				heldAfter(store.ReadResearch, store.ReadArtifact, store.ReadWeb))
 		})
 
 		t.Run("landed, not read", func(t *testing.T) {

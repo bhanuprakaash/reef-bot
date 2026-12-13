@@ -14,6 +14,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/store"
 )
 
 // noticesOf is the notices of the snapshot made by the tool, as "<tool> <file>".
@@ -230,7 +231,7 @@ func TestJobsArtifacts(t *testing.T) {
 		}
 		want := _findings + "\n\nArtifacts added or updated: " + name + "."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), want)
-		shown := c.shown(t, id, 3)
+		shown := unwrap(c.shown(t, id, 3))
 		if !strings.Contains(shown, "report:\n"+want) {
 			t.Errorf("jobs showed %q, want the report with its artifact", shown)
 		}
@@ -327,7 +328,7 @@ func TestJobsArtifacts(t *testing.T) {
 			ageLastRun(t, c.home, 2*time.Hour)
 			c.say("show me", readFileCall(filepath.Join(c.r.artifactsDir(), "a6-fares.md")), setPersona)
 			snap := c.ended(t, 5)
-			equal(t, "set_persona after the read", c.results(t)[1], heldAfter("read a file a job made"))
+			equal(t, "set_persona after the read", c.results(t)[1], heldAfter(store.ReadArtifact))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)

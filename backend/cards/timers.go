@@ -41,12 +41,6 @@ func FollowupOf(c store.Card) *api.FollowupChange {
 func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner string,
 	ch api.RoutineChange, prompt string) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(ch)
-	held := "Not set yet: " + owner + " sees a card for it. Don't retry, don't say it is set, and " +
-		_noCardTalk
-	if ch.Remove {
-		held = "Not removed yet: " + owner + " sees a card for it. Don't retry, don't say it is " +
-			"removed, and " + _noCardTalk
-	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
 		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, strconv.FormatBool(ch.Paused),
@@ -55,7 +49,6 @@ func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner strin
 	}, refusals{
 		declined: owner + " already declined this routine change; don't propose it again.",
 		waiting:  "This routine change is already waiting for " + owner + "'s answer.",
-		held:     held,
 	})
 }
 
@@ -70,8 +63,7 @@ func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner stri
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
-		held: "Not set yet: this run has " + readWords(read) + ", so " + owner + " sees a card for it. " +
-			"Don't retry, don't say it is set, and " + _noCardTalk,
+		read:     read,
 	})
 }
 

@@ -60,18 +60,16 @@ func PersonaIs(c store.Card, persona string) bool {
 }
 
 // ProposeMemory turns the bot's change of me.md into a card and answers the call: nothing is
-// written until the owner approves. unseen ends the answer, as it ends a memory tool's. A change
-// equal to one already waiting, or one the owner discarded, makes no card.
-func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string, ch MemoryChange,
-	unseen string) (protocol.CanUseToolResult, error) {
+// written until the owner approves. A change equal to one already waiting, or one the owner
+// discarded, makes no card.
+func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
+	ch MemoryChange) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(memoryInput{File: MemoryFile, Old: ch.Old, Date: ch.Date})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardMemory, Key: sameKey(api.CardMemory, ch.Old, ch.Text), Text: ch.Text, Input: input,
 	}, refusals{
 		declined: owner + " already declined this change to " + MemoryFile + "; don't propose it again.",
 		waiting:  "This change to " + MemoryFile + " is already waiting for " + owner + "'s answer.",
-		held: "Not written yet: " + owner + " sees a card for this change to " + MemoryFile + ". Don't " +
-			"retry, don't say it is saved, and " + _noCardTalk + unseen,
 	})
 }
 
@@ -82,25 +80,22 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
 	read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(current), Old: current})
-	held := "Not set yet: " + owner + " sees a card for it. Don't retry, don't say it is set, and " +
-		_noCardTalk
-	if len(read) > 0 {
-		held = "Not set yet: this run has " + readWords(read) + ", so " + owner + " sees a card for it. " +
-			"Don't retry, don't say it is set, and " + _noCardTalk
-	}
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", text), Text: text, Input: input,
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this persona; don't propose it again.",
 		waiting:  "This persona is already waiting for " + owner + "'s answer.",
-		held:     held,
+		read:     read,
 	})
 }
 
-// refusals are what the model is told about a card: it is waiting, an equal one is waiting, or
-// the owner declined an equal one.
-type refusals struct{ held, waiting, declined string }
+// refusals are what the model is told about a card: it waits (and for what the session read), an
+// equal one is waiting, or the owner declined an equal one.
+type refusals struct {
+	read              store.Reads
+	waiting, declined string
+}
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
 // with the matching text. A retried run finds its own card, as for a send. A follow-up or job card
@@ -132,7 +127,7 @@ func propose(ctx context.Context, st *store.Store, run int64, owner string, n st
 		return deny("This was already proposed: " + described(owner, c) +
 			". Don't propose it again."), nil
 	}
-	return deny(say.held), nil
+	return deny(held(n.Kind, say.read)), nil
 }
 
 // sameKey is what two equal proposals share: the kind and their texts, whitespace aside.

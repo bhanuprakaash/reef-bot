@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	_notSent = "Not sent yet: Sam sees a card for it. Don't retry, don't say it was sent, and don't " +
-		"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+	_notSent = `{"status":"pending_approval","action":"send","visible_to_owner":true}`
 	_refused = "Refused: only the one call the prompt gives is allowed."
 )
 

@@ -433,7 +433,7 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 		loc = time.UTC
 	}
 	ch.Date = time.Now().In(loc).Format(time.DateOnly)
-	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, memory.Unseen)
+	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
 	return res, true, err
 }
 
@@ -780,7 +780,7 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 		return err
 	}
 	ch := cards.MemoryChange{Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
-	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, memory.Unseen)
+	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
 	return err
 }
 

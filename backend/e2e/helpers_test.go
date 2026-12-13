@@ -1701,8 +1701,7 @@ type block struct {
 
 var _retryEnv = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,600ms,900ms"}
 
-const _routineHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-	"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+const _routineHeld = `{"status":"pending_approval","action":"routine","visible_to_owner":true}`
 
 // setRoutine is a call of set_routine; more is further JSON fields, each with its leading comma.
 func setRoutine(name, schedule, prompt, more string) call {

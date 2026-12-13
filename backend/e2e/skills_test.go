@@ -24,8 +24,7 @@ const (
 	_statusDesc = "Writes Sam's weekly status update. Use when asked for a status or weekly update."
 	_statusText = "Three bullets: Done, Next, Blocked.\n\nExample:\n- Done: reviewed the retention change."
 	_standupSay = "Writes Sam's standup note. Use when asked for a standup."
-	_skillHeld  = "Not saved yet: this session has read Slack, so Sam sees a card for it. " +
-		"Don't retry, don't say it is saved, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+	_skillHeld  = `{"status":"pending_approval","action":"skill","visible_to_owner":true,"read":["slack"]}`
 
 	_readSkillWords = "Read one of the owner's skills listed in <skills>: its SKILL.md, or with `file` " +
 		"another file in the skill's folder. Read it before doing the task it covers."
