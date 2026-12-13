@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"reefbot/api"
@@ -146,7 +147,7 @@ func and(items []string) string {
 
 // Block is the `<cards>` block of a session's first message, with its leading newline: the pending
 // cards, so the bot doesn't propose them again. "" when there are none.
-func Block(owner string, pending []store.Card) string {
+func Block(owner string, pending []store.Card, now time.Time) string {
 	if len(pending) == 0 {
 		return ""
 	}

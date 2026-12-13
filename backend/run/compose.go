@@ -740,7 +740,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	if err != nil {
 		return err
 	}
-	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending),
+	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending, time.Now()),
 		memory.TidyPrompt(c.Owner, files), time.Now())
 	if err != nil {
 		return err
@@ -1022,7 +1022,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
 	}
-	seen := links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine
+	seen := links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
 	return made + seen + coding, seen, nil
 }
 
