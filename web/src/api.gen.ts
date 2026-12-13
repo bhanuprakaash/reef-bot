@@ -53,6 +53,8 @@ generated from it.
 	                               keeps the stored one
 	GET  /api/repos                []Repo: the repos a job may work in
 	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+	GET  /api/bots/{bot}/jobs      JobPage of the bot's jobs before the query's before id, the
+	                               newest without one; 404 for no such bot
 	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 	                               already ended; 404
@@ -627,7 +629,8 @@ export interface JobDetail {
   job: Job;
   branch: string;
   /**
-   * Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+   * Report is the job's report, or the words our code gave a job that was cut off; "" until its
+   * session ends, so a code job's is there while its verifier runs.
    */
   report: string;
   /**

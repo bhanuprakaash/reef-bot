@@ -201,7 +201,7 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 	}
 }
 
-func TestRepoByJob_leavesTheJobsInTheirVerifier(t *testing.T) {
+func TestRepoByJob_leavesOutJobsWithNoRepo(t *testing.T) {
 	s := open(t, t.TempDir())
 	bots, err := s.Bots(t.Context())
 	if err != nil || len(bots) != 1 {
@@ -217,16 +217,13 @@ func TestRepoByJob_leavesTheJobsInTheirVerifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if started, err := s.StartQueued(t.Context(), 2, 1); err != nil || len(started) != 3 {
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 2 {
 		t.Fatalf("started %v, %v", started, err)
-	}
-	if err := s.SetJobPhase(t.Context(), "j2", PhaseVerifying, JobEnd{Report: "done it"}, ""); err != nil {
-		t.Fatal(err)
 	}
 
 	got, err := s.RepoByJob(t.Context())
-	if err != nil || len(got) != 1 || got["j1"] != "/work/j1" {
-		t.Errorf("RepoByJob = %v, %v, want only j1's repo", got, err)
+	if err != nil || len(got) != 2 || got["j1"] != "/work/j1" || got["j2"] != "/work/j2" {
+		t.Errorf("RepoByJob = %v, %v, want the repos of j1, running, and j2, queued", got, err)
 	}
 }
 

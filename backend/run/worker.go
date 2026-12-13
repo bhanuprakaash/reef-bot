@@ -163,7 +163,8 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk.retireGone(home, bots)
 	wk.removeStaleLocks(home)
-	// Before any bot or job runs: no verifier is working yet, so a checkout of one is a leftover.
+	// Before any bot or job runs: no verifier is working yet, so a checkout of one, even of a job
+	// interrupted in its verifier, is a leftover.
 	if err := jr.RemoveStrays(ctx); err != nil {
 		wk.log.Warn("folders of gone jobs not removed", "err", err)
 	}

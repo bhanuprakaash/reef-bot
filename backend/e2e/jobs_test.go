@@ -122,6 +122,42 @@ func TestJobs(t *testing.T) {
 		})
 	}
 
+	t.Run("jobs.80 a queued job's place is redrawn when a bot with a queued job ahead of it is deleted", func(t *testing.T) {
+		t.Parallel()
+		c, _ := crowd(t, "M")
+		// Two bots queue a job behind the crowd's: the second's has two ahead of it.
+		var watched []*feed
+		var third int64
+		for i, name := range []string{"Third", "Scout"} {
+			bot := c.r.create(t, name)
+			if i == 0 {
+				third = bot
+			}
+			b := c.r.as(bot)
+			if res := b.patch(t, bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+				t.Fatalf("coding: %d", res.StatusCode)
+			}
+			f := b.watch(t)
+			greeted := len(f.until(t, "the first snapshot", first).Messages)
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_" + name, Name: "mcp__jobs__start", Input: startCall("M"+name+" work", newRepo(t)).input}},
+				fakeapi.Reply{Match: _bot, Text: "Queued."})
+			b.send(t, "m1", "go")
+			f.until(t, "its job queued", func(s api.Snapshot) bool {
+				return len(s.Jobs) == 1 && s.Jobs[0].State == "queued" && s.Jobs[0].Ahead == i+1
+			})
+			f.until(t, "its run ends", committed(greeted+2))
+			watched = append(watched, f)
+		}
+		del := fmt.Sprintf("%s/api/bots/%d", c.r.url, third)
+		if res := request(t, c.r.client, http.MethodDelete, del, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		watched[1].until(t, "its job with one ahead", func(s api.Snapshot) bool {
+			return len(s.Jobs) == 1 && s.Jobs[0].State == "queued" && s.Jobs[0].Ahead == 1
+		})
+	})
+
 	t.Run("jobs.81 a bot's snapshot holds its queued and running jobs and its 25 newest with a count of all, and GET /api/bots/{bot}/jobs pages the rest newest first", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
@@ -488,18 +524,25 @@ func TestJobs(t *testing.T) {
 		r := start(t, home, fake)
 		r.quit(t)
 		seedJob(t, home, r.bot, "j0000bb", t.TempDir())
+		seedJob(t, home, r.bot, "j0000dd", t.TempDir())
+		if _, err := openDB(t, home).Exec(`UPDATE jobs SET phase = 'verifying' WHERE id = 'j0000dd'`); err != nil {
+			t.Fatal(err)
+		}
 		writeFile(t, filepath.Join(worktreeOf(home, "j0000aa"), "a.txt"), "left behind")
 		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "of a gone job")
 		writeFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md"), "of a job that is there")
 		ours, other := filepath.Join(tmp, "reef-verify-j0000bb-1"), filepath.Join(tmp, "reef-verify-j0000cc-1")
 		writeFile(t, filepath.Join(ours, "a.txt"), "left by a verifier")
 		writeFile(t, filepath.Join(other, "a.txt"), "of another reefd's job")
+		verifying := filepath.Join(tmp, "reef-verify-j0000dd-1")
+		writeFile(t, filepath.Join(verifying, "a.txt"), "left by a verifier the restart cut off")
 
 		start(t, home, fake, "TMPDIR="+tmp)
 
 		noFile(t, worktreeOf(home, "j0000aa"))
 		noFile(t, filesDir(home, "j0000aa"))
 		noFile(t, ours)
+		noFile(t, verifying)
 		equal(t, "the artifacts of a job that is there", readFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md")), "of a job that is there")
 		equal(t, "another job's checkout", readFile(t, filepath.Join(other, "a.txt")), "of another reefd's job")
 	})

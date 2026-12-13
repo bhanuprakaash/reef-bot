@@ -127,8 +127,8 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 
 // RemoveStrays removes, before any job runs, each worktree and artifacts folder beside the home that
 // no job row names, branches kept; and each verifier checkout in the temp folder of a job this home
-// has that is not verifying. The temp folder is shared with other reefds, so a checkout of a job
-// this home doesn't have is not ours to remove.
+// has, one cut off in its verifier too. The temp folder is shared with other reefds, so a checkout
+// of a job this home doesn't have is not ours to remove.
 func (r *Runner) RemoveStrays(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -401,17 +401,23 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 // RemoveFiles once the bot is deleted. Its job rows are the store's to delete with the bot.
 func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	var ending []*session
+	var queued bool
 	r.mu.Lock()
 	r.gone[bot] = true
 	js, err := r.st.BotJobs(ctx, bot)
 	for _, j := range js {
 		s := r.active[j.ID]
-		if _, err = r.stop(ctx, j, "the bot was deleted"); err != nil {
+		var was string
+		if was, err = r.stop(ctx, j, "the bot was deleted"); err != nil {
 			break
 		}
+		queued = queued || was == store.JobQueued
 		if s != nil {
 			ending = append(ending, s)
 		}
+	}
+	if queued {
+		r.moved()
 	}
 	r.mu.Unlock()
 	if err != nil {

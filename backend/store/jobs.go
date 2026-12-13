@@ -185,10 +185,9 @@ func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// RepoByJob returns the repo of each job that has one and is not in its verifier's phase, by id.
+// RepoByJob returns the repo of each job that has one, by id.
 func (s *Store) RepoByJob(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, repo FROM jobs WHERE repo != '' AND COALESCE(phase, '') != ?", PhaseVerifying)
+	rows, err := s.db.QueryContext(ctx, "SELECT id, repo FROM jobs WHERE repo != ''")
 	if err != nil {
 		return nil, fmt.Errorf("list job repos: %w", err)
 	}
