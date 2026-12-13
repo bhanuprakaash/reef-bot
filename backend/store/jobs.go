@@ -90,7 +90,7 @@ type JobEnd struct {
 	Push     string
 	PR       string
 	USD      float64
-	// Artifacts are the names of the artifacts the job's end added to its bot's, each a notice.
+	// Artifacts are the names of the artifacts the job's end added to its bot's or updated, each a notice.
 	Artifacts []string
 	// Uncommitted are the names of artifacts the job's end wrote whose commit failed, each a notice.
 	Uncommitted []string

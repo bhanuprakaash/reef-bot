@@ -83,7 +83,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 		equal(t, "the worktree", gitIn(t, worktreeOf(c.home, id), "status", "--porcelain"), "")
 
-		want := "Artifacts added: chart.csv, notes.md.\nSkipped big.bin: over 25 MB."
+		want := "Artifacts added or updated: chart.csv, notes.md.\nSkipped big.bin: over 25 MB."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), _success+"\n\n"+want)
 		if shown := c.shown(t, id, 5); !strings.Contains(shown, "report:\n"+_success+"\n\n"+want) {
 			t.Errorf("jobs showed %q, want the report with %q", shown, want)
@@ -131,7 +131,7 @@ func TestJobsArtifacts(t *testing.T) {
 		movedFiles := func(t *testing.T, c *coder, snap api.Snapshot, id, state, prefix string) {
 			t.Helper()
 			report := jobIn(t, c.home, id, state)
-			if !strings.HasPrefix(report, prefix) || !strings.HasSuffix(report, "\n\nArtifacts added: note.md.") {
+			if !strings.HasPrefix(report, prefix) || !strings.HasSuffix(report, "\n\nArtifacts added or updated: note.md.") {
 				t.Errorf("the report %q, want it to start with %q and end with the added artifact", report, prefix)
 			}
 			equal(t, "note.md", readFile(t, filepath.Join(c.r.artifactsDir(), "note.md")), "note\n")
@@ -228,7 +228,7 @@ func TestJobsArtifacts(t *testing.T) {
 		if len(snap.Artifacts) != 1 || snap.Artifacts[0].Name != name || snap.Artifacts[0].Job != id {
 			t.Errorf("the snapshot's artifacts %+v, want %s made by %s", snap.Artifacts, name, id)
 		}
-		want := _findings + "\n\nArtifacts added: " + name + "."
+		want := _findings + "\n\nArtifacts added or updated: " + name + "."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), want)
 		shown := c.shown(t, id, 3)
 		if !strings.Contains(shown, "report:\n"+want) {
@@ -246,7 +246,7 @@ func TestJobsArtifacts(t *testing.T) {
 		p.wakes("Only part of it.")
 		p.ended(t, 3)
 		pid := p.soleJob(t)
-		equal(t, "the partial report", jobIn(t, p.home, pid, "failed"), partial+"\n\nArtifacts added: a5p-fares.md.")
+		equal(t, "the partial report", jobIn(t, p.home, pid, "failed"), partial+"\n\nArtifacts added or updated: a5p-fares.md.")
 		equal(t, "the partial artifact", readFile(t, filepath.Join(p.r.artifactsDir(), "a5p-fares.md")), partial)
 	})
 
@@ -308,7 +308,7 @@ func TestJobsArtifacts(t *testing.T) {
 			equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "),
 				"job artifacts/a5f-fares.md, job artifacts/a5f-fares.md")
 			_, report := jobState(t, c.home, id)
-			equal(t, "the follow-up's report", report, again+"\n\nArtifacts added: a5f-fares.md.")
+			equal(t, "the follow-up's report", report, again+"\n\nArtifacts added or updated: a5f-fares.md.")
 		})
 	})
 

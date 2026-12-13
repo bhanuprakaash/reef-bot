@@ -412,7 +412,7 @@ func describe(j store.Job) string {
 }
 
 // _saved finds the line of a research report that names the artifact it was saved as.
-var _saved = regexp.MustCompile(`(?m)^Artifacts added: (.+)\.$`)
+var _saved = regexp.MustCompile(`(?m)^Artifacts added or updated: (.+)\.$`)
 
 // Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
 // jobs that still hold a worktree, so it can follow them up. "" when there are none.

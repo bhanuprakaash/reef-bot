@@ -421,7 +421,7 @@ export interface Notice {
   file: string; // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
   /**
    * Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
-   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it;
+   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added or updated it;
    * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
    */

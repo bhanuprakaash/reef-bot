@@ -416,7 +416,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	}
 	lines := left
 	if len(end.Artifacts) > 0 {
-		lines = append([]string{"Artifacts added: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
+		lines = append([]string{"Artifacts added or updated: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
 	}
 	end.Report = paragraphs(end.Report, strings.Join(lines, "\n"))
 	return end
@@ -427,7 +427,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 // same bytes make no commit). added is the artifact's name; note says why the file was left or isn't in
 // History; uncommitted is the artifact's name when git failed after the file was copied: the copy stays
 // and the job's file is removed, as it is not in _kept. The file is skipped when the bot's artifacts,
-// by size in have, would pass budget, and stays in the folder. It is opened without following a link or
+// by size in have, would pass budget. It is opened without following a link or
 // waiting on a pipe and must be a regular file with no other link: the folder is the job's to write, so a
 // link in it could carry in a file from outside.
 func (r *Runner) move(j store.Job, path string, have map[string]int64, budget int64) (added, note, uncommitted string) {

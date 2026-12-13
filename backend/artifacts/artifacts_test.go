@@ -422,6 +422,32 @@ func TestMadeByJob_sinceRemoval(t *testing.T) {
 				t.Errorf("List = %+v, %v; want one artifact with no job", list, err)
 			}
 		})
+		t.Run("a job's file whose commit failed, which the bot then wrote and committed", func(t *testing.T) {
+			t.Parallel()
+			a := New(t.TempDir())
+			if err := a.Ensure(1); err != nil {
+				t.Fatal(err)
+			}
+			lock := filepath.Join(a.Dir(1), ".git", "index.lock")
+			write(t, lock, "")
+			if _, err := a.Add(1, "7", "x.md", strings.NewReader("job\n")); !errors.Is(err, ErrNotCommitted) {
+				t.Fatalf("Add = %v, want ErrNotCommitted", err)
+			}
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+			path := botWrites(t, a, "x.md", "edited\n")
+			if !a.MadeByJob(1, path) {
+				t.Error("MadeByJob after the bot's commit over the job's file = false, want true")
+			}
+			if err := a.Delete(1, "x.md"); err != nil {
+				t.Fatal(err)
+			}
+			path = botWrites(t, a, "x.md", "bot\n")
+			if a.MadeByJob(1, path) {
+				t.Error("MadeByJob after a delete and the bot's write = true, want false")
+			}
+		})
 	})
 }
 

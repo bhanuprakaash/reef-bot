@@ -114,7 +114,7 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 		if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
 			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
 		}
-		if want := "Done.\n\nArtifacts added: chart.csv.\nNot saved: hard.csv."; end.Report != want {
+		if want := "Done.\n\nArtifacts added or updated: chart.csv.\nNot saved: hard.csv."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
@@ -151,7 +151,7 @@ func TestKeep_sizeLimit(t *testing.T) {
 		}
 
 		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
-		if want := "Done.\n\nArtifacts added: fits.bin.\nSkipped over.bin: over 25 MB."; end.Report != want {
+		if want := "Done.\n\nArtifacts added or updated: fits.bin.\nSkipped over.bin: over 25 MB."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if got, want := names(t, art), []string{"fits.bin"}; !slices.Equal(got, want) {
@@ -208,7 +208,7 @@ func TestKeep_crashBetweenAddAndKept(t *testing.T) {
 				if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
 					t.Errorf("artifacts after the second end %v, want %v", end.Artifacts, want)
 				}
-				if want := "Done.\n\nArtifacts added: chart.csv."; end.Report != want {
+				if want := "Done.\n\nArtifacts added or updated: chart.csv."; end.Report != want {
 					t.Errorf("report %q, want %q", end.Report, want)
 				}
 				if got, want := names(t, art), []string{"chart.csv"}; !slices.Equal(got, want) {
@@ -224,7 +224,7 @@ func TestKeep_crashBetweenAddAndKept(t *testing.T) {
 
 func TestKeep_budget(t *testing.T) {
 	t.Parallel()
-	t.Run("art.24 a file that would take the bot's artifacts over the budget is skipped and stays in the job's folder; an update counts only what it adds", func(t *testing.T) {
+	t.Run("art.24 a file that would take the bot's artifacts over the budget is skipped; an update counts only what it adds", func(t *testing.T) {
 		r, art := keeper(t)
 		if err := r.st.SetArtifactBudget(t.Context(), 20); err != nil {
 			t.Fatal(err)
@@ -240,11 +240,8 @@ func TestKeep_budget(t *testing.T) {
 		if want := []string{"a.txt", "c.txt", "keep.txt"}; !slices.Equal(end.Artifacts, want) {
 			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
 		}
-		if want := "Done.\n\nArtifacts added: a.txt, c.txt, keep.txt.\nSkipped b.txt: artifacts full."; end.Report != want {
+		if want := "Done.\n\nArtifacts added or updated: a.txt, c.txt, keep.txt.\nSkipped b.txt: artifacts full."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
-		}
-		if _, err := os.Stat(filepath.Join(r.files(j.ID), "b.txt")); err != nil {
-			t.Errorf("b.txt was removed from the job's folder: %v", err)
 		}
 		if got, want := names(t, art), []string{"a.txt", "c.txt", "keep.txt"}; !slices.Equal(got, want) {
 			t.Errorf("the bot's artifacts %v, want %v", got, want)

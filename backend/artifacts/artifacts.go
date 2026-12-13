@@ -334,20 +334,51 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		return "", fmt.Errorf("add artifact: %w", err)
 	}
 	if _, err := a.commitFile(ctx, dir, name, "job "+job+": "); err != nil {
+		a.track(dir, name, true)
 		return name, fmt.Errorf("add artifact: %w: %w", ErrNotCommitted, err)
 	}
+	a.track(dir, name, false)
 	return name, nil
 }
 
+// _uncommitted is the file in the repo's .git folder, out of the bot's reach, that lists the names a
+// job added whose commit failed, a name a line.
+const _uncommitted = "reef-uncommitted"
+
+// track lists name as a job's uncommitted file, or drops it from the list. A failure to write the list
+// is ignored.
+func (a *Artifacts) track(dir, name string, on bool) {
+	if a.uncommitted(dir, name) == on {
+		return
+	}
+	path := filepath.Join(dir, ".git", _uncommitted)
+	body, _ := os.ReadFile(path)
+	names := slices.DeleteFunc(strings.Split(string(body), "\n"), func(n string) bool { return n == "" || n == name })
+	if on {
+		names = append(names, name)
+	}
+	_ = os.WriteFile(path, []byte(strings.Join(append(names, ""), "\n")), 0o600)
+}
+
+// uncommitted is whether name is on the list.
+func (a *Artifacts) uncommitted(dir, name string) bool {
+	body, _ := os.ReadFile(filepath.Join(dir, ".git", _uncommitted))
+	return slices.Contains(strings.Split(string(body), "\n"), name)
+}
+
 // MadeByJob is whether path is an artifact of the bot's that counts as a job's: a job committed it
-// since it was last deleted, or its file differs from its last commit. It is true when that can't be
-// told (git fails, the file has no commit): a read then sets the outside-read flag.
+// since it was last deleted, a job added it and the commit failed (a bot's commit over it doesn't
+// clear that: a later job Add or a Delete does), or its file differs from its last commit. It is true
+// when that can't be told (git fails, the file has no commit): a read then sets the outside-read flag.
 func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 	name, ok := a.target(botID, path)
 	if !ok || name == "" {
 		return true
 	}
 	dir := a.Dir(botID)
+	if a.uncommitted(dir, name) {
+		return true
+	}
 	commits, err := a.span(context.Background(), dir, name)
 	if err != nil || len(commits) == 0 || jobIn(commits) != "" {
 		return true
@@ -376,13 +407,17 @@ func (a *Artifacts) Delete(botID int64, name string) error {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("delete artifact: %w", err)
 		}
+		a.track(dir, name, false)
 		return nil
 	}
 	if _, err := a.git(ctx, dir, "rm", "-q", "-f", "--", name); err != nil {
 		return err
 	}
-	_, err := a.git(ctx, dir, "commit", "-q", "-m", _removed+name, "--", name)
-	return err
+	if _, err := a.git(ctx, dir, "commit", "-q", "-m", _removed+name, "--", name); err != nil {
+		return err
+	}
+	a.track(dir, name, false)
+	return nil
 }
 
 // Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a

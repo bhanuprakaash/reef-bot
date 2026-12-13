@@ -20,7 +20,7 @@ lives with the evals, not here.
 - `art.15` A job's file whose name holds a newline or a control character becomes an artifact under a safe name: each such character becomes `-`.
 - `art.16` The artifact routes answer the list, one artifact's detail with History, its content (an older one with `?version=`, sent `nosniff`), and Show in Finder (`open -R` on its file); an unknown name or version is a 404.
 - `art.17` At start-up reefd removes a stale `.git/index.lock` from each bot's artifacts repo, so the bot's next `Write` commits and shows its notice.
-- `art.18` An artifact is outside, for the outside-read flag, when a job committed it since it was last deleted or its file differs from its last commit: a bot's file the owner removed in Finder and a job made again is outside.
+- `art.18` An artifact is outside, for the outside-read flag, when a job committed it since it was last deleted or its file differs from its last commit: a bot's file the owner removed in Finder and a job made again is outside, and so is a job's file whose commit failed, even after the bot's commit over it.
 - `art.19` A `Write` or `Edit` through another case of an artifact's name (`REPORT.md` for `report.md`) commits the artifact under its own name.
 - `art.20` A job session that ends again after a crash between a file's add and `.kept` leaves one artifact with one commit.
 - `art.21` Files a job leaves in its `artifacts/` folder become its bot's artifacts when it ends; a name already there is updated in place, a new version in its History, never `name-2`; one over 25 MB is skipped and the job-end reply says so.
