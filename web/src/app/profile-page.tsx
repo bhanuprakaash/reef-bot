@@ -15,7 +15,7 @@ import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
 // ProfilePage is a bot's profile beside the sidebar. Back and Escape return to its chat; the
-// chat's snapshot gives the skills, files and routines.
+// chat's snapshot gives the skills, files and routines, and says when the artifacts changed.
 export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: string) => void }) {
   const navigate = useNavigate();
   const chat = useChat(bot.id);
@@ -68,7 +68,7 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
             />
           )}
           {tab === "Artifacts" && chat.loaded && (
-            <ProfileArtifacts bot={bot} artifacts={chat.artifacts} />
+            <ProfileArtifacts bot={bot} latest={chat.artifacts} />
           )}
         </div>
       </div>

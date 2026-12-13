@@ -59,6 +59,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("PUT /api/coding", s.setCoding)
 	mux.HandleFunc("GET /api/repos", s.repos)
 	mux.HandleFunc("DELETE /api/repos/{repo}", s.deleteRepo)
+	mux.HandleFunc("GET /api/bots/{bot}/jobs", s.jobs)
 	mux.HandleFunc("GET /api/bots/{bot}/jobs/{job}", s.job)
 	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/stop", s.stopJob)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
@@ -73,6 +74,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts", s.artifacts)
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}", s.artifact)
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}/content", s.artifactContent)
+	mux.HandleFunc("DELETE /api/bots/{bot}/artifacts/{name}", s.deleteArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/artifacts/{name}/show", s.showArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("GET /api/bots/{bot}/messages", s.history)
@@ -367,6 +369,17 @@ func (s *server) deleteRepo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// jobs answers api.JobPage for the jobs before the query's before id, the newest without one -> 200;
+// run.ErrNoBot -> 404.
+func (s *server) jobs(w http.ResponseWriter, r *http.Request) {
+	page, err := s.wk.Jobs(r.Context(), botID(r), r.URL.Query().Get("before"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
 // job answers with one of the bot's jobs; run.ErrNoJob -> 404.
 func (s *server) job(w http.ResponseWriter, r *http.Request) {
 	j, err := s.wk.Job(r.Context(), botID(r), r.PathValue("job"))
@@ -527,14 +540,33 @@ func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// artifacts answers with the bot's artifacts, newest change first; run.ErrNoBot -> 404.
+// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset;
+// an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
 func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
-	list, err := s.wk.Artifacts(botID(r))
+	offset := 0
+	if q := r.URL.Query().Get("offset"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, errors.New("offset: want a number of 0 or more"))
+			return
+		}
+		offset = n
+	}
+	page, err := s.wk.Artifacts(botID(r), offset)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, page)
+}
+
+// deleteArtifact removes the artifact -> 204; run.ErrNoBot or run.ErrNoArtifact -> 404.
+func (s *server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.DeleteArtifact(botID(r), r.PathValue("name")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // artifact answers with one artifact and its changes; run.ErrNoBot or run.ErrNoArtifact -> 404.

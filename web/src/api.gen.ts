@@ -47,11 +47,14 @@ generated from it.
 	                               approves, and a sign-in already running is replaced
 	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
 	                               when signed out
-	GET  /api/coding               CodingSettings: the job model and the verifier model
+	GET  /api/coding               CodingSettings: the models and the default cost limits
 	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
-	                               in the lists or the same model for both
+	                               in the lists or the same model for both; a zero cost limit
+	                               keeps the stored one
 	GET  /api/repos                []Repo: the repos a job may work in
 	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+	GET  /api/bots/{bot}/jobs      JobPage of the bot's jobs before the query's before id, the
+	                               newest without one; 404 for no such bot
 	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 	                               already ended; 404
@@ -73,13 +76,16 @@ generated from it.
 	                               skill and the timers naming it; 400 as above; 404
 	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
 	                               name from every timer -> 204; 404
-	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
+	GET  /api/bots/{bot}/artifacts[?offset=<n>]  ArtifactPage: 50 of the bot's artifacts, newest change
+	                               first, from the offset (0 by default) with the total; 400 for an offset
+	                               that is not a number of 0 or more; 404 for no such bot
 	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 	                               changes, newest first; 404
 	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
 	                               Content-Type of its kind, nosniff, and for html and svg a sealing
 	                               Content-Security-Policy; an older version is one of its changes by
 	                               sha, else 404
+	DELETE /api/bots/{bot}/artifacts/{name}  removes the artifact with a commit -> 204; 404
 	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	GET  /api/bots/{bot}/messages?before=<id>  History: up to 40 messages before that one; empty
@@ -418,7 +424,8 @@ export interface Notice {
   file: string; // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
   /**
    * Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
-   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it.
+   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added or updated it;
+   * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
    */
   tool: string;
@@ -512,17 +519,26 @@ export interface Snapshot {
    */
   timers: Timer[];
   /**
-   * Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
-   * starting, ending or stopping then shows in Work and View all with no second request.
+   * Jobs are the bot's queued and running jobs and its 25 newest, newest first. JobCount is how
+   * many jobs it has in all; View all jobs pages through GET /api/bots/{bot}/jobs.
    */
   jobs: Job[];
+  jobCount: number /* int */;
   skills: Skill[];
   brokenSkills: BrokenSkill[];
   files: MemoryFile[];
   /**
-   * Artifacts are the bot's artifacts, newest change first.
+   * Artifacts are the bot's newest 50 artifacts, newest change first; GET /api/bots/{bot}/artifacts
+   * has the rest.
    */
   artifacts: Artifact[];
+}
+/**
+ * ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has.
+ */
+export interface ArtifactPage {
+  artifacts: Artifact[];
+  total: number /* int */;
 }
 /**
  * Artifact is one file a bot made for the owner.
@@ -591,9 +607,20 @@ export interface Job {
    */
   step: string;
   /**
-   * Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+   * Ahead is how many queued jobs, of any bot, in its pool (code, or explore and research) start
+   * before this one; 0 unless it is queued.
    */
   ahead: number /* int */;
+}
+/**
+ * JobPage is a page of a bot's jobs, newest first.
+ */
+export interface JobPage {
+  jobs: Job[];
+  /**
+   * More says a job older than this page's last exists.
+   */
+  more: boolean;
 }
 /**
  * JobDetail is one job as its dialog shows it.
@@ -602,9 +629,15 @@ export interface JobDetail {
   job: Job;
   branch: string;
   /**
-   * Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+   * Report is the job's report, or the words our code gave a job that was cut off; "" until its
+   * session ends, so a code job's is there while its verifier runs.
    */
   report: string;
+  /**
+   * Error is why the job failed, such as a check that exited non-zero after a report that says
+   * success; "" when it did not fail.
+   */
+  error: string;
   /**
    * Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
    */
@@ -761,11 +794,17 @@ export interface JobChange {
   started?: string; // the job a done start card started
 }
 /**
- * CodingSettings are the models the coding agent runs on: they must differ.
+ * CodingSettings are the models the coding agent runs on, which must differ, and the default cost
+ * limit in dollars of each kind of session that has none of its own. A zero in a PUT keeps the
+ * stored limit.
  */
 export interface CodingSettings {
   jobModel: string; // the model a job runs on; sonnet, opus or haiku
   verifierModel: string; // the model a verifier runs on
+  codeUSD: number /* float64 */;
+  exploreUSD: number /* float64 */;
+  researchUSD: number /* float64 */;
+  verifierUSD: number /* float64 */;
 }
 /**
  * Repo is a repo a job may work in. Settings lists them, each with Remove.

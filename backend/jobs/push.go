@@ -34,10 +34,6 @@ func (r *Runner) push(ctx context.Context, j store.Job, b Brief, end store.JobEn
 	if j.Remote == "" {
 		return "not pushed: the repo has no origin remote", ""
 	}
-	if err := r.st.SetJobActivity(context.WithoutCancel(ctx), j.ID, "pushing"); err != nil {
-		r.broke(err)
-		return "", ""
-	}
 	if tip, err := git(ctx, j.Repo, "rev-parse", "refs/heads/"+j.Branch); err != nil || strings.TrimSpace(tip) != sha {
 		return fmt.Sprintf("not pushed: %s moved after the verifier checked %s", j.Branch, sha[:12]), ""
 	}

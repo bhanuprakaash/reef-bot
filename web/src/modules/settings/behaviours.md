@@ -29,6 +29,10 @@ lives with the evals, not here.
 - `settings.22` A check that fails shows "Couldn't check: <error>" with Check now, which checks again.
 - `settings.23` Install while a run or job is running asks first, naming what will stop ("1 job and 1 run will stop"); Cancel installs nothing and leaves them running. With nothing running, Install asks nothing.
 - `settings.24` Shared memory's Daily tidy row names each bot whose latest tidy failed, with its error; a bot whose tidy waits out a rate limit is not named.
+- `settings.25` A job's cost limits are $5 for a code job, $2 for an explore job, $1 for a research job and $2 for the verifier until set; `GET /api/coding` gives them as `codeUSD`, `exploreUSD`, `researchUSD` and `verifierUSD`, and a PUT of the four shows in the next GET.
+- `settings.26` A PUT with a zero cost limit keeps the stored one, so a PUT of the two models alone changes no limit.
+- `settings.27` Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, showing the saved limit ($5, $2, $1 and $2 at first).
+- `settings.28` Leaving a budget field, or Enter in it, saves it and a reload shows it; a field left empty or at zero shows the saved value again.
 
 ## First run
 

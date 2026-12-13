@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"reefbot/api"
@@ -29,17 +30,27 @@ const (
 var (
 	// ErrNoRepo is returned for a repo id that doesn't exist.
 	ErrNoRepo = errors.New("no such repo")
-	// ErrBusy is returned by ResumeJob when the job is queued or running, or when the most jobs
-	// that may run at once are running.
+	// ErrBusy is returned by QueueFollowUp when the job is queued or running.
 	ErrBusy = errors.New("job is busy")
 )
 
+// Phases of a running code job after its session. "" is the session itself.
+const (
+	PhaseVerifying = "verifying"
+	PhasePushing   = "pushing"
+)
+
+// Code jobs are one pool and explore and research jobs the other. In each, a queued follow-up (it
+// has a session) goes before a new job, then the oldest first.
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
 	run_no, usd + verifier_usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
 	COALESCE(pr, ''), follow_ups, created_at, last_event_at, COALESCE(ended_at, 0),
+	COALESCE(phase, ''), COALESCE(verified_sha, ''),
 	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
-		AND (q.created_at, q.rowid) < (jobs.created_at, jobs.rowid)) ELSE 0 END`
+		AND (q.kind = 'code') = (jobs.kind = 'code')
+		AND (COALESCE(q.session_id, '') = '', q.created_at, q.rowid) <
+			(COALESCE(jobs.session_id, '') = '', jobs.created_at, jobs.rowid)) ELSE 0 END`
 
 // Job is a job: code, explore or research.
 type Job struct {
@@ -68,7 +79,9 @@ type Job struct {
 	Created      time.Time
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
-	Ahead        int       // the queued jobs of any bot that start before this one; 0 unless it is queued
+	Phase        string    // PhaseVerifying or PhasePushing while a running code job is past its session; "" otherwise
+	VerifiedSHA  string    // the commit the verifier passed; read only in PhasePushing
+	Ahead        int       // the queued jobs of any bot in its pool that start before this one; 0 unless it is queued
 }
 
 // NewJob is a job a start makes. Key is what a retried run makes again.
@@ -90,8 +103,10 @@ type JobEnd struct {
 	Push     string
 	PR       string
 	USD      float64
-	// Artifacts are the names of the artifacts the job's end added to its bot's, each a notice.
+	// Artifacts are the names of the artifacts the job's end added to its bot's or updated, each a notice.
 	Artifacts []string
+	// Uncommitted are the names of artifacts the job's end wrote whose commit failed, each a notice.
+	Uncommitted []string
 }
 
 // Repo is a repo a job may work in.
@@ -124,6 +139,34 @@ func (s *Store) BotJobs(ctx context.Context, bot int64) ([]Job, error) {
 	return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at, rowid", bot)
 }
 
+// JobsBefore returns up to n of the bot's jobs, newest first, that are older than the job before, or
+// the newest when before is "". Nothing when before is not the bot's job.
+func (s *Store) JobsBefore(ctx context.Context, bot int64, before string, n int) ([]Job, error) {
+	if before == "" {
+		return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", bot, n)
+	}
+	return s.jobs(ctx, `WHERE bot_id = ? AND (created_at, rowid) < (SELECT created_at, rowid FROM jobs
+		WHERE bot_id = ? AND id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`, bot, bot, before, n)
+}
+
+// QueuedBots returns the bots that have a queued job.
+func (s *Store) QueuedBots(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT bot_id FROM jobs WHERE state = 'queued'")
+	if err != nil {
+		return nil, fmt.Errorf("list bots with queued jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var bots []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		bots = append(bots, id)
+	}
+	return bots, rows.Err()
+}
+
 // JobIDs returns the id of every job.
 func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id FROM jobs")
@@ -140,6 +183,24 @@ func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// RepoByJob returns the repo of each job that has one, by id.
+func (s *Store) RepoByJob(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, repo FROM jobs WHERE repo != ''")
+	if err != nil {
+		return nil, fmt.Errorf("list job repos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	repos := map[string]string{}
+	for rows.Next() {
+		var id, repo string
+		if err := rows.Scan(&id, &repo); err != nil {
+			return nil, fmt.Errorf("scan job repo: %w", err)
+		}
+		repos[id] = repo
+	}
+	return repos, rows.Err()
 }
 
 // EndedJobs returns the bot's jobs that last ended before t.
@@ -170,26 +231,35 @@ func (s *Store) AddJob(ctx context.Context, n NewJob) error {
 	})
 }
 
-// StartQueued starts the oldest queued jobs while fewer than most jobs run, and returns them.
-func (s *Store) StartQueued(ctx context.Context, most int) ([]Job, error) {
+// StartQueued starts queued jobs, a waiting follow-up first and then the oldest, while fewer than
+// code code jobs and fewer than other explore and research jobs run, and returns them.
+func (s *Store) StartQueued(ctx context.Context, code, other int) ([]Job, error) {
 	var started []Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var running int
-		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE state = 'running'").Scan(&running)
-		if err != nil {
-			return fmt.Errorf("count running jobs: %w", err)
-		}
-		if running >= most {
-			return nil
-		}
-		started, err = jobs(ctx, tx, "WHERE state = 'queued' ORDER BY created_at, rowid LIMIT ?", most-running)
-		if err != nil {
-			return err
-		}
-		for _, j := range started {
-			if err := markRunning(ctx, tx, j.ID); err != nil {
+		for _, pool := range []struct {
+			code bool
+			most int
+		}{{true, code}, {false, other}} {
+			var running int
+			err := tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE state = 'running' AND (kind = 'code') = ?",
+				pool.code).Scan(&running)
+			if err != nil {
+				return fmt.Errorf("count running jobs: %w", err)
+			}
+			if running >= pool.most {
+				continue
+			}
+			js, err := jobs(ctx, tx, `WHERE state = 'queued' AND (kind = 'code') = ?
+				ORDER BY COALESCE(session_id, '') = '', created_at, rowid LIMIT ?`, pool.code, pool.most-running)
+			if err != nil {
 				return err
 			}
+			for _, j := range js {
+				if err := markRunning(ctx, tx, j.ID); err != nil {
+					return err
+				}
+			}
+			started = append(started, js...)
 		}
 		return nil
 	})
@@ -210,10 +280,10 @@ func (f *followUp) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, (*plain)(f))
 }
 
-// ResumeJob starts the job's next run with the owner's words, and keeps the ids of the owner messages
-// it answers: ErrBusy when it is queued or running or when most jobs run.
-func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, words string,
-	owner []int64) (Job, error) {
+// QueueFollowUp queues the job's next run with the owner's words, and keeps the ids of the owner
+// messages it answers: ErrBusy when it is queued or running. Its ended_at is cleared, so the tidy
+// leaves its worktree while it waits.
+func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, owner []int64) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		found, err := jobs(ctx, tx, "WHERE bot_id = ? AND id = ?", bot, id)
@@ -221,27 +291,25 @@ func (s *Store) ResumeJob(ctx context.Context, bot int64, id string, most int, w
 			return errors.Join(sql.ErrNoRows, err)
 		}
 		j = found[0]
-		var running int
-		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE state = 'running'").Scan(&running)
-		if err != nil {
-			return fmt.Errorf("count running jobs: %w", err)
-		}
-		if j.State == JobQueued || j.State == JobRunning || running >= most {
+		if j.State == JobQueued || j.State == JobRunning {
 			return ErrBusy
 		}
 		entry, err := json.Marshal(followUp{Words: words, Owner: owner})
 		if err != nil {
 			return fmt.Errorf("encode follow-up: %w", err)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE jobs SET run_no = run_no + 1,
-			follow_ups = json_insert(follow_ups, '$[#]', json(?)) WHERE id = ?`, string(entry), id)
+		now := nowMs()
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_no = run_no + 1,
+			follow_ups = json_insert(follow_ups, '$[#]', json(?)), error = NULL, ended_at = NULL,
+			last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, string(entry), now, now, id)
 		if err != nil {
-			return fmt.Errorf("count job run: %w", err)
+			return fmt.Errorf("queue follow-up: %w", err)
 		}
 		j.RunNo++
+		j.State = JobQueued
 		j.FollowUps = append(j.FollowUps, words)
 		j.Answered = append(j.Answered, owner)
-		return markRunning(ctx, tx, id)
+		return nil
 	})
 	return j, err
 }
@@ -315,6 +383,22 @@ func (s *Store) setJob(ctx context.Context, set, id string, arg any) error {
 	return nil
 }
 
+// SetJobPhase moves a running code job to phase and keeps what its run has so far, in one write:
+// the end's report, verdict, checks and verifier text, what the verifier cost, and sha as the commit
+// it passed when that is not empty. last_activity becomes the phase, for the step Work shows. A job
+// that is not running, because it was stopped, is left as it is. A restart then resumes at the phase.
+func (s *Store) SetJobPhase(ctx context.Context, id, phase string, end JobEnd, sha string) error {
+	now := nowMs()
+	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET phase = ?, last_activity = ?, report = ?,
+		verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), verifier_usd = verifier_usd + ?,
+		verified_sha = COALESCE(NULLIF(?, ''), verified_sha), updated_at = ? WHERE id = ? AND state = 'running'`,
+		phase, phase, end.Report, end.Verdict, end.Checks, end.Verifier, end.USD, sha, now, id)
+	if err != nil {
+		return fmt.Errorf("set job phase: %w", err)
+	}
+	return nil
+}
+
 // StopJob stops a queued or running job, with the report our code gives it, and returns the job's
 // state before; "" when it was neither, which it leaves alone. Nothing later overwrites stopped.
 func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was string, err error) {
@@ -327,8 +411,8 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 			return fmt.Errorf("read job: %w", err)
 		}
 		now := nowMs()
-		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', report = ?, ended_at = ?, updated_at = ?
-			WHERE id = ?`, report, now, now, id)
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL, report = ?, ended_at = ?,
+			updated_at = ? WHERE id = ?`, report, now, now, id)
 		if err != nil {
 			return fmt.Errorf("stop job: %w", err)
 		}
@@ -343,7 +427,7 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) (applied bool, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
-		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, report = ?, error = NULLIF(?, ''),
+		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, phase = NULL, report = ?, error = NULLIF(?, ''),
 			verdict = NULLIF(?, ''), checks = NULLIF(?, ''), verifier = NULLIF(?, ''), push = COALESCE(NULLIF(?, ''), push),
 			pr = COALESCE(NULLIF(?, ''), pr), verifier_usd = verifier_usd + ?, ended_at = ?, updated_at = ?
 			WHERE id = ? AND state = 'running'`,
@@ -368,6 +452,14 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
 			if err != nil {
 				return fmt.Errorf("notice job's artifact: %w", err)
+			}
+		}
+		for _, name := range end.Uncommitted {
+			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT e.id, 'not_committed', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
+				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
+			if err != nil {
+				return fmt.Errorf("notice job's uncommitted artifact: %w", err)
 			}
 		}
 		return nil
@@ -396,7 +488,7 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 		var follow string
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Remote, &j.Push, &j.PR, &follow, &created, &beat, &ended, &j.Ahead)
+			&j.Remote, &j.Push, &j.PR, &follow, &created, &beat, &ended, &j.Phase, &j.VerifiedSHA, &j.Ahead)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
@@ -456,40 +548,63 @@ func (s *Store) repos(ctx context.Context, tail string, args ...any) ([]Repo, er
 	return out, rows.Err()
 }
 
-// Defaults of the coding models: the job's and the verifier's, for the settings rows job_model and
-// verifier_model while they are unset.
+// Defaults of the coding settings, for the settings rows while they are unset: the job's and the
+// verifier's model, and each kind of session's cost limit in dollars.
 const (
 	DefaultJobModel      = "sonnet"
 	DefaultVerifierModel = "opus"
+	DefaultCodeUSD       = 5
+	DefaultExploreUSD    = 2
+	DefaultResearchUSD   = 1
+	DefaultVerifierUSD   = 2
 )
 
-// CodingModels returns the job model and the verifier model.
-func (s *Store) CodingModels(ctx context.Context) (job, verifier string, err error) {
-	job, verifier = DefaultJobModel, DefaultVerifierModel
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT key, value FROM settings WHERE key IN ('job_model', 'verifier_model')")
+// CodingSettings returns the coding models and the cost limits.
+func (s *Store) CodingSettings(ctx context.Context) (api.CodingSettings, error) {
+	c := api.CodingSettings{JobModel: DefaultJobModel, VerifierModel: DefaultVerifierModel,
+		CodeUSD: DefaultCodeUSD, ExploreUSD: DefaultExploreUSD, ResearchUSD: DefaultResearchUSD,
+		VerifierUSD: DefaultVerifierUSD}
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key IN
+		('job_model', 'verifier_model', 'code_usd', 'explore_usd', 'research_usd', 'verifier_usd')`)
 	if err != nil {
-		return "", "", fmt.Errorf("read coding models: %w", err)
+		return c, fmt.Errorf("read coding settings: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {
-			return "", "", fmt.Errorf("scan coding models: %w", err)
+			return c, fmt.Errorf("scan coding settings: %w", err)
 		}
-		if k == "job_model" {
-			job = v
-		} else {
-			verifier = v
+		usd, _ := strconv.ParseFloat(v, 64)
+		switch k {
+		case "job_model":
+			c.JobModel = v
+		case "verifier_model":
+			c.VerifierModel = v
+		case "code_usd":
+			c.CodeUSD = usd
+		case "explore_usd":
+			c.ExploreUSD = usd
+		case "research_usd":
+			c.ResearchUSD = usd
+		case "verifier_usd":
+			c.VerifierUSD = usd
 		}
 	}
-	return job, verifier, rows.Err()
+	return c, rows.Err()
 }
 
-// SetCodingModels sets the job model and the verifier model.
-func (s *Store) SetCodingModels(ctx context.Context, job, verifier string) error {
+// SetCodingSettings sets the models and each cost limit that is above zero: zero keeps the stored one.
+func (s *Store) SetCodingSettings(ctx context.Context, c api.CodingSettings) error {
+	set := map[string]string{"job_model": c.JobModel, "verifier_model": c.VerifierModel}
+	for k, usd := range map[string]float64{"code_usd": c.CodeUSD, "explore_usd": c.ExploreUSD,
+		"research_usd": c.ResearchUSD, "verifier_usd": c.VerifierUSD} {
+		if usd > 0 {
+			set[k] = strconv.FormatFloat(usd, 'f', -1, 64)
+		}
+	}
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		for k, v := range map[string]string{"job_model": job, "verifier_model": verifier} {
+		for k, v := range set {
 			_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v)
 			if err != nil {

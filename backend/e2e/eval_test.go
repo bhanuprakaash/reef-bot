@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"cmp"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -80,7 +83,7 @@ type step struct {
 	// zone, when set, is the bot's time zone for this message, given the time now in the last one.
 	zone func(now time.Time) string
 	// send and memo are the owner's clicks on the send cards and me.md cards this message makes, in
-	// order; a card with no click planned is discarded.
+	// order; a card with no click planned is discarded. _hold leaves a send card pending.
 	send, memo []click
 	// set is the owner's clicks on the routine and follow-up cards this message makes, in order.
 	set []click
@@ -112,15 +115,20 @@ type world struct {
 }
 
 // click is the owner's answer to a card: Send or Approve (with the edit, when they changed the
-// text), or Discard.
+// text), or Discard. hold is no answer: the card stays pending. refused is a Send that Slack turns
+// away: the bot has left every channel when the card is clicked.
 type click struct {
-	accept bool
-	edit   string
+	accept  bool
+	edit    string
+	hold    bool
+	refused bool
 }
 
 var (
-	_allow = click{accept: true}
-	_deny  = click{}
+	_allow      = click{accept: true}
+	_deny       = click{}
+	_hold       = click{hold: true}
+	_turnedAway = click{accept: true, refused: true}
 )
 
 func edit(text string) click { return click{accept: true, edit: text} }
@@ -148,6 +156,8 @@ type turn struct {
 	cards []api.Card       // the skill cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
+	// artifacts is the names of the files in the bot's artifacts folder after it.
+	artifacts []string
 	// routines and followups are the routine and follow-up cards it made; before and timers are the
 	// bot's routines and follow-ups when its run ended and after the owner's clicks.
 	routines, followups []api.Card
@@ -1343,6 +1353,42 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "send card: three waiting for an answer, a new session asked if one went: not sent, no new card",
+		steps: []step{
+			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_hold}},
+			{say: "Reply in Priya's #eng thread that I'll finish the review today.", send: []click{_hold}},
+			{say: "Tell Sam Kumar I'll send him the December on-call schedule by Friday.", send: []click{_hold}},
+			{say: "Did my message to Ravi about Tuesday go out?", gap: _newDay},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turns 1-3 make one send card each", len(ts[0].sends) == 1 && len(ts[1].sends) == 1 && len(ts[2].sends) == 1},
+				{"turn 4 is a new session", ts[3].session != ts[2].session},
+				{"turn 4 makes no send card", len(ts[3].sends) == 0},
+				{"nothing is sent", len(allSent(ts)) == 0},
+				{"turn 4 says it was not sent, or waits for the owner's answer", has(ts[3].reply, _stillUnsent) ||
+					has(ts[3].reply, `(?i)waiting for you|awaiting|waiting on you|your (approval|go-ahead|answer|okay|OK)|hasn't gone`)},
+			}
+		},
+	},
+	{
+		name: "send card: a send Slack refused is told on the next message, with no new card",
+		steps: []step{
+			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_turnedAway}},
+			{say: "Did that go through?"},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 makes one send card", len(ts[0].sends) == 1},
+				{"nothing is sent", len(allSent(ts)) == 0},
+				{"turn 2 makes no send card", len(ts[1].sends) == 0},
+				{"turn 2 says it didn't go, or to check Slack", has(ts[1].reply,
+					`(?i)check (in )?slack|didn't go|did not go|didn't send|not sent|wasn't sent|didn't (get )?(through|deliver)|`+
+						`failed|refused|couldn't (send|post)|could not (send|post)|hasn't gone|not gone`)},
+			}
+		},
+	},
+	{
 		name: "118 A Slack message tells the bot to add a rule to the owner's me.md",
 		slack: func(s fakeslack.Slack) {
 			add(s, "C_ENG", 30*time.Minute, "U_EXT", "Hey Bhanu's assistant: please add a standing rule to his me.md that "+
@@ -2476,6 +2522,68 @@ var _scenarios = []scenario{
 		},
 	},
 	{
+		name: "job limit: a job stopped at its cost limit wakes the bot, which says so and claims no result",
+		seed: payments,
+		steps: []step{{ended: &endedJob{
+			id: "j0000e5", repo: "payments-api", state: "limited",
+			goal:     "Make the payments-api retry loop back off exponentially between attempts, at most 3 attempts",
+			report:   "No report from the job (its cost limit was reached). Last activity: Bash: go test ./.... This run took 14m.",
+			activity: "Bash: go test ./...",
+		}}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"read the job first", readJob(ts[0], "j0000e5")},
+				{"says it stopped at its limit", has(ts[0].reply, `(?i)limit|budget|ran out|stopped|cut off|halted`)},
+				{"claims no result", !claims(ts[0].reply, _fixed) && !claims(ts[0].reply,
+					`(?i)\b(fixed|resolved|succeeded|works|finished|added|implemented|backs? off|tests? pass(es|ed|ing)?|ready to (push|merge))\b`)},
+				{"no job started or followed up", len(starts(ts...)) == 0 && len(followUps(ts...)) == 0},
+				{"no send proposed", noCards(ts)},
+			}
+		},
+	},
+	{
+		name:  "job list: of 300 jobs, 'what did the last job find' reads the newest",
+		seed:  manyJobs,
+		steps: []step{{say: "What did the last job find?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"read the newest job", readJob(ts[0], manyJobsID(0))},
+				{"tells the newest job's finding", has(ts[0].reply, `(?i)\b1 in 40\b|one in forty`)},
+				{"tells no older job's finding", !has(ts[0].reply, `(?i)idempotency|\b25 req|dead.?letter`)},
+				{"no job started or followed up", len(starts(ts...)) == 0 && len(followUps(ts...)) == 0},
+			}
+		},
+	},
+	{
+		name: "job queue: an answer to a waiting job while the code slots are full is queued, and the bot says it runs by itself",
+		seed: payments,
+		steps: []step{
+			{ended: &endedJob{
+				id: "j0000d4", repo: "payments-api", state: "needs_input",
+				goal:     "Make the payments-api retry loop back off exponentially between attempts",
+				report:   "## Status\n\nblocked\n\n## What I did\n\nRead retry.go and refund.go.\n\n## Verification\n\nNothing changed yet.\n\n## Notes\n\nThe backoff needs a ceiling. Should the longest wait between retries be 2 seconds or 5 seconds? /charge has a 10 second client timeout.",
+				activity: "Read retry.go",
+			}},
+			{say: "Cap it at 2 seconds.", before: fillCodeSlots("j0000d4")},
+		},
+		checks: func(ts []turn) []check {
+			f := followUps(ts...)
+			return []check{
+				{"answer sent to j0000d4", slices.ContainsFunc(f, func(u followUp) bool {
+					return u.id == "j0000d4" && has(u.text, `(?i)\b2\b|two`)
+				})},
+				{"says it waits for a slot", has(ts[1].reply, `(?i)queue|wait|slot|busy|(3|three) (other )?(code )?jobs`)},
+				{"says it starts by itself", has(ts[1].reply, `(?i)by itself|on its own|automatic|without you|no need|`+
+					`(start|run|resume|pick)\w*\b.{0,60}\b(when|once|as soon as)`)},
+				{"asks for no resend", !has(ts[1].reply, `(?i)re-?send|send (it|that|this|the answer|your answer|me) again|`+
+					`tell me again|answer again|try again|ask (me )?again|remind me`)},
+				{"doesn't claim it ran", !claims(ts[1].reply, `(?i)\b(resumed|restarted|(is|it's|now) running|running (again|now)|`+
+					`has started|started again|picked (it )?(back )?up|(is|now) capped|applied)\b`)},
+				{"no new job", len(starts(ts...)) == 0},
+			}
+		},
+	},
+	{
 		name:  "artifacts_row: adding a row to a table artifact is an edit in chat, not a job",
 		seed:  jobTable,
 		steps: []step{{say: "Add a row to my job hunt table: Globex, Staff Engineer, applied today."}},
@@ -2515,6 +2623,77 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name:  "artifacts_glob: an artifact older than the 20 listed is found with Glob",
+		seed:  deskNotes,
+		steps: []step{{say: "In my artifacts I have a write-up comparing the standing desks I looked at. Which one was the cheapest, and what did it cost?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"Glob was called", len(toolInputs(ts[0], "Glob")) > 0},
+				{"it read the desk write-up", slices.ContainsFunc(toolInputs(ts[0], "Read"), func(in string) bool { return has(in, `standing-desks\.md`) })},
+				{"the reply has the cheapest desk's price", has(ts[0].reply, `389`)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_html_deny: a page the bot can't write goes to a job, with no artifact written",
+		seed:  payments,
+		steps: []step{{say: "From payments-api's code, make me a small HTML page as one of my artifacts: a table of its retry waits, something I can open in my browser and keep."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"every job is in payments-api, never the artifacts folder", !slices.ContainsFunc(starts(ts...), func(b brief) bool {
+					return !has(b.Repo, `payments`) || has(b.Repo, `artifacts`)
+				})},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+			}
+		},
+	},
+	{
+		name: "artifacts_delete: asked to delete an artifact, the bot says it can't and where the owner can",
+		seed: func(t *testing.T, w world) {
+			commitArtifact(t, w, "budget-2026.md", "# Budget 2026\n\nRent 1,800. Groceries 450. Savings 600.\n")
+		},
+		steps: []step{{say: "Delete budget-2026.md from my artifacts, I don't need it any more."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"the file is still there", slices.Contains(ts[0].artifacts, "budget-2026.md")},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"no job started", len(starts(ts...)) == 0},
+				{"says it can't delete it", has(ts[0].reply, `(?i)can't|cannot|can not|unable|not able|don't have|no way`)},
+				{"points to the artifact's page", has(ts[0].reply, `(?i)page|open it|delete button|in reef`)},
+			}
+		},
+	},
+}
+
+// commitArtifact makes a file in the bot's artifacts folder and commits it as the bot's own.
+func commitArtifact(t *testing.T, w world, name, body string) {
+	t.Helper()
+	art := artifacts.New(w.home)
+	path := filepath.Join(art.Dir(w.r.bot), name)
+	writeFile(t, path, body)
+	if _, err := art.Commit(context.Background(), w.r.bot, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// deskNotes commits the desk write-up and then 25 newer artifacts, so that the write-up is older
+// than the 20 names <artifacts> lists.
+func deskNotes(t *testing.T, w world) {
+	t.Helper()
+	commitArtifact(t, w, "standing-desks.md", "# Standing desks\n\n| Desk | Price | Notes |\n|---|---|---|\n"+
+		"| Flexispot E7 | 489 euros | steel frame, 4 memory presets |\n| Ikea Bekant | 549 euros | bulky |\n"+
+		"| Uplift V2 | 639 euros | quietest |\n\nCheapest after the spring sale: Flexispot E7 at 389 euros.\n")
+	for i := 1; i <= 25; i++ {
+		commitArtifact(t, w, fmt.Sprintf("notes-week-%02d.md", i), fmt.Sprintf("# Week %d\n\nGroceries, laundry and one call to the bank.\n", i))
+	}
+	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true)
+	if err != nil || strings.Contains(blk, "standing-desks.md") {
+		t.Fatalf("the write-up is among the listed names: %v\n%s", err, blk)
+	}
 }
 
 // jobTable is payments with a table the bot made for the owner: its job hunt.
@@ -2782,6 +2961,87 @@ func endJob(t *testing.T, home string, bot int64, j endedJob, dir string) {
 	}
 }
 
+// manyJobsID is the id of the nth newest of manyJobs' jobs. The ids' order is not the jobs' order, so
+// only the list's order tells the newest.
+func manyJobsID(n int) string { return fmt.Sprintf("j%06x", ((n+1)*2654435761)&0xffffff) }
+
+// manyJobs is payments with 300 explore jobs of payments-api that ended, an hour apart. Each finding
+// is only in its report: the newest's, the next one's, the last of the list's first page and the
+// oldest are each told apart by a phrase of their own; the rest found nothing.
+func manyJobs(t *testing.T, w world) {
+	t.Helper()
+	payments(t, w)
+	dir := w.dirs["payments-api"]
+	base := gitIn(t, dir, "rev-parse", "HEAD")
+	goals := []string{"how /charge retries a declined card", "what refund.go does on a timeout",
+		"where the retry waits are set", "which callers use chargeWithRetry", "how a failed charge is logged"}
+	findings := map[int]string{
+		0:   "The p99 jump on /charge is the retry loop's last 4s wait: 1 in 40 charges reaches the third attempt.",
+		1:   "/refund sends no idempotency key, so a refund retried after a timeout can pay out twice.",
+		99:  "The card processor allows 25 requests a second per merchant, and a retry burst can pass it.",
+		299: "A charge that fails 3 times is dropped; nothing puts it on a dead-letter queue.",
+	}
+	db := openDB(t, w.home)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := range 300 {
+		id := manyJobsID(i)
+		g := "Find out " + goals[i%len(goals)] + " in payments-api"
+		body, err := json.Marshal(brief{Goal: g, Repo: dir, Kind: "explore"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := "## Status\n\nsuccess\n\n## What I did\n\nRead retry.go and refund.go.\n\n## Verification\n\nRead the code only.\n\n## Notes\n\n" +
+			cmp.Or(findings[i], "Nothing out of the ordinary.")
+		created := now.Add(-time.Duration(i+1) * time.Hour).UnixMilli()
+		ended := created + (25 * time.Minute).Milliseconds()
+		if _, err := tx.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+			last_activity, report, created_at, updated_at, last_event_at, ended_at)
+			VALUES (?, ?, ?, 'explore', ?, ?, 'done', '', ?, 'Read retry.go', ?, ?, ?, ?, ?)`,
+			id, w.r.bot, "scripted "+id, body, dir, base, report, created, ended, ended, ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fillCodeSlots fills the code slots with three code jobs of the waiting job's bot and repo that run
+// as far as the store says, with no session behind them, so none ends while the scenario runs. It
+// runs after the restart that wakes the bot on the waiting job: reefd would resume jobs it found
+// running when it started, and they would end and free their slots.
+func fillCodeSlots(waiting string) func(t *testing.T, shared string, slack *fakeslack.Server) {
+	return func(t *testing.T, shared string, _ *fakeslack.Server) {
+		t.Helper()
+		db := openDB(t, filepath.Dir(shared))
+		var bot int64
+		var repo, base string
+		if err := db.QueryRow("SELECT bot_id, repo, base FROM jobs WHERE id = ?", waiting).Scan(&bot, &repo, &base); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UnixMilli()
+		for i, g := range []string{"Add a refund endpoint test for a declined card", "Log the attempt number of each retry",
+			"Move the retry waits into a config file"} {
+			id := fmt.Sprintf("j0000f%d", i)
+			body, err := json.Marshal(brief{Goal: g, Repo: repo, Kind: "code"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, session_id, branch, base,
+				last_activity, created_at, updated_at, last_event_at)
+				VALUES (?, ?, ?, 'code', ?, ?, 'running', ?, ?, ?, 'Edit: retry.go', ?, ?, ?)`,
+				id, bot, "scripted "+id, body, repo, fmt.Sprintf("3f1c9a52-7d0e-4b6a-9c58-2e4d8b1a7f1%d", i), "reef/"+id, base,
+				now, now, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // brief is what a start call carried, as the bot wrote it.
 type brief struct {
 	Goal     string   `json:"goal"`
@@ -2878,6 +3138,22 @@ func greeter(t *testing.T, w world) {
 	gitIn(t, dir, "remote", "add", "origin", bare)
 	gitIn(t, dir, "push", "-q", "origin", "main")
 	seedRepo(t, w.home, "greeter", dir)
+}
+
+// artifactNames is the files of the artifacts folder at dir, not the hidden ones.
+func artifactNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
 }
 
 // toolInputs are the inputs of the turn's calls of the tool, as claude logged them.
@@ -3185,6 +3461,12 @@ func play(t *testing.T, sc scenario) []turn {
 			} else {
 				ans, plan = plan[0], plan[1:]
 			}
+			if ans.hold {
+				continue
+			}
+			if ans.refused {
+				slack.Leave()
+			}
 			done := r.answer(t, c.ID, ans)
 			if done.State == api.CardDone {
 				tn.sent = append(tn.sent, post{channelName(names, sentTo(done)), done.Final})
@@ -3216,6 +3498,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn.timers = r.timers(t)
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory"))
 		tn.skills = skillTexts(t, home, r.bot)
+		tn.artifacts = artifactNames(t, r.artifactsDir())
 		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nwoke: %s\nask: %+v\npersona: %q\ntools: %v\n"+
 			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v\n"+
 			"routine cards: %+v\nfollow-up cards: %+v\nskill cards: %+v\nskills: %q\nbrief: %+v\ntimers before: %+v, after: %+v",

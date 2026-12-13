@@ -333,6 +333,7 @@ func TestUI(t *testing.T) {
 		{"panel.2", nil},
 		{"panel.3", nil},
 		{"panel.4", nil},
+		{"jobs.82", nil},
 		{"panel.5", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
 				Input: `{"name":"check-ravi","at":"` + time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339) +
@@ -470,11 +471,17 @@ func TestUI(t *testing.T) {
 		{"jobs.61", nil},
 		{"jobs.62", nil},
 		{"jobs.63", nil},
+		{"jobs.85", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
+		{"settings.27", nil},
+		{"settings.28", nil},
 		{"art.7", nil},
 		{"art.8", nil},
 		{"art.9", nil},
+		{"art.23", nil},
+		{"art.26", nil},
+		{"art.28", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},

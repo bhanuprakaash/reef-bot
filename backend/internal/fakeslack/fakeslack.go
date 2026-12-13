@@ -381,6 +381,17 @@ func (s *Server) Arrive(channel string, m Message) error {
 	return nil
 }
 
+// Leave makes every channel private, so a read or a send to any of them is refused. A DM to a user
+// with no DM channel yet makes a new one, which is not private.
+func (s *Server) Leave() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, c := range s.slack.Channels {
+		c.Private = true
+		s.slack.Channels[id] = c
+	}
+}
+
 // register adds the server to dir/.claude.json, keeping what is there.
 func register(dir, url string) error {
 	path := filepath.Join(dir, ".claude.json")

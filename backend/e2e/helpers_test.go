@@ -44,7 +44,8 @@ func (r *reefd) artifactsDir() string {
 func (r *reefd) artifactsBlock(owner string) string {
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + r.artifactsDir() + ". Read, Edit, Write and " +
 		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. Make small " +
-		"text artifacts yourself; you can't start a job, so say so for anything bigger.\n</artifacts>"
+		"text artifacts yourself; you can't start a job, so say so for anything bigger. You can't delete an artifact: " +
+		owner + " deletes it from its page in Reef.\n</artifacts>"
 }
 
 func useTool(name string, input map[string]string) call {
@@ -756,6 +757,25 @@ func answering(t *testing.T, fake *fakeapi.Server, n int) {
 // committed holds once no run is open and the chat has n messages.
 func committed(n int) func(api.Snapshot) bool {
 	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
+}
+
+// seedJobs writes n ended explore jobs of the bot, "j000001" on, each "Seeded job 001" on and a
+// second after the one before, ending an hour ago, with no model call. Call it after start, which
+// makes the database.
+func seedJobs(t *testing.T, home string, bot int64, n int) {
+	t.Helper()
+	db := openDB(t, home)
+	base := time.Now().Add(-time.Hour).Add(-time.Duration(n) * time.Second).UnixMilli()
+	for i := 1; i <= n; i++ {
+		at := base + int64(i)*1000
+		_, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+			created_at, updated_at, last_event_at, ended_at) VALUES (?, ?, ?, 'explore', ?, '/tmp/x', 'done',
+			'', '', ?, ?, ?, ?)`, fmt.Sprintf("j%06d", i), bot, fmt.Sprintf("seed%d", i),
+			fmt.Sprintf(`{"goal":"Seeded job %03d"}`, i), at, at, at, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // seedChat writes pairs owner messages, "m1" on ("Question 001"), each with its bot reply ("Answer

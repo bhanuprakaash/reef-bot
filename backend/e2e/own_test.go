@@ -127,7 +127,7 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.10 a me.md change shows in <cards> with its old and new text", func(t *testing.T) {
+	t.Run("cards.38 a me.md change shows in <cards> with its old and new text", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		me := filepath.Join(d.home, "memory", "me.md")

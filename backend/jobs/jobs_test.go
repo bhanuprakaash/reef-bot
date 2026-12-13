@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -18,7 +19,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestRemoveStrayWorktrees(t *testing.T) {
+// allowAll is an allowed that refuses no job.
+func allowAll(context.Context, int64, string) (string, error) { return "", nil }
+
+func TestRemoveStrays(t *testing.T) {
 	t.Run("removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
 		ctx := t.Context()
 		must := func(dir string, args ...string) string {
@@ -54,7 +58,7 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		}
 
 		r := New(st, engine.Config{}, home, nil, time.Minute,
-			func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+			func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 		for bot, id := range map[int64]string{bots[0].ID: "j000001", other.ID: "j000002"} {
 			err := st.AddJob(ctx, store.NewJob{ID: id, Key: id, Bot: bot, Kind: KindCode, Brief: "{}", Repo: repo,
 				RepoName: "r", Branch: "reef/" + id, Base: sha})
@@ -66,12 +70,14 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		if err := st.DeleteBot(ctx, other.ID); err != nil {
 			t.Fatal(err)
 		}
-		artifacts := r.files("j000002")
-		if err := os.MkdirAll(artifacts, 0o700); err != nil {
-			t.Fatal(err)
+		gone, kept := r.files("j000002"), r.files("j000001")
+		for _, dir := range []string{gone, kept} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
 
-		if err := r.RemoveStrayWorktrees(ctx); err != nil {
+		if err := r.RemoveStrays(ctx); err != nil {
 			t.Fatal(err)
 		}
 
@@ -84,7 +90,10 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		if branches := must(repo, "branch", "--list", "reef/j000002"); branches == "" {
 			t.Error("the removed worktree's branch is gone")
 		}
-		for _, kept := range []string{r.worktree("j000001"), artifacts} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Error("the artifacts folder of the deleted bot's job is still there after the start")
+		}
+		for _, kept := range []string{r.worktree("j000001"), kept} {
 			if _, err := os.Stat(kept); err != nil {
 				t.Errorf("%s was removed: %v", kept, err)
 			}
@@ -92,7 +101,7 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 	})
 }
 
-func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
+func TestRemoveStrays_unreadableGitFile(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	st, err := store.Open(ctx, home)
@@ -101,7 +110,7 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	r := New(st, engine.Config{}, home, nil, time.Minute,
-		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 	dir := r.worktree("j0000ff")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -111,7 +120,7 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- r.RemoveStrayWorktrees(ctx) }()
+	go func() { done <- r.RemoveStrays(ctx) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -122,6 +131,120 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err == nil {
 		t.Error("the worktree whose .git is a FIFO is still there")
+	}
+}
+
+func TestTidy_holdsTheJobsItRemoves(t *testing.T) {
+	ctx := t.Context()
+	must := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := git(ctx, dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	repo, home := t.TempDir(), t.TempDir()
+	must(repo, "init", "-q", "-b", "main")
+	must(repo, "-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	sha := must(repo, "rev-parse", "main")
+	repo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(ctx, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	bots, err := st.Bots(ctx)
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	bot := bots[0].ID
+	r := New(st, engine.Config{}, home, nil, time.Minute,
+		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
+	r.ctx, r.abort, r.wake = ctx, func(error) {}, func(int64) {}
+	err = st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: KindCode, Brief: "{}", Repo: repo,
+		RepoName: "r", Branch: "reef/j000001", Base: sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started, err := st.StartQueued(ctx, 1, 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+		t.Fatalf("EndJob = %v, %v", applied, err)
+	}
+	must(repo, "worktree", "add", "-q", "-b", "reef/j000001", r.worktree("j000001"), sha)
+
+	// A git that holds the worktree remove until the file go is there.
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := t.TempDir()
+	script := "#!/bin/sh\ncase \" $* \" in\n*\" worktree remove \"*)\n\t: > " + stub + "/removing\n" +
+		"\tn=0\n\twhile [ ! -e " + stub + "/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done ;;\nesac\n" +
+		"exec " + realGit + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	tidied := make(chan error, 1)
+	go func() { tidied <- r.Tidy(ctx, bot, time.Now().Add(4*24*time.Hour)) }()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(stub, "removing")); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("the tidy never began to remove the worktree")
+		}
+	}
+
+	access := Access{Coding: api.CodingCode}
+	res := r.FollowUp(ctx, bot, access, []int64{7}, "j000001", "use main")
+	if got := res.Content[0].Text; !res.IsError || !strings.Contains(got, "still ending") {
+		t.Errorf("a follow_up while the worktree is removed = %q (error %v), want it still ending", got, res.IsError)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		_, _ = r.StopBot(ctx, bot)
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Error("StopBot returned while the worktree was being removed")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	if err := os.WriteFile(filepath.Join(stub, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-tidied:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the tidy did not end")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("StopBot did not return once the worktree was removed")
+	}
+	if _, err := os.Stat(r.worktree("j000001")); err == nil {
+		t.Error("the worktree is still there after the tidy")
+	}
+	r.mu.Lock()
+	left := len(r.active)
+	r.mu.Unlock()
+	if left != 0 {
+		t.Errorf("%d jobs still held after the tidy, want none", left)
 	}
 }
 
@@ -160,7 +283,7 @@ func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if started, err := st.StartQueued(ctx, 1); err != nil || len(started) != 1 {
+			if started, err := st.StartQueued(ctx, 1, 1); err != nil || len(started) != 1 {
 				t.Fatalf("started %v, %v", started, err)
 			}
 			if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
@@ -173,7 +296,7 @@ func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
 
 			// With claude missing a resumed job ends failed at once, which is all this test needs of a session.
 			r := New(st, engine.Config{}, home, nil, time.Minute,
-				func(context.Context) string { return "claude is missing" }, slog.New(slog.DiscardHandler))
+				func(context.Context) string { return "claude is missing" }, allowAll, slog.New(slog.DiscardHandler))
 			woke := make(chan int64, 4)
 			r.ctx, r.abort, r.wake = ctx, func(error) {}, func(bot int64) { woke <- bot }
 			t.Cleanup(r.wg.Wait)

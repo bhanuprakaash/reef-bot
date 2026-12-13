@@ -12,6 +12,7 @@ import { expect, type Reef, test } from "./fixtures";
 //   panel.3: "Job one" and "Job two" in payments-api end with "<goal> is done."; "Job three" works
 //     until stopped, after a Bash call; it is model call 16, after six calls for each of the others. reef.hook() gives the newest job a verdict, checks and a pull
 //     request while no job works, and checks that an engine works while one does.
+//   jobs.82: no model; the fixture seeds 130 ended explore jobs, "Seeded job 001" to "Seeded job 130".
 //   panel.5: call 1 is a tool call mcp__timers__schedule_followup, input {"name":"check-ravi","at":<48
 //     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",
 //     "Job B" and "Job C" make a Bash call and work until the session ends; "Job D" is queued behind
@@ -218,6 +219,38 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
   await all.getByRole("button").filter({ hasText: "Job three" }).click();
   await expect(job(page).getByText("No report from the job (the owner stopped it)")).toBeVisible();
   await expect(job(page).getByRole("button", { name: "Stop job" })).toBeHidden();
+});
+
+test("jobs.82 View all jobs counts every job and pages through GET /api/bots/{bot}/jobs; a job the snapshot lacks opens", async ({
+  page,
+  reef,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (/\/api\/bots\/\d+\/jobs\?/.test(r.url()))
+      asked.push(new URL(r.url()).searchParams.get("before") ?? "");
+  });
+  await open(page, reef);
+  await openPanel(page);
+  await panel(page).getByRole("button", { name: "View all jobs (130) →" }).click();
+  const all = section(page, "All jobs");
+  const listed = all.getByRole("button").filter({ hasText: "Seeded job" });
+  await expect(listed).toHaveCount(50);
+  await expect(listed.first()).toContainText("Seeded job 130");
+  await expect(listed.last()).toContainText("Seeded job 081");
+  expect(asked).toEqual([""]);
+
+  await all.getByRole("button", { name: "Show more" }).click();
+  await expect(listed).toHaveCount(100);
+  await all.getByRole("button", { name: "Show more" }).click();
+  await expect(listed).toHaveCount(130);
+  await expect(listed.last()).toContainText("Seeded job 001");
+  await expect(all.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  expect(asked).toEqual(["", "j000081", "j000031"]);
+
+  await listed.last().click();
+  await expect(job(page).getByText("Seeded job 001", { exact: true })).toBeVisible();
+  await expect(job(page).getByText(/^Done in /)).toBeVisible();
 });
 
 test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up's menu cancels it, and none says Nothing scheduled", async ({

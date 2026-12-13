@@ -413,4 +413,80 @@ func TestJobsPush(t *testing.T) {
 			t.Errorf("the job made %d model calls, want its 2 and none for the refused follow_up", n)
 		}
 	})
+
+	t.Run("jobs.70 a reefd restart while the branch is being pushed runs only the push again: no model call, one ref update, one PR", func(t *testing.T) {
+		t.Parallel()
+		const github = "https://github.com/acme/widgets.git"
+		dir, path := forge(t)
+		c := newCoder(t, path)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", github)
+		hold := filepath.Join(dir, "hold")
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(hold) })
+		c.job("P70", commits(), finishes(_success))
+		c.verifier("P70", passes())
+		c.say("add a.txt", startCall("P70 add a.txt", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		gitIn(t, c.repo, "config", "url."+bare+".insteadOf", github)
+		for end := time.Now().Add(30 * time.Second); !strings.Contains(calls(dir), "--- gh\npr\ncreate\n"); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the job never reached gh")
+			}
+		}
+		tip := gitIn(t, c.repo, "rev-parse", "reef/"+id)
+		var phase, sha string
+		_ = openDB(t, c.home).QueryRow("SELECT COALESCE(phase, ''), COALESCE(verified_sha, '') FROM jobs WHERE id = ?", id).Scan(&phase, &sha)
+		equal(t, "the phase while gh holds the push", phase, "pushing")
+		equal(t, "the sha the verifier passed", sha, tip)
+		jobCalls, verifierCalls := len(c.requests("Goal: P70")), len(c.requests("You verify another agent's work"))
+
+		c.r.kill(t)
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+		c.r = start(t, c.home, c.fake, path)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		jobIn(t, c.home, id, "done")
+		if n := len(c.requests("Goal: P70")) - jobCalls; n != 0 {
+			t.Errorf("the job's session made %d model calls after the restart, want none", n)
+		}
+		if n := len(c.requests("You verify another agent's work")) - verifierCalls; n != 0 {
+			t.Errorf("the verifier made %d model calls after the restart, want none", n)
+		}
+		equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+gitIn(t, bare, "rev-parse", "main")+"\nrefs/heads/reef/"+id+" "+tip)
+		if n := strings.Count(pushes(bare), "refs/heads/reef/"+id); n != 1 {
+			t.Errorf("the branch was updated %d times, want once:\n%s", n, pushes(bare))
+		}
+		var pr string
+		if err := openDB(t, c.home).QueryRow("SELECT COALESCE(pr, '') FROM jobs WHERE id = ?", id).Scan(&pr); err != nil || pr != _githubPR {
+			t.Errorf("the job's PR is %q, want %q (%v)", pr, _githubPR, err)
+		}
+		if log, want := jobLog(t, c.home, id), "reefd restarted: interrupted while pushing\n"; !strings.Contains(log, want) {
+			t.Errorf("the job's log lacks %q:\n%s", want, log)
+		}
+	})
+
+	t.Run("jobs.71 the owner commits on main and runs git fetch while a code job runs: the job finishes and its branch is pushed", func(t *testing.T) {
+		t.Parallel()
+		var owner string
+		p := forgedJob(t, "F71", "", func(p pushed) {
+			p.c.jobCalled(t, "F71", 2) // its commit is made
+			writeFile(t, filepath.Join(p.c.repo, "owner.txt"), "o\n")
+			gitIn(t, p.c.repo, "add", "owner.txt")
+			gitIn(t, p.c.repo, "commit", "-qm", "Owner's change")
+			owner = gitIn(t, p.c.repo, "rev-parse", "main")
+			gitIn(t, p.c.repo, "push", "-q", p.bare, "main")
+			gitIn(t, p.c.repo, "fetch", "origin")
+		})
+		tip := gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id)
+		equal(t, "the bare repo", heads(t, p.bare), "refs/heads/main "+owner+"\nrefs/heads/reef/"+p.id+" "+tip)
+		equal(t, "main", gitIn(t, p.c.repo, "rev-parse", "main"), owner)
+	})
 }

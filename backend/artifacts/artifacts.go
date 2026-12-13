@@ -1,7 +1,8 @@
 // Package artifacts is what a bot makes for the owner: a flat folder of files under the bot's
 // folder in the home, kept in a git repo of its own, one commit per change, never pushed. A file's
 // name is its file name. The bot changes them with Claude Code's Read, Edit, Write and Glob, which
-// the gate allows only inside the folder (gate.go); a job adds new ones.
+// the gate allows only inside the folder (gate.go); a job adds new ones or updates one in place, and
+// the owner deletes one.
 package artifacts
 
 import (
@@ -30,6 +31,10 @@ import (
 // not one of its changes.
 var ErrNoArtifact = errors.New("no such artifact")
 
+// ErrNotCommitted is returned (wrapped) by Add when git failed after the file was written: the file
+// is in the folder but not in its History.
+var ErrNotCommitted = errors.New("not committed")
+
 // ErrTooBig is returned by Add for content of more than MaxFile bytes.
 var ErrTooBig = errors.New("file over 25 MB")
 
@@ -40,6 +45,9 @@ const (
 	_gitLimit = 30 * time.Second
 	_gitGrace = 5 * time.Second
 )
+
+// _removed is the start of the commit message of an artifact the owner deleted: "owner: Removed <name>".
+const _removed = "owner: Removed "
 
 // _job is the start of the commit message of a file a job made: "job <id>: Added <name>".
 var _job = regexp.MustCompile(`^job (\S+): `)
@@ -151,8 +159,17 @@ func (a *Artifacts) List(botID int64) ([]api.Artifact, error) {
 	}
 	out := make([]api.Artifact, 0, len(files))
 	at := map[string]int{}
-	for _, c := range commits { // newest first, so a file's first sight is its last change
+	ended := map[string]bool{} // names whose removal commit was seen: their older commits don't count
+	// newest first, so a file's first sight is its last change
+	for _, c := range commits {
 		for _, name := range c.files {
+			if ended[name] {
+				continue
+			}
+			if c.subject == _removed+name {
+				ended[name] = true
+				continue
+			}
 			info, ok := files[name]
 			if !ok {
 				continue
@@ -163,7 +180,10 @@ func (a *Artifacts) List(botID int64) ([]api.Artifact, error) {
 				at[name] = i
 				out = append(out, api.Artifact{Name: name, Kind: Kind(name), Size: info.Size(), Updated: c.at})
 			}
-			out[i].Created, out[i].Job = c.at, jobOf(c.subject) // the last sight is the first commit
+			out[i].Created = c.at // the last sight is the first commit since the removal
+			if out[i].Job == "" {
+				out[i].Job = jobOf(c.subject)
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) { // not committed yet: by the file's own time
@@ -177,15 +197,15 @@ func (a *Artifacts) List(botID int64) ([]api.Artifact, error) {
 	return out, nil
 }
 
-// Detail is one artifact with its path and its changes, newest first. ErrNoArtifact for no such
-// file.
+// Detail is one artifact with its path and its changes since it was last deleted, newest first.
+// ErrNoArtifact for no such file.
 func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error) {
 	dir := a.Dir(botID)
 	info, err := a.file(dir, name)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
-	commits, err := a.log(context.Background(), dir, name)
+	commits, err := a.span(context.Background(), dir, name)
 	if err != nil {
 		return api.ArtifactDetail{}, err
 	}
@@ -199,7 +219,7 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 	}
 	if n := len(d.History); n > 0 {
 		d.Updated, d.Created = d.History[0].At, d.History[n-1].At
-		d.Job = jobOf(commits[n-1].subject)
+		d.Job = jobIn(commits)
 	} else {
 		d.Created, d.Updated = info.ModTime().UnixMilli(), info.ModTime().UnixMilli()
 	}
@@ -207,7 +227,7 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 }
 
 // Content is the artifact's bytes as they are now, or as the change version made them. ErrNoArtifact
-// for no such file, or a version that is not one of its changes.
+// for no such file, or a version that is not one of its changes since it was last deleted.
 func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
 	dir := a.Dir(botID)
 	if _, err := a.file(dir, name); err != nil {
@@ -220,7 +240,7 @@ func (a *Artifacts) Content(botID int64, name, version string) ([]byte, error) {
 		}
 		return body, nil
 	}
-	commits, err := a.log(context.Background(), dir, name)
+	commits, err := a.span(context.Background(), dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -245,35 +265,48 @@ func (a *Artifacts) Commit(ctx context.Context, botID int64, path string) (Chang
 	if err := a.ensure(ctx, dir); err != nil {
 		return Change{}, err
 	}
-	verb := "Updated"
-	if _, err := a.git(ctx, dir, "ls-files", "--error-unmatch", "--", name); err != nil {
-		if !exited(err) {
-			return Change{}, err
-		}
-		verb = "Added"
-	}
-	if _, err := a.git(ctx, dir, "add", "--", name); err != nil {
-		return Change{}, err
-	}
-	unstage := func() { _, _ = a.git(context.WithoutCancel(ctx), dir, "reset", "-q", "--", name) }
-	if _, err := a.git(ctx, dir, "diff", "--cached", "--quiet", "--", name); err == nil {
-		return Change{}, nil
-	} else if !exited(err) {
-		unstage()
-		return Change{}, err
-	}
-	if _, err := a.git(ctx, dir, "commit", "-q", "-m", "bot: "+verb+" "+name, "--", name); err != nil {
-		unstage()
+	verb, err := a.commitFile(ctx, dir, name, "bot: ")
+	if err != nil || verb == "" {
 		return Change{}, err
 	}
 	return Change{Name: name, Added: verb == "Added"}, nil
 }
 
-// Add makes a new artifact of the bot's from content, committed as "job <job>: Added <name>". The name is
-// made safe (SafeName), and it never overwrites one: a name already there becomes name-2, name-3 and
-// so on before its extension. It returns the name it used.
+// commitFile commits the file name, which is in the folder, with the message "<by><verb> <name>", verb
+// being Added when the name is not in the index, else Updated. verb is "" when the file is as committed.
+// A failure leaves the file unstaged.
+func (a *Artifacts) commitFile(ctx context.Context, dir, name, by string) (verb string, err error) {
+	verb = "Updated"
+	if _, err := a.git(ctx, dir, "ls-files", "--error-unmatch", "--", name); err != nil {
+		if !exited(err) {
+			return "", err
+		}
+		verb = "Added"
+	}
+	if _, err := a.git(ctx, dir, "add", "--", name); err != nil {
+		return "", err
+	}
+	unstage := func() { _, _ = a.git(context.WithoutCancel(ctx), dir, "reset", "-q", "--", name) }
+	if _, err := a.git(ctx, dir, "diff", "--cached", "--quiet", "--", name); err == nil {
+		return "", nil
+	} else if !exited(err) {
+		unstage()
+		return "", err
+	}
+	if _, err := a.git(ctx, dir, "commit", "-q", "-m", by+verb+" "+name, "--", name); err != nil {
+		unstage()
+		return "", err
+	}
+	return verb, nil
+}
+
+// Add writes content as the bot's artifact name and commits it as "job <job>: Added <name>", or
+// "job <job>: Updated <name>" when the artifact is there: the new bytes replace the file, so its History
+// gains a version and no copy is made. The name is made safe (SafeName) and is the name the folder
+// already has for it in another case. Content already as committed makes no commit. It returns the
+// name it used. A failure to copy leaves nothing; a failure of git leaves the file in the folder and
+// returns an error that wraps ErrNotCommitted.
 func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (string, error) {
-	name = SafeName(name)
 	fold := a.folder(botID)
 	fold.change.Lock()
 	defer fold.change.Unlock()
@@ -283,49 +316,108 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 	if err := a.ensure(ctx, dir); err != nil {
 		return "", err
 	}
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	var f *os.File
-	for n := 2; ; n++ {
-		var err error
-		f, err = os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return "", fmt.Errorf("add artifact: %w", err)
-		}
-		name = fmt.Sprintf("%s-%d%s", stem, n, ext)
+	name = realName(dir, SafeName(name))
+	f, err := os.CreateTemp(dir, ".add-*")
+	if err != nil {
+		return "", fmt.Errorf("add artifact: %w", err)
 	}
+	tmp := f.Name()
 	n, err := io.Copy(f, io.LimitReader(content, MaxFile+1))
 	if err == nil && n > MaxFile {
 		err = ErrTooBig
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		_ = os.Remove(filepath.Join(dir, name))
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(tmp, filepath.Join(dir, name))
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
 		return "", fmt.Errorf("add artifact: %w", err)
 	}
-	_, err = a.git(ctx, dir, "add", "--", name)
-	if err == nil {
-		_, err = a.git(ctx, dir, "commit", "-q", "-m", "job "+job+": Added "+name, "--", name)
+	if _, err := a.commitFile(ctx, dir, name, "job "+job+": "); err != nil {
+		a.track(dir, name, true)
+		return name, fmt.Errorf("add artifact: %w: %w", ErrNotCommitted, err)
 	}
-	if err != nil { // no file without its commit: the next Add of the name starts clean
-		_, _ = a.git(ctx, dir, "rm", "-q", "--cached", "--ignore-unmatch", "--", name)
-		_ = os.Remove(filepath.Join(dir, name))
-		return "", err
-	}
+	a.track(dir, name, false)
 	return name, nil
 }
 
-// MadeByJob is whether path is an artifact of the bot's whose first commit was a job's. It is true
+// _uncommitted is the file in the repo's .git folder, out of the bot's reach, that lists the names a
+// job added whose commit failed, a name a line.
+const _uncommitted = "reef-uncommitted"
+
+// track lists name as a job's uncommitted file, or drops it from the list. A failure to write the list
+// is ignored.
+func (a *Artifacts) track(dir, name string, on bool) {
+	if a.uncommitted(dir, name) == on {
+		return
+	}
+	path := filepath.Join(dir, ".git", _uncommitted)
+	body, _ := os.ReadFile(path)
+	names := slices.DeleteFunc(strings.Split(string(body), "\n"), func(n string) bool { return n == "" || n == name })
+	if on {
+		names = append(names, name)
+	}
+	_ = os.WriteFile(path, []byte(strings.Join(append(names, ""), "\n")), 0o600)
+}
+
+// uncommitted is whether name is on the list.
+func (a *Artifacts) uncommitted(dir, name string) bool {
+	body, _ := os.ReadFile(filepath.Join(dir, ".git", _uncommitted))
+	return slices.Contains(strings.Split(string(body), "\n"), name)
+}
+
+// MadeByJob is whether path is an artifact of the bot's that counts as a job's: a job committed it
+// since it was last deleted, a job added it and the commit failed (a bot's commit over it doesn't
+// clear that: a later job Add or a Delete does), or its file differs from its last commit. It is true
 // when that can't be told (git fails, the file has no commit): a read then sets the outside-read flag.
 func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 	name, ok := a.target(botID, path)
-	if !ok {
+	if !ok || name == "" {
 		return true
 	}
-	d, err := a.Detail(botID, name)
-	return err != nil || d.Job != "" || len(d.History) == 0
+	dir := a.Dir(botID)
+	if a.uncommitted(dir, name) {
+		return true
+	}
+	commits, err := a.span(context.Background(), dir, name)
+	if err != nil || len(commits) == 0 || jobIn(commits) != "" {
+		return true
+	}
+	out, err := a.git(context.Background(), dir, "status", "--porcelain", "--", name)
+	return err != nil || len(out) > 0
+}
+
+// Delete removes the artifact name with a commit "owner: Removed <name>", or just the file when it
+// was never committed. ErrNoArtifact for no such file.
+func (a *Artifacts) Delete(botID int64, name string) error {
+	f := a.folder(botID)
+	f.change.Lock()
+	defer f.change.Unlock()
+	defer f.changed()
+	dir := a.Dir(botID)
+	if _, err := a.file(dir, name); err != nil {
+		return err
+	}
+	name = realName(dir, name)
+	ctx := context.Background()
+	if _, err := a.git(ctx, dir, "ls-files", "--error-unmatch", "--", name); err != nil {
+		if !exited(err) {
+			return err
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("delete artifact: %w", err)
+		}
+		a.track(dir, name, false)
+		return nil
+	}
+	if _, err := a.git(ctx, dir, "rm", "-q", "-f", "--", name); err != nil {
+		return err
+	}
+	if _, err := a.git(ctx, dir, "commit", "-q", "-m", _removed+name, "--", name); err != nil {
+		return err
+	}
+	a.track(dir, name, false)
+	return nil
 }
 
 // Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a
@@ -379,15 +471,20 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
 	if jobs {
 		limit = "never use them to look for a repo, a file or data elsewhere: a job can."
-		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start); " +
-			"edit small text artifacts yourself."
+		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start), " +
+			"and its brief asks it for the finished file: you can't write .html or .svg yourself. Edit small " +
+			"text artifacts yourself."
 	}
 	newest := ""
 	if len(names) > 0 {
 		newest = "\nNewest first: " + strings.Join(names, ", ")
 	}
+	if len(all) > _listed {
+		newest += "; " + strconv.Itoa(len(all)-_listed) + " older ones are not listed: Glob the folder for them."
+	}
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ". Read, Edit, Write " +
-		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " + rule + newest +
+		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " + rule +
+		" You can't delete an artifact: " + owner + " deletes it from its page in Reef." + newest +
 		"\n</artifacts>", nil
 }
 
@@ -471,6 +568,26 @@ func (a *Artifacts) log(ctx context.Context, dir string, files ...string) ([]com
 		commits = append(commits, c)
 	}
 	return commits, nil
+}
+
+// span is the commits of name since it was last deleted, newest first: those newer than its newest
+// "owner: Removed" commit. Its provenance and its History are read from these alone.
+func (a *Artifacts) span(ctx context.Context, dir, name string) ([]commit, error) {
+	commits, err := a.log(ctx, dir, name)
+	if i := slices.IndexFunc(commits, func(c commit) bool { return c.subject == _removed+name }); i >= 0 {
+		commits = commits[:i]
+	}
+	return commits, err
+}
+
+// jobIn is the id of the job that made the newest of commits by a job, "" when none did.
+func jobIn(commits []commit) string {
+	for _, c := range commits {
+		if id := jobOf(c.subject); id != "" {
+			return id
+		}
+	}
+	return ""
 }
 
 // file is the info of the artifact name, ErrNoArtifact when the folder has no such regular file.

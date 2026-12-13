@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import {
@@ -13,7 +13,7 @@ import {
 } from "@/api.gen";
 import { Icon, type IconName } from "@/components/icons";
 import { PopupMenu } from "@/components/popup-menu";
-import { deleteTimer, stopJob } from "@/lib/api-client";
+import { deleteTimer, getJob, getJobs, stopJob } from "@/lib/api-client";
 import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { JobPanel } from "@/modules/bots/components/job-panel";
 import { JobTag } from "@/modules/bots/components/job-state";
@@ -154,16 +154,37 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
 function JobsList({
   bot,
   jobs,
+  count,
   onJob,
   onBack,
   onClose,
 }: {
   bot: Bot;
   jobs: Job[];
+  count: number;
   onJob: (id: string) => void;
   onBack: () => void;
   onClose: () => void;
 }) {
+  const pages = useInfiniteQuery({
+    queryKey: ["jobs", bot.id],
+    queryFn: ({ pageParam }) => getJobs(bot.id, pageParam),
+    initialPageParam: "",
+    getNextPageParam: (page) => (page.more ? page.jobs.at(-1)?.id : undefined),
+  });
+  // The snapshot is live and the pages are not: its version of a job wins, and a job of it newer
+  // than the pages' oldest, a queued or running one the pages never read, joins them.
+  const loaded = pages.data?.pages.flatMap((page) => page.jobs) ?? [];
+  const oldest = loaded.at(-1)?.created ?? 0;
+  const live = new Map(jobs.map((j) => [j.id, j]));
+  const rows = [
+    ...jobs.filter(
+      (j) => !loaded.some((l) => l.id === j.id) && (!pages.hasNextPage || j.created >= oldest),
+    ),
+    ...loaded,
+  ]
+    .map((j) => live.get(j.id) ?? j)
+    .sort((a, b) => b.created - a.created);
   return (
     <section aria-label="All jobs" className="flex min-h-0 flex-1 flex-col">
       <div className="-ml-2 flex h-7.5 items-center">
@@ -185,9 +206,9 @@ function JobsList({
           <Icon name="x" size={15} />
         </button>
       </div>
-      <Section title="Jobs" count={jobs.length}>
+      <Section title="Jobs" count={count}>
         <div className="-mx-2.5 flex flex-col">
-          {jobs.map((j) => (
+          {rows.map((j) => (
             <button
               key={j.id}
               type="button"
@@ -204,18 +225,34 @@ function JobsList({
               <JobTag state={j.state} />
             </button>
           ))}
+          {pages.hasNextPage && (
+            <button
+              type="button"
+              disabled={pages.isFetchingNextPage}
+              onClick={() => pages.fetchNextPage()}
+              className={`${row} text-label ${focus}`}
+            >
+              Show more
+            </button>
+          )}
         </div>
+        {pages.error && (
+          <p role="alert" className="px-2.5 text-xs text-danger">
+            {pages.error.message}
+          </p>
+        )}
       </Section>
     </section>
   );
 }
 
 // The side panel: the open bot's creature and name, then what it is doing and has set up. A job
-// opens in it, with Back to the panel; View all jobs lists every job.
+// opens in it, with Back to the panel; View all jobs pages through every job.
 export function SidePanel({
   bot,
   timers,
   jobs,
+  jobCount,
   artifacts,
   job,
   all,
@@ -227,6 +264,7 @@ export function SidePanel({
   bot: Bot;
   timers: Timer[];
   jobs: Job[];
+  jobCount: number;
   artifacts: Artifact[];
   job?: string;
   all: boolean;
@@ -235,7 +273,14 @@ export function SidePanel({
   onRoutine: (routine: number | "new") => void;
   onClose: () => void;
 }) {
-  const open = jobs.find((j) => j.id === job);
+  const inSnapshot = jobs.find((j) => j.id === job);
+  // A job the snapshot lacks, an old one, is read when it is opened.
+  const fetched = useQuery({
+    queryKey: ["job-row", bot.id, job],
+    queryFn: () => getJob(bot.id, job ?? ""),
+    enabled: job !== undefined && !inSnapshot,
+  });
+  const open = inSnapshot ?? fetched.data?.job;
   const running = jobs.filter((j) => j.state === JobRunning);
   const queued = jobs.filter((j) => j.state === JobQueued);
   const routines = timers.filter((t) => t.kind === TimerRoutine);
@@ -259,6 +304,7 @@ export function SidePanel({
         <JobsList
           bot={bot}
           jobs={jobs}
+          count={jobCount}
           onJob={onJob}
           onBack={() => onAll(false)}
           onClose={onClose}
@@ -294,13 +340,13 @@ export function SidePanel({
             </div>
           </div>
           {running.length > 0 && <Now bot={bot} jobs={running} onJob={onJob} />}
-          {jobs.length > 0 && (
+          {jobCount > 0 && (
             <button
               type="button"
               onClick={() => onAll(true)}
               className={`motion-state mx-0.5 block self-start rounded text-[12.5px] text-muted hover:text-ink ${running.length === 0 ? "mt-5.5" : "mt-2"} ${focus}`}
             >
-              View all jobs ({jobs.length}) →
+              View all jobs ({jobCount}) →
             </button>
           )}
           <Section

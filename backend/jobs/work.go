@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/store"
@@ -186,27 +187,36 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 }
 
 // spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
-// and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
-// and hooks, and none of the bot's tools or servers; its files folder is the one place besides the
-// worktree it may write. A research job has no sandbox: it has no Bash.
-func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+// and the deny rules that keep it out of reefd's home, off GitHub, out of the repo's git config and
+// hooks and off the paths in refs, which a code job's session passes (refsDenied), and none of the
+// bot's tools or servers; its files folder is the one place besides the worktree it may write. A
+// research job has no sandbox: it has no Bash.
+func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, usd float64, words,
+	resume string, refs []string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
-		return r.researchSpec(j, b, model, words, resume), nil
+		return r.researchSpec(j, b, model, usd, words, resume), nil
 	}
-	gitDir := j.Repo + "/.git"
+	common, err := gitDir(ctx, j.Repo)
+	if err != nil {
+		return engine.Spec{}, err
+	}
 	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
 	if j.Kind == KindExplore {
 		dir, tools, readOnly = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}, []string{j.Repo} // all of "/" breaks claude's own cwd file
 	}
 	// A rule's path is absolute only with a second slash in front.
 	deny := []string{
-		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + gitDir + "/hooks/**)",
-		"Edit(/" + gitDir + "/config)", "Edit(/" + gitDir + "/worktrees/*/commondir)",
+		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + common + "/hooks/**)",
+		"Edit(/" + common + "/config)", "Edit(/" + common + "/worktrees/*/commondir)",
 	}
 	if j.Kind == KindCode { // the job's next session loads these, outside its sandbox
 		readOnly = []string{dir + "/.claude/settings.json", dir + "/.claude/settings.local.json"}
 		for _, f := range readOnly {
 			deny = append(deny, "Edit(/"+f+")")
+		}
+		readOnly = append(readOnly, refs...)
+		for _, f := range refs {
+			deny = append(deny, "Edit(/"+f+")", "Edit(/"+f+"/**)")
 		}
 	}
 	sandbox, err := r.sandbox(readOnly...)
@@ -227,15 +237,32 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 		SettingSources: []string{"user", "project", "local"},
 		PermissionMode: "auto", PermissionPrompts: "none", Sandbox: sandbox, Settings: settings,
 	}
-	if b.Limits != nil {
-		spec.MaxBudgetUSD = b.Limits.USD
-	}
+	spec.MaxBudgetUSD = budget(b, usd)
 	return spec, nil
+}
+
+// budget is the dollars a session may cost: the brief's, else usd, the Settings default for its kind.
+func budget(b Brief, usd float64) float64 {
+	if b.Limits == nil {
+		return usd
+	}
+	return cmp.Or(b.Limits.USD, usd)
+}
+
+// defaultUSD is the cost limit in Settings for a session of this kind of job.
+func defaultUSD(kind string, set api.CodingSettings) float64 {
+	switch kind {
+	case KindExplore:
+		return set.ExploreUSD
+	case KindResearch:
+		return set.ResearchUSD
+	}
+	return set.CodeUSD
 }
 
 // researchSpec is the spec of a research job: only WebSearch and WebFetch, allowed by rule so nothing
 // asks, no settings files, in its empty folder.
-func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string) engine.Spec {
+func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, words, resume string) engine.Spec {
 	spec := engine.Spec{
 		Prompt: words, Model: model, Resume: resume, Dir: r.scratch(j.ID),
 		Tools:          []string{"WebSearch", "WebFetch"},
@@ -243,14 +270,15 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string)
 		Settings: json.RawMessage(`{"disableAllHooks":true,"autoMemoryEnabled":false,` +
 			`"permissions":{"allow":["WebSearch","WebFetch"]}}`),
 	}
-	if b.Limits != nil {
-		spec.MaxBudgetUSD = b.Limits.USD
-	}
+	spec.MaxBudgetUSD = budget(b, usd)
 	return spec
 }
 
-// work runs one session of the job and ends the job as it ended, unless the owner stopped it
-// (Stop wrote that) or reefd is quitting (the job stays running for the next start to resume).
+// work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
+// that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
+// switches no longer allow ends failed with why, running nothing. A code job gets
+// its worktree as it leaves the queue. One that was past its session when reefd stopped runs only
+// the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
@@ -258,16 +286,50 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
 		return
 	}
+	// The bot's switches may have changed since the job was queued or since reefd stopped.
+	if why, err := r.allowed(write, j.Bot, j.Kind); err != nil {
+		r.broke(err)
+		return
+	} else if why != "" {
+		r.logLine(j.ID, why)
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+		return
+	}
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
-	model, verifier, err := r.st.CodingModels(write)
+	set, err := r.st.CodingSettings(write)
 	if err != nil {
 		r.broke(err)
 		return
 	}
-	spec, err := r.spec(j, b, model, words, resume)
+	if j.Kind == KindCode && !r.holdsWorktree(j.ID) {
+		if _, err := git(write, j.Repo, "worktree", "add", "-b", j.Branch, r.worktree(j.ID), j.Base); err != nil {
+			why := fmt.Sprintf("can't make a worktree in %s: %v", j.Repo, err)
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+			return
+		}
+	}
+	var refs []string // a job past its session runs none
+	if j.Kind == KindCode && j.Phase == "" {
+		repoOf, err := r.st.RepoByJob(write)
+		if err != nil {
+			r.broke(err)
+			return
+		}
+		var others []string
+		for id, repo := range repoOf {
+			if repo == j.Repo {
+				others = append(others, id)
+			}
+		}
+		if refs, err = refsDenied(write, j.Repo, j.ID, j.Branch, others); err != nil {
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+			return
+		}
+	}
+	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume, refs)
 	if err != nil {
-		r.broke(err)
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
 	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
@@ -296,11 +358,6 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			subtype = st
 		}
 	}
-	var before map[string]string
-	var readErr error
-	if j.Kind == KindCode {
-		before, readErr = refs(ctx, j.Repo)
-	}
 	watched, stopWatch := context.WithCancel(ctx)
 	watching := make(chan struct{})
 	go func() {
@@ -312,17 +369,22 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		<-watching
 	}()
 
-	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
-	if errors.Is(err, errStopped) || r.ctx.Err() != nil {
-		return
-	}
-	end := r.end(write, j, s, b, res, err, subtype)
-	if end.State != "" && j.Kind == KindCode {
-		end = refsKept(write, j, before, readErr, end)
+	end, sha := kept(j)
+	if j.Phase == "" {
+		res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
+		if errors.Is(err, errStopped) || r.ctx.Err() != nil {
+			return
+		}
+		end = r.end(write, j, s, b, res, err, subtype)
 	}
 	if end.State == store.JobDone && j.Kind == KindCode {
-		var sha string
-		end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
+		if sha == "" {
+			if err := r.st.SetJobPhase(write, j.ID, store.PhaseVerifying, end, ""); err != nil {
+				r.broke(err)
+				return
+			}
+			end, sha = r.verified(ctx, j, b, set.JobModel, set.VerifierModel, set.VerifierUSD, &alive, end)
+		}
 		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
 			stopWatch()
 			<-watching
@@ -335,6 +397,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
 			end.USD = usd
 		} else if end.State == store.JobDone {
+			if err := r.st.SetJobPhase(write, j.ID, store.PhasePushing, end, sha); err != nil {
+				r.broke(err)
+				return
+			}
+			end.USD = 0 // the phase kept it
 			end.Push, end.PR = r.push(ctx, j, b, end, sha)
 			if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {
 				return
@@ -347,6 +414,20 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	r.finish(write, j, end)
 }
 
+// kept is the end a run reached before reefd stopped, and the sha the verifier passed, as the job's
+// phase left them in the store: the session's report from verifying on, the verifier's findings and
+// sha from pushing on. Both are zero in the session.
+func kept(j store.Job) (end store.JobEnd, sha string) {
+	switch j.Phase {
+	case store.PhaseVerifying:
+		return store.JobEnd{State: store.JobDone, Report: j.Report}, ""
+	case store.PhasePushing:
+		return store.JobEnd{State: store.JobDone, Report: j.Report, Verdict: j.Verdict, Checks: j.Checks,
+			Verifier: j.Verifier}, j.VerifiedSHA
+	}
+	return store.JobEnd{}, ""
+}
+
 // answered is whether a job's end holds the report it wrote: done, or failed on its own word
 // (partial), not on an error, a missing report or a limit.
 func answered(end store.JobEnd) bool {
@@ -356,11 +437,13 @@ func answered(end store.JobEnd) bool {
 // _kept is the file in a job's folder that lists, a name a line, the artifacts already made from it.
 const _kept = ".kept"
 
-// keep makes new artifacts of what the job made for the owner, moving each regular file directly in
+// keep makes artifacts of what the job made for the owner, moving each regular file directly in
 // its folder (a dotfile is skipped), a research job's report being one that it writes there first
-// when the job answered (see answered). An existing artifact is never changed. The names added are end.Artifacts,
-// those of a session that was cut off before it ended included, and the report gains a line for
-// them and for each file left out, which is what the bot tells the owner from.
+// when the job answered (see answered). A name the bot already has is updated in place, a new version
+// in its History; files stop at the bot's artifact budget. The names added or updated are
+// end.Artifacts, those of a session that was cut off before it ended included, and the names whose
+// commit failed are end.Uncommitted. The report gains a line for them and for each file left out,
+// which is what the bot tells the owner from.
 func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	from, left := r.files(j.ID), []string(nil)
 	if j.Kind == KindResearch {
@@ -380,13 +463,33 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 		}
 	}
 	entries, _ := os.ReadDir(from) // none when the job never started
+	var budget int64
+	have := map[string]int64{} // each artifact's size, by name
+	if len(entries) > 0 {
+		var err error
+		budget, err = r.st.ArtifactBudget(context.Background())
+		if err != nil {
+			r.log.Warn("artifact budget not read", "job", j.ID, "err", err)
+			budget = store.DefaultArtifactBudget
+		}
+		list, err := r.art.List(j.Bot)
+		if err != nil {
+			r.log.Warn("artifacts not listed", "job", j.ID, "err", err)
+		}
+		for _, a := range list {
+			have[a.Name] = a.Size
+		}
+	}
 	for _, e := range entries {
 		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		added, note := r.move(j, filepath.Join(from, e.Name()))
-		if added != "" {
+		added, note, uncommitted := r.move(j, filepath.Join(from, e.Name()), have, budget)
+		if added != "" && !slices.Contains(end.Artifacts, added) { // a crash after .kept left it listed
 			end.Artifacts = append(end.Artifacts, added)
+		}
+		if uncommitted != "" {
+			end.Uncommitted = append(end.Uncommitted, uncommitted)
 		}
 		if note != "" {
 			left = append(left, note)
@@ -394,48 +497,64 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	}
 	lines := left
 	if len(end.Artifacts) > 0 {
-		lines = append([]string{"Artifacts added: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
+		lines = append([]string{"Artifacts added or updated: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
 	}
 	end.Report = paragraphs(end.Report, strings.Join(lines, "\n"))
 	return end
 }
 
-// move makes an artifact of the file at path and, once it is committed, removes it and lists it in
-// _kept, so a session that ends again after a crash doesn't add it twice. added is the artifact's
-// name; note says why the file was left. The file is opened without following a link or waiting on a
-// pipe and must be a regular file with no other link: the folder is the job's to write, so a link in it
-// could carry in a file from outside.
-func (r *Runner) move(j store.Job, path string) (added, note string) {
+// move makes the file at path an artifact, or updates the one of its name, and, once it is committed,
+// removes it and lists it in _kept, so a session that ends again after a crash adds nothing twice (the
+// same bytes make no commit). added is the artifact's name; note says why the file was left or isn't in
+// History; uncommitted is the artifact's name when git failed after the file was copied: the copy stays
+// and the job's file is removed, as it is not in _kept. The file is skipped when the bot's artifacts,
+// by size in have, would pass budget. It is opened without following a link or
+// waiting on a pipe and must be a regular file with no other link: the folder is the job's to write, so a
+// link in it could carry in a file from outside.
+func (r *Runner) move(j store.Job, path string, have map[string]int64, budget int64) (added, note, uncommitted string) {
 	name := filepath.Base(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || uint64(st.Nlink) != 1 {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	if info.Size() > artifacts.MaxFile {
-		return "", "Skipped " + name + ": over 25 MB."
+		return "", "Skipped " + name + ": over 25 MB.", ""
+	}
+	used := info.Size() - have[artifacts.SafeName(name)] // an update counts only what it adds
+	for _, size := range have {
+		used += size
+	}
+	if used > budget {
+		return "", "Skipped " + name + ": artifacts full.", ""
 	}
 	added, err = r.art.Add(j.Bot, j.ID, name, f)
 	switch {
 	case errors.Is(err, artifacts.ErrTooBig):
-		return "", "Skipped " + name + ": over 25 MB."
+		return "", "Skipped " + name + ": over 25 MB.", ""
+	case errors.Is(err, artifacts.ErrNotCommitted):
+		r.log.Warn("job file not committed", "job", j.ID, "file", name, "err", err)
+		have[added] = info.Size()
+		_ = os.Remove(path)
+		return "", "Not in History: " + added + " is in artifacts, but its commit failed.", added
 	case err != nil:
 		r.log.Warn("job file not kept", "job", j.ID, "file", name, "err", err)
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
+	have[added] = info.Size()
 	if k, err := os.OpenFile(filepath.Join(filepath.Dir(path), _kept), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		_, _ = k.WriteString(added + "\n")
 		_ = k.Close()
 	}
 	_ = os.Remove(path)
-	return added, ""
+	return added, "", ""
 }
 
 // reportName is the file name of a research report: its question's words, lowercase, joined by
@@ -463,27 +582,6 @@ func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 	case applied:
 		r.wake(j.Bot)
 	}
-}
-
-// refsKept is end, or a failure when the session moved a ref other than its own branch since before:
-// its repo's git folder is writable, so it could. Nothing is put back, as the owner may have moved
-// a ref too.
-func refsKept(ctx context.Context, j store.Job, before map[string]string, readErr error,
-	end store.JobEnd) store.JobEnd {
-	moved, err := "", readErr
-	if err == nil {
-		moved, err = movedRefs(ctx, j.Repo, before)
-	}
-	why := ""
-	switch {
-	case err != nil:
-		why = "can't check the repo's refs: " + err.Error()
-	case moved != "":
-		why = "it moved refs other than its own branch (Reef did not put them back): " + moved
-	default:
-		return end
-	}
-	return store.JobEnd{State: store.JobFailed, Error: why, Report: "Not verified or pushed: " + why + "."}
 }
 
 // pulse is a session's sign of life. Both clocks count from a message: the stuck time from the

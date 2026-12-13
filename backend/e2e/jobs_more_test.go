@@ -90,7 +90,7 @@ func TestJobsMore(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t, _retryEnv...)
 			other := newRepo(t)
-			for range 3 {
+			for range 4 {
 				c.job("G3", held())
 			}
 			c.fake.Queue(
@@ -128,15 +128,15 @@ func TestJobsMore(t *testing.T) {
 			if len(ids) != 4 {
 				t.Fatalf("jobs %v, want 4: the same goal, kind and repo from a second message", ids)
 			}
-			want := fmt.Sprintf("Job %s is queued in %s (%s) ", ids[3], filepath.Base(c.repo), c.repo)
+			want := fmt.Sprintf("Job %s is running in %s (%s). ", ids[3], filepath.Base(c.repo), c.repo)
 			if got := c.results(t); len(got) != 1 || !strings.HasPrefix(got[0], want) {
 				t.Errorf("start's results %q, want it to begin %q", got, want)
 			}
-			c.jobCalled(t, "G3", 3)
+			c.jobCalled(t, "G3", 4)
 		})
 	})
 
-	t.Run("jobs.4 at most 3 jobs run at once; a 4th is queued, start says so, and it starts when one ends", func(t *testing.T) {
+	t.Run("jobs.68 at most 3 code jobs run at once; a 4th is queued, start says so, it holds no worktree until it runs, and it starts when one ends", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		repos := []string{c.repo, newRepo(t), newRepo(t), newRepo(t), newRepo(t)}
@@ -163,21 +163,25 @@ func TestJobsMore(t *testing.T) {
 			t.Fatalf("start's results %q, want 5", got)
 		}
 		for _, i := range []int{3, 4} {
-			if want := fmt.Sprintf("Job %s is queued in %s (%s) (3 jobs are already running; it starts when one ends). ",
+			if want := fmt.Sprintf("Job %s is queued in %s (%s) (3 code jobs are already running; it starts when one ends). ",
 				ids[i], filepath.Base(repos[i]), repos[i]); !strings.HasPrefix(got[i], want) {
 				t.Errorf("start's result %d is %q, want it to say it is queued", i+1, got[i])
 			}
 		}
-		for _, marker := range []string{"Q4", "Q5"} {
+		for i, marker := range []string{"Q4", "Q5"} {
 			if n := len(c.requests("Goal: " + marker)); n != 0 {
 				t.Errorf("the queued job %s made %d model calls before a slot was free", marker, n)
 			}
+			noFile(t, worktreeOf(c.home, ids[3+i]))
+			equal(t, "the queued job's branch", gitIn(t, repos[3+i], "branch", "--list", "reef/"+ids[3+i]), "")
 		}
 
 		c.wakes("One is done.")
 		close(releases[0])
 		c.ended(t, 3)
 		c.jobCalled(t, "Q4", 1)
+		equal(t, "the started job's worktree", gitIn(t, worktreeOf(c.home, ids[3]), "branch", "--show-current"), "reef/"+ids[3])
+		noFile(t, worktreeOf(c.home, ids[4]))
 		for i, want := range []string{"done", "running", "running", "running", "queued"} {
 			if state, _ := jobState(t, c.home, ids[i]); state != want {
 				t.Errorf("after the first ended, job %d is %s, want %s: one slot is free, not two", i+1, state, want)
@@ -522,7 +526,7 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.17 a reefd restart while a job runs resumes its same session, its log saying it was interrupted, and the job goes on to its end", func(t *testing.T) {
+	t.Run("jobs.70 a reefd restart while a job's session works resumes its same session, its log saying it was interrupted, and the job goes on to its end", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("R17", commits(), held())
@@ -564,7 +568,47 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
-	t.Run("jobs.17 a reefd restart before the job has a session starts it again from its brief", func(t *testing.T) {
+	t.Run("jobs.87 a job interrupted by a reefd restart while its bot's Coding was turned off ends failed with why, and runs no session", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("R87", commits(), held())
+		c.say("go", startCall("R87 x", c.repo))
+		c.wakes("It stopped.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R87", 2)
+
+		c.r.kill(t)
+		if _, err := openDB(t, c.home).Exec("UPDATE bots SET coding = 'off' WHERE id = ?", c.r.bot); err != nil {
+			t.Fatal(err)
+		}
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		equal(t, "the report", jobIn(t, c.home, id, "failed"), "Coding is off for this bot")
+		if n := len(c.requests("Goal: R87")); n != 2 {
+			t.Errorf("the job made %d model calls, want the 2 from before the restart", n)
+		}
+	})
+
+	t.Run("jobs.87 a queued job whose bot's Coding was turned off ends failed with why when its slot frees, and runs no session", func(t *testing.T) {
+		t.Parallel()
+		c, ids := crowd(t, "C87")
+		c.wakes("The queued one failed.")
+		c.coding(api.CodingOff)
+		stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, ids[0])
+		if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("stop: %d", res.StatusCode)
+		}
+		c.ended(t, 3)
+		equal(t, "the queued job's report", jobIn(t, c.home, ids[3], "failed"), "Coding is off for this bot")
+		if n := len(c.requests("Goal: C874")); n != 0 {
+			t.Errorf("the queued job made %d model calls, want none", n)
+		}
+	})
+
+	t.Run("jobs.70 a reefd restart before the job has a session starts it again from its brief", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		c.job("R17b", commits(), held())
@@ -607,6 +651,45 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.70 a reefd restart while the verifier works runs the verifier again, not the job's session", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("R70v", commits(), finishes(_success))
+		c.verifier("R70v", held())
+		c.say("go", startCall("R70v x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.verifierCalled("R70v")
+		var phase, report string
+		_ = openDB(t, c.home).QueryRow("SELECT COALESCE(phase, ''), COALESCE(report, '') FROM jobs WHERE id = ?", id).Scan(&phase, &report)
+		equal(t, "the phase while the verifier works", phase, "verifying")
+		equal(t, "the report kept for it", report, _success)
+		jobCalls := len(c.requests("Goal: R70v"))
+		verifierCalls := len(c.requests("You verify another agent's work"))
+
+		c.r.kill(t)
+		c.verifier("R70v", passes())
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		equal(t, "the report", jobIn(t, c.home, id, "done"), _success)
+		if n := len(c.requests("Goal: R70v")) - jobCalls; n != 0 {
+			t.Errorf("the job's session made %d model calls after the restart, want none", n)
+		}
+		if n := len(c.requests("You verify another agent's work")) - verifierCalls; n != 1 {
+			t.Errorf("the verifier made %d model calls after the restart, want 1", n)
+		}
+		equal(t, "the verdict", verdictOf(t, c.home, id).verdict, "pass")
+		_ = openDB(t, c.home).QueryRow("SELECT COALESCE(phase, 'none') FROM jobs WHERE id = ?", id).Scan(&phase)
+		equal(t, "the phase after the job ended", phase, "none")
+		if log, want := jobLog(t, c.home, id), "reefd restarted: interrupted while verifying\n"; !strings.Contains(log, want) {
+			t.Errorf("the job's log lacks %q:\n%s", want, log)
+		}
+		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+	})
+
 	t.Run("jobs.18 a blocked report gives needs_input and wakes the bot with the waiting line", func(t *testing.T) {
 		t.Parallel()
 		c, id := blockedJob(t, "B18")
@@ -618,7 +701,7 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "what the bot was told", c.heard(t), line)
 	})
 
-	t.Run("jobs.20 follow_up is refused while the job is running or queued, and for a code job whose worktree is gone", func(t *testing.T) {
+	t.Run("jobs.75 follow_up is refused while the job is running or queued, and for a code job whose worktree is gone", func(t *testing.T) {
 		t.Parallel()
 		c, ids := crowd(t, "F")
 		c.say("more", followUpCall(ids[0], "more"), followUpCall(ids[3], "more"))
@@ -645,7 +728,7 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.20 follow_up is refused for a job that has no session", func(t *testing.T) {
+	t.Run("jobs.75 follow_up is refused for a job that has no session", func(t *testing.T) {
 		t.Parallel()
 		c, ids := crowd(t, "F20s")
 		// The 4th job is queued, so stopping it ends it before it has a session.
@@ -658,29 +741,6 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "follow_up with no session", got[1], "Job "+ids[3]+" has no session to continue.")
 		if state, _ := jobState(t, c.home, ids[3]); state != "stopped" {
 			t.Errorf("the job is %s after the refused follow_up, want stopped", state)
-		}
-	})
-
-	t.Run("jobs.20 follow_up is refused while 3 jobs are running", func(t *testing.T) {
-		t.Parallel()
-		c, id := blockedJob(t, "F20b")
-		var calls []call
-		for i := range 3 {
-			marker := fmt.Sprintf("F20r%d", i+1)
-			c.job(marker, held())
-			calls = append(calls, startCall(marker+" x", newRepo(t)))
-		}
-		c.say("three more", calls...)
-		c.ended(t, 5)
-		c.jobsStarted(t, 4)
-		for i := range 3 {
-			c.jobCalled(t, fmt.Sprintf("F20r%d", i+1), 1)
-		}
-		c.say("go on", followUpCall(id, "use main"))
-		c.ended(t, 7)
-		equal(t, "follow_up with 3 running", c.results(t)[0], "3 jobs are already running; try again when one ends.")
-		if state, _ := jobState(t, c.home, id); state != "needs_input" {
-			t.Errorf("the job is %s after the refused follow_up, want needs_input", state)
 		}
 	})
 
@@ -734,7 +794,7 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.23 jobs lists a line per job, or shows one job; part diff and log page; the log is jobs/<id>.log in the home", func(t *testing.T) {
+	t.Run("jobs.79 jobs lists a line per job, or shows one job; part diff and log page; the log is jobs/<id>.log in the home", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		base := gitIn(t, c.repo, "rev-parse", "main")
@@ -787,7 +847,7 @@ func TestJobsMore(t *testing.T) {
 			t.Errorf("the list %q", got[0])
 		}
 		shown := regexp.MustCompile(`^` + id + `: done \(run 1\)\ngoal: P23 big file\nbranch reef/` + id + ` in ` + regexp.QuoteMeta(c.repo) +
-			`, from ` + base[:12] + `\ncreated \d+s ago; last event \d+s ago; cost \$\d+\.\d{4}\nlast activity: verifying\n` +
+			`, from ` + base[:12] + `\ncreated \d+s ago; last event \d+s ago; cost \$\d+\.\d{4}\nlast activity: pushing\n` +
 			`report:\n` + regexp.QuoteMeta(_success) + `\nverdict: pass\nverifier:\n## Verdict\npass\nIt does what was asked\.` +
 			`\npush: not pushed: the repo has no origin remote\nReport to the owner only what this shows; don't claim more than the report and state say\.$`)
 		if !shown.MatchString(got[1]) {
@@ -939,6 +999,81 @@ func TestJobsMore(t *testing.T) {
 			t.Errorf("a verifier made %d model calls on the job's own model", n)
 		}
 		noVerifierCheckout(t, c, tmp)
+	})
+
+	t.Run("jobs.77 the verifier stops at the verifier cost limit in Settings, $2 until the owner sets one", func(t *testing.T) {
+		t.Parallel()
+		dear := func(r fakeapi.Reply) fakeapi.Reply {
+			r.Usage = map[string]int{"input_tokens": 100_000}
+			return r
+		}
+		for _, tt := range []struct {
+			name  string
+			limit string
+			state string
+		}{
+			{"default", `{"jobModel":"sonnet","verifierModel":"opus"}`, "done"},
+			{"set", `{"jobModel":"sonnet","verifierModel":"opus","verifierUSD":0.01}`, "failed"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				if res := request(t, c.r.client, http.MethodPut, c.r.url+"/api/coding", tt.limit); res.StatusCode != http.StatusOK {
+					t.Fatalf("set the limit: %d", res.StatusCode)
+				}
+				c.job("V77"+tt.name, commits(), finishes(_success))
+				c.verifier("V77"+tt.name, dear(passes()))
+				c.say("add a.txt", startCall("V77"+tt.name+" add a.txt", c.repo))
+				c.wakes("It ended.")
+				c.ended(t, 3)
+				id := c.soleJob(t)
+				jobIn(t, c.home, id, tt.state)
+				if found := verdictOf(t, c.home, id); tt.state == "failed" {
+					equal(t, "the verdict", found.verdict, "blocked")
+				} else {
+					equal(t, "the verdict", found.verdict, "pass")
+				}
+			})
+		}
+	})
+
+	t.Run("jobs.76 a code or explore job stops at its own kind's cost limit in Settings and not at the other's", func(t *testing.T) {
+		t.Parallel()
+		dear := func(r fakeapi.Reply) fakeapi.Reply {
+			r.Usage = map[string]int{"input_tokens": 100_000}
+			return r
+		}
+		for _, tt := range []struct {
+			name, kind, limit, state string
+		}{
+			{"code job, code limit set", "code", "codeUSD", "limited"},
+			{"code job, explore limit set", "code", "exploreUSD", "done"},
+			{"explore job, explore limit set", "explore", "exploreUSD", "limited"},
+			{"explore job, code limit set", "explore", "codeUSD", "done"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				body := `{"jobModel":"sonnet","verifierModel":"opus","` + tt.limit + `":0.01}`
+				if res := request(t, c.r.client, http.MethodPut, c.r.url+"/api/coding", body); res.StatusCode != http.StatusOK {
+					t.Fatalf("set the limit: %d", res.StatusCode)
+				}
+				start := startCall("L76 add a.txt", c.repo)
+				replies := []fakeapi.Reply{dear(commits())}
+				switch {
+				case tt.kind == "explore":
+					start, replies = exploreCall("L76 look", c.repo), []fakeapi.Reply{dear(finishes(_answers))}
+				case tt.state == "done":
+					replies = append(replies, finishes(_success))
+					c.verifier("L76", passes())
+				}
+				c.job("L76", replies...)
+				c.say("go", start)
+				c.wakes("It ended.")
+				c.ended(t, 3)
+				jobIn(t, c.home, c.soleJob(t), tt.state)
+			})
+		}
 	})
 
 	t.Run("jobs.28 a committed change under paths_forbidden fails with no verifier checkout made", func(t *testing.T) {
@@ -1149,50 +1284,304 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.50 a code job that moves a ref other than its own branch fails, unverified and unpushed; another job's branch may move", func(t *testing.T) {
+	t.Run("jobs.67 a code job's update-ref of main or of another job's branch, or a Write of a ref, is refused; the refs stay put and the job goes on to done; the owner moving another job's branch doesn't fail it", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("main moved", func(t *testing.T) {
+		t.Run("main and another job's branch refused", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
-			bare := c.bareRemote()
-			gitIn(t, c.repo, "remote", "add", "origin", bare)
+			gitIn(t, c.repo, "branch", "reef/jother")
 			main := gitIn(t, c.repo, "rev-parse", "main")
-			c.job("M50", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' && "+
-				"git update-ref refs/heads/main HEAD"), finishes(_success))
-			c.say("add a.txt", startCall("M50 add a.txt", c.repo))
-			c.wakes("It failed.")
+			c.job("M67", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
+				"{ git update-ref refs/heads/main HEAD; git update-ref refs/heads/reef/jother HEAD; } 2>&1 | "+
+				"grep -o 'refs/heads/[a-z/]*[.]lock.: Operation not permitted'"),
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wt", Name: "Write", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/tags/probe", "content": main + "\n"})}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_rm", Name: "Read", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/heads/main"})}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wm", Name: "Write", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/heads/main", "content": "0000000000000000000000000000000000000000\n"})}},
+				finishes(_success))
+			c.verifier("M67", passes())
+			c.say("add a.txt", startCall("M67 add a.txt", c.repo))
+			c.wakes("It is done.")
 			c.ended(t, 3)
 			id := c.soleJob(t)
-			jobIn(t, c.home, id, "failed")
-			moved := gitIn(t, c.repo, "rev-parse", "main")
-			equal(t, "the error", verdictOf(t, c.home, id).err, "it moved refs other than its own branch (Reef did not put "+
-				"them back): refs/heads/main ("+main[:12]+" -> "+moved[:12]+")")
-			if n := len(c.requests("You verify another agent's work")); n != 0 {
-				t.Errorf("a verifier made %d model calls on a job that moved main", n)
+			jobIn(t, c.home, id, "done")
+			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
+			equal(t, "reef/jother", gitIn(t, c.repo, "rev-parse", "reef/jother"), main)
+			equal(t, "the tags", gitIn(t, c.repo, "tag", "-l"), "")
+			log := jobLog(t, c.home, id)
+			if !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted "+
+				"refs/heads/reef/jother.lock': Operation not permitted\n") {
+				t.Errorf("the job's log shows no refusal of both update-refs:\n%s", log)
 			}
-			equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
-			equal(t, "the pushes it took", pushes(bare), "")
+			if n := strings.Count(log, "   -> <tool_use_error>File is in a directory that is denied by your permission "+
+				"settings.</tool_use_error>\n"); n != 2 {
+				t.Errorf("%d of the 2 Writes were refused:\n%s", n, log)
+			}
 		})
 
-		t.Run("another job's branch moved", func(t *testing.T) {
+		t.Run("a ref of any namespace and the branch of a job queued at the session's start refused", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			old := gitIn(t, c.repo, "commit-tree", "-m", "old", "main^{tree}")
+			refs := []string{"refs/original/refs/heads/main", "refs/pull/1/head", "refs/bisect/x"}
+			for _, ref := range refs {
+				gitIn(t, c.repo, "update-ref", ref, old)
+			}
+			// The code slots are full, so the probing job and the one after it are queued: the second has a
+			// row but no branch when the first starts.
+			var releases []chan struct{}
+			var calls []call
+			for i := range 3 {
+				release := make(chan struct{})
+				releases = append(releases, release)
+				marker := fmt.Sprintf("Slot%d", i+1)
+				c.job(marker, commits(), holds(release))
+				calls = append(calls, startCall(marker+" work", newRepo(t)))
+			}
+			c.verifier("Slot1", passes())
+			c.say("five jobs", append(calls, startCall("Prober work", c.repo), startCall("Waiter work", c.repo))...)
+			c.ended(t, 2)
+			ids := c.jobsStarted(t, 5)
+			queued := ids[4]
+			equal(t, "the queued job's branch", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
+			probe := "for r in refs/original/refs/heads/main refs/pull/1/head refs/heads/reef/" + queued + "; do " +
+				"git update-ref $r HEAD 2>&1; done; git --git-dir=" + c.repo + "/.git update-ref refs/bisect/x HEAD 2>&1"
+			c.job("Prober", commits(), bash("toolu_probe", probe), held())
+
+			c.wakes("One is done.")
+			close(releases[0])
+			c.ended(t, 3)
+			saw := string(c.jobCalled(t, "Prober", 3)[2])
+			for _, ref := range append(refs[:2:2], "refs/heads/reef/"+queued, "refs/bisect/x") {
+				if want := ref + ".lock': Operation not permitted"; !strings.Contains(saw, want) {
+					t.Errorf("the probe's result lacks %q:\n%s", want, saw)
+				}
+			}
+			for _, ref := range refs {
+				equal(t, ref, gitIn(t, c.repo, "rev-parse", ref), old)
+			}
+			equal(t, "the queued job's branch after", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
+		})
+
+		t.Run("a repo whose .git is a file", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			top := filepath.Join(dir, "linked")
+			gitIn(t, c.repo, "worktree", "add", "-q", "-b", "side", top, "main")
+			main := gitIn(t, c.repo, "rev-parse", "main")
+			c.job("Linked", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
+				"git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"),
+				finishes(_success))
+			c.verifier("Linked", passes())
+			c.say("add a.txt", startCall("Linked add a.txt", top))
+			c.wakes("It is done.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "done")
+			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
+			if log := jobLog(t, c.home, id); !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted\n") {
+				t.Errorf("the job's log shows no refusal of the update-ref:\n%s", log)
+			}
+		})
+
+		t.Run("the owner moves another job's branch", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
 			gitIn(t, c.repo, "branch", "reef/jother")
 			release := make(chan struct{})
-			c.job("M50b", commits(), holds(release))
-			c.verifier("M50b", passes())
-			c.say("add a.txt", startCall("M50b add a.txt", c.repo))
+			c.job("M67b", commits(), holds(release))
+			c.verifier("M67b", passes())
+			c.say("add a.txt", startCall("M67b add a.txt", c.repo))
 			c.wakes("It is done.")
 			c.ended(t, 2)
 			id := c.soleJob(t)
-			c.jobCalled(t, "M50b", 2) // its commit is made
+			c.jobCalled(t, "M67b", 2) // its commit is made
 			other := gitIn(t, c.repo, "commit-tree", "-m", "another job's commit", "main^{tree}")
 			gitIn(t, c.repo, "update-ref", "refs/heads/reef/jother", other)
 			close(release)
 			c.ended(t, 3)
 			jobIn(t, c.home, id, "done")
 		})
+	})
+
+	t.Run("jobs.69 explore and research jobs start at once while 3 code jobs run, and 2 of them run at once", func(t *testing.T) {
+		t.Parallel()
+		c := newResearcher(t, api.CodingCode)
+		var calls []call
+		for i := range 3 {
+			marker := fmt.Sprintf("C69%d", i+1)
+			c.job(marker, held())
+			calls = append(calls, startCall(marker+" work", newRepo(t)))
+		}
+		c.say("three code jobs", calls...)
+		c.ended(t, 2)
+		codeIDs := c.jobsStarted(t, 3)
+		for i := range 3 {
+			c.jobCalled(t, fmt.Sprintf("C69%d", i+1), 1)
+		}
+
+		c.job("E69", held())
+		c.research("S69", held())
+		c.say("look and search", exploreCall("E69 look", c.repo), researchCall("S69 fares", nil))
+		c.ended(t, 4)
+		ids := c.jobsStarted(t, 5)
+		c.jobCalled(t, "E69", 1)
+		c.researched(t, "S69", 1)
+		got := c.results(t)
+		for i, want := range []string{"Job " + ids[3] + " is running in ", "Job " + ids[4] + " is running. "} {
+			if len(got) != 2 || !strings.HasPrefix(got[i], want) {
+				t.Errorf("start's results %q, want result %d to begin %q", got, i+1, want)
+			}
+		}
+		for _, id := range append(codeIDs, ids[3], ids[4]) {
+			if state, _ := jobState(t, c.home, id); state != "running" {
+				t.Errorf("job %s is %s, want running: the 3 code jobs and the 2 others at once", id, state)
+			}
+		}
+
+		c.say("one more look", exploreCall("E69b look", c.repo))
+		c.ended(t, 6)
+		ids = c.jobsStarted(t, 6)
+		want := fmt.Sprintf("Job %s is queued in %s (%s) (2 explore and research jobs are already running; it starts when one ends). ",
+			ids[5], filepath.Base(c.repo), c.repo)
+		if got := c.results(t); len(got) != 1 || !strings.HasPrefix(got[0], want) {
+			t.Errorf("start's results %q, want it to begin %q", got, want)
+		}
+	})
+
+	t.Run("jobs.72 a code job's update-ref of main is refused again in the session a reefd restart resumes: main stays at its sha and the job goes on to done", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		main := gitIn(t, c.repo, "rev-parse", "main")
+		move := bash("toolu_move", "git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'")
+		c.job("M72", commits(), move, held())
+		c.say("add a.txt", startCall("M72 add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "M72", 3) // its commit is made and its first update-ref is answered
+		equal(t, "main before the restart", gitIn(t, c.repo, "rev-parse", "main"), main)
+
+		c.r.kill(t)
+		c.job("M72", bash("toolu_again", "git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"), finishes(_success))
+		c.verifier("M72", passes())
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		jobIn(t, c.home, id, "done")
+		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
+		if n := strings.Count(jobLog(t, c.home, id), "   -> refs/heads/main.lock': Operation not permitted\n"); n != 2 {
+			t.Errorf("%d of the 2 update-refs were refused:\n%s", n, jobLog(t, c.home, id))
+		}
+	})
+
+	t.Run("jobs.73 a code start in a repo whose refs are in reftable format is refused with the reason, makes no job and no worktree", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		repo, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{
+			{"init", "-q", "-b", "main", "--ref-format=reftable"}, {"config", "user.name", "Pat"},
+			{"config", "user.email", "pat@example.com"}, {"config", "commit.gpgsign", "false"},
+		} {
+			gitIn(t, repo, args...)
+		}
+		writeFile(t, filepath.Join(repo, "r.txt"), "r\n")
+		gitIn(t, repo, "add", "r.txt")
+		gitIn(t, repo, "commit", "-qm", "init")
+		equal(t, "the repo's ref format", gitIn(t, repo, "rev-parse", "--show-ref-format"), "reftable")
+		c.job("T73", held())
+		c.say("go", startCall("T73 x", repo), exploreCall("T73 look", repo))
+		c.ended(t, 2)
+		c.jobCalled(t, "T73", 1)
+		got := c.results(t)
+		want := "can't start a code job in " + repo + ": its refs are in reftable format, which a job's sandbox can't keep safe from the job"
+		if len(got) != 2 || got[0] != want || !strings.HasPrefix(got[1], "Job ") {
+			t.Errorf("start's results %q, want the code start refused with %q and the explore start run", got, want)
+		}
+		ids := c.jobsStarted(t, 1)
+		equal(t, "the one job's kind", func() string {
+			var kind string
+			_ = openDB(t, c.home).QueryRow("SELECT kind FROM jobs WHERE id = ?", ids[0]).Scan(&kind)
+			return kind
+		}(), "explore")
+		equal(t, "the repo's worktrees", strconv.Itoa(len(strings.Split(gitIn(t, repo, "worktree", "list"), "\n"))), "1")
+		equal(t, "the repo's branches", gitIn(t, repo, "branch", "--list"), "* main")
+	})
+
+	t.Run("jobs.74 the owner's answer to a needs_input job while the code slots are full queues it before new jobs; it runs by itself once a slot frees, with no second message", func(t *testing.T) {
+		t.Parallel()
+		c, id := blockedJob(t, "FU74")
+		release := make(chan struct{})
+		c.job("Q74a", commits(), holds(release))
+		c.verifier("Q74a", passes())
+		c.job("Q74b", held())
+		c.job("Q74c", held())
+		releaseD := make(chan struct{})
+		c.job("Q74d", commits(), holds(releaseD))
+		c.verifier("Q74d", passes())
+		c.say("four more", startCall("Q74a x", newRepo(t)), startCall("Q74b x", newRepo(t)),
+			startCall("Q74c x", newRepo(t)), startCall("Q74d x", newRepo(t)))
+		c.ended(t, 5)
+		ids := c.jobsStarted(t, 5)
+		for _, m := range []string{"Q74a", "Q74b", "Q74c"} {
+			c.jobCalled(t, m, 1)
+		}
+		jobIn(t, c.home, ids[4], "queued")
+
+		releaseFU := make(chan struct{})
+		c.job("FU74", commits(), holds(releaseFU))
+		c.verifier("FU74", passes())
+		c.say("go on", followUpCall(id, "use main"))
+		c.ended(t, 7)
+		equal(t, "follow_up's result", c.results(t)[0], "Job "+id+" is queued (run 2) with your message: 3 code jobs are "+
+			"already running; it starts by itself when one ends.")
+		var ended int64
+		if err := openDB(t, c.home).QueryRow("SELECT COALESCE(ended_at, 0) FROM jobs WHERE id = ?", id).Scan(&ended); err != nil || ended != 0 {
+			t.Errorf("the queued job's ended_at is %d (%v), want it cleared so the tidy keeps its worktree", ended, err)
+		}
+		jobIn(t, c.home, id, "queued")
+
+		c.say("and the tests", followUpCall(id, "and the tests"))
+		c.ended(t, 9)
+		equal(t, "a second follow_up's result", c.results(t)[0], "Job "+id+" is waiting for a slot with the owner's last message; "+
+			"send more once it runs.")
+
+		c.wakes("The first is done.")
+		c.wakes("The follow-up is done.")
+		c.wakes("The last is done.")
+		close(release)
+		c.ended(t, 10)
+		c.jobCalled(t, "FU74", 3) // the follow-up has the freed slot, and its commit is made
+		jobIn(t, c.home, id, "running")
+		jobIn(t, c.home, ids[4], "queued")
+		if n := len(c.requests("Goal: Q74d")); n != 0 {
+			t.Errorf("the new job made %d model calls before the follow-up ran, want none: the follow-up goes first", n)
+		}
+		close(releaseFU)
+		c.ended(t, 11)
+		jobIn(t, c.home, id, "done")
+		c.jobCalled(t, "Q74d", 1)
+		close(releaseD)
+		c.ended(t, 12)
+		jobIn(t, c.home, ids[4], "done")
+		equal(t, "the follow-up's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+		reqs := c.requests("Goal: FU74")
+		if len(reqs) != 3 {
+			t.Fatalf("the job made %d model calls, want 3", len(reqs))
+		}
+		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
+		equal(t, "the owner's messages", strconv.Itoa(c.n), "4")
 	})
 
 	t.Run("jobs.36 follow_up on an explore job resumes its session", func(t *testing.T) {
@@ -1286,6 +1675,26 @@ func TestJobsMore(t *testing.T) {
 		}
 		if ids := jobIDs(t, c.home); len(ids) != 2 {
 			t.Errorf("jobs %v after two clicks, want the explore job and one more", ids)
+		}
+	})
+
+	t.Run("cards.35 a job card clicked after the bot's Coding is turned off fails and starts no job", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
+		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startCall("K35 fix", c.repo))
+		snap := c.ended(t, 2)
+		if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardJob || snap.Cards[0].State != api.CardPending {
+			t.Fatalf("cards %+v, want one pending job card", snap.Cards)
+		}
+		c.coding(api.CodingOff)
+		res := request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, snap.Cards[0].ID), `{"accept":true}`)
+		var done api.Card
+		decode(t, res, &done)
+		if done.State != api.CardFailed || done.Result != "Coding is off for this bot" {
+			t.Errorf("the click ended %+v, want failed with \"Coding is off for this bot\"", done)
+		}
+		if ids := jobIDs(t, c.home); len(ids) != 0 {
+			t.Errorf("jobs %v, want none", ids)
 		}
 	})
 
@@ -1463,6 +1872,70 @@ func TestJobsMore(t *testing.T) {
 		}
 		equal(t, "the explored repo's file", readFile(t, filepath.Join(explored, "r.txt")), "r\n")
 		equal(t, "the explored repo's status", gitIn(t, explored, "status", "--porcelain"), "")
+	})
+
+	t.Run("jobs.86 stop returns while the nightly tidy is still removing a worktree", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		bot := r.bot
+		r.quit(t)
+		repo := newRepo(t)
+		seedJob(t, home, bot, "j0000aa", repo)
+		tree := worktreeOf(home, "j0000aa")
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "reef/j0000aa", tree, "main")
+		if _, err := openDB(t, home).Exec("UPDATE jobs SET ended_at = ? WHERE id = 'j0000aa'",
+			time.Now().Add(-4*24*time.Hour).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		// A git that holds the first worktree remove until the file go is there, so the removal is
+		// slow however fast this Mac is.
+		stub, realGit := t.TempDir(), "git"
+		if path, err := exec.LookPath("git"); err == nil {
+			realGit = path
+		}
+		writeFile(t, filepath.Join(stub, "git"), fmt.Sprintf(`#!/bin/sh
+case " $* " in
+*" worktree remove "*)
+	: > %[1]s/removing
+	n=0
+	while [ ! -e %[1]s/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done ;;
+esac
+exec %[2]s "$@"
+`, stub, realGit))
+		if err := os.Chmod(filepath.Join(stub, "git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		timer := number(t, home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", bot)
+		setNext(t, home, timer, thisMinute().Add(-time.Minute))
+		r = start(t, home, fake, "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(stub, "removing")); err == nil {
+				break
+			} else if time.Now().After(end) {
+				t.Fatal("the tidy never began to remove the worktree")
+			}
+		}
+
+		quick := &http.Client{Jar: r.client.Jar, Timeout: 5 * time.Second}
+		res := request(t, quick, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/jobs/j0000aa/stop", r.url, bot), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Errorf("stop: %d", res.StatusCode)
+		}
+		if _, err := os.Stat(tree); err != nil {
+			t.Errorf("the worktree when stop returned: %v, want it still there", err)
+		}
+
+		writeFile(t, filepath.Join(stub, "go"), "")
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(tree); os.IsNotExist(err) {
+				break
+			} else if time.Now().After(end) {
+				t.Fatal("the tidy never removed the worktree")
+			}
+		}
+		gitIn(t, repo, "rev-parse", "--verify", "reef/j0000aa")
 	})
 }
 

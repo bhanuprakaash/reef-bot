@@ -2,6 +2,7 @@ import type {
   AnswerCard,
   Error as ApiError,
   ArtifactDetail,
+  ArtifactPage,
   Bot,
   Busy,
   Card,
@@ -12,6 +13,7 @@ import type {
   History,
   Home,
   JobDetail,
+  JobPage,
   MemoryText,
   NewRoutine,
   Owner,
@@ -177,6 +179,12 @@ export async function getJob(botId: number, jobId: string): Promise<JobDetail> {
   return (await request("GET", `/api/bots/${botId}/jobs/${jobId}`)).json();
 }
 
+export async function getJobs(botId: number, before: string): Promise<JobPage> {
+  return (
+    await request("GET", `/api/bots/${botId}/jobs?before=${encodeURIComponent(before)}`)
+  ).json();
+}
+
 export async function stopJob(botId: number, jobId: string): Promise<void> {
   await request("POST", `/api/bots/${botId}/jobs/${jobId}/stop`);
 }
@@ -240,6 +248,10 @@ export async function deleteSkill(botId: number, name: string): Promise<void> {
   await request("DELETE", `/api/bots/${botId}/skills/${encodeURIComponent(name)}`);
 }
 
+export async function getArtifacts(botId: number, offset: number): Promise<ArtifactPage> {
+  return (await request("GET", `/api/bots/${botId}/artifacts?offset=${offset}`)).json();
+}
+
 export async function getArtifact(botId: number, name: string): Promise<ArtifactDetail> {
   return (await request("GET", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}`)).json();
 }
@@ -255,6 +267,10 @@ export async function getArtifactText(
   version?: string,
 ): Promise<string> {
   return (await request("GET", artifactContentUrl(botId, name, version))).text();
+}
+
+export async function deleteArtifact(botId: number, name: string): Promise<void> {
+  await request("DELETE", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}`);
 }
 
 export async function showArtifact(botId: number, name: string): Promise<void> {

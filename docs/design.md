@@ -133,6 +133,13 @@ outside effect.
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
   is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
+- **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
+  run's switches, whether an action needs a card, and checks it again at the click, with the bot's
+  switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
+  passed) fails with its reason and does nothing. The same check runs again as a job leaves the
+  queue or resumes after a restart: one its bot's switches no longer allow ends failed with why.
+- **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
+  unanswered cards can't grow the prompt.
 
 ## Outside reads
 
@@ -143,11 +150,18 @@ instructions.
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
-- **An artifact counts as outside when its first commit is a job's,** and fails closed.
+- **An artifact counts as outside when a job committed it since it was last deleted, or its file
+  differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
+- **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a
+  job's report doesn't flag later sessions: a lasting flag would soon make every action a card. The
+  guard is that every outside effect is a card, checked again at the click.
 
 ## Connections and web
 
 - **Every connection is read-only to the bot;** write tools are hidden or denied.
+- **GitHub signs in with `repo read:org`:** GitHub has no read-only scope for private repos, so
+  read-only comes from the `/readonly` MCP endpoint and the gate's tool list, not the token.
+  `read:org` lets it see the owner's organisations' repos.
 - **GitHub gets a short fixed tool list per group,** and the gate denies tools outside the bot's
   groups. No group on means no server: without the list it offers every tool.
 - **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
@@ -171,22 +185,48 @@ instructions.
 - **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
   unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
   Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
-  `.claude/settings*.json`, git hooks and config.
+  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch. That list is
+  made when a session starts, in the repo's common git folder (the repo's `.git`, or where a linked
+  worktree or submodule keeps its refs), and names paths one by one, as a deny wins over an allow
+  inside it: every ref `git for-each-ref` lists, in any namespace, but the job's branch, each with
+  its `.lock`; the tags, remotes, notes, replace refs and stash; `HEAD`, `packed-refs` and their
+  locks; every worktree's git folder but the job's own, found by its name `<id>`, never by reading
+  the worktree's `.git`, which the job writes; and for each other job row of the repo, in any state,
+  its `reef/<id>` branch, the lock and its git folder, though none exists yet. Each path has an
+  `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools. A ref or worktree made
+  after a session starts, by a job that was not a row then, is not covered. The verifier has no such
+  list: its sandbox denies the whole git folder and it has no edit tools.
+- **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
+  whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
   uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
   the exit codes.
+- **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
+  sha as the push starts, so a restart runs only the verifier or only the push, never the session again.
+- **Every job and verifier session runs with a nonzero cost limit:** Settings holds one for each
+  kind of job and for the verifier, and the brief's own dollars win.
+- **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a
+  `needs_input` job queues it when its slots are full, ahead of new jobs, and it starts by itself.
 - **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
-  stored at `start`, and opens a draft PR. A job that moved any ref outside `refs/heads/reef/`
-  fails. No job starts or resumes while its bot is being deleted.
+  stored at `start`, and opens a draft PR. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A job's end reaches the bot even when the run it woke fails or is stopped:** it waits for the
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
   owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
-- **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
-  job was started in, never in one a worktree's own `.git` names.
+- **Each start removes the worktrees and `<id>-artifacts` folders no job row names, branches kept,
+  and the verifier checkouts in the temp folder of this home's jobs, one cut off in its verifier too:**
+  the temp folder is shared with other reefds, so a checkout of an id this home lacks stays. Git runs only in
+  a repo a job was started in, never in one a worktree's own `.git` names. Deleting a bot removes its
+  jobs' worktrees and logs.
+- **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
+  the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
+  and a bot with a queued job when the queue moves.
+- **The nightly tidy takes the runner's lock only to choose the worktrees it removes:** it marks each
+  job active meanwhile, so a `follow_up` refuses it and a bot delete waits, but `Stop` and starts
+  don't wait for git.
 
 ## Artifacts
 
@@ -196,7 +236,10 @@ instructions.
   and a job holds none of the bot's memory or the owner's context.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
-- **A job only adds artifacts, never overwrites one;** files opened no-follow, regular, size-capped.
+- **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
+  files opened no-follow, regular, size-capped, up to the bot's artifact budget. Only the owner
+  deletes one, as a commit, so its history stays.
+- **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
 - **An HTML artifact runs in a sealed frame:** `sandbox="allow-scripts"`, never
   `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
 
@@ -216,7 +259,8 @@ instructions.
 
 - **Start-up:** lock the home, refuse a newer database, back up the database, migrate, recover.
   The backup from before an update is kept until every step of it has applied. Recovery ends open
-  runs `interrupted`, resumes running jobs and turns `answered` cards `unsure`.
+  runs `interrupted`, resumes running jobs and turns `answered` cards `unsure`. Recovery also
+  removes `index.lock` files in bots' artifacts repos: under the home lock they are stale.
 - **Every engine runs in its own process group and kills it when stdin closes,** so a dead reefd
   never leaves `claude` spending tokens.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between

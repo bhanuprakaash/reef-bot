@@ -6,8 +6,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -190,6 +192,37 @@ func seedAvatar(ctx context.Context, db *sql.DB) error {
 		ON CONFLICT (key) DO NOTHING`, api.Avatars[rand.IntN(len(api.Avatars))])
 	if err != nil {
 		return fmt.Errorf("seed owner avatar: %w", err)
+	}
+	return nil
+}
+
+// DefaultArtifactBudget is the most a bot's artifacts may hold, in bytes, while the setting
+// artifact_budget is unset.
+const DefaultArtifactBudget = 250 << 20
+
+// ArtifactBudget returns the most a bot's artifacts may hold, in bytes.
+func (s *Store) ArtifactBudget(ctx context.Context) (int64, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'artifact_budget'").Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DefaultArtifactBudget, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read artifact budget: %w", err)
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("read artifact budget: %w", err)
+	}
+	return n, nil
+}
+
+// SetArtifactBudget sets the most a bot's artifacts may hold, in bytes.
+func (s *Store) SetArtifactBudget(ctx context.Context, bytes int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('artifact_budget', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, strconv.FormatInt(bytes, 10))
+	if err != nil {
+		return fmt.Errorf("set artifact budget: %w", err)
 	}
 	return nil
 }

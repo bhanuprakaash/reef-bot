@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CodingSettings } from "@/api.gen";
 import { CrabTile } from "@/components/crab";
 import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
 import { MoreMenu } from "@/components/more-menu";
 import { Segmented } from "@/components/segmented";
+import { TextField } from "@/components/text-field";
 import { deleteRepo, getCoding, getRepos, refused, setCoding } from "@/lib/api-client";
 import { Page, rows, Section, sub } from "@/modules/settings/components/page";
 
-const modelRows: { key: keyof CodingSettings; label: string; title: string; about: string }[] = [
+const modelRows: {
+  key: "jobModel" | "verifierModel";
+  label: string;
+  title: string;
+  about: string;
+}[] = [
   {
     key: "jobModel",
     label: "Job model",
@@ -23,9 +28,29 @@ const modelRows: { key: keyof CodingSettings; label: string; title: string; abou
   },
 ];
 
-// The Reef agent's settings: the models it runs on, and the repos its jobs may work in. A
-// model choice is saved at once; the server refuses the same model for both, and the control then
-// stays at what is saved.
+const budgetRows: {
+  key: "codeUSD" | "exploreUSD" | "researchUSD" | "verifierUSD";
+  title: string;
+  about: string;
+}[] = [
+  { key: "codeUSD", title: "Code job", about: "Most a code job costs unless its brief sets one" },
+  {
+    key: "exploreUSD",
+    title: "Explore job",
+    about: "Most an explore job costs unless its brief sets one",
+  },
+  {
+    key: "researchUSD",
+    title: "Research job",
+    about: "Most a research job costs unless its brief sets one",
+  },
+  { key: "verifierUSD", title: "Verifier", about: "Most checking one job's work costs" },
+];
+
+// The Reef agent's settings: the models it runs on, what each kind of session may cost, and the
+// repos its jobs may work in. A model choice is saved at once; the server refuses the same model
+// for both, and the control then stays at what is saved. A budget is saved when its field is left,
+// and a field left empty or at zero shows what is saved.
 export function CodingAgent() {
   const queryClient = useQueryClient();
   const { data: coding } = useQuery({ queryKey: ["coding"], queryFn: getCoding });
@@ -70,6 +95,41 @@ export function CodingAgent() {
               : save.error.message}
           </p>
         )}
+      </Section>
+      <Section label="Budgets">
+        <div className={rows}>
+          {budgetRows.map(({ key, title, about }) => (
+            <div key={key} className="flex min-h-15 items-center gap-3 py-2">
+              <span className="flex flex-1 flex-col leading-snug">
+                <span>{title}</span>
+                <span className={sub}>{about}</span>
+              </span>
+              {coding && (
+                <span className="flex items-center gap-1.5 text-label">
+                  $
+                  <TextField
+                    key={coding[key]}
+                    size="sm"
+                    width="w-24"
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label={`${title} budget in dollars`}
+                    defaultValue={coding[key]}
+                    onBlur={(e) => {
+                      const usd = e.currentTarget.valueAsNumber;
+                      if (usd > 0 && usd !== coding[key]) save.mutate({ ...coding, [key]: usd });
+                      else e.currentTarget.value = String(coding[key]);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                  />
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
       </Section>
       <Section label="Repos" count={repos?.length}>
         {repos && repos.length > 0 ? (
