@@ -12,7 +12,7 @@ lives with the evals, not here.
 - `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept.
 - `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
 - `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself; a run that fails gives the line back to the next run.
-- `cards.10` A new session's first message lists the pending cards in `<cards>`.
+- `cards.10` ~~A new session's first message lists the pending cards in `<cards>`.~~ Retired: replaced by `cards.38`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
 - `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
 - `cards.13` The same `me.md` change while one is pending, or after it was discarded, is refused ("already waiting for <owner>'s answer" or "already declined this change to me.md; don't propose it again").
@@ -40,3 +40,4 @@ lives with the evals, not here.
 - `cards.35` A code or explore job card clicked after the bot's Coding is turned off fails "Not done — Coding is off for this bot" and starts no job.
 - `cards.36` A research job card clicked after the bot's Web is turned off fails "Not done — Web is off for this bot" and starts no job.
 - `cards.37` A send card clicked after Slack is turned off for its bot fails "Not done — Slack is off for this bot" and sends nothing.
+- `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.

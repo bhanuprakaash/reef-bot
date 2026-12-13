@@ -199,7 +199,7 @@ func TestCards(t *testing.T) {
 			`[Update: Sam edited and sent your message to Eng team (eng): "C, edited"]`)
 	})
 
-	t.Run("cards.10 a new session's first message lists the pending cards", func(t *testing.T) {
+	t.Run("cards.38 a new session's first message lists the pending cards", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		long := strings.Repeat("x", 100)
