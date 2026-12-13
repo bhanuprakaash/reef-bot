@@ -80,9 +80,9 @@ if grep -qE "$eval_inputs|^$baseline\$" <<<"$changed"; then
 	now=$(inputs_hash)
 	stale=$(jq -r --arg h "$now" '(.cases // {}) | to_entries | map(select(.value.inputs != $h) | .key) | join(", ")' <<<"$branch")
 	fresh=$(jq --arg h "$now" '[(.cases // {})[] | select(.inputs == $h)] | length' <<<"$branch")
-	if grep -qx backend/prompt/core.md <<<"$changed" && [ -n "$stale" ]; then
-		echo "eval-gate: backend/prompt/core.md is in every prompt, so every case needs recording at the current inputs; stale: $stale"
-		echo "eval-gate: run make eval, then scripts/eval-gate record, and commit $baseline"
+	if grep -qx backend/prompt/core.md <<<"$changed" && { [ -n "$stale" ] || [ "$fresh" = 0 ]; }; then
+		echo "eval-gate: backend/prompt/core.md is in every prompt, so every case needs recording at the current inputs${stale:+; stale: $stale}"
+		echo "eval-gate: run the full make eval, then scripts/eval-gate record, and commit $baseline"
 		bad=1
 	elif [ "$fresh" = 0 ]; then
 		echo "eval-gate: eval inputs changed and no case of $baseline is recorded at them"
@@ -98,7 +98,7 @@ if ! main=$(git show "origin/main:$baseline" 2>/dev/null); then
 fi
 
 rows=$(jq -r --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") -n '
-	$m[0] as $m | $b[0] as $b |
+	$m[0] as $m | ($b[0] | .cases = (.cases // {})) as $b |
 	(
 		(($m.cases | keys[]) as $k |
 			if ($b.cases | has($k) | not) then ["gone", $k, "-", "-", ($m.exceptions[$k] // "")]
