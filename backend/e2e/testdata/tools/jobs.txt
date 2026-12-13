@@ -19,9 +19,9 @@ Send the owner's words to a job that isn't running (e.g. the answer to the quest
   "$schema": "http://json-schema.org/draft-07/schema#"
 }
 -- call
-{"id":"j1","text":"Thanks."}
+{"id":"j000000","text":"Thanks."}
 -- result
-no job j1
+Job j000000 is running again (run 2) with your message.
 
 == mcp__jobs__jobs ==
 -- description
@@ -50,7 +50,7 @@ With no id: one line per job. With an id: its state, repo, times, cost, last act
 -- call
 {}
 -- result
-no jobs
+- j000000 running: Fix the typo. (<age> ago)
 
 == mcp__jobs__start ==
 -- description
@@ -121,9 +121,9 @@ Hand a coding task to a coding agent that works in its own git branch and never 
   "$schema": "http://json-schema.org/draft-07/schema#"
 }
 -- call
-{"goal":"Fix the typo.","kind":"code","repo":"nowhere"}
+{"goal":"Fix the typo.","kind":"code","repo":"app"}
 -- result
-There is no repo named nowhere: none is known yet. Ask the owner for the repo's full path; don't use another repo.
+Job j000000 is running in app (<repo>). It works in its own branch reef/j000000 and never pushes: Reef pushes the branch and opens a draft pull request once the verifier passes it. Read its progress with jobs.
 
 == mcp__jobs__stop ==
 -- description
@@ -142,6 +142,6 @@ Stop a running or queued job when the owner asks. It does not wake you.
   "$schema": "http://json-schema.org/draft-07/schema#"
 }
 -- call
-{"id":"j1"}
+{"id":"j000000"}
 -- result
-no job j1
+Job j000000 is stopped.

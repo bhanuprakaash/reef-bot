@@ -113,7 +113,9 @@ var (
 )
 
 // _toolCalls is one call of each of Reef's own tools, in the order they run. The inputs are fixed
-// so that each result is the same on every run.
+// so that each result is the same on every run. The jobs calls run against a real job in the repo
+// "app": start, then jobs and stop while it runs, then follow_up on the stopped job. _toolJobID stands for
+// the job's id, which differs on every run.
 var _toolCalls = []call{
 	remember("people.md", "Omar covers billing."),
 	{"mcp__memory__edit_memory", `{"file":"people.md","old":"covers billing","new":"covers payroll"}`},
@@ -128,15 +130,23 @@ var _toolCalls = []call{
 	scheduleCall("check fares", "2099-01-01 09:00", "Check fares."),
 	{"mcp__timers__list_timers", `{}`},
 	cancelCall("f2"),
+	startCall(_toolJob, "app"),
 	{"mcp__jobs__jobs", `{}`},
-	startCall("Fix the typo.", "nowhere"),
-	followUpCall("j1", "Thanks."),
-	stopCall("j1"),
+	stopCall(_toolJobID),
+	followUpCall(_toolJobID, "Thanks."),
 }
+
+const (
+	_toolJob   = "Fix the typo."
+	_toolJobID = "j000000"
+)
 
 // _memoryDate is the date remember writes at the start of a memory line: today's, so it changes daily.
 // Only a line that starts with it is replaced, so a date in any other result text still shows.
 var _memoryDate = regexp.MustCompile(`(?m)^- \d{4}-\d{2}-\d{2}: `)
+
+// _jobAge ends a line of the jobs list: how long ago the job was made.
+var _jobAge = regexp.MustCompile(`(?m) \(\d+[smhd] ago\)$`)
 
 func TestToolTexts(t *testing.T) {
 	t.Parallel()
@@ -144,7 +154,8 @@ func TestToolTexts(t *testing.T) {
 	t.Run("bots.33 every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		r := start(t, t.TempDir(), fake)
+		home := t.TempDir()
+		r := start(t, home, fake)
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("set owner: %d", res.StatusCode)
 		}
@@ -153,7 +164,36 @@ func TestToolTexts(t *testing.T) {
 			t.Fatalf("set persona: %d", res.StatusCode)
 		}
 		r.web(t, true)
-		results := newTalk(t, r, fake).say(t, _toolCalls...)
+		repo := newRepo(t)
+		seedRepo(t, home, "app", repo)
+		jobs := &coder{t: t, home: home, fake: fake}
+		jobs.job(_toolJob, held()) // matched, so the job's model calls don't take the chat's replies
+		chat := newTalk(t, r, fake)
+
+		through := func(name string) int {
+			return slices.IndexFunc(_toolCalls, func(c call) bool { return c.name == name }) + 1
+		}
+		toStart, toStop := through("mcp__jobs__start"), through("mcp__jobs__stop")
+		results := chat.say(t, _toolCalls[:toStart]...)
+		jobs.jobCalled(t, _toolJob, 1)
+		id := jobs.soleJob(t)
+		withID := func(calls []call) []call {
+			out := slices.Clone(calls)
+			for i := range out {
+				out[i].input = strings.ReplaceAll(out[i].input, _toolJobID, id)
+			}
+			return out
+		}
+		results = append(results, chat.say(t, withID(_toolCalls[toStart:toStop])...)...)
+		folderGone(t, filesDir(home, id)) // the stopped job's session is over, so follow_up may resume it
+		jobs.job(_toolJob, held())
+		results = append(results, chat.say(t, withID(_toolCalls[toStop:])...)...)
+		jobs.jobCalled(t, _toolJob, 2)
+		// The job's id, its repo's path and the age in the jobs list differ on every run.
+		mask := func(s string) string {
+			s = strings.ReplaceAll(strings.ReplaceAll(s, id, _toolJobID), repo, "<repo>")
+			return _jobAge.ReplaceAllString(_memoryDate.ReplaceAllString(s, "- <date>: "), " (<age> ago)")
+		}
 		if len(results) != len(_toolCalls) {
 			t.Fatalf("%d results for %d calls: %q", len(results), len(_toolCalls), results)
 		}
@@ -186,7 +226,7 @@ func TestToolTexts(t *testing.T) {
 			}
 			server := strings.SplitN(strings.TrimPrefix(c.name, "mcp__"), "__", 2)[0]
 			perServer[server] = append(perServer[server], fmt.Sprintf("== %s ==\n-- description\n%s\n-- input schema\n%s\n-- call\n%s\n-- result\n%s\n",
-				c.name, tool.Description, schema.String(), c.input, _memoryDate.ReplaceAllString(results[i], "- <date>: ")))
+				c.name, tool.Description, schema.String(), c.input, mask(results[i])))
 		}
 		for _, name := range offered(t, req) {
 			if strings.HasPrefix(name, "mcp__") && !slices.ContainsFunc(_toolCalls, func(c call) bool { return c.name == name }) {
