@@ -1,0 +1,48 @@
+package run
+
+import "testing"
+
+func TestSetupBrief(t *testing.T) {
+	t.Run("setup.25 a brief must begin with You and use only the gendered words its owner wrote", func(t *testing.T) {
+		const begin = `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
+			`anything else. Rewrite it and call set_persona again.`
+		say := func(word string) string {
+			return `Not proposed: the brief says "` + word + `", a word Sam never wrote. Use their name or ` +
+				`"they" instead, then call set_persona again.`
+		}
+		for _, tt := range []struct {
+			name, text string
+			said       []string
+			want       string
+		}{
+			{"you", "You draft Sam's emails, short and warm.", nil, ""},
+			{"you are", "You're Sam's scribe.", nil, ""},
+			{"I", "I draft Sam's emails.", nil, begin},
+			{"My", "My job is Sam's emails.", nil, begin},
+			{"Your", "Your job is Sam's emails.", nil, begin},
+			{"Youth", "Youth work for Sam.", nil, begin},
+			{"lower case", "you draft Sam's emails.", nil, begin},
+			{"no subject", "Draft Sam's emails.", nil, begin},
+			{"her", "You remind her on Fridays.", nil, say("her")},
+			{"He", "You tell Sam when He is late.", nil, say("He")},
+			{"hers", "You file what is hers.", nil, say("hers")},
+			{"himself", "You keep Dana to himself.", nil, say("himself")},
+			{"herself", "You keep Dana to herself.", nil, say("herself")},
+			{"his", "You track his reports.", nil, say("his")},
+			{"him", "You write to him.", nil, say("him")},
+			{"she", "You chase Dana: she is slow.", nil, say("she")},
+			{"the first one not said", "You tell him that she is late.", []string{"she is late"}, say("him")},
+			{"said by the owner", "You remind her on Fridays.", []string{"Dana sends it, remind her"}, ""},
+			{"another case", "You remind Her on Fridays.", []string{"remind her"}, ""},
+			{"another word", "You remind she on Fridays.", []string{"remind her"}, say("she")},
+			{"words that hold one", "You help them there, where the other one is: Hershey and Sheffield.", nil, ""},
+			{"an apostrophe", "You tell Sam when she's late.", nil, say("she")},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				if got := badBrief("Sam", tt.text, tt.said); got != tt.want {
+					t.Errorf("badBrief(%q, %q) = %q, want %q", tt.text, tt.said, got, tt.want)
+				}
+			})
+		}
+	})
+}

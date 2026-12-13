@@ -277,6 +277,48 @@ Web: Not connected yet
 		}
 	})
 
+	t.Run("setup.25 in setup a brief that doesn't begin with You, or says he, she or her when the owner never did, is refused with why and makes no card", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		const begin = `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
+			`anything else. Rewrite it and call set_persona again.`
+		propose := func(id, text string) fakeapi.Reply {
+			return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: _setPersona, Input: `{"text":` + quote(text) + `}`}}
+		}
+		fake.Queue(
+			propose("toolu_0", "I track Dana's reports."),
+			propose("toolu_1", "You track Dana's reports, and tell Sam when he is late."),
+			fakeapi.Reply{Text: "Which reports?"},
+		)
+		r.send(t, "m1", "Dana sends me reports on Fridays, and she is often late.")
+		got := feed.until(t, "the run commits", committed(3))
+		results := toolResults(t, fake.Requests()[2])
+		equal(t, "a brief that begins with I", results[0], begin)
+		equal(t, "a brief with he", results[1], `Not proposed: the brief says "he", a word Sam never wrote. `+
+			`Use their name or "they" instead, then call set_persona again.`)
+		if len(got.Cards) != 0 {
+			t.Errorf("cards %+v, want none", got.Cards)
+		}
+
+		// she was said in an earlier run, her never was.
+		fake.Queue(
+			propose("toolu_2", "You track Dana's reports, and tell Sam when her report is late."),
+			propose("toolu_3", "You track Dana's reports, and tell Sam when she is late."),
+			fakeapi.Reply{Text: "Is that right?"},
+		)
+		r.send(t, "m2", "Yes, the Friday ones")
+		got = feed.until(t, "the run commits", committed(5))
+		results = toolResults(t, fake.Requests()[5])
+		equal(t, "her", results[0], `Not proposed: the brief says "her", a word Sam never wrote. `+
+			`Use their name or "they" instead, then call set_persona again.`)
+		equal(t, "she, said in an earlier run", results[1], _personaHeld)
+		if len(got.Cards) != 1 || got.Cards[0].State != api.CardPending ||
+			got.Cards[0].Text != "You track Dana's reports, and tell Sam when she is late." {
+			t.Errorf("cards %+v, want one pending persona card with she", got.Cards)
+		}
+		equal(t, "persona", persona(t, r), "")
+	})
+
 	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)

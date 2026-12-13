@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -92,6 +94,58 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	}
 	b.changed()
 	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
+}
+
+var (
+	_you      = regexp.MustCompile(`^You\b`)
+	_gendered = regexp.MustCompile(`(?i)\b(he|she|his|her|him|hers|himself|herself)\b`)
+)
+
+// _saidExchanges is how many earlier exchanges count as what the owner said, as setup asks at most
+// four questions.
+const _saidExchanges = 20
+
+// badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You, and
+// it has no he, she, his, her, him, hers, himself or herself (whole words, any case) that the owner
+// didn't write in said. The model is told why and writes it again.
+func badBrief(owner, text string, said []string) string {
+	if !_you.MatchString(text) {
+		return `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
+			`anything else. Rewrite it and call set_persona again.`
+	}
+	wrote := map[string]bool{}
+	for _, s := range said {
+		for _, w := range _gendered.FindAllString(s, -1) {
+			wrote[strings.ToLower(w)] = true
+		}
+	}
+	for _, w := range _gendered.FindAllString(text, -1) {
+		if !wrote[strings.ToLower(w)] {
+			return fmt.Sprintf(`Not proposed: the brief says "%s", a word %s never wrote. Use their name or `+
+				`"they" instead, then call set_persona again.`, w, owner)
+		}
+	}
+	return ""
+}
+
+// ownerSaid is what the owner wrote to the bot: this run's messages and those of its last exchanges.
+func (wk *Worker) ownerSaid(ctx context.Context, c store.Claim) ([]string, error) {
+	exchanges, err := wk.store.Exchanges(ctx, c.Bot, _saidExchanges)
+	if err != nil {
+		return nil, err
+	}
+	var said []string
+	for _, e := range exchanges {
+		if e.Label == "" {
+			said = append(said, e.Say)
+		}
+	}
+	for _, e := range c.Events {
+		if e.Source == "chat" {
+			said = append(said, e.Text)
+		}
+	}
+	return said, nil
 }
 
 func toolText(s string, isError bool) protocol.CallToolResult {

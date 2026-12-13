@@ -356,7 +356,7 @@ func TestJobsResearch(t *testing.T) {
 
 	t.Run("web.9 reading a research job with jobs sets the outside-read flag", func(t *testing.T) {
 		t.Parallel()
-		const text = `{"text":"Find fares for Sam."}`
+		const text = `{"text":"You find fares for Sam."}`
 		setPersona := call{_setPersona, text}
 		queueReads := func(c *coder, id string) {
 			c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__jobs__jobs",

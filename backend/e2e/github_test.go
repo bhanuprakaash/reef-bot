@@ -605,7 +605,7 @@ func TestGitHub(t *testing.T) {
 
 		got := c.say(t,
 			githubCall("get_file_contents", `{"owner":"octocat","repo":"hello-world","path":"README.md"}`),
-			call{_setPersona, `{"text":"Watch octocat/hello-world for Sam."}`},
+			call{_setPersona, `{"text":"You watch octocat/hello-world for Sam."}`},
 			remember("me.md", "Sam reviews octocat/hello-world."))
 		equal(t, "set_persona after the read", got[1], held)
 		equal(t, "persona", persona(t, r), "")

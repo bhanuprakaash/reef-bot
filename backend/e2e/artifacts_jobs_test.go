@@ -315,7 +315,7 @@ func TestJobsArtifacts(t *testing.T) {
 
 	t.Run("art.6 reading an artifact a job made sets the outside-read flag; reading one the bot made does not", func(t *testing.T) {
 		t.Parallel()
-		setPersona := call{_setPersona, `{"text":"Find fares for Sam."}`}
+		setPersona := call{_setPersona, `{"text":"You find fares for Sam."}`}
 
 		t.Run("made by a job", func(t *testing.T) {
 			t.Parallel()

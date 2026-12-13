@@ -86,7 +86,7 @@ func TestWeb(t *testing.T) {
 
 		c.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
 		got := c.say(t,
-			call{_setPersona, `{"text":"Find fares for Sam."}`},
+			call{_setPersona, `{"text":"You find fares for Sam."}`},
 			remember("me.md", "Sam flies BLR to DEL."))
 		equal(t, "set_persona after the search", got[1], held)
 		equal(t, "persona", persona(t, r), "")

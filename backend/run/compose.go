@@ -441,10 +441,6 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
 	persona string, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
-	var read store.Reads // set when the call waits only for what the session read
-	if strings.TrimSpace(persona) == "" {
-		read = outside
-	}
 	var in struct {
 		Text string `json:"text"`
 	}
@@ -454,6 +450,17 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	}
 	if text == "" {
 		return deny("could not save your persona"), true, nil
+	}
+	var read store.Reads // set during setup, as what the session read
+	if strings.TrimSpace(persona) == "" {
+		read = outside
+		said, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			return deny("could not save your persona"), true, err
+		}
+		if why := badBrief(c.Owner, text, said); why != "" {
+			return deny(why), true, nil
+		}
 	}
 	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, read)
 	return res, true, err
