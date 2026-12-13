@@ -471,12 +471,16 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
 	if jobs {
 		limit = "never use them to look for a repo, a file or data elsewhere: a job can."
-		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start); " +
-			"edit small text artifacts yourself."
+		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start), " +
+			"and its brief asks it for the finished file: you can't write .html or .svg yourself. Edit small " +
+			"text artifacts yourself."
 	}
 	newest := ""
 	if len(names) > 0 {
 		newest = "\nNewest first: " + strings.Join(names, ", ")
+	}
+	if len(all) > _listed {
+		newest += "; " + strconv.Itoa(len(all)-_listed) + " older ones are not listed: Glob the folder for them."
 	}
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ". Read, Edit, Write " +
 		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " + rule +
