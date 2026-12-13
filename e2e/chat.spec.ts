@@ -1072,11 +1072,13 @@ test("chat.72 a status snapshot and another bot's change draw no unchanged messa
   page,
   reef,
 }) => {
+  const hook = await countRenders(page);
+  await open(page, reef);
   const res = await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
   expect(res.status()).toBe(201);
   const scout = (await res.json()).id;
-  const hook = await countRenders(page);
-  await open(page, reef);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await expect(nav).toContainText("Scout");
   await expect(messages(page)).toHaveCount(40);
   await hook.reset();
   const before = await hook.commits();
@@ -1090,7 +1092,7 @@ test("chat.72 a status snapshot and another bot's change draw no unchanged messa
     data: { name: "Scout 2" },
   });
   expect(patch.ok()).toBe(true);
-  await expect(page.getByRole("navigation", { name: "Bots" })).toContainText("Scout 2");
+  await expect(nav).toContainText("Scout 2");
   await reef.release();
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
 
