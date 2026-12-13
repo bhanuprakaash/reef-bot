@@ -197,7 +197,7 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill, brok
 		Skills:       skills,
 		BrokenSkills: broken,
 		Files:        files,
-		Artifacts:    append([]api.Artifact{}, made...),
+		Artifacts:    append([]api.Artifact{}, made[:min(len(made), _artifactsPage)]...),
 	}
 	for _, t := range c.Timers {
 		s.Timers = append(s.Timers, APITimer(t))

@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"reefbot/api"
+	"reefbot/artifacts"
 	"reefbot/internal/fakeapi"
 )
 
@@ -321,8 +323,9 @@ func TestArtifacts(t *testing.T) {
 		)
 		talk.feed.until(t, "two notices", func(s api.Snapshot) bool { return len(s.Notices) == 2 })
 
-		var list []api.Artifact
-		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", r.bot)), &list)
+		var page api.ArtifactPage
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", r.bot)), &page)
+		list := page.Artifacts
 		var d api.ArtifactDetail
 		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts/job-hunt.md", r.bot)), &d)
 		if len(list) != 1 || list[0].Name != "job-hunt.md" || list[0].Job != "" || list[0].Size != d.Size {
@@ -412,10 +415,137 @@ func TestArtifacts(t *testing.T) {
 		if again == id {
 			t.Fatalf("the new bot has the deleted bot's id %d", id)
 		}
-		var list []api.Artifact
-		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", again)), &list)
-		if len(list) != 0 {
-			t.Errorf("the new bot has artifacts %+v", list)
+		var page api.ArtifactPage
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", again)), &page)
+		if len(page.Artifacts) != 0 {
+			t.Errorf("the new bot has artifacts %+v", page.Artifacts)
+		}
+	})
+
+	t.Run("art.17 reefd removes a stale index.lock at start, so the bot's next Write commits and shows its notice", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		newTalk(t, r, fake).say(t, writeFileCall(filepath.Join(r.artifactsDir(), "first.md"), "# First\n"))
+		r.quit(t)
+		lock := filepath.Join(r.artifactsDir(), ".git", "index.lock")
+		writeFile(t, lock, "")
+
+		r = start(t, home, fake)
+		if _, err := os.Stat(lock); err == nil {
+			t.Error("the stale index.lock is still there after start")
+		}
+		talk := newTalk(t, r, fake)
+		talk.say(t, writeFileCall(filepath.Join(r.artifactsDir(), "second.md"), "# Second\n"))
+
+		equal(t, "the folder's log", gitIn(t, r.artifactsDir(), "log", "--format=%s"), "bot: Added second.md\nbot: Added first.md")
+		snap := talk.feed.until(t, "two notices", func(s api.Snapshot) bool { return len(s.Notices) == 2 })
+		if n := snap.Notices[1]; n.Tool != "Write" || n.File != "artifacts/second.md" {
+			t.Errorf("the latest notice is %+v, want a Write of artifacts/second.md", n)
+		}
+	})
+
+	t.Run("art.23 a Write whose commit fails leaves a notice that the file isn't in History", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		talk.say(t, writeFileCall(filepath.Join(dir, "first.md"), "# First\n"))
+		writeFile(t, filepath.Join(dir, ".git", "index.lock"), "")
+
+		talk.say(t, writeFileCall(filepath.Join(dir, "second.md"), "# Second\n"))
+
+		snap := talk.feed.until(t, "the not_committed notice", func(s api.Snapshot) bool {
+			return slices.ContainsFunc(s.Notices, func(n api.Notice) bool { return n.Tool == "not_committed" })
+		})
+		n := snap.Notices[len(snap.Notices)-1]
+		if n.Tool != "not_committed" || n.File != "artifacts/second.md" || n.At == 0 {
+			t.Errorf("the latest notice is %+v, want not_committed for artifacts/second.md", n)
+		}
+		equal(t, "second.md", readFile(t, filepath.Join(dir, "second.md")), "# Second\n")
+		equal(t, "the folder's log", gitIn(t, dir, "log", "--format=%s"), "bot: Added first.md")
+	})
+
+	t.Run("art.25 DELETE removes the artifact with a commit and answers 204, an unknown name 404", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		talk.say(t, writeFileCall(filepath.Join(dir, "a.md"), "# A\n"), writeFileCall(filepath.Join(dir, "b.md"), "# B\n"))
+		talk.feed.until(t, "both artifacts", func(s api.Snapshot) bool { return len(s.Artifacts) == 2 })
+		remove := func(bot int64, name string) int {
+			return request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d/artifacts/%s", r.url, bot, name), "").StatusCode
+		}
+
+		if got := remove(r.bot, "a.md"); got != http.StatusNoContent {
+			t.Fatalf("delete: %d, want 204", got)
+		}
+		snap := talk.feed.until(t, "a.md gone from the stream", func(s api.Snapshot) bool { return len(s.Artifacts) == 1 })
+		if snap.Artifacts[0].Name != "b.md" {
+			t.Errorf("the snapshot's artifacts %+v, want b.md", snap.Artifacts)
+		}
+		var page api.ArtifactPage
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", r.bot)), &page)
+		if len(page.Artifacts) != 1 || page.Artifacts[0].Name != "b.md" || page.Total != 1 {
+			t.Errorf("the list %+v, want b.md alone", page)
+		}
+		equal(t, "the last change", gitIn(t, dir, "log", "-1", "--format=%s"), "owner: Removed a.md")
+		if _, err := os.Stat(filepath.Join(dir, "a.md")); err == nil {
+			t.Error("a.md is still on disk")
+		}
+		for _, c := range []struct {
+			bot  int64
+			name string
+		}{{r.bot, "a.md"}, {r.bot, "nope.md"}, {r.bot, ".git"}, {r.bot, "..%2Fx.md"}, {r.bot + 1000, "b.md"}} {
+			if got := remove(c.bot, c.name); got != http.StatusNotFound {
+				t.Errorf("delete %d/%s: %d, want 404", c.bot, c.name, got)
+			}
+		}
+	})
+
+	t.Run("art.27 the list route pages through all artifacts with offset and gives the total", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		store := artifacts.New(r.home)
+		for i := range 60 {
+			path := filepath.Join(r.artifactsDir(), fmt.Sprintf("note-%02d.md", i))
+			writeFile(t, path, fmt.Sprintf("# Note %d\n", i))
+			if _, err := store.Commit(t.Context(), r.bot, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		get := func(query string) api.ArtifactPage {
+			var p api.ArtifactPage
+			decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts%s", r.bot, query)), &p)
+			return p
+		}
+
+		snap := r.watch(t).until(t, "the first snapshot", first)
+		if len(snap.Artifacts) != 50 {
+			t.Errorf("the snapshot carries %d artifacts, want the newest 50", len(snap.Artifacts))
+		}
+		one, two := get(""), get("?offset=50")
+		if len(one.Artifacts) != 50 || one.Total != 60 || len(two.Artifacts) != 10 || two.Total != 60 {
+			t.Fatalf("pages of %d and %d artifacts with totals %d and %d, want 50 and 10 of 60",
+				len(one.Artifacts), len(two.Artifacts), one.Total, two.Total)
+		}
+		seen := map[string]bool{}
+		for _, a := range append(one.Artifacts, two.Artifacts...) {
+			seen[a.Name] = true
+		}
+		if len(seen) != 60 {
+			t.Errorf("the pages hold %d different artifacts, want 60", len(seen))
+		}
+		if end := get("?offset=60"); end.Artifacts == nil || len(end.Artifacts) != 0 || end.Total != 60 {
+			t.Errorf("past the end: %+v, want [] of 60", end)
+		}
+		for _, bad := range []string{"-1", "x"} {
+			if res := r.get(t, fmt.Sprintf("/api/bots/%d/artifacts?offset=%s", r.bot, bad)); res.StatusCode != http.StatusBadRequest {
+				t.Errorf("offset=%s: %d, want 400", bad, res.StatusCode)
+			}
 		}
 	})
 }

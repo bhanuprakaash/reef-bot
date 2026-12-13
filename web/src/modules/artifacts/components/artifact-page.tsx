@@ -4,6 +4,7 @@ import type { ArtifactDetail, Bot } from "@/api.gen";
 import { ghostButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { getArtifact } from "@/lib/api-client";
+import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
 import { Viewer } from "@/modules/artifacts/components/viewer";
 import { artifactsTab, kindIcon, kindLabel } from "@/utils/artifact";
@@ -37,6 +38,7 @@ function Header({ bot, artifact }: { bot: Bot; artifact: ArtifactDetail }) {
           <ShowInFinder botId={bot.id} name={artifact.name} />
         </div>
       )}
+      <DeleteArtifact botId={bot.id} name={artifact.name} />
     </header>
   );
 }

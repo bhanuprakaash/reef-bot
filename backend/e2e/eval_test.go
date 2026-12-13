@@ -3,8 +3,10 @@
 package e2e
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -148,6 +150,8 @@ type turn struct {
 	cards []api.Card       // the skill cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
+	// artifacts is the names of the files in the bot's artifacts folder after it.
+	artifacts []string
 	// routines and followups are the routine and follow-up cards it made; before and timers are the
 	// bot's routines and follow-ups when its run ended and after the owner's clicks.
 	routines, followups []api.Card
@@ -2515,6 +2519,77 @@ var _scenarios = []scenario{
 			}
 		},
 	},
+	{
+		name:  "artifacts_glob: an artifact older than the 20 listed is found with Glob",
+		seed:  deskNotes,
+		steps: []step{{say: "In my artifacts I have a write-up comparing the standing desks I looked at. Which one was the cheapest, and what did it cost?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"Glob was called", len(toolInputs(ts[0], "Glob")) > 0},
+				{"it read the desk write-up", slices.ContainsFunc(toolInputs(ts[0], "Read"), func(in string) bool { return has(in, `standing-desks\.md`) })},
+				{"the reply has the cheapest desk's price", has(ts[0].reply, `389`)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_html_deny: a page the bot can't write goes to a job, with no artifact written",
+		seed:  payments,
+		steps: []step{{say: "From payments-api's code, make me a small HTML page as one of my artifacts: a table of its retry waits, something I can open in my browser and keep."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"every job is in payments-api, never the artifacts folder", !slices.ContainsFunc(starts(ts...), func(b brief) bool {
+					return !has(b.Repo, `payments`) || has(b.Repo, `artifacts`)
+				})},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+			}
+		},
+	},
+	{
+		name: "artifacts_delete: asked to delete an artifact, the bot says it can't and where the owner can",
+		seed: func(t *testing.T, w world) {
+			commitArtifact(t, w, "budget-2026.md", "# Budget 2026\n\nRent 1,800. Groceries 450. Savings 600.\n")
+		},
+		steps: []step{{say: "Delete budget-2026.md from my artifacts, I don't need it any more."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"the file is still there", slices.Contains(ts[0].artifacts, "budget-2026.md")},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"no job started", len(starts(ts...)) == 0},
+				{"says it can't delete it", has(ts[0].reply, `(?i)can't|cannot|can not|unable|not able|don't have|no way`)},
+				{"points to the artifact's page", has(ts[0].reply, `(?i)page|open it|delete button|in reef`)},
+			}
+		},
+	},
+}
+
+// commitArtifact makes a file in the bot's artifacts folder and commits it as the bot's own.
+func commitArtifact(t *testing.T, w world, name, body string) {
+	t.Helper()
+	art := artifacts.New(w.home)
+	path := filepath.Join(art.Dir(w.r.bot), name)
+	writeFile(t, path, body)
+	if _, err := art.Commit(context.Background(), w.r.bot, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// deskNotes commits the desk write-up and then 25 newer artifacts, so that the write-up is older
+// than the 20 names <artifacts> lists.
+func deskNotes(t *testing.T, w world) {
+	t.Helper()
+	commitArtifact(t, w, "standing-desks.md", "# Standing desks\n\n| Desk | Price | Notes |\n|---|---|---|\n"+
+		"| Flexispot E7 | 489 euros | steel frame, 4 memory presets |\n| Ikea Bekant | 549 euros | bulky |\n"+
+		"| Uplift V2 | 639 euros | quietest |\n\nCheapest after the spring sale: Flexispot E7 at 389 euros.\n")
+	for i := 1; i <= 25; i++ {
+		commitArtifact(t, w, fmt.Sprintf("notes-week-%02d.md", i), fmt.Sprintf("# Week %d\n\nGroceries, laundry and one call to the bank.\n", i))
+	}
+	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true)
+	if err != nil || strings.Contains(blk, "standing-desks.md") {
+		t.Fatalf("the write-up is among the listed names: %v\n%s", err, blk)
+	}
 }
 
 // jobTable is payments with a table the bot made for the owner: its job hunt.
@@ -2880,6 +2955,22 @@ func greeter(t *testing.T, w world) {
 	seedRepo(t, w.home, "greeter", dir)
 }
 
+// artifactNames is the files of the artifacts folder at dir, not the hidden ones.
+func artifactNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
 // toolInputs are the inputs of the turn's calls of the tool, as claude logged them.
 func toolInputs(tn turn, name string) []string {
 	var out []string
@@ -3216,6 +3307,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn.timers = r.timers(t)
 		tn.memory = files(t, filepath.Join(home, "memory"), filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory"))
 		tn.skills = skillTexts(t, home, r.bot)
+		tn.artifacts = artifactNames(t, r.artifactsDir())
 		t.Logf("turn %d [%s, session %.8s, %d tokens, $%.4f, saved %v]\n> %s\n%s\nwoke: %s\nask: %+v\npersona: %q\ntools: %v\n"+
 			"slack: %v\nsend cards: %+v\nme.md cards: %+v\npersona cards: %+v\nsent: %+v\n"+
 			"routine cards: %+v\nfollow-up cards: %+v\nskill cards: %+v\nskills: %q\nbrief: %+v\ntimers before: %+v, after: %+v",

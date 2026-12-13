@@ -22,6 +22,9 @@ export const artifactPath = (botId: number, name: string) =>
 // View all open.
 export const artifactsTab = (botId: number) => `/bots/${botId}/profile?tab=Artifacts`;
 
+// artifactListKey is the query of the bot's artifacts as the list route pages them.
+export const artifactListKey = (botId: number) => ["artifacts", botId];
+
 // sizeLabel is a size in bytes as "812 B", "38 KB" or "2.4 MB".
 export function sizeLabel(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;

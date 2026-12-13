@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -32,8 +34,37 @@ func keeper(t *testing.T) (*Runner, *artifacts.Artifacts) {
 	t.Helper()
 	home := t.TempDir()
 	art := artifacts.New(home)
-	return New(nil, engine.Config{}, home, art, 0, func(context.Context) string { return "" },
+	st, err := store.Open(t.Context(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return New(st, engine.Config{}, home, art, 0, func(context.Context) string { return "" },
 		slog.New(slog.DiscardHandler)), art
+}
+
+// leave writes the files, name to content, in the job's folder.
+func leave(t *testing.T, r *Runner, id string, files map[string]string) {
+	t.Helper()
+	from := r.files(id)
+	if err := os.MkdirAll(from, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(from, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// versions is how many changes the artifact's History holds.
+func versions(t *testing.T, art *artifacts.Artifacts, name string) int {
+	t.Helper()
+	d, err := art.Detail(1, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(d.History)
 }
 
 func names(t *testing.T, art *artifacts.Artifacts) []string {
@@ -52,7 +83,7 @@ func names(t *testing.T, art *artifacts.Artifacts) []string {
 
 func TestKeep_moveEachFileOnce(t *testing.T) {
 	t.Parallel()
-	t.Run("art.4 a link, a hard link, a pipe and a dotfile are not saved; each file is moved once", func(t *testing.T) {
+	t.Run("art.21 a link, a hard link, a pipe and a dotfile are not saved; each file is moved once", func(t *testing.T) {
 		r, art := keeper(t)
 		j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
 		from := r.files(j.ID)
@@ -83,7 +114,7 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 		if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
 			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
 		}
-		if want := "Done.\n\nArtifacts added: chart.csv.\nNot saved: hard.csv."; end.Report != want {
+		if want := "Done.\n\nArtifacts added or updated: chart.csv.\nNot saved: hard.csv."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
@@ -103,7 +134,7 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 
 func TestKeep_sizeLimit(t *testing.T) {
 	t.Parallel()
-	t.Run("art.4 a file of exactly 25 MB is saved; one byte more is skipped", func(t *testing.T) {
+	t.Run("art.21 a file of exactly 25 MB is saved; one byte more is skipped", func(t *testing.T) {
 		r, art := keeper(t)
 		j := store.Job{ID: "j3", Bot: 1, Kind: KindCode}
 		from := r.files(j.ID)
@@ -120,11 +151,135 @@ func TestKeep_sizeLimit(t *testing.T) {
 		}
 
 		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
-		if want := "Done.\n\nArtifacts added: fits.bin.\nSkipped over.bin: over 25 MB."; end.Report != want {
+		if want := "Done.\n\nArtifacts added or updated: fits.bin.\nSkipped over.bin: over 25 MB."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if got, want := names(t, art), []string{"fits.bin"}; !slices.Equal(got, want) {
 			t.Errorf("the bot's artifacts %v, want %v", got, want)
+		}
+	})
+}
+
+func TestKeep_updateInPlace(t *testing.T) {
+	t.Parallel()
+	t.Run("art.21 a file named like an artifact updates it in place: one artifact, a new version in its History", func(t *testing.T) {
+		r, art := keeper(t)
+		for i, body := range []string{"v1\n", "v2\n"} {
+			j := store.Job{ID: "j" + strconv.Itoa(i), Bot: 1, Kind: KindCode}
+			leave(t, r, j.ID, map[string]string{"notes.md": body})
+			end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+			if want := []string{"notes.md"}; !slices.Equal(end.Artifacts, want) {
+				t.Errorf("artifacts %v, want %v", end.Artifacts, want)
+			}
+		}
+		if got, want := names(t, art), []string{"notes.md"}; !slices.Equal(got, want) {
+			t.Errorf("the bot's artifacts %v, want %v", got, want)
+		}
+		body, err := art.Content(1, "notes.md", "")
+		if err != nil || string(body) != "v2\n" {
+			t.Errorf("notes.md = %q, %v, want the new content", body, err)
+		}
+		if got := versions(t, art, "notes.md"); got != 2 {
+			t.Errorf("notes.md has %d versions, want 2", got)
+		}
+	})
+}
+
+func TestKeep_crashBetweenAddAndKept(t *testing.T) {
+	t.Parallel()
+	t.Run("art.20 a file added before the crash that stopped the session is one artifact with one commit when the job ends again", func(t *testing.T) {
+		for name, kept := range map[string]bool{"before .kept is written": false, "before the file is removed": true} {
+			t.Run(name, func(t *testing.T) {
+				r, art := keeper(t)
+				j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+				leave(t, r, j.ID, map[string]string{"chart.csv": "a,b\n"})
+				end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+				if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+					t.Fatalf("artifacts %v, want %v", end.Artifacts, want)
+				}
+				if !kept {
+					if err := os.Remove(filepath.Join(r.files(j.ID), _kept)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				leave(t, r, j.ID, map[string]string{"chart.csv": "a,b\n"})
+
+				end = r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+				if want := []string{"chart.csv"}; !slices.Equal(end.Artifacts, want) {
+					t.Errorf("artifacts after the second end %v, want %v", end.Artifacts, want)
+				}
+				if want := "Done.\n\nArtifacts added or updated: chart.csv."; end.Report != want {
+					t.Errorf("report %q, want %q", end.Report, want)
+				}
+				if got, want := names(t, art), []string{"chart.csv"}; !slices.Equal(got, want) {
+					t.Errorf("the bot's artifacts %v, want %v", got, want)
+				}
+				if got := versions(t, art, "chart.csv"); got != 1 {
+					t.Errorf("chart.csv has %d commits, want 1", got)
+				}
+			})
+		}
+	})
+}
+
+func TestKeep_budget(t *testing.T) {
+	t.Parallel()
+	t.Run("art.24 a file that would take the bot's artifacts over the budget is skipped; an update counts only what it adds", func(t *testing.T) {
+		r, art := keeper(t)
+		if err := r.st.SetArtifactBudget(t.Context(), 20); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := art.Add(1, "j0", "keep.txt", strings.NewReader("12345678")); err != nil {
+			t.Fatal(err)
+		}
+		j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+		leave(t, r, j.ID, map[string]string{
+			"a.txt": "123456", "b.txt": "12345678", "c.txt": "1234", "keep.txt": "1234567890"})
+
+		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+		if want := []string{"a.txt", "c.txt", "keep.txt"}; !slices.Equal(end.Artifacts, want) {
+			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
+		}
+		if want := "Done.\n\nArtifacts added or updated: a.txt, c.txt, keep.txt.\nSkipped b.txt: artifacts full."; end.Report != want {
+			t.Errorf("report %q, want %q", end.Report, want)
+		}
+		if got, want := names(t, art), []string{"a.txt", "c.txt", "keep.txt"}; !slices.Equal(got, want) {
+			t.Errorf("the bot's artifacts %v, want %v", got, want)
+		}
+	})
+}
+
+func TestKeep_failedCommit(t *testing.T) {
+	t.Parallel()
+	t.Run("art.22 a file whose commit fails stays in artifacts, the report and the end say it isn't in History, and the job's copy is removed", func(t *testing.T) {
+		r, art := keeper(t)
+		if err := art.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(art.Dir(1), ".git", "index.lock"), nil, 0o600); err != nil { // git can't add while it exists
+			t.Fatal(err)
+		}
+		j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+		leave(t, r, j.ID, map[string]string{"report.md": "x\n"})
+
+		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+		if want := "Done.\n\nNot in History: report.md is in artifacts, but its commit failed."; end.Report != want {
+			t.Errorf("report %q, want %q", end.Report, want)
+		}
+		if len(end.Artifacts) != 0 {
+			t.Errorf("artifacts %v, want none", end.Artifacts)
+		}
+		if want := []string{"report.md"}; !slices.Equal(end.Uncommitted, want) {
+			t.Errorf("uncommitted %v, want %v", end.Uncommitted, want)
+		}
+		if body, err := os.ReadFile(filepath.Join(art.Dir(1), "report.md")); err != nil || string(body) != "x\n" {
+			t.Errorf("the artifact = %q, %v, want the file", body, err)
+		}
+		if _, err := os.Stat(filepath.Join(r.files(j.ID), "report.md")); err == nil {
+			t.Error("the job's copy is still in its folder")
+		}
+		if _, err := os.Stat(filepath.Join(r.files(j.ID), _kept)); err == nil {
+			t.Error("the file is listed in .kept")
 		}
 	})
 }

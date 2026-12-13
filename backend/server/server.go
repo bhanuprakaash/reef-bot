@@ -73,6 +73,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts", s.artifacts)
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}", s.artifact)
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}/content", s.artifactContent)
+	mux.HandleFunc("DELETE /api/bots/{bot}/artifacts/{name}", s.deleteArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/artifacts/{name}/show", s.showArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("GET /api/bots/{bot}/messages", s.history)
@@ -527,14 +528,33 @@ func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// artifacts answers with the bot's artifacts, newest change first; run.ErrNoBot -> 404.
+// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset;
+// an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
 func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
-	list, err := s.wk.Artifacts(botID(r))
+	offset := 0
+	if q := r.URL.Query().Get("offset"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, errors.New("offset: want a number of 0 or more"))
+			return
+		}
+		offset = n
+	}
+	page, err := s.wk.Artifacts(botID(r), offset)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, page)
+}
+
+// deleteArtifact removes the artifact -> 204; run.ErrNoBot or run.ErrNoArtifact -> 404.
+func (s *server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
+	if err := s.wk.DeleteArtifact(botID(r), r.PathValue("name")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // artifact answers with one artifact and its changes; run.ErrNoBot or run.ErrNoArtifact -> 404.

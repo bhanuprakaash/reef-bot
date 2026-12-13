@@ -356,11 +356,13 @@ func answered(end store.JobEnd) bool {
 // _kept is the file in a job's folder that lists, a name a line, the artifacts already made from it.
 const _kept = ".kept"
 
-// keep makes new artifacts of what the job made for the owner, moving each regular file directly in
+// keep makes artifacts of what the job made for the owner, moving each regular file directly in
 // its folder (a dotfile is skipped), a research job's report being one that it writes there first
-// when the job answered (see answered). An existing artifact is never changed. The names added are end.Artifacts,
-// those of a session that was cut off before it ended included, and the report gains a line for
-// them and for each file left out, which is what the bot tells the owner from.
+// when the job answered (see answered). A name the bot already has is updated in place, a new version
+// in its History; files stop at the bot's artifact budget. The names added or updated are
+// end.Artifacts, those of a session that was cut off before it ended included, and the names whose
+// commit failed are end.Uncommitted. The report gains a line for them and for each file left out,
+// which is what the bot tells the owner from.
 func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	from, left := r.files(j.ID), []string(nil)
 	if j.Kind == KindResearch {
@@ -380,13 +382,33 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 		}
 	}
 	entries, _ := os.ReadDir(from) // none when the job never started
+	var budget int64
+	have := map[string]int64{} // each artifact's size, by name
+	if len(entries) > 0 {
+		var err error
+		budget, err = r.st.ArtifactBudget(context.Background())
+		if err != nil {
+			r.log.Warn("artifact budget not read", "job", j.ID, "err", err)
+			budget = store.DefaultArtifactBudget
+		}
+		list, err := r.art.List(j.Bot)
+		if err != nil {
+			r.log.Warn("artifacts not listed", "job", j.ID, "err", err)
+		}
+		for _, a := range list {
+			have[a.Name] = a.Size
+		}
+	}
 	for _, e := range entries {
 		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		added, note := r.move(j, filepath.Join(from, e.Name()))
-		if added != "" {
+		added, note, uncommitted := r.move(j, filepath.Join(from, e.Name()), have, budget)
+		if added != "" && !slices.Contains(end.Artifacts, added) { // a crash after .kept left it listed
 			end.Artifacts = append(end.Artifacts, added)
+		}
+		if uncommitted != "" {
+			end.Uncommitted = append(end.Uncommitted, uncommitted)
 		}
 		if note != "" {
 			left = append(left, note)
@@ -394,48 +416,64 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	}
 	lines := left
 	if len(end.Artifacts) > 0 {
-		lines = append([]string{"Artifacts added: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
+		lines = append([]string{"Artifacts added or updated: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
 	}
 	end.Report = paragraphs(end.Report, strings.Join(lines, "\n"))
 	return end
 }
 
-// move makes an artifact of the file at path and, once it is committed, removes it and lists it in
-// _kept, so a session that ends again after a crash doesn't add it twice. added is the artifact's
-// name; note says why the file was left. The file is opened without following a link or waiting on a
-// pipe and must be a regular file with no other link: the folder is the job's to write, so a link in it
-// could carry in a file from outside.
-func (r *Runner) move(j store.Job, path string) (added, note string) {
+// move makes the file at path an artifact, or updates the one of its name, and, once it is committed,
+// removes it and lists it in _kept, so a session that ends again after a crash adds nothing twice (the
+// same bytes make no commit). added is the artifact's name; note says why the file was left or isn't in
+// History; uncommitted is the artifact's name when git failed after the file was copied: the copy stays
+// and the job's file is removed, as it is not in _kept. The file is skipped when the bot's artifacts,
+// by size in have, would pass budget. It is opened without following a link or
+// waiting on a pipe and must be a regular file with no other link: the folder is the job's to write, so a
+// link in it could carry in a file from outside.
+func (r *Runner) move(j store.Job, path string, have map[string]int64, budget int64) (added, note, uncommitted string) {
 	name := filepath.Base(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || uint64(st.Nlink) != 1 {
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
 	if info.Size() > artifacts.MaxFile {
-		return "", "Skipped " + name + ": over 25 MB."
+		return "", "Skipped " + name + ": over 25 MB.", ""
+	}
+	used := info.Size() - have[artifacts.SafeName(name)] // an update counts only what it adds
+	for _, size := range have {
+		used += size
+	}
+	if used > budget {
+		return "", "Skipped " + name + ": artifacts full.", ""
 	}
 	added, err = r.art.Add(j.Bot, j.ID, name, f)
 	switch {
 	case errors.Is(err, artifacts.ErrTooBig):
-		return "", "Skipped " + name + ": over 25 MB."
+		return "", "Skipped " + name + ": over 25 MB.", ""
+	case errors.Is(err, artifacts.ErrNotCommitted):
+		r.log.Warn("job file not committed", "job", j.ID, "file", name, "err", err)
+		have[added] = info.Size()
+		_ = os.Remove(path)
+		return "", "Not in History: " + added + " is in artifacts, but its commit failed.", added
 	case err != nil:
 		r.log.Warn("job file not kept", "job", j.ID, "file", name, "err", err)
-		return "", "Not saved: " + name + "."
+		return "", "Not saved: " + name + ".", ""
 	}
+	have[added] = info.Size()
 	if k, err := os.OpenFile(filepath.Join(filepath.Dir(path), _kept), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		_, _ = k.WriteString(added + "\n")
 		_ = k.Close()
 	}
 	_ = os.Remove(path)
-	return added, ""
+	return added, "", ""
 }
 
 // reportName is the file name of a research report: its question's words, lowercase, joined by
