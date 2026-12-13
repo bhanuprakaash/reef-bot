@@ -386,7 +386,7 @@ func TestSpecBudget(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			j := store.Job{ID: "j000001", Kind: tt.kind, Repo: repo, Branch: "reef/j000001"}
-			spec, err := r.spec(ctx, j, tt.brief, set.JobModel, defaultUSD(tt.kind, set), "go", "")
+			spec, err := r.spec(ctx, j, tt.brief, set.JobModel, defaultUSD(tt.kind, set), "go", "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -398,7 +398,7 @@ func TestSpecBudget(t *testing.T) {
 
 	t.Run("jobs.77 the verifier's spec carries the verifier limit in Settings", func(t *testing.T) {
 		j := store.Job{ID: "j000001", Kind: KindCode, Repo: repo, Branch: "reef/j000001"}
-		spec, err := r.spec(ctx, j, Brief{}, set.VerifierModel, set.VerifierUSD, "go", "")
+		spec, err := r.spec(ctx, j, Brief{}, set.VerifierModel, set.VerifierUSD, "go", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,4 +415,72 @@ func TestSpecBudget(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRefsDenied(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	t.Cleanup(func() { _ = os.RemoveAll(home + "-worktrees") })
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(args ...string) {
+		t.Helper()
+		if _, err := git(ctx, repo, args...); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	must("init", "-q", "-b", "main")
+	must("-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	r := New(nil, engine.Config{}, home, nil, time.Minute, func(context.Context) string { return "" },
+		slog.New(slog.DiscardHandler))
+	for _, id := range []string{"j000001", "j000002"} {
+		must("worktree", "add", "-q", "-b", "reef/"+id, r.worktree(id), "main")
+	}
+	own, other := filepath.Join(repo, ".git", "worktrees", "j000001"), filepath.Join(repo, ".git", "worktrees", "j000002")
+
+	for name, replace := range map[string]func(t *testing.T, dotGit string){
+		"a FIFO": func(t *testing.T, dotGit string) {
+			if err := syscall.Mkfifo(dotGit, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a forged gitdir": func(t *testing.T, dotGit string) {
+			if err := os.WriteFile(dotGit, []byte("gitdir: "+other+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run("jobs.67 a job that replaced its worktree's .git with "+name+" neither hangs the next spec nor unlocks another job's folder", func(t *testing.T) {
+			dotGit := filepath.Join(r.worktree("j000001"), ".git")
+			if err := os.Remove(dotGit); err != nil {
+				t.Fatal(err)
+			}
+			replace(t, dotGit)
+			type result struct {
+				deny []string
+				err  error
+			}
+			done := make(chan result, 1)
+			go func() {
+				deny, err := refsDenied(ctx, repo, "j000001", "reef/j000001", []string{"j000001", "j000002"})
+				done <- result{deny, err}
+			}()
+			select {
+			case got := <-done:
+				if got.err != nil {
+					t.Fatal(got.err)
+				}
+				if !slices.Contains(got.deny, other) {
+					t.Errorf("another job's git folder %s is not denied: %v", other, got.deny)
+				}
+				if slices.Contains(got.deny, own) {
+					t.Errorf("the job's own git folder %s is denied: %v", own, got.deny)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("refsDenied is still waiting on the worktree's .git after 5s")
+			}
+		})
+	}
 }

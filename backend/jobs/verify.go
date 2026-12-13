@@ -171,12 +171,15 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 	}()
 
-	spec, err := r.spec(write, j, Brief{}, verifier, usd, verifierPrompt(b, j.FollowUps, sha), "")
-	if err == nil { // the repo's .git holds the checkout's HEAD and the branches: commit and branch would write there
-		spec.Sandbox, err = r.sandbox(j.Repo + "/.git")
+	spec, err := r.spec(write, j, Brief{}, verifier, usd, verifierPrompt(b, j.FollowUps, sha), "", nil)
+	if err == nil { // the repo's git folder holds the checkout's HEAD and the branches: commit and branch would write there
+		var common string
+		if common, err = gitDir(write, j.Repo); err == nil {
+			spec.Sandbox, err = r.sandbox(common)
+		}
 	}
 	if err != nil {
-		r.broke(err)
+		v.summary = "The verifier could not run: " + err.Error()
 		return v
 	}
 	spec.Dir, spec.Tools = dir, []string{"Bash", "Read", "Glob", "Grep"}

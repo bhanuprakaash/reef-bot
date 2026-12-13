@@ -1282,6 +1282,75 @@ func TestJobsMore(t *testing.T) {
 			}
 		})
 
+		t.Run("a ref of any namespace and the branch of a job queued at the session's start refused", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			old := gitIn(t, c.repo, "commit-tree", "-m", "old", "main^{tree}")
+			refs := []string{"refs/original/refs/heads/main", "refs/pull/1/head", "refs/bisect/x"}
+			for _, ref := range refs {
+				gitIn(t, c.repo, "update-ref", ref, old)
+			}
+			// The code slots are full, so the probing job and the one after it are queued: the second has a
+			// row but no branch when the first starts.
+			var releases []chan struct{}
+			var calls []call
+			for i := range 3 {
+				release := make(chan struct{})
+				releases = append(releases, release)
+				marker := fmt.Sprintf("Slot%d", i+1)
+				c.job(marker, commits(), holds(release))
+				calls = append(calls, startCall(marker+" work", newRepo(t)))
+			}
+			c.verifier("Slot1", passes())
+			c.say("five jobs", append(calls, startCall("Prober work", c.repo), startCall("Waiter work", c.repo))...)
+			c.ended(t, 2)
+			ids := c.jobsStarted(t, 5)
+			queued := ids[4]
+			equal(t, "the queued job's branch", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
+			probe := "for r in refs/original/refs/heads/main refs/pull/1/head refs/heads/reef/" + queued + "; do " +
+				"git update-ref $r HEAD 2>&1; done; git --git-dir=" + c.repo + "/.git update-ref refs/bisect/x HEAD 2>&1"
+			c.job("Prober", commits(), bash("toolu_probe", probe), held())
+
+			c.wakes("One is done.")
+			close(releases[0])
+			c.ended(t, 3)
+			saw := string(c.jobCalled(t, "Prober", 3)[2])
+			for _, ref := range append(refs[:2:2], "refs/heads/reef/"+queued, "refs/bisect/x") {
+				if want := ref + ".lock': Operation not permitted"; !strings.Contains(saw, want) {
+					t.Errorf("the probe's result lacks %q:\n%s", want, saw)
+				}
+			}
+			for _, ref := range refs {
+				equal(t, ref, gitIn(t, c.repo, "rev-parse", ref), old)
+			}
+			equal(t, "the queued job's branch after", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
+		})
+
+		t.Run("a repo whose .git is a file", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			top := filepath.Join(dir, "linked")
+			gitIn(t, c.repo, "worktree", "add", "-q", "-b", "side", top, "main")
+			main := gitIn(t, c.repo, "rev-parse", "main")
+			c.job("Linked", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
+				"git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"),
+				finishes(_success))
+			c.verifier("Linked", passes())
+			c.say("add a.txt", startCall("Linked add a.txt", top))
+			c.wakes("It is done.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "done")
+			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
+			if log := jobLog(t, c.home, id); !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted\n") {
+				t.Errorf("the job's log shows no refusal of the update-ref:\n%s", log)
+			}
+		})
+
 		t.Run("the owner moves another job's branch", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)

@@ -188,32 +188,31 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 
 // spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
 // and the deny rules that keep it out of reefd's home, off GitHub, out of the repo's git config and
-// hooks and off every ref but its own branch, and none of the bot's tools or servers; its files
-// folder is the one place besides the worktree it may write. A research job has no sandbox: it has
-// no Bash.
+// hooks and off the paths in refs, which a code job's session passes (refsDenied), and none of the
+// bot's tools or servers; its files folder is the one place besides the worktree it may write. A
+// research job has no sandbox: it has no Bash.
 func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, usd float64, words,
-	resume string) (engine.Spec, error) {
+	resume string, refs []string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
 		return r.researchSpec(j, b, model, usd, words, resume), nil
 	}
-	gitDir := j.Repo + "/.git"
+	common, err := gitDir(ctx, j.Repo)
+	if err != nil {
+		return engine.Spec{}, err
+	}
 	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
 	if j.Kind == KindExplore {
 		dir, tools, readOnly = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}, []string{j.Repo} // all of "/" breaks claude's own cwd file
 	}
 	// A rule's path is absolute only with a second slash in front.
 	deny := []string{
-		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + gitDir + "/hooks/**)",
-		"Edit(/" + gitDir + "/config)", "Edit(/" + gitDir + "/worktrees/*/commondir)",
+		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + common + "/hooks/**)",
+		"Edit(/" + common + "/config)", "Edit(/" + common + "/worktrees/*/commondir)",
 	}
 	if j.Kind == KindCode { // the job's next session loads these, outside its sandbox
 		readOnly = []string{dir + "/.claude/settings.json", dir + "/.claude/settings.local.json"}
 		for _, f := range readOnly {
 			deny = append(deny, "Edit(/"+f+")")
-		}
-		refs, err := refsDenied(ctx, j.Repo, dir, j.Branch)
-		if err != nil {
-			return engine.Spec{}, err
 		}
 		readOnly = append(readOnly, refs...)
 		for _, f := range refs {
@@ -300,7 +299,25 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			return
 		}
 	}
-	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume)
+	var refs []string // a job past its session runs none
+	if j.Kind == KindCode && j.Phase == "" {
+		repoOf, err := r.st.RepoByJob(write)
+		if err != nil {
+			r.broke(err)
+			return
+		}
+		var others []string
+		for id, repo := range repoOf {
+			if repo == j.Repo {
+				others = append(others, id)
+			}
+		}
+		if refs, err = refsDenied(write, j.Repo, j.ID, j.Branch, others); err != nil {
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+			return
+		}
+	}
+	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume, refs)
 	if err != nil {
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return

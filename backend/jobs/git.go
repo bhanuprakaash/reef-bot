@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -42,39 +44,66 @@ func run(ctx context.Context, env []string, name string, args ...string) (string
 	return string(out), nil
 }
 
-// refsDenied is every path in the repo's git folder that the job in worktree dir, on branch, may not
-// write: each other branch and its lock, the tags, remotes, notes, replace refs and stash, HEAD,
-// packed-refs and their locks, and the other worktrees' folders. claude's sandbox lets a deny win
-// over an allow inside it, so the job's branch can't be carved out of a deny of refs/. A branch
-// made after this is not in it.
-func refsDenied(ctx context.Context, repo, dir, branch string) ([]string, error) {
-	own, err := os.ReadFile(filepath.Join(dir, ".git"))
+// gitDir is the folder that holds the repo's refs and its worktrees' folders, absolute and with
+// symlinks resolved as the sandbox matches them. It is not <repo>/.git when that is a file, in a
+// linked worktree or a submodule.
+func gitDir(ctx context.Context, repo string) (string, error) {
+	out, err := git(ctx, repo, "rev-parse", "--git-common-dir")
 	if err != nil {
-		return nil, fmt.Errorf("read the worktree's .git: %w", err)
+		return "", fmt.Errorf("find the repo's git folder: %w", err)
 	}
-	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname)", "refs/heads")
+	dir := strings.TrimSpace(out)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repo, dir)
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// refsDenied is every path in the repo's git folder that the code job id, on branch, may not write:
+// every ref but its branch, and its lock, as the repo has them now; the tags, remotes, notes, replace
+// refs and stash; HEAD and packed-refs and their locks; every worktree's folder but its own; and, for
+// each of the other jobs in the repo, its branch, the lock and its worktree's folder, though none
+// exists yet. claude's sandbox lets a deny win over an allow inside it, so the job's branch can't be
+// carved out of a deny of refs/. A ref or worktree made after this, by a job with no row yet, is not
+// in it. The job's own folder is found by its name, never by what the job's worktree says: the job
+// writes there.
+func refsDenied(ctx context.Context, repo, id, branch string, others []string) ([]string, error) {
+	common, err := gitDir(ctx, repo)
 	if err != nil {
-		return nil, fmt.Errorf("list the repo's branches: %w", err)
+		return nil, err
 	}
-	gitDir := filepath.Join(repo, ".git")
-	worktrees, err := os.ReadDir(filepath.Join(gitDir, "worktrees"))
+	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname)")
+	if err != nil {
+		return nil, fmt.Errorf("list the repo's refs: %w", err)
+	}
+	worktrees, err := os.ReadDir(filepath.Join(common, "worktrees"))
 	if err != nil {
 		return nil, fmt.Errorf("list the repo's worktrees: %w", err)
 	}
-	var deny []string
-	for _, p := range []string{"HEAD", "HEAD.lock", "packed-refs", "packed-refs.lock", "refs/tags",
-		"refs/remotes", "refs/notes", "refs/replace", "refs/stash", "refs/stash.lock"} {
-		deny = append(deny, filepath.Join(gitDir, p))
-	}
+	dirs := []string{"refs/tags", "refs/remotes", "refs/notes", "refs/replace", "refs/stash"}
+	deny := append([]string{"HEAD", "HEAD.lock", "packed-refs", "packed-refs.lock", "refs/stash.lock"}, dirs...)
 	for ref := range strings.Lines(out) {
-		if ref = strings.TrimSpace(ref); ref != "refs/heads/"+branch {
-			deny = append(deny, filepath.Join(gitDir, ref), filepath.Join(gitDir, ref+".lock"))
+		ref = strings.TrimSpace(ref)
+		inDir := slices.ContainsFunc(dirs, func(d string) bool { return ref == d || strings.HasPrefix(ref, d+"/") })
+		if ref != "refs/heads/"+branch && !inDir {
+			deny = append(deny, ref, ref+".lock")
 		}
 	}
-	for _, w := range worktrees {
-		if w.Name() != filepath.Base(strings.TrimSpace(string(own))) {
-			deny = append(deny, filepath.Join(gitDir, "worktrees", w.Name()))
+	for _, other := range others {
+		if other != id {
+			deny = append(deny, "refs/heads/reef/"+other, "refs/heads/reef/"+other+".lock", "worktrees/"+other)
 		}
+	}
+	own := regexp.MustCompile("^" + regexp.QuoteMeta(id) + "[0-9]*$")
+	for _, w := range worktrees {
+		if !own.MatchString(w.Name()) {
+			deny = append(deny, "worktrees/"+w.Name())
+		}
+	}
+	slices.Sort(deny)
+	deny = slices.Compact(deny)
+	for i, p := range deny {
+		deny[i] = filepath.Join(common, p)
 	}
 	return deny, nil
 }
