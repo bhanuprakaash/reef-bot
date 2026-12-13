@@ -39,7 +39,7 @@ func keeper(t *testing.T) (*Runner, *artifacts.Artifacts) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return New(st, engine.Config{}, home, art, 0, func(context.Context) string { return "" },
+	return New(st, engine.Config{}, home, art, 0, func(context.Context) string { return "" }, allowAll,
 		slog.New(slog.DiscardHandler)), art
 }
 

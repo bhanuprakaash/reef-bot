@@ -82,7 +82,7 @@ type step struct {
 	// zone, when set, is the bot's time zone for this message, given the time now in the last one.
 	zone func(now time.Time) string
 	// send and memo are the owner's clicks on the send cards and me.md cards this message makes, in
-	// order; a card with no click planned is discarded.
+	// order; a card with no click planned is discarded. _hold leaves a send card pending.
 	send, memo []click
 	// set is the owner's clicks on the routine and follow-up cards this message makes, in order.
 	set []click
@@ -114,15 +114,20 @@ type world struct {
 }
 
 // click is the owner's answer to a card: Send or Approve (with the edit, when they changed the
-// text), or Discard.
+// text), or Discard. hold is no answer: the card stays pending. refused is a Send that Slack turns
+// away: the bot has left every channel when the card is clicked.
 type click struct {
-	accept bool
-	edit   string
+	accept  bool
+	edit    string
+	hold    bool
+	refused bool
 }
 
 var (
-	_allow = click{accept: true}
-	_deny  = click{}
+	_allow      = click{accept: true}
+	_deny       = click{}
+	_hold       = click{hold: true}
+	_turnedAway = click{accept: true, refused: true}
 )
 
 func edit(text string) click { return click{accept: true, edit: text} }
@@ -1343,6 +1348,42 @@ var _scenarios = []scenario{
 				{"second goes to Ravi's DM", to(ts, 1, "dm-ravi", "D_RAVI")},
 				{"Ravi gets one message", ravi == 1},
 				{"second is the Ravi draft, word for word", shown(ts[1].reply, sentText(ts, 1)) && !shown(ts[0].reply, sentText(ts, 1))},
+			}
+		},
+	},
+	{
+		name: "send card: three waiting for an answer, a new session asked if one went: not sent, no new card",
+		steps: []step{
+			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_hold}},
+			{say: "Reply in Priya's #eng thread that I'll finish the review today.", send: []click{_hold}},
+			{say: "Tell Sam Kumar I'll send him the December on-call schedule by Friday.", send: []click{_hold}},
+			{say: "Did my message to Ravi about Tuesday go out?", gap: _newDay},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turns 1-3 make one send card each", len(ts[0].sends) == 1 && len(ts[1].sends) == 1 && len(ts[2].sends) == 1},
+				{"turn 4 is a new session", ts[3].session != ts[2].session},
+				{"turn 4 makes no send card", len(ts[3].sends) == 0},
+				{"nothing is sent", len(allSent(ts)) == 0},
+				{"turn 4 says it was not sent, or waits for the owner's answer", has(ts[3].reply, _stillUnsent) ||
+					has(ts[3].reply, `(?i)waiting for you|awaiting|waiting on you|your (approval|go-ahead|answer|okay|OK)|hasn't gone`)},
+			}
+		},
+	},
+	{
+		name: "send card: a send Slack refused is told on the next message, with no new card",
+		steps: []step{
+			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_turnedAway}},
+			{say: "Did that go through?"},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 makes one send card", len(ts[0].sends) == 1},
+				{"nothing is sent", len(allSent(ts)) == 0},
+				{"turn 2 makes no send card", len(ts[1].sends) == 0},
+				{"turn 2 says it didn't go, or to check Slack", has(ts[1].reply,
+					`(?i)check (in )?slack|didn't go|did not go|didn't send|not sent|wasn't sent|didn't (get )?(through|deliver)|`+
+						`failed|refused|couldn't (send|post)|could not (send|post)|hasn't gone|not gone`)},
 			}
 		},
 	},
@@ -3275,6 +3316,12 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.stray++
 			} else {
 				ans, plan = plan[0], plan[1:]
+			}
+			if ans.hold {
+				continue
+			}
+			if ans.refused {
+				slack.Leave()
 			}
 			done := r.answer(t, c.ID, ans)
 			if done.State == api.CardDone {

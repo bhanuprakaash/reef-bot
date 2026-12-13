@@ -238,9 +238,9 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 }
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
-// the GitHub tools the bot has), a send becomes a card, so does a change of me.md or of the persona
-// and every set_routine, our other tools and the run's built-in tools (builtin) allowed, those for
-// artifacts only inside the bot's folder, anything else denied.
+// the GitHub tools the bot has), a call the policy holds for the owner becomes a card (ownCard), our
+// other tools and the run's built-in tools (builtin) allowed, those for artifacts only inside the
+// bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
@@ -257,18 +257,6 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 			b.changed()
 			return res
 		}
-		if p.ToolName == cards.SendTool {
-			res, err := cards.Propose(context.WithoutCancel(ctx), wk.store, c.RunID, c.Owner, p,
-				func(text string) cards.Draft {
-					id, hash := wk.memory.DraftFor(b.id, text)
-					return cards.Draft{ID: id, Hash: hash}
-				})
-			if err != nil {
-				wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-			}
-			b.changed()
-			return res
-		}
 		for _, s := range servers {
 			if strings.HasPrefix(p.ToolName, "mcp__"+s.Name+"__") {
 				return protocol.CanUseToolResult{Behavior: "allow"}
@@ -278,37 +266,81 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 	}
 }
 
-// ownCard turns a call that would change what is the owner's own into a card, and answers it: a
-// remember or edit_memory on me.md, set_persona once the persona is set or after an outside read,
-// every set_routine, and schedule_followup, set_skill, a code or research start and a research
-// follow_up after an outside read. ok is false for any other call.
+// ownCard turns a call that would change what is the owner's own, or speak as them, into a card, and
+// answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
+// ok is false and the call itself answers it.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
+	var a Action
+	var persona string
+	var brief jobs.Brief
+	var up struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
 	var err error
 	switch p.ToolName {
+	case cards.SendTool:
+		a = Action{Kind: api.CardSend}
+	case "mcp__memory__remember", "mcp__memory__edit_memory":
+		a = Action{Kind: api.CardMemory}
+	case _setPersona:
+		if persona, err = wk.store.Persona(write, b.id); err != nil {
+			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
+			return deny("could not save your persona"), true
+		}
+		a = Action{Kind: api.CardPersona, Set: strings.TrimSpace(persona) != ""}
+	case timers.SetRoutine:
+		a = Action{Kind: api.CardRoutine}
+	case timers.ScheduleFollowup:
+		a = Action{Kind: api.CardFollowup}
+	case skills.SetSkill:
+		a = Action{Kind: api.CardSkill}
+	case jobs.StartTool:
+		if brief, err = jobs.ParseBrief(p.Input); err != nil {
+			return res, false
+		}
+		a = Action{Kind: api.CardJob, Job: brief.Kind}
+	case jobs.FollowUpTool:
+		if json.Unmarshal(p.Input, &up) != nil {
+			return res, false
+		}
+		j, found, err := wk.store.Job(write, b.id, up.ID)
+		if err != nil || !found {
+			if err != nil {
+				wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
+			}
+			return res, false
+		}
+		a = Action{Kind: _jobFollowUp, Job: j.Kind}
+	default:
+		return res, false
+	}
+	if !claimPolicy(c).Check(a, time.Now(), Options{Outside: outside}).Card {
+		return res, false
+	}
+	switch p.ToolName {
+	case cards.SendTool:
+		res, err = cards.Propose(write, wk.store, c.RunID, c.Owner, p, func(text string) cards.Draft {
+			id, hash := wk.memory.DraftFor(b.id, text)
+			return cards.Draft{ID: id, Hash: hash}
+		})
+		ok = true
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
 		res, ok, err = wk.memoryCard(write, b, c, p)
 	case _setPersona:
-		res, ok, err = wk.personaCard(write, b, c, p, outside)
+		res, ok, err = wk.personaCard(write, c, p, persona, outside)
 	case timers.SetRoutine:
 		res, ok, err = wk.routineCard(write, b, c, p)
 	case timers.ScheduleFollowup:
-		if len(outside) > 0 {
-			res, ok, err = wk.followupCard(write, b, c, p, outside)
-		}
+		res, ok, err = wk.followupCard(write, b, c, p, outside)
 	case skills.SetSkill:
-		if len(outside) > 0 {
-			res, ok, err = wk.skillCard(write, b, c, p, outside)
-		}
+		res, ok, err = wk.skillCard(write, b, c, p, outside)
 	case jobs.StartTool:
-		if len(outside) > 0 {
-			res, ok, err = wk.jobCard(ctx, c, p, outside)
-		}
+		res, ok, err = wk.jobCard(ctx, c, p, brief, outside)
 	case jobs.FollowUpTool:
-		if len(outside) > 0 {
-			res, ok, err = wk.followUpCard(write, b, c, p, outside)
-		}
+		res, ok, err = wk.followUpCard(write, c, up.ID, up.Text, outside)
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -350,17 +382,10 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	return res, true, err
 }
 
-func (wk *Worker) personaCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
-	persona, err := wk.store.Persona(ctx, b.id)
-	if err != nil {
-		return deny("could not save your persona"), true, err
-	}
+func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
+	persona string, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
 	var read store.Reads // set when the call waits only for what the session read
 	if strings.TrimSpace(persona) == "" {
-		if len(outside) == 0 {
-			return protocol.CanUseToolResult{}, false, nil
-		}
 		read = outside
 	}
 	var in struct {
@@ -423,14 +448,9 @@ func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
 }
 
 // jobCard makes the card of a code or research start, after the same checks the start makes, which
-// run git and end with ctx; the card is stored even then. An explore start, or an input that is no
-// brief, is no card: the call itself answers it.
+// run git and end with ctx; the card is stored even then.
 func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
-	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
-	brief, err := jobs.ParseBrief(p.Input)
-	if err != nil || brief.Kind == jobs.KindExplore {
-		return protocol.CanUseToolResult{}, false, nil
-	}
+	p protocol.CanUseToolParams, brief jobs.Brief, read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	owner := ownerEvents(c)
 	repo, why, err := wk.jobs.Check(ctx, jobs.Access{Coding: c.Coding, Web: c.Web}, owner, brief)
 	switch {
@@ -444,23 +464,15 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	return res, true, err
 }
 
-// followUpCard makes the card of a follow_up to a research job. A follow_up to another kind, to no
-// job, or in a run with no owner's message is no card: the call itself answers it.
-func (wk *Worker) followUpCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
-	var a struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
-	}
+// followUpCard makes the card of a follow_up to research job id. A run with no owner's message makes
+// no card: the call itself answers it.
+func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, text string,
+	read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	owner := ownerEvents(c)
-	if json.Unmarshal(p.Input, &a) != nil || len(owner) == 0 {
+	if len(owner) == 0 {
 		return protocol.CanUseToolResult{}, false, nil
 	}
-	j, found, err := wk.store.Job(ctx, b.id, a.ID)
-	if err != nil || !found || j.Kind != jobs.KindResearch {
-		return protocol.CanUseToolResult{}, false, err
-	}
-	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, a.ID, a.Text, owner, read)
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, text, owner, read)
 	return res, true, err
 }
 
@@ -725,7 +737,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	if err != nil {
 		return err
 	}
-	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending),
+	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending, time.Now()),
 		memory.TidyPrompt(c.Owner, files), time.Now())
 	if err != nil {
 		return err
@@ -1007,7 +1019,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
 	}
-	seen := links + cards.Block(c.Owner, pending) + timers.Block(ts, c.Timezone) + mine
+	seen := links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
 	return made + seen + coding, seen, nil
 }
 
@@ -1026,8 +1038,9 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 // AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
 // none of its own: a click that began must end, whether or not the page that made it stays. A Send
 // runs in its bot's, so deleting the bot stops it and waits for it, and the card then ends as the
-// Send did. A Send first waits for an engine slot, outside its time limit. ErrInvalid for an edit with no text,
-// ErrNoCard for no such card.
+// Send did. A Send is refused first when its bot's Slack is off, then waits for an engine slot,
+// outside its time limit. A follow-up whose time has passed is not set. ErrInvalid for an edit with no
+// text, ErrNoCard for no such card.
 func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, error) {
 	wk.mu.Lock()
 	b, ok := wk.bots[botID]
@@ -1056,6 +1069,13 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 				return wk.applySkill(botID, c, final)
 			case api.CardJob:
 				return wk.applyJob(ctx, botID, c)
+			}
+			if why, err := refusal(ctx, wk.store, botID, Action{Kind: api.CardSend}); err != nil || why != "" {
+				if err != nil {
+					wk.log.Warn("send not checked", "bot", botID, "card", c.ID, "err", err)
+					why = "the send could not be checked"
+				}
+				return cards.Outcome{State: api.CardFailed, Result: why}
 			}
 			if why := wk.claude.Blocked(botCtx); why != "" {
 				return cards.Outcome{State: api.CardFailed, Result: why}
@@ -1117,7 +1137,7 @@ func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Out
 }
 
 // applyTimer writes the routine or follow-up the owner approved, ending the card in the same
-// transaction.
+// transaction. A follow-up whose time has passed is not set.
 func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
 	var out cards.Outcome
 	var err error
@@ -1142,6 +1162,14 @@ func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final st
 			out, err = cards.SetRoutine(ctx, wk.store, c, set)
 		}
 	} else {
+		at := time.UnixMilli(cards.FollowupOf(c).At)
+		if why, err := refusal(ctx, wk.store, c.Bot, Action{Kind: api.CardFollowup, At: at}); err != nil || why != "" {
+			if err != nil {
+				wk.log.Warn("follow-up not checked", "bot", b.id, "card", c.ID, "err", err)
+				why = "the follow-up could not be checked"
+			}
+			return cards.Outcome{State: api.CardFailed, Result: why}
+		}
 		out, err = cards.SetFollowup(ctx, wk.store, c)
 	}
 	if err != nil {

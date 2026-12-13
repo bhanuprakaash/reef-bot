@@ -207,6 +207,28 @@ func TestJobsResearch(t *testing.T) {
 		})
 	})
 
+	t.Run("cards.36 a research job card clicked after the bot's Web is turned off fails and starts no job", func(t *testing.T) {
+		t.Parallel()
+		c := newResearcher(t, api.CodingOff)
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_web_36", Name: "WebSearch",
+			Input: `{"query":"fares BLR to DEL"}`}}, fakeapi.Reply{Match: _searchType, Text: "Fares start at 4,100 rupees."})
+		c.say("go deeper", researchCall("R36 fares BLR to DEL", nil))
+		snap := c.ended(t, 2)
+		if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardJob || snap.Cards[0].State != api.CardPending {
+			t.Fatalf("cards %+v, want one pending job card", snap.Cards)
+		}
+		c.r.web(t, false)
+		res := request(t, c.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, snap.Cards[0].ID), `{"accept":true}`)
+		var done api.Card
+		decode(t, res, &done)
+		if done.State != api.CardFailed || done.Result != "Web is off for this bot" {
+			t.Errorf("the click ended %+v, want failed with \"Web is off for this bot\"", done)
+		}
+		if ids := jobIDs(t, c.home); len(ids) != 0 {
+			t.Errorf("jobs %v, want none", ids)
+		}
+	})
+
 	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
 		t.Parallel()
 

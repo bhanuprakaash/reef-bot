@@ -72,3 +72,4 @@ lives with the evals, not here.
 - `timers.53` A routine edited while its fire waits unclaimed runs the edited prompt and skills.
 - `timers.54` Each routine's last outcome (`told`, `quiet`, `skipped`, `failed` or `waiting`) and its time are stored where it happens and listed with the routine by the API: `waiting` when a rate limit puts its fire back, `skipped` when its slot is too late to run.
 - `timers.55` A routine paused or deleted while its fire runs: a failure, rate limit, server error or restart that ends that run doesn't put the fire back and gives the routine no outcome; a Run now fire of a paused routine is put back.
+- `timers.56` A follow-up card clicked after its time fails "Not done — its time has passed" and stores no follow-up.

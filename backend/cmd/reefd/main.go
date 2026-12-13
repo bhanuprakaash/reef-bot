@@ -128,7 +128,7 @@ func serve(ctx context.Context) (err error) {
 	ck := claude.New(eng.Env)
 	art := artifacts.New(*home)
 	w, err := run.New(ctx, st, eng, waits, limit, *home, memory.New(*home, log), skills.New(*home, log),
-		art, jobs.New(st, eng, *home, art, stuck, ck.Blocked, log), ck, log)
+		art, jobs.New(st, eng, *home, art, stuck, ck.Blocked, run.Allowed(st), log), ck, log)
 	if err != nil {
 		return err
 	}

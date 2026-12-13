@@ -105,7 +105,8 @@ func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []in
 
 // Click is the owner's click on a job card: it starts the job the bot proposed, from the owner's
 // messages the run held, in the repo at path (none for a research job). result says how it went; ok
-// is false when no job came of it. Two clicks on one card make one job.
+// is false when no job came of it, as when the bot's switches now forbid its kind. Two clicks on one
+// card make one job.
 func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json.RawMessage,
 	path string) (result string, ok bool) {
 	said := func(why string, err error) (string, bool) {
@@ -118,6 +119,9 @@ func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json
 	b, err := ParseBrief(brief)
 	if err != nil {
 		return said(err.Error(), nil)
+	}
+	if why, err := r.allowed(ctx, bot, b.Kind); err != nil || why != "" {
+		return said(why, err)
 	}
 	var repo store.Repo
 	if b.Kind != KindResearch {

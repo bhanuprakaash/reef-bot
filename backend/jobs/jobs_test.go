@@ -18,6 +18,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// allowAll is an allowed that refuses no job.
+func allowAll(context.Context, int64, string) (string, error) { return "", nil }
+
 func TestRemoveStrayWorktrees(t *testing.T) {
 	t.Run("removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
 		ctx := t.Context()
@@ -54,7 +57,7 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		}
 
 		r := New(st, engine.Config{}, home, nil, time.Minute,
-			func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+			func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 		for bot, id := range map[int64]string{bots[0].ID: "j000001", other.ID: "j000002"} {
 			err := st.AddJob(ctx, store.NewJob{ID: id, Key: id, Bot: bot, Kind: KindCode, Brief: "{}", Repo: repo,
 				RepoName: "r", Branch: "reef/" + id, Base: sha})
@@ -101,7 +104,7 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	r := New(st, engine.Config{}, home, nil, time.Minute,
-		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 	dir := r.worktree("j0000ff")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -173,7 +176,7 @@ func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
 
 			// With claude missing a resumed job ends failed at once, which is all this test needs of a session.
 			r := New(st, engine.Config{}, home, nil, time.Minute,
-				func(context.Context) string { return "claude is missing" }, slog.New(slog.DiscardHandler))
+				func(context.Context) string { return "claude is missing" }, allowAll, slog.New(slog.DiscardHandler))
 			woke := make(chan int64, 4)
 			r.ctx, r.abort, r.wake = ctx, func(error) {}, func(bot int64) { woke <- bot }
 			t.Cleanup(r.wg.Wait)
