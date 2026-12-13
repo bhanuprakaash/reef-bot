@@ -37,7 +37,7 @@ export function ProfileArtifacts({ bot, latest }: { bot: Bot; latest: Artifact[]
         Couldn't load the artifacts. Try again.
       </p>
     );
-  if (!list.data) return null;
+  if (!list.data) return <SectionHead title="Artifacts" />;
   const artifacts = list.data.pages.flatMap((p) => p.artifacts);
   const total = list.data.pages.at(-1)?.total ?? 0;
   return total === 0 ? (
