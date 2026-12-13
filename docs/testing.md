@@ -32,8 +32,14 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 ## Evals
 
 - **A prompt or tool-text change runs the real-model evals it touches before merge:**
-  `make eval RUN=<name start>`; `core.md` or anything in every prompt runs the full `make eval`.
+  `make eval RUN=<part of its name>`; `core.md` or anything in every prompt runs the full `make eval`.
   Checks decide; read the logged transcripts.
+- **`RUN=` is part of a scenario name, `tidy` (or `tidy/<case start>`) or `links`; one that matches
+  nothing fails.** Each run writes its scores as JSON to `.test-results/eval/`.
+- **Tool texts are pinned:** each tool server's descriptions and result texts sit in
+  `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
+  with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
+  evals that use that server.
 
 ## Flakes and CI
 

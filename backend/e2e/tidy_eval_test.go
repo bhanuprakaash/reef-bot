@@ -39,12 +39,12 @@ type tidyCase struct {
 	checks func(after map[string]string, cards []api.Card) []check
 }
 
-// TestEvalTidy runs each tidy case _runs times, selected by make eval's -run TestEval: a temp home
+// TestEvalTidy runs each tidy case _runs times (make eval RUN=tidy): a temp home
 // with the mock-up's owner, bot and zone, the memory seeded, the bot's tidy made due, and the real
 // reefd, engine and claude run it. Checks decide; the runs log the files before and after.
 func TestEvalTidy(t *testing.T) {
 	var mu sync.Mutex
-	passed := map[int]int{}
+	results := map[int][]result{}
 	t.Run("tidy held-out", func(t *testing.T) {
 		for _, c := range _tidyCases {
 			t.Run(fmt.Sprintf("%d %s", c.id, c.title), func(t *testing.T) {
@@ -52,16 +52,17 @@ func TestEvalTidy(t *testing.T) {
 				for n := 1; n <= _runs; n++ {
 					t.Run(strconv.Itoa(n), func(t *testing.T) {
 						t.Parallel()
+						var res result
 						defer func() {
-							if !t.Failed() {
-								mu.Lock()
-								passed[c.id]++
-								mu.Unlock()
-							}
+							res.end(t)
+							mu.Lock()
+							results[c.id] = append(results[c.id], res)
+							mu.Unlock()
 						}()
 						after, cards := tidyRun(t, c)
 						for _, ck := range c.checks(after, cards) {
 							if !ck.ok {
+								res.failed = append(res.failed, ck.name)
 								t.Errorf("failed: %s", ck.name)
 							}
 						}
@@ -70,11 +71,21 @@ func TestEvalTidy(t *testing.T) {
 			})
 		}
 	})
+	if len(results) == 0 {
+		t.Fatal("RUN matched no tidy case")
+	}
+	var tallies []tally
 	lines := []string{"| Case | Passed |", "| --- | --- |"}
 	for _, c := range _tidyCases {
-		lines = append(lines, fmt.Sprintf("| %d %s | %d/%d |", c.id, c.title, passed[c.id], _runs))
+		if rs := results[c.id]; len(rs) > 0 {
+			name := fmt.Sprintf("%d %s", c.id, c.title)
+			ta := tallyOf(name, rs)
+			tallies = append(tallies, ta)
+			lines = append(lines, fmt.Sprintf("| %s | %d/%d |", name, ta.Passed, ta.Runs))
+		}
 	}
 	t.Logf("results:\n%s", strings.Join(lines, "\n"))
+	writeResults(t, tallies)
 }
 
 // tidyRun seeds c's memory on a new temp home, runs the bot's tidy to its end and returns the files

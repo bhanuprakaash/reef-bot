@@ -1,0 +1,86 @@
+== mcp__memory__edit_memory ==
+-- description
+Change or remove text in a memory file. `old` must match exactly once; empty `new` removes it. On me.md, the owner's own file, this is how you propose a change: it becomes a card they approve, and nothing is written until they do.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "memory file, e.g. people.md"
+    },
+    "old": {
+      "type": "string"
+    },
+    "new": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "file",
+    "old",
+    "new"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"file":"people.md","old":"covers billing","new":"covers payroll"}
+-- result
+updated people.md. The owner hasn't seen anything from this turn yet, not even what you wrote before this call: your message after your last tool call is all they see, so the whole answer goes there. A save is not the answer.
+
+== mcp__memory__read_memory ==
+-- description
+Read a memory file listed in the index. With `query`, you get only its lines that contain it (any case) and the file's first line: for one person or topic in a big file.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "memory file, e.g. people.md"
+    },
+    "query": {
+      "description": "e.g. a name: Tomas",
+      "type": "string"
+    },
+    "cursor": {
+      "description": "next_cursor from the previous page, to read the rest",
+      "type": "string"
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"file":"people.md","query":"Omar"}
+-- result
+# People: who's who and how to reach them
+- <date>: Omar covers payroll.
+
+== mcp__memory__remember ==
+-- description
+Save one fact for later as a dated line in a memory file (created if missing). A fact that holds only for a while says until when, as a date: 'Omar Haddad covers billing until 2026-12-14'. On me.md, the owner's own file, the line becomes a card they approve.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "memory file, e.g. people.md"
+    },
+    "line": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "file",
+    "line"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"file":"people.md","line":"Omar covers billing."}
+-- result
+saved to people.md. The owner hasn't seen anything from this turn yet, not even what you wrote before this call: your message after your last tool call is all they see, so the whole answer goes there. A save is not the answer.
