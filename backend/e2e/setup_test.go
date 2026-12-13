@@ -211,6 +211,20 @@ func TestSetup(t *testing.T) {
 		}
 	})
 
+	t.Run("setup.16 text written beside a memory save after an ask is dropped too", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _ask, Input: question}},
+			fakeapi.Reply{Text: "Noted.", Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__memory__remember",
+				Input: `{"file":"notes.md","line":"Writes mostly docs"}`}},
+			fakeapi.Reply{}, fakeapi.Reply{}, // claude asks once more after a reply with no visible output
+		)
+		r.send(t, "m1", "Docs")
+		got := feed.until(t, "the run commits", committed(3))
+		equal(t, "reply", got.Messages[2].Text, "")
+	})
+
 	t.Run("setup.15 set_persona saves the persona with a set_persona notice and the profile shows it", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
