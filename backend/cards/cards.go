@@ -146,18 +146,42 @@ func and(items []string) string {
 }
 
 // Block is the `<cards>` block of a session's first message, with its leading newline: the pending
-// cards, so the bot doesn't propose them again. "" when there are none.
+// cards, so the bot doesn't propose them again. "" when there are none. It shows the cards of the
+// last 14 days, the 20 newest at most, in at most 4096 bytes, and counts the pending cards it left
+// out in one line.
 func Block(owner string, pending []store.Card, now time.Time) string {
 	if len(pending) == 0 {
 		return ""
 	}
-	lines := make([]string, len(pending))
-	for i, c := range pending {
+	cutoff := now.AddDate(0, 0, -14)
+	recent := slices.DeleteFunc(slices.Clone(pending), func(c store.Card) bool { return c.At.Before(cutoff) })
+	if len(recent) > 20 {
+		recent = recent[len(recent)-20:]
+	}
+	lines := make([]string, len(recent))
+	for i, c := range recent {
 		lines[i] = fmt.Sprintf("- card waiting for %s's answer since %s: %s \"%s\"",
 			owner, c.At.UTC().Format("2006-01-02"), what(c), clip(c.Text, 80))
 	}
-	return "\n<cards>\nWaiting for an answer: don't propose these again.\n" +
-		strings.Join(lines, "\n") + "\n</cards>"
+	for {
+		body := slices.Clone(lines)
+		switch left := len(pending) - len(lines); left {
+		case 0:
+		case 1:
+			body = append(body, "- 1 older pending card")
+		default:
+			body = append(body, fmt.Sprintf("- %d older pending cards", left))
+		}
+		block := "\n<cards>\nWaiting for an answer: don't propose these again.\n"
+		if len(body) > 0 {
+			block += strings.Join(body, "\n") + "\n"
+		}
+		block += "</cards>"
+		if len(block) <= 4096 || len(lines) == 0 {
+			return block
+		}
+		lines = lines[1:]
+	}
 }
 
 // Told words how a card ended as the line the bot is told it by, which rides the owner's next
