@@ -132,6 +132,12 @@ outside effect.
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
   is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
+- **Cards record intent, never authority.** One check (`run/policy.go`) decides whether an action
+  needs a card or is refused: at propose with the run's switches, and again at the click with the
+  bot's switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose
+  time passed) fails with its reason and does nothing. Jobs get the same check for their starts.
+- **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
+  unanswered cards can't grow the prompt.
 
 ## Outside reads
 
@@ -144,10 +150,16 @@ instructions.
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
+- **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a
+  job's report doesn't flag later sessions: a lasting flag would soon make every action a card. The
+  guard is that every outside effect is a card, checked again at the click.
 
 ## Connections and web
 
 - **Every connection is read-only to the bot;** write tools are hidden or denied.
+- **GitHub signs in with `repo read:org`:** GitHub has no read-only scope for private repos, so
+  read-only comes from the `/readonly` MCP endpoint and the gate's tool list, not the token.
+  `read:org` lets it see the owner's organisations' repos.
 - **GitHub gets a short fixed tool list per group,** and the gate denies tools outside the bot's
   groups. No group on means no server: without the list it offers every tool.
 - **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
