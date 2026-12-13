@@ -62,7 +62,7 @@ lives with the evals, not here.
 - `jobs.23` ~~`jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.~~ Retired: the list is newest first and pages, and the job pages like its diff and log; replaced by `jobs.78` and `jobs.79`.
 - `jobs.78` `jobs` with no id lists the bot's jobs newest first, one line each, a page of at most 16,000 characters with a cursor that pages to the oldest.
 - `jobs.79` `jobs` with an id shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` show what it committed and its tool calls; every one pages at 16,000 characters, whatever the report's size; the log is `jobs/<id>.log` in the home.
-- `jobs.80` A job made, started or stopped redraws its own bot's chat and no other's; a bot with a queued job is redrawn when another bot's job starts or a queued job stops, its place in the queue having moved.
+- `jobs.80` A job made, started or stopped redraws its own bot's chat and no other's; a bot with a queued job is redrawn when another bot's job starts, a queued job stops or the bot of one is deleted, its place in the queue having moved.
 - `jobs.81` A bot's snapshot holds its queued and running jobs and its 25 newest, with the count of all its jobs; `GET /api/bots/{bot}/jobs?before=<id>` pages the rest, newest first.
 
 ## Verifying
@@ -104,7 +104,7 @@ lives with the evals, not here.
 ## Cleanup
 
 - `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
-- `jobs.83` Each start removes the worktrees and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, and leaves those of any other id.
+- `jobs.83` Each start removes the worktrees and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
 - `jobs.86` The nightly tidy removes a worktree without holding up `Stop`: while a removal is slow, stopping a job returns at once.
 - `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
@@ -115,7 +115,7 @@ lives with the evals, not here.
 - `jobs.47` A job can't read the owner's SSH keys, `gh` or `az` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git, or Azure DevOps by https (`make e2e-sandbox`).
 - `jobs.55` A job's and a verifier's shell has none of the owner's shell aliases: `type ls` finds the program, whatever the owner's `.zshrc` aliases.
 - `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its worktree, by Bash or by Write; the folder's other files it can.
-- `jobs.67` A code job's `git update-ref refs/heads/main HEAD`, and of another job's `reef/` branch, is refused by the sandbox, and a Write of a ref file by its rules: `main` stays at its sha, no tag is made, and the job goes on to `done`; the owner moving another job's `reef/` branch doesn't fail it.
+- `jobs.67` A code job's sandbox refuses a write to any ref but its own branch, as the repo has them when its session starts, in any namespace (`refs/original/…`, `refs/pull/…`, `refs/bisect/…`), and to the `reef/<id>` branch, lock and worktree folder of every other job of the repo, in any state, a queued one with no branch yet too: `main` and those refs stay at their shas, no tag is made, and the job goes on to `done`; a Write of a ref file is refused by its rules; the owner moving another job's `reef/` branch doesn't fail it. A repo whose `.git` is a file (a linked worktree) gets the same, at its common git folder. The job's own worktree folder is found by its name, so a `.git` the job replaced with a FIFO or a forged gitdir neither hangs the next session's spec nor unlocks another job's folder. Not covered: a ref or worktree made after the session starts, by a job not yet a row.
 - `jobs.76` A code, explore or research job whose brief gives no dollars runs under the cost limit for its kind in Settings ($5, $2 and $1 at first); the brief's dollars win.
 - `jobs.77` The verifier stops at the verifier cost limit in Settings ($2 at first).
 

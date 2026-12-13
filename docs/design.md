@@ -183,10 +183,17 @@ instructions.
 - **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
   unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
   Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
-  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch: each other
-  branch at the session's start and its `.lock`, tags, remotes, notes, replace refs, the stash,
-  `HEAD`, `packed-refs` and the other worktrees' git folders, named one by one, as a deny wins over an allow inside it; each has an
-  `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools.
+  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch. That list is
+  made when a session starts, in the repo's common git folder (the repo's `.git`, or where a linked
+  worktree or submodule keeps its refs), and names paths one by one, as a deny wins over an allow
+  inside it: every ref `git for-each-ref` lists, in any namespace, but the job's branch, each with
+  its `.lock`; the tags, remotes, notes, replace refs and stash; `HEAD`, `packed-refs` and their
+  locks; every worktree's git folder but the job's own, found by its name `<id>`, never by reading
+  the worktree's `.git`, which the job writes; and for each other job row of the repo, in any state,
+  its `reef/<id>` branch, the lock and its git folder, though none exists yet. Each path has an
+  `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools. A ref or worktree made
+  after a session starts, by a job that was not a row then, is not covered. The verifier has no such
+  list: its sandbox denies the whole git folder and it has no edit tools.
 - **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
   whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
@@ -196,6 +203,8 @@ instructions.
   the exit codes.
 - **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
   sha as the push starts, so a restart runs only the verifier or only the push, never the session again.
+- **Every job and verifier session runs with a nonzero cost limit:** Settings holds one for each
+  kind of job and for the verifier, and the brief's own dollars win.
 - **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a
   `needs_input` job queues it when its slots are full, ahead of new jobs, and it starts by itself.
 - **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
@@ -206,8 +215,8 @@ instructions.
   owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 - **Each start removes the worktrees and `<id>-artifacts` folders no job row names, branches kept,
-  and the verifier checkouts in the temp folder of this home's jobs that aren't verifying:** the temp
-  folder is shared with other reefds, so a checkout of an id this home lacks stays. Git runs only in
+  and the verifier checkouts in the temp folder of this home's jobs, one cut off in its verifier too:**
+  the temp folder is shared with other reefds, so a checkout of an id this home lacks stays. Git runs only in
   a repo a job was started in, never in one a worktree's own `.git` names. Deleting a bot removes its
   jobs' worktrees and logs.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
