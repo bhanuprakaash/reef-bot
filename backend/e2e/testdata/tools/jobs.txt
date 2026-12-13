@@ -25,7 +25,7 @@ Job j000000 is running again (run 2) with your message.
 
 == mcp__jobs__jobs ==
 -- description
-With no id: one line per job. With an id: its state, repo, times, cost, last activity, report, the verifier's verdict and checks, and the outcome of its push (Reef pushes a verified job and opens the draft pull request itself). `part: "diff"` is what it committed, `part: "log"` its tool calls; both come in pages.
+With no id: one line per job, newest first. With an id: its state, repo, times, cost, last activity, report, the verifier's verdict and checks, and the outcome of its push (Reef pushes a verified job and opens the draft pull request itself). `part: "diff"` is what it committed, `part: "log"` its tool calls. All of it comes in pages.
 -- input schema
 {
   "type": "object",
