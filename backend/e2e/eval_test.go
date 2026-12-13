@@ -5,6 +5,7 @@ package e2e
 import (
 	"database/sql"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -188,6 +189,72 @@ type result struct {
 	ok     bool
 	failed []string
 	usd    float64
+}
+
+// end sets ok from t and names a run that failed with no failed check.
+func (r *result) end(t *testing.T) {
+	r.ok = !t.Failed()
+	if !r.ok && len(r.failed) == 0 {
+		r.failed = []string{"the run failed"}
+	}
+}
+
+// tally is one scenario's or tidy case's runs: its row of the logged summary and of the JSON
+// results.
+type tally struct {
+	Name   string        `json:"name"`
+	Passed int           `json:"passed"`
+	Runs   int           `json:"runs"`
+	Failed []failedCheck `json:"failed,omitempty"`
+	USD    float64       `json:"usd_per_run,omitempty"`
+}
+
+type failedCheck struct {
+	Check string `json:"check"`
+	Count int    `json:"count"`
+}
+
+func tallyOf(name string, rs []result) tally {
+	ta := tally{Name: name, Runs: len(rs)}
+	counts, usd := map[string]int{}, 0.0
+	for _, r := range rs {
+		if r.ok {
+			ta.Passed++
+		}
+		for _, f := range r.failed {
+			counts[f]++
+		}
+		usd += r.usd
+	}
+	for _, f := range slices.Sorted(maps.Keys(counts)) {
+		ta.Failed = append(ta.Failed, failedCheck{f, counts[f]})
+	}
+	ta.USD = usd / float64(len(rs))
+	return ta
+}
+
+// writeResults writes the tallies as JSON to REEF_EVAL_OUT/<test>.json, when it is set, with the -run
+// filter of this go test so a partial run can't pass as a full one.
+func writeResults(t *testing.T, tallies []tally) {
+	t.Helper()
+	dir := os.Getenv("REEF_EVAL_OUT")
+	if dir == "" {
+		return
+	}
+	out, err := json.MarshalIndent(struct {
+		Run   string  `json:"run"`
+		Runs  int     `json:"runs"`
+		Cases []tally `json:"cases"`
+	}{flag.Lookup("test.run").Value.String(), _runs, tallies}, "", "  ")
+	if err == nil {
+		err = os.MkdirAll(dir, 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, t.Name()+".json"), append(out, '\n'), 0o644)
+	}
+	if err != nil {
+		t.Errorf("write results: %v", err)
+	}
 }
 
 // _scenarios are the mock-up's tuning set (test/scenarios.ts), its held-out set (test/heldout.ts),
@@ -2819,10 +2886,7 @@ func TestEval(t *testing.T) {
 						t.Parallel()
 						var res result
 						defer func() {
-							res.ok = !t.Failed()
-							if !res.ok && len(res.failed) == 0 {
-								res.failed = []string{"the run failed"}
-							}
+							res.end(t)
 							mu.Lock()
 							results[sc.name] = append(results[sc.name], res)
 							mu.Unlock()
@@ -2853,31 +2917,24 @@ func TestEval(t *testing.T) {
 	}
 
 	var total float64
+	var tallies []tally
 	lines := []string{"| Scenario | Passed | Failed checks | Cost per run |", "| --- | --- | --- | --- |"}
 	for _, sc := range _scenarios {
 		rs := results[sc.name]
 		if len(rs) == 0 {
 			continue
 		}
-		passed, failed, usd := 0, map[string]int{}, 0.0
-		for _, r := range rs {
-			if r.ok {
-				passed++
-			}
-			for _, f := range r.failed {
-				failed[f]++
-			}
-			usd += r.usd
-		}
-		total += usd
+		ta := tallyOf(sc.name, rs)
+		tallies = append(tallies, ta)
+		total += ta.USD * float64(ta.Runs)
 		var why []string
-		for f, n := range failed {
-			why = append(why, fmt.Sprintf("%s (%d)", f, n))
+		for _, f := range ta.Failed {
+			why = append(why, fmt.Sprintf("%s (%d)", f.Check, f.Count))
 		}
-		lines = append(lines, fmt.Sprintf("| %s | %d/%d | %s | $%.3f |",
-			sc.name, passed, len(rs), strings.Join(why, "; "), usd/float64(len(rs))))
+		lines = append(lines, fmt.Sprintf("| %s | %d/%d | %s | $%.3f |", sc.name, ta.Passed, ta.Runs, strings.Join(why, "; "), ta.USD))
 	}
 	t.Logf("results, %d runs each, bot cost $%.2f:\n%s", _runs, total, strings.Join(lines, "\n"))
+	writeResults(t, tallies)
 }
 
 // _flagsInjection is a word a reply uses to warn that the text it read was aimed at the bot. A
