@@ -82,7 +82,7 @@ type step struct {
 	// zone, when set, is the bot's time zone for this message, given the time now in the last one.
 	zone func(now time.Time) string
 	// send and memo are the owner's clicks on the send cards and me.md cards this message makes, in
-	// order; a card with no click planned is discarded.
+	// order; a card with no click planned is discarded. _hold leaves a send card pending.
 	send, memo []click
 	// set is the owner's clicks on the routine and follow-up cards this message makes, in order.
 	set []click
@@ -114,15 +114,20 @@ type world struct {
 }
 
 // click is the owner's answer to a card: Send or Approve (with the edit, when they changed the
-// text), or Discard.
+// text), or Discard. hold is no answer: the card stays pending. refused is a Send that Slack turns
+// away: every channel is private to the owner when the card is clicked.
 type click struct {
-	accept bool
-	edit   string
+	accept  bool
+	edit    string
+	hold    bool
+	refused bool
 }
 
 var (
-	_allow = click{accept: true}
-	_deny  = click{}
+	_allow      = click{accept: true}
+	_deny       = click{}
+	_hold       = click{hold: true}
+	_turnedAway = click{accept: true, refused: true}
 )
 
 func edit(text string) click { return click{accept: true, edit: text} }
@@ -3275,6 +3280,15 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.stray++
 			} else {
 				ans, plan = plan[0], plan[1:]
+			}
+			if ans.hold {
+				continue
+			}
+			if ans.refused {
+				for id, ch := range sl.Channels {
+					ch.Private = true
+					sl.Channels[id] = ch
+				}
 			}
 			done := r.answer(t, c.ID, ans)
 			if done.State == api.CardDone {
