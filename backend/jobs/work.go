@@ -186,10 +186,11 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 }
 
 // spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
-// and the deny rules that keep it out of reefd's home, off GitHub and out of the repo's git config
-// and hooks, and none of the bot's tools or servers; its files folder is the one place besides the
-// worktree it may write. A research job has no sandbox: it has no Bash.
-func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+// and the deny rules that keep it out of reefd's home, off GitHub, out of the repo's git config and
+// hooks and off every ref but its own branch, and none of the bot's tools or servers; its files
+// folder is the one place besides the worktree it may write. A research job has no sandbox: it has
+// no Bash.
+func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
 		return r.researchSpec(j, b, model, words, resume), nil
 	}
@@ -207,6 +208,14 @@ func (r *Runner) spec(j store.Job, b Brief, model, words, resume string) (engine
 		readOnly = []string{dir + "/.claude/settings.json", dir + "/.claude/settings.local.json"}
 		for _, f := range readOnly {
 			deny = append(deny, "Edit(/"+f+")")
+		}
+		refs, err := refsDenied(ctx, j.Repo, dir, j.Branch)
+		if err != nil {
+			return engine.Spec{}, err
+		}
+		readOnly = append(readOnly, refs...)
+		for _, f := range refs {
+			deny = append(deny, "Edit(/"+f+")", "Edit(/"+f+"/**)")
 		}
 	}
 	sandbox, err := r.sandbox(readOnly...)
@@ -265,9 +274,9 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.broke(err)
 		return
 	}
-	spec, err := r.spec(j, b, model, words, resume)
+	spec, err := r.spec(write, j, b, model, words, resume)
 	if err != nil {
-		r.broke(err)
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
 	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
@@ -296,11 +305,6 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			subtype = st
 		}
 	}
-	var before map[string]string
-	var readErr error
-	if j.Kind == KindCode {
-		before, readErr = refs(ctx, j.Repo)
-	}
 	watched, stopWatch := context.WithCancel(ctx)
 	watching := make(chan struct{})
 	go func() {
@@ -317,9 +321,6 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		return
 	}
 	end := r.end(write, j, s, b, res, err, subtype)
-	if end.State != "" && j.Kind == KindCode {
-		end = refsKept(write, j, before, readErr, end)
-	}
 	if end.State == store.JobDone && j.Kind == KindCode {
 		var sha string
 		end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
@@ -501,27 +502,6 @@ func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 	case applied:
 		r.wake(j.Bot)
 	}
-}
-
-// refsKept is end, or a failure when the session moved a ref other than its own branch since before:
-// its repo's git folder is writable, so it could. Nothing is put back, as the owner may have moved
-// a ref too.
-func refsKept(ctx context.Context, j store.Job, before map[string]string, readErr error,
-	end store.JobEnd) store.JobEnd {
-	moved, err := "", readErr
-	if err == nil {
-		moved, err = movedRefs(ctx, j.Repo, before)
-	}
-	why := ""
-	switch {
-	case err != nil:
-		why = "can't check the repo's refs: " + err.Error()
-	case moved != "":
-		why = "it moved refs other than its own branch (Reef did not put them back): " + moved
-	default:
-		return end
-	}
-	return store.JobEnd{State: store.JobFailed, Error: why, Report: "Not verified or pushed: " + why + "."}
 }
 
 // pulse is a session's sign of life. Both clocks count from a message: the stuck time from the

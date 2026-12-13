@@ -183,15 +183,17 @@ instructions.
 - **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
   unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
   Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
-  `.claude/settings*.json`, git hooks and config.
+  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch: each other
+  branch at the session's start and its `.lock`, tags, remotes, notes, replace refs, the stash,
+  `HEAD`, `packed-refs` and the other worktrees' git folders, named one by one, as a deny wins over an allow inside it; each has an
+  `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
   uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
   the exit codes.
 - **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
-  stored at `start`, and opens a draft PR. A job that moved any ref outside `refs/heads/reef/`
-  fails. No job starts or resumes while its bot is being deleted.
+  stored at `start`, and opens a draft PR. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A job's end reaches the bot even when the run it woke fails or is stopped:** it waits for the
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the

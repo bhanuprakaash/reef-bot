@@ -62,7 +62,7 @@ lives with the evals, not here.
 - `jobs.28` A committed change under `paths_forbidden` fails with no verifier checkout made.
 - `jobs.52` A job's cost is the sum of its sessions' and its verifiers', across follow-ups.
 - `jobs.49` The verifier loads the owner's settings only, not the checked repo's `.claude` settings, which the job may have written: a committed `env` reaches the job, not the verifier.
-- `jobs.50` A code job that moves a ref other than its own branch (`git update-ref refs/heads/main`) fails with the ref named, with no verifier and no push; another job's `reef/` branch moving doesn't fail it.
+- `jobs.50` ~~A code job that moves a ref other than its own branch (`git update-ref refs/heads/main`) fails with the ref named, with no verifier and no push; another job's `reef/` branch moving doesn't fail it.~~ Retired: the sandbox refuses the write, so no ref moves; replaced by `jobs.67`.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
 
 - `jobs.54` A code job whose branch is still at its base (it committed nothing) fails with "committed nothing: …": no verifier, no push.
@@ -100,6 +100,7 @@ lives with the evals, not here.
 - `jobs.47` A job can't read the owner's SSH keys, `gh` or `az` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git, or Azure DevOps by https (`make e2e-sandbox`).
 - `jobs.55` A job's and a verifier's shell has none of the owner's shell aliases: `type ls` finds the program, whatever the owner's `.zshrc` aliases.
 - `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its worktree, by Bash or by Write; the folder's other files it can.
+- `jobs.67` A code job's `git update-ref refs/heads/main HEAD`, and of another job's `reef/` branch, is refused by the sandbox, and a Write of a ref file by its rules: `main` stays at its sha, no tag is made, and the job goes on to `done`; the owner moving another job's `reef/` branch doesn't fail it.
 
 ## Screens
 

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -42,40 +42,41 @@ func run(ctx context.Context, env []string, name string, args ...string) (string
 	return string(out), nil
 }
 
-// refs is every ref of the repo and the sha it points at, but for the job branches under
-// refs/heads/reef/, which jobs of one repo move each their own.
-func refs(ctx context.Context, repo string) (map[string]string, error) {
-	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname) %(objectname)")
+// refsDenied is every path in the repo's git folder that the job in worktree dir, on branch, may not
+// write: each other branch and its lock, the tags, remotes, notes, replace refs and stash, HEAD,
+// packed-refs and their locks, and the other worktrees' folders. claude's sandbox lets a deny win
+// over an allow inside it, so the job's branch can't be carved out of a deny of refs/. A branch
+// made after this is not in it.
+func refsDenied(ctx context.Context, repo, dir, branch string) ([]string, error) {
+	own, err := os.ReadFile(filepath.Join(dir, ".git"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the worktree's .git: %w", err)
 	}
-	found := map[string]string{}
-	for line := range strings.Lines(out) {
-		name, sha, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if !strings.HasPrefix(name, "refs/heads/reef/") {
-			found[name] = sha
+	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname)", "refs/heads")
+	if err != nil {
+		return nil, fmt.Errorf("list the repo's branches: %w", err)
+	}
+	gitDir := filepath.Join(repo, ".git")
+	worktrees, err := os.ReadDir(filepath.Join(gitDir, "worktrees"))
+	if err != nil {
+		return nil, fmt.Errorf("list the repo's worktrees: %w", err)
+	}
+	var deny []string
+	for _, p := range []string{"HEAD", "HEAD.lock", "packed-refs", "packed-refs.lock", "refs/tags",
+		"refs/remotes", "refs/notes", "refs/replace", "refs/stash", "refs/stash.lock"} {
+		deny = append(deny, filepath.Join(gitDir, p))
+	}
+	for ref := range strings.Lines(out) {
+		if ref = strings.TrimSpace(ref); ref != "refs/heads/"+branch {
+			deny = append(deny, filepath.Join(gitDir, ref), filepath.Join(gitDir, ref+".lock"))
 		}
 	}
-	return found, nil
-}
-
-// movedRefs says which of the refs in before are gone or elsewhere now, "" when none are.
-func movedRefs(ctx context.Context, repo string, before map[string]string) (string, error) {
-	after, err := refs(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	var moved []string
-	for name, sha := range before {
-		switch now, ok := after[name]; {
-		case !ok:
-			moved = append(moved, name+" (deleted)")
-		case now != sha:
-			moved = append(moved, fmt.Sprintf("%s (%s -> %s)", name, sha[:12], now[:12]))
+	for _, w := range worktrees {
+		if w.Name() != filepath.Base(strings.TrimSpace(string(own))) {
+			deny = append(deny, filepath.Join(gitDir, "worktrees", w.Name()))
 		}
 	}
-	slices.Sort(moved)
-	return strings.Join(moved, ", "), nil
+	return deny, nil
 }
 
 // removeWorktree removes the job's worktree from its repo, branch kept. A repo that can't do it

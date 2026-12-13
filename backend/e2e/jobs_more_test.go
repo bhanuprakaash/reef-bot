@@ -1149,44 +1149,56 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.50 a code job that moves a ref other than its own branch fails, unverified and unpushed; another job's branch may move", func(t *testing.T) {
+	t.Run("jobs.67 a code job's update-ref of main or of another job's branch, or a Write of a ref, is refused; the refs stay put and the job goes on to done; the owner moving another job's branch doesn't fail it", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("main moved", func(t *testing.T) {
+		t.Run("main and another job's branch refused", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
-			bare := c.bareRemote()
-			gitIn(t, c.repo, "remote", "add", "origin", bare)
+			gitIn(t, c.repo, "branch", "reef/jother")
 			main := gitIn(t, c.repo, "rev-parse", "main")
-			c.job("M50", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' && "+
-				"git update-ref refs/heads/main HEAD"), finishes(_success))
-			c.say("add a.txt", startCall("M50 add a.txt", c.repo))
-			c.wakes("It failed.")
+			c.job("M67", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
+				"{ git update-ref refs/heads/main HEAD; git update-ref refs/heads/reef/jother HEAD; } 2>&1 | "+
+				"grep -o 'refs/heads/[a-z/]*[.]lock.: Operation not permitted'"),
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wt", Name: "Write", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/tags/probe", "content": main + "\n"})}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_rm", Name: "Read", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/heads/main"})}},
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wm", Name: "Write", Input: toolInput(map[string]any{
+					"file_path": c.repo + "/.git/refs/heads/main", "content": "0000000000000000000000000000000000000000\n"})}},
+				finishes(_success))
+			c.verifier("M67", passes())
+			c.say("add a.txt", startCall("M67 add a.txt", c.repo))
+			c.wakes("It is done.")
 			c.ended(t, 3)
 			id := c.soleJob(t)
-			jobIn(t, c.home, id, "failed")
-			moved := gitIn(t, c.repo, "rev-parse", "main")
-			equal(t, "the error", verdictOf(t, c.home, id).err, "it moved refs other than its own branch (Reef did not put "+
-				"them back): refs/heads/main ("+main[:12]+" -> "+moved[:12]+")")
-			if n := len(c.requests("You verify another agent's work")); n != 0 {
-				t.Errorf("a verifier made %d model calls on a job that moved main", n)
+			jobIn(t, c.home, id, "done")
+			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
+			equal(t, "reef/jother", gitIn(t, c.repo, "rev-parse", "reef/jother"), main)
+			equal(t, "the tags", gitIn(t, c.repo, "tag", "-l"), "")
+			log := jobLog(t, c.home, id)
+			if !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted "+
+				"refs/heads/reef/jother.lock': Operation not permitted\n") {
+				t.Errorf("the job's log shows no refusal of both update-refs:\n%s", log)
 			}
-			equal(t, "the bare repo", heads(t, bare), "refs/heads/main "+main)
-			equal(t, "the pushes it took", pushes(bare), "")
+			if n := strings.Count(log, "   -> <tool_use_error>File is in a directory that is denied by your permission "+
+				"settings.</tool_use_error>\n"); n != 2 {
+				t.Errorf("%d of the 2 Writes were refused:\n%s", n, log)
+			}
 		})
 
-		t.Run("another job's branch moved", func(t *testing.T) {
+		t.Run("the owner moves another job's branch", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
 			gitIn(t, c.repo, "branch", "reef/jother")
 			release := make(chan struct{})
-			c.job("M50b", commits(), holds(release))
-			c.verifier("M50b", passes())
-			c.say("add a.txt", startCall("M50b add a.txt", c.repo))
+			c.job("M67b", commits(), holds(release))
+			c.verifier("M67b", passes())
+			c.say("add a.txt", startCall("M67b add a.txt", c.repo))
 			c.wakes("It is done.")
 			c.ended(t, 2)
 			id := c.soleJob(t)
-			c.jobCalled(t, "M50b", 2) // its commit is made
+			c.jobCalled(t, "M67b", 2) // its commit is made
 			other := gitIn(t, c.repo, "commit-tree", "-m", "another job's commit", "main^{tree}")
 			gitIn(t, c.repo, "update-ref", "refs/heads/reef/jother", other)
 			close(release)

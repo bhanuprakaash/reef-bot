@@ -175,7 +175,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 	}()
 
-	spec, err := r.spec(j, Brief{}, verifier, verifierPrompt(b, j.FollowUps, sha), "")
+	spec, err := r.spec(write, j, Brief{}, verifier, verifierPrompt(b, j.FollowUps, sha), "")
 	if err == nil { // the repo's .git holds the checkout's HEAD and the branches: commit and branch would write there
 		spec.Sandbox, err = r.sandbox(j.Repo + "/.git")
 	}
