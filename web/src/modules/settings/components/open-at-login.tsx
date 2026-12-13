@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { Switch } from "@/components/switch";
+import { said } from "@/lib/api-client";
 import { Row, sub } from "@/modules/settings/components/page";
 
 // Whether the app is a login item. Only the app has one: General shows this row there alone.
@@ -24,6 +25,11 @@ export function OpenAtLogin() {
       }
     >
       <span className={sub}>Routines only run while Reef is running.</span>
+      {set.error && (
+        <span role="alert" className="text-[12.5px] text-del">
+          {said(set.error)}
+        </span>
+      )}
     </Row>
   );
 }

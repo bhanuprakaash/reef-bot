@@ -27,6 +27,11 @@ export function General() {
             <AvatarPicker value={owner?.avatar ?? ""} onPick={pick.mutate} />
           </Row>
         </div>
+        {pick.error && (
+          <p role="alert" className="text-xs text-del">
+            {pick.error.message}
+          </p>
+        )}
       </Section>
       <Section label="Reef">
         <div className={rows}>

@@ -371,24 +371,31 @@ function Card({
 
   if (ended) {
     return (
-      <div
-        data-card
-        data-state={card.state}
-        className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
-      >
-        <Icon name={tones[ended.tone].icon} size={14} />
-        <span className="min-w-0">{ended.words}</span>
-        {card.state === CardStale && (
-          <button
-            type="button"
-            disabled={redraft.isPending || redraft.isSuccess}
-            onClick={() => redraft.mutate()}
-            className="motion-state ml-auto flex-none text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
-          >
-            Redraft
-          </button>
+      <>
+        <div
+          data-card
+          data-state={card.state}
+          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+        >
+          <Icon name={tones[ended.tone].icon} size={14} />
+          <span className="min-w-0">{ended.words}</span>
+          {card.state === CardStale && (
+            <button
+              type="button"
+              disabled={redraft.isPending || redraft.isSuccess}
+              onClick={() => redraft.mutate()}
+              className="motion-state ml-auto flex-none text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
+            >
+              Redraft
+            </button>
+          )}
+        </div>
+        {redraft.error && (
+          <small role="alert" className="self-center text-[12.5px] text-del">
+            {redraft.error.message}
+          </small>
         )}
-      </div>
+      </>
     );
   }
 

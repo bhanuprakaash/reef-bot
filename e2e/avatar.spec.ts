@@ -66,3 +66,13 @@ test("avatar.3 a stored avatar that isn't one of the 12 shows as the shell", asy
   await expect(footer(page)).toHaveAttribute("data-avatar", "shell");
   await expect(dialog.getByRole("radio", { name: "shell" })).toBeChecked();
 });
+
+test("chat.70 a failed avatar pick shows its sentence under the picker", async ({ page, reef }) => {
+  await page.route("**/api/owner/avatar", (route) =>
+    route.fulfill({ status: 500, json: { error: "database is locked" } }),
+  );
+  const dialog = await openGeneral(page, reef);
+  await dialog.getByRole("radio", { name: "moon" }).click();
+  await expect(page.getByText("Something went wrong in Reef. Try again.")).toHaveCount(1);
+  await expect(dialog.getByText("Something went wrong in Reef. Try again.")).toBeVisible();
+});

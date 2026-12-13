@@ -5,6 +5,7 @@ import { BotPage } from "@/app/bot-page";
 import { ProfilePage } from "@/app/profile-page";
 import { Button } from "@/components/button";
 import { Creature } from "@/components/creature";
+import { ErrorFallback } from "@/components/error-fallback";
 import { Icon } from "@/components/icons";
 import { getOwner, RequestError } from "@/lib/api-client";
 import { useUpdate } from "@/lib/updater";
@@ -17,7 +18,12 @@ import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 
 export function Layout() {
   const bots = useBots();
-  const { data: owner, error } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
+  const {
+    data: owner,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   useUpdate();
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
@@ -27,7 +33,14 @@ export function Layout() {
   const profile = useMatch("/bots/:botId/profile");
   const artifact = useMatch("/bots/:botId/artifacts/:name");
   if (error instanceof RequestError && error.status === 401 && !owner) return <NoSession />;
-  if (!owner) return null;
+  if (!owner) {
+    return error ? (
+      <div className="flex h-screen flex-col">
+        <div data-tauri-drag-region className="h-14 flex-none" />
+        <ErrorFallback error={error} onRetry={() => refetch()} busy={isFetching} />
+      </div>
+    ) : null;
+  }
   if (!owner.name) return <FirstRun bots={bots} />;
   if (!bots) return null;
   const bot = bots.find((b) => String(b.id) === botId);

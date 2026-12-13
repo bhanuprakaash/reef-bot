@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { Layout } from "@/app/layout";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { RequestError } from "@/lib/api-client";
 
 // A request with no session fails again until the owner reopens Reef, so it isn't retried.
@@ -14,7 +15,11 @@ const queryClient = new QueryClient({
 const router = createBrowserRouter([
   {
     path: "/",
-    Component: Layout,
+    Component: () => (
+      <ErrorBoundary>
+        <Layout />
+      </ErrorBoundary>
+    ),
     children: [
       { path: "bots/:botId" },
       { path: "bots/:botId/profile" },
