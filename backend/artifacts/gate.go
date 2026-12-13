@@ -92,9 +92,32 @@ func (a *Artifacts) target(botID int64, path string) (name string, ok bool) {
 	case resolved == folder:
 		return "", true
 	case filepath.Dir(resolved) == folder && !hidden(filepath.Base(resolved)):
-		return filepath.Base(resolved), true
+		return realName(folder, filepath.Base(resolved)), true
 	}
 	return "", false
+}
+
+// realName is the name the folder has for the file name names: name itself when it is an entry, else
+// the entry that is the same file (REPORT.md for report.md on a volume that ignores case), as git
+// reads paths literally. name when no such file exists.
+func realName(dir, name string) string {
+	want, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return name
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return name
+	}
+	if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == name }) {
+		return name
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && os.SameFile(want, info) {
+			return e.Name()
+		}
+	}
+	return name
 }
 
 // _maxName is the longest file name of an artifact, in bytes.

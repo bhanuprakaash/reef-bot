@@ -140,17 +140,82 @@ func TestList_keptUntilTheNextChange(t *testing.T) {
 	}
 }
 
-func TestAdd_namesTaken(t *testing.T) {
+func TestAdd_inPlace(t *testing.T) {
 	t.Parallel()
-	t.Run("art.4 a name already there becomes name-2, then name-3, before its extension", func(t *testing.T) {
+	t.Run("art.21 a name already there is updated in place: one file, a new version in its History", func(t *testing.T) {
 		t.Parallel()
 		a := New(t.TempDir())
-		for _, want := range []string{"notes.md", "notes-2.md", "notes-3.md"} {
-			if got, err := a.Add(1, "7", "notes.md", strings.NewReader("x\n")); err != nil || got != want {
-				t.Errorf("Add = %q, %v; want %q", got, err, want)
+		for _, step := range []struct{ job, body string }{{"7", "one\n"}, {"8", "two\n"}} {
+			if got, err := a.Add(1, step.job, "notes.md", strings.NewReader(step.body)); err != nil || got != "notes.md" {
+				t.Fatalf("Add = %q, %v; want notes.md", got, err)
 			}
 		}
+		if got := visible(t, a.Dir(1)); got != "notes.md" {
+			t.Errorf("files = %q, want notes.md", got)
+		}
+		if got := string(must(os.ReadFile(filepath.Join(a.Dir(1), "notes.md")))); got != "two\n" {
+			t.Errorf("notes.md = %q, want two", got)
+		}
+		if got, want := subjects(t, a), "job 8: Updated notes.md\njob 7: Added notes.md"; got != want {
+			t.Errorf("log:\n%s\nwant:\n%s", got, want)
+		}
+		d, err := a.Detail(1, "notes.md")
+		if err != nil || len(d.History) != 2 {
+			t.Errorf("Detail = %+v, %v; want 2 versions", d, err)
+		}
 	})
+
+	t.Run("art.20 the same bytes added again are one file and one commit", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		for range 2 {
+			if got, err := a.Add(1, "7", "report.md", strings.NewReader("same\n")); err != nil || got != "report.md" {
+				t.Fatalf("Add = %q, %v; want report.md", got, err)
+			}
+		}
+		if got := visible(t, a.Dir(1)); got != "report.md" {
+			t.Errorf("files = %q, want report.md", got)
+		}
+		if got, want := subjects(t, a), "job 7: Added report.md"; got != want {
+			t.Errorf("log:\n%s\nwant:\n%s", got, want)
+		}
+		if entries := must(os.ReadDir(a.Dir(1))); len(entries) != 2 { // .git and the file
+			t.Errorf("the folder holds %d entries, want .git and report.md only", len(entries))
+		}
+	})
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// visible is the names of the folder's files, without the dotfiles, comma-joined.
+func visible(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !hidden(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	return strings.Join(names, ",")
+}
+
+// subjects is the folder's commit subjects, newest first, one a line.
+func subjects(t *testing.T, a *Artifacts) string {
+	t.Helper()
+	out, err := a.git(t.Context(), a.Dir(1), "log", "--format=%s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func TestDetail_times(t *testing.T) {
@@ -195,24 +260,28 @@ type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { return len(p), nil }
 
-func TestAdd_failedCommitLeavesNoFile(t *testing.T) {
+func TestAdd_failedCommitKeepsFile(t *testing.T) {
 	t.Parallel()
-	a := New(t.TempDir())
-	if err := a.Ensure(1); err != nil {
-		t.Fatal(err)
-	}
-	dir := a.Dir(1)
-	write(t, filepath.Join(dir, ".git", "index.lock"), "") // git can't add while it exists
+	t.Run("art.22 a file whose commit fails stays in the folder, and the error says it isn't in History", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		dir := a.Dir(1)
+		write(t, filepath.Join(dir, ".git", "index.lock"), "") // git can't add while it exists
 
-	if _, err := a.Add(1, "7", "report.md", strings.NewReader("x\n")); err == nil {
-		t.Fatal("Add succeeded with git unable to add")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "report.md")); err == nil {
-		t.Error("report.md was left without a commit")
-	}
-	if out, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
-		t.Errorf("git status %q, %v: want nothing", out, err)
-	}
+		got, err := a.Add(1, "7", "report.md", strings.NewReader("x\n"))
+		if !errors.Is(err, ErrNotCommitted) || got != "report.md" {
+			t.Fatalf("Add = %q, %v; want report.md and ErrNotCommitted", got, err)
+		}
+		if body, err := os.ReadFile(filepath.Join(dir, "report.md")); err != nil || string(body) != "x\n" {
+			t.Errorf("report.md = %q, %v; want it left with its content", body, err)
+		}
+		if got := visible(t, dir); got != "report.md" {
+			t.Errorf("files = %q, want report.md only", got)
+		}
+	})
 }
 
 // hangingGit puts a git first on PATH that hangs on the subcommand written to the returned file, and
@@ -280,4 +349,177 @@ func TestExited(t *testing.T) {
 	if _, err := a.git(cut, a.Dir(1), "ls-files"); err == nil || exited(err) {
 		t.Errorf("a git ended by its context: exited(%v) = true", err)
 	}
+}
+
+func TestMadeByJob_sinceRemoval(t *testing.T) {
+	t.Parallel()
+	t.Run("art.18 a file counts as a job's when a job committed it since it was last deleted, or its file differs from its commit", func(t *testing.T) {
+		t.Parallel()
+		botWrites := func(t *testing.T, a *Artifacts, name, body string) string {
+			t.Helper()
+			path := filepath.Join(a.Dir(1), name)
+			if err := a.Ensure(1); err != nil {
+				t.Fatal(err)
+			}
+			write(t, path, body)
+			if _, err := a.Commit(t.Context(), 1, path); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}
+		t.Run("the bot's file the owner removed in Finder and a job made again", func(t *testing.T) {
+			t.Parallel()
+			a := New(t.TempDir())
+			path := botWrites(t, a, "x.md", "bot\n")
+			if a.MadeByJob(1, path) {
+				t.Error("MadeByJob of the bot's file = true, want false")
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.Add(1, "7", "x.md", strings.NewReader("job\n")); err != nil {
+				t.Fatal(err)
+			}
+			if !a.MadeByJob(1, path) {
+				t.Error("MadeByJob after a job made it again = false, want true")
+			}
+		})
+		t.Run("the bot edits a job's file", func(t *testing.T) {
+			t.Parallel()
+			a := New(t.TempDir())
+			if _, err := a.Add(1, "7", "x.md", strings.NewReader("job\n")); err != nil {
+				t.Fatal(err)
+			}
+			path := botWrites(t, a, "x.md", "edited\n")
+			if !a.MadeByJob(1, path) {
+				t.Error("MadeByJob after the bot's edit = false, want true")
+			}
+		})
+		t.Run("the working file of a bot's file differs from its commit", func(t *testing.T) {
+			t.Parallel()
+			a := New(t.TempDir())
+			path := botWrites(t, a, "x.md", "bot\n")
+			write(t, path, "changed by hand\n")
+			if !a.MadeByJob(1, path) {
+				t.Error("MadeByJob of a dirty file = false, want true")
+			}
+		})
+		t.Run("a job's file the owner deleted and the bot wrote again", func(t *testing.T) {
+			t.Parallel()
+			a := New(t.TempDir())
+			if _, err := a.Add(1, "7", "x.md", strings.NewReader("job\n")); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Delete(1, "x.md"); err != nil {
+				t.Fatal(err)
+			}
+			path := botWrites(t, a, "x.md", "bot\n")
+			if a.MadeByJob(1, path) {
+				t.Error("MadeByJob after a delete and the bot's write = true, want false")
+			}
+			list, err := a.List(1)
+			if err != nil || len(list) != 1 || list[0].Job != "" {
+				t.Errorf("List = %+v, %v; want one artifact with no job", list, err)
+			}
+		})
+	})
+}
+
+func TestCommit_otherCase(t *testing.T) {
+	t.Parallel()
+	t.Run("art.19 a write through another case of an artifact's name is committed under its own name", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		dir := a.Dir(1)
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "report.md"), "one\n")
+		if _, err := a.Commit(t.Context(), 1, filepath.Join(dir, "report.md")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(dir, "REPORT.md"))
+		insensitive := err == nil // the volume names the same file for both cases
+		want := Change{Name: "REPORT.md", Added: true}
+		if insensitive {
+			want = Change{Name: "report.md"}
+		}
+
+		write(t, filepath.Join(dir, "REPORT.md"), "two\n")
+		got, err := a.Commit(t.Context(), 1, filepath.Join(dir, "REPORT.md"))
+		if err != nil || got != want {
+			t.Errorf("Commit through REPORT.md = %+v, %v; want %+v", got, err, want)
+		}
+		if out, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
+			t.Errorf("git status %q, %v: want nothing", out, err)
+		}
+
+		name, err := a.Add(1, "7", "REPORT.md", strings.NewReader("three\n"))
+		if err != nil || name != want.Name {
+			t.Errorf("Add of REPORT.md = %q, %v; want %q", name, err, want.Name)
+		}
+		if insensitive && visible(t, dir) != "report.md" {
+			t.Errorf("files = %q, want report.md only", visible(t, dir))
+		}
+	})
+}
+
+func TestDelete(t *testing.T) {
+	t.Parallel()
+	t.Run("art.25 a delete removes the file with a commit; a name made again has only the versions that hold it", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		dir := a.Dir(1)
+		if _, err := a.Add(1, "7", "x.md", strings.NewReader("old\n")); err != nil {
+			t.Fatal(err)
+		}
+		before, err := a.Detail(1, "x.md")
+		if err != nil || len(before.History) != 1 {
+			t.Fatalf("Detail = %+v, %v", before, err)
+		}
+		oldVersion := before.History[0].Version
+
+		if err := a.Delete(1, "x.md"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "x.md")); err == nil {
+			t.Error("x.md is still there")
+		}
+		if got, want := subjects(t, a), "owner: Removed x.md\njob 7: Added x.md"; got != want {
+			t.Errorf("log:\n%s\nwant:\n%s", got, want)
+		}
+		if _, err := a.Detail(1, "x.md"); !errors.Is(err, ErrNoArtifact) {
+			t.Errorf("Detail after the delete: %v, want ErrNoArtifact", err)
+		}
+
+		path := filepath.Join(dir, "x.md")
+		write(t, path, "new\n")
+		if _, err := a.Commit(t.Context(), 1, path); err != nil {
+			t.Fatal(err)
+		}
+		d, err := a.Detail(1, "x.md")
+		if err != nil || len(d.History) != 1 || d.History[0].Change != "Added x.md" || d.Job != "" {
+			t.Errorf("Detail after making it again = %+v, %v; want one version, Added x.md, no job", d, err)
+		}
+		if _, err := a.Content(1, "x.md", oldVersion); !errors.Is(err, ErrNoArtifact) {
+			t.Errorf("Content of the version before the delete: %v, want ErrNoArtifact", err)
+		}
+		if body, err := a.Content(1, "x.md", d.History[0].Version); err != nil || string(body) != "new\n" {
+			t.Errorf("Content of the new version = %q, %v; want new", body, err)
+		}
+
+		if err := a.Delete(1, "none.md"); !errors.Is(err, ErrNoArtifact) {
+			t.Errorf("Delete of an unknown name: %v, want ErrNoArtifact", err)
+		}
+		write(t, filepath.Join(dir, "loose.md"), "never committed\n")
+		if err := a.Delete(1, "loose.md"); err != nil {
+			t.Errorf("Delete of an uncommitted file: %v", err)
+		}
+		if got := visible(t, dir); got != "x.md" {
+			t.Errorf("files = %q, want x.md only", got)
+		}
+		if got, want := subjects(t, a), "bot: Added x.md\nowner: Removed x.md\njob 7: Added x.md"; got != want {
+			t.Errorf("log:\n%s\nwant:\n%s", got, want)
+		}
+	})
 }
