@@ -631,6 +631,11 @@ export interface JobDetail {
    */
   report: string;
   /**
+   * Error is why the job failed, such as a check that exited non-zero after a report that says
+   * success; "" when it did not fail.
+   */
+  error: string;
+  /**
    * Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
    */
   verdict: string;

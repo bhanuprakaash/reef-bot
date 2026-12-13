@@ -494,6 +494,9 @@ type JobDetail struct {
 	Branch string `json:"branch"`
 	// Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
 	Report string `json:"report"`
+	// Error is why the job failed, such as a check that exited non-zero after a report that says
+	// success; "" when it did not fail.
+	Error string `json:"error"`
 	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
 	Verdict string `json:"verdict"`
 	// Checks are the commands the job was told to check its work with and the exit code each gave;

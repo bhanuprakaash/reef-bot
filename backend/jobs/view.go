@@ -35,7 +35,7 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 		return api.JobDetail{}, ErrNoJob
 	}
 	return api.JobDetail{
-		Job: Row(j), Branch: j.Branch, Report: j.Report, Verdict: j.Verdict, Checks: checks(j.Checks),
+		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
 		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo,
 	}, nil
 }

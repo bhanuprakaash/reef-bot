@@ -528,6 +528,29 @@ func TestJobs(t *testing.T) {
 		equal(t, "the other bot's log", readFile(t, filepath.Join(home, "jobs", "j0000bb.log")), "12:00:00 init\n")
 	})
 
+	t.Run("jobs.85 a job's detail carries the reason it failed beside its report", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		r.quit(t)
+		seedJob(t, home, r.bot, "j0000aa", t.TempDir())
+		_, err := openDB(t, home).Exec(`UPDATE jobs SET state = 'failed', report = 'All done.', verdict = 'fail',
+			error = 'check "make test" exited 1; verifier verdict fail' WHERE id = 'j0000aa'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r = start(t, home, fake)
+		var detail struct {
+			Report string `json:"report"`
+			Error  string `json:"error"`
+		}
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/jobs/j0000aa", r.bot)), &detail)
+
+		equal(t, "the report", detail.Report, "All done.")
+		equal(t, "the error", detail.Error, `check "make test" exited 1; verifier verdict fail`)
+	})
+
 	t.Run("web.5 start with kind research is refused for a bot with Web off, and a bot with Web on and Coding Off can start research jobs only", func(t *testing.T) {
 		t.Parallel()
 

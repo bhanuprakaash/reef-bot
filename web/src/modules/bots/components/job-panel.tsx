@@ -82,6 +82,7 @@ export function JobPanel({
   const stop = useMutation({ mutationFn: () => stopJob(bot.id, job.id) });
   const d = detail.data;
   const error = detail.error ?? stop.error;
+  const why = d && d.error !== d.report ? d.error : "";
   const line = status(job, d?.checks.some((c) => c.exit !== 0) ?? false);
   const waiting = job.state === JobQueued;
   const ran = [
@@ -131,7 +132,7 @@ export function JobPanel({
         {job.state === JobRunning && job.step && (
           <span className="truncate font-mono text-xs text-label">{job.step}</span>
         )}
-        {d && (d.checks.length > 0 || d.verdict || d.pr || d.push || job.ended > 0) && (
+        {d && (d.checks.length > 0 || why || d.verdict || d.pr || d.push || job.ended > 0) && (
           <dl className="divide-y divide-line border-t border-line">
             {d.checks.length > 0 && (
               <Fact label="Checks">
@@ -142,6 +143,11 @@ export function JobPanel({
                     </span>
                   ))}
                 </div>
+              </Fact>
+            )}
+            {why && (
+              <Fact label="Why">
+                <span className="text-del">{why}</span>
               </Fact>
             )}
             {d.verdict && (
