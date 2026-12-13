@@ -163,7 +163,7 @@ func TestTidy_holdsTheJobsItRemoves(t *testing.T) {
 	}
 	bot := bots[0].ID
 	r := New(st, engine.Config{}, home, nil, time.Minute,
-		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 	r.ctx, r.abort, r.wake = ctx, func(error) {}, func(int64) {}
 	err = st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: KindCode, Brief: "{}", Repo: repo,
 		RepoName: "r", Branch: "reef/j000001", Base: sha})

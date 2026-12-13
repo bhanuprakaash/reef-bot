@@ -368,7 +368,7 @@ func TestSpecBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(st, engine.Config{}, home, nil, time.Minute,
-		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
 	must(repo, "worktree", "add", "-q", "-b", "reef/j000001", r.worktree("j000001"), "main")
 
 	for _, tt := range []struct {
@@ -434,7 +434,7 @@ func TestRefsDenied(t *testing.T) {
 	must("init", "-q", "-b", "main")
 	must("-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
 	r := New(nil, engine.Config{}, home, nil, time.Minute, func(context.Context) string { return "" },
-		slog.New(slog.DiscardHandler))
+		allowAll, slog.New(slog.DiscardHandler))
 	for _, id := range []string{"j000001", "j000002"} {
 		must("worktree", "add", "-q", "-b", "reef/"+id, r.worktree(id), "main")
 	}

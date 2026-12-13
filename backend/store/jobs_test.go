@@ -446,7 +446,7 @@ func TestEndJob_uncommittedNotices(t *testing.T) {
 		if err := s.AddJob(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 			t.Fatalf("started %v, %v", started, err)
 		}
 		end := JobEnd{State: JobDone, Report: "ok", Artifacts: []string{"a.md"}, Uncommitted: []string{"b.md", "c.md"}}

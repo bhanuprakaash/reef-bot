@@ -158,7 +158,7 @@ func readerOf(t *testing.T, n int, report string) (r *Runner, bot int64) {
 		t.Fatal(err)
 	}
 	r = New(st, engine.Config{}, home, nil, time.Minute, func(context.Context) string { return "" },
-		slog.New(slog.DiscardHandler))
+		allowAll, slog.New(slog.DiscardHandler))
 	return r, bots[0].ID
 }
 
