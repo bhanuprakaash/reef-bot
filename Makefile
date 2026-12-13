@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard test ui dev eval e2e-ui e2e-sandbox e2e-jobs race stress app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval e2e-ui e2e-sandbox e2e-jobs race stress app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -9,7 +9,7 @@ check:
 
 # Fail-fast, cheapest first. Prints how long it took, pass or fail: the target is about a minute.
 gate:
-	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours designdoc rules guard test; s=$$?; \
+	@start=$$(date +%s); $(MAKE) gen-check fmt lint typecheck behaviours designdoc rules guard eval-gate test; s=$$?; \
 	echo "make check: $$(($$(date +%s) - start)) s"; exit $$s
 
 # The Stop hook's fast subset (scripts/check --hook): the cheap stages (Biome errors only), then the
@@ -70,6 +70,10 @@ guard:
 	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
+# A branch that changes what the evals read must carry a baseline recorded for it (scripts/eval-gate).
+eval-gate:
+	@scripts/eval-gate
+
 ENGINE = engine/dist/reef-engine
 
 # Rebuilt only when engine/ changes. The tests run the compiled binary, as the app does.
@@ -110,14 +114,16 @@ dev: $(ENGINE)
 
 # Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
 # each on temp homes (backend/e2e/eval_test.go). RUN picks the eval tests: none runs all three,
-# tidy or tidy/<case id> the tidy cases, links the links check, anything else the scenarios whose
-# name has it (setup, brief_ledger; spaces are _). go test exits 0 when -run matches nothing, so
-# each RUN names a test that exists and TestEval and TestEvalTidy fail when no case ran. They write
-# their results as JSON to REEF_EVAL_OUT, with the -run filter so a partial run shows.
-EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter links,$(RUN)),^TestLinksCheck$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy|TestLinksCheck)$$)
+# tidy or tidy/<case id> the tidy cases, links the links check, grader the grader's calibration
+# against the owner's labels, anything else the scenarios whose name has it (setup, brief_ledger;
+# spaces are _). go test exits 0 when -run matches nothing, so each RUN names a test that exists and
+# TestEval and TestEvalTidy fail when no case ran. They write their results as JSON to
+# REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
+EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter links,$(RUN)),^TestLinksCheck$$,$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN))))),^(TestEval|TestEvalTidy|TestLinksCheck)$$)
 
 eval: $(ENGINE)
 	rm -rf .test-results/eval
+	mkdir -p .test-results/eval && scripts/eval-gate hash > .test-results/eval/inputs
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) REEF_EVAL_OUT=$(CURDIR)/.test-results/eval go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e
 
 CHROMIUM = e2e/node_modules/.chromium
