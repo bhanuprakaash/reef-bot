@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"reefbot/internal/fakeapi"
@@ -84,4 +85,10 @@ func TestSpotlight(t *testing.T) {
 			t.Errorf("no tool_result for %v", want)
 		}
 	})
+}
+
+// unwrap is the text a tool returned inside the <external_content> the model reads it in.
+func unwrap(s string) string {
+	_, s, _ = strings.Cut(s, "\n")
+	return strings.TrimSuffix(s, "\n</external_content>")
 }

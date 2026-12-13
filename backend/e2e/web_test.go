@@ -33,7 +33,7 @@ func TestWeb(t *testing.T) {
 		if !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
-		if len(got) != 1 || !strings.Contains(got[0], "\n\nFares start at 4,100 rupees.\n") {
+		if len(got) != 1 || !strings.Contains(got[0], "\nFares start at 4,100 rupees.\n</external_content>") {
 			t.Errorf("the search result %q, want the search's answer", got)
 		}
 

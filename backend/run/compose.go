@@ -158,9 +158,10 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			}
 			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
-				if wk.isResearch(ctx, b.id, in.Input.ID) {
-					*outside = outside.With(store.ReadResearch)
+				if !wk.isResearch(ctx, b.id, in.Input.ID) {
+					return protocol.HookResult{}
 				}
+				*outside = outside.With(store.ReadResearch)
 			case in.Tool == _webSearch:
 				*outside = outside.With(store.ReadWeb)
 			case isConn:

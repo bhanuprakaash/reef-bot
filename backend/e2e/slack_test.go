@@ -174,7 +174,7 @@ func TestSlack(t *testing.T) {
 				Messages       string `json:"messages"`
 				PaginationInfo string `json:"pagination_info"`
 			}
-			if err := json.Unmarshal([]byte(talk.say(t, slackCall("read_channel", input))[0]), &page); err != nil {
+			if err := json.Unmarshal([]byte(unwrap(talk.say(t, slackCall("read_channel", input))[0])), &page); err != nil {
 				t.Fatalf("page %d: %v", pages, err)
 			}
 			for _, l := range strings.Split(page.Messages, "\n") {
