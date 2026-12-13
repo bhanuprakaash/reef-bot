@@ -63,7 +63,10 @@ function noticeOf(
   if (n.file.startsWith("artifacts/")) {
     const name = n.file.slice("artifacts/".length);
     return {
-      words: `${n.tool === "Edit" ? "Updated" : "Added"} ${name}`,
+      words:
+        n.tool === "not_committed"
+          ? `Couldn't save ${name} to History`
+          : `${n.tool === "Edit" ? "Updated" : "Added"} ${name}`,
       icon: "file",
       open: "artifact",
     };

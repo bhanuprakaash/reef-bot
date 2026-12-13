@@ -7,6 +7,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     writes report.md.
 //   art.8: job-hunt.md, added, then changed to hold a table; Show in Finder is checked by the Go side.
 //   art.9: dashboard.html, a tall page that scripts what it can reach.
+//   art.26: job-hunt.md, fares.csv and dashboard.html, in that order.
+//   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
@@ -149,4 +151,64 @@ test("art.9 an HTML artifact runs in a sealed frame with no network and no acces
   expect(scrolled[1]).toBeGreaterThan(scrolled[2]);
   expect(await page.evaluate(() => scrollY)).toBe(0);
   expect(await title.boundingBox()).toEqual(before);
+});
+
+test("art.26 an artifact's page deletes it, then it is gone from Profile › Artifacts and the side panel", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  const section = panel.getByRole("region", { name: "Artifacts" });
+  await expect(section.getByRole("link", { name: /fares\.csv/ })).toBeVisible();
+
+  await toArtifact(page, "fares.csv");
+  await page.getByRole("button", { name: "Delete fares.csv" }).click();
+  await expect(page.getByText("Delete fares.csv?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Delete fares.csv?")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Delete fares.csv" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(profileTab);
+  const tiles = page.getByRole("tabpanel").getByRole("link");
+  await expect(tiles).toHaveCount(2);
+  await expect(page.getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(section.getByRole("link").filter({ hasNotText: "View all" })).toHaveCount(2);
+  await expect(section.getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
+});
+
+test("art.28 Profile › Artifacts shows the total and pages with Show more; a new artifact shows without a reload", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const tiles = page.getByRole("tabpanel").getByRole("link");
+  await expect(page.getByRole("heading", { name: "60 artifacts" })).toBeVisible();
+  await expect(tiles).toHaveCount(50);
+
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(tiles).toHaveCount(60);
+  await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /note-00\.md/ })).toBeVisible();
+
+  // The page stays on the tab while the bot writes latest.md: the snapshot's change reloads the list.
+  const sent = await page.evaluate(async () => {
+    const id = /\/bots\/(\d+)\//.exec(location.pathname)?.[1];
+    const res = await fetch(`/api/bots/${id}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "m1", text: "Write the latest" }),
+    });
+    return res.status;
+  });
+  expect(sent).toBe(202);
+  await expect(page.getByRole("heading", { name: "61 artifacts" })).toBeVisible();
+  await expect(tiles).toHaveCount(61);
+  await expect(page.getByRole("link", { name: /latest\.md/ })).toBeVisible();
 });

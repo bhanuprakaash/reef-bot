@@ -2,6 +2,7 @@ import type {
   AnswerCard,
   Error as ApiError,
   ArtifactDetail,
+  ArtifactPage,
   Bot,
   Busy,
   Card,
@@ -240,6 +241,10 @@ export async function deleteSkill(botId: number, name: string): Promise<void> {
   await request("DELETE", `/api/bots/${botId}/skills/${encodeURIComponent(name)}`);
 }
 
+export async function getArtifacts(botId: number, offset: number): Promise<ArtifactPage> {
+  return (await request("GET", `/api/bots/${botId}/artifacts?offset=${offset}`)).json();
+}
+
 export async function getArtifact(botId: number, name: string): Promise<ArtifactDetail> {
   return (await request("GET", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}`)).json();
 }
@@ -255,6 +260,10 @@ export async function getArtifactText(
   version?: string,
 ): Promise<string> {
   return (await request("GET", artifactContentUrl(botId, name, version))).text();
+}
+
+export async function deleteArtifact(botId: number, name: string): Promise<void> {
+  await request("DELETE", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}`);
 }
 
 export async function showArtifact(botId: number, name: string): Promise<void> {

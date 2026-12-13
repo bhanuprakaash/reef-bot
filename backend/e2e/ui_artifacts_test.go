@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -26,6 +27,21 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| Acme | interview |\n"},
 	},
 	"art.9": {{"dashboard.html", sealedPage}},
+	"art.26": {
+		{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"},
+		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
+		{"dashboard.html", "<h1>Offers</h1>\n"},
+	},
+	"art.28": manyArtifacts(60),
+}
+
+// manyArtifacts are n small notes, note-00.md on.
+func manyArtifacts(n int) []artifactEdit {
+	var edits []artifactEdit
+	for i := range n {
+		edits = append(edits, artifactEdit{fmt.Sprintf("note-%02d.md", i), fmt.Sprintf("# Note %d\n", i)})
+	}
+	return edits
 }
 
 // sealedPage is a page that scripts what it can reach, and a tall one: it writes each outcome into
@@ -57,7 +73,7 @@ fetch("/api/bots").then(() => note("fetch", "reached"), () => note("fetch", "blo
 `
 
 // seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
-// flow's model script: art.7's bot writes report.md when the owner asks.
+// flow's model script: art.7's bot writes report.md, art.28's latest.md, when the owner asks.
 func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	t.Helper()
 	store := artifacts.New(r.home)
@@ -68,9 +84,13 @@ func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 			t.Fatal(err)
 		}
 	}
-	if id != "art.7" {
+	file, ok := map[string]artifactEdit{
+		"art.7":  {"report.md", "# Report\n\nFares are up.\n"},
+		"art.28": {"latest.md", "# Latest\n"},
+	}[id]
+	if !ok {
 		return nil
 	}
-	c := writeFileCall(filepath.Join(r.artifactsDir(), "report.md"), "# Report\n\nFares are up.\n")
+	c := writeFileCall(filepath.Join(r.artifactsDir(), file.name), file.text)
 	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Written."}}
 }
