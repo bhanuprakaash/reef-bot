@@ -135,6 +135,7 @@ func uiFixtures() map[string]uiFixture {
 		"chat.46":  {seed: chat(50)},
 		"chat.47":  {seed: chat(50)},
 		"chat.68":  {seed: chat(50)},
+		"chat.72":  {seed: chat(20)},
 		"cards.21": {seed: stacked},
 		"cards.22": {seed: stacked},
 		"cards.24": {seed: stacked},

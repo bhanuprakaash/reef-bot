@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { EventSnapshot, type Snapshot } from "@/api.gen";
 import { getHistory, streamUrl } from "@/lib/api-client";
+import { keep } from "@/utils/keep";
 
 // itemKey names an item by its kind too: a notice, a question and a card can share an id.
 export const itemKey = (kind: string, id: string | number) => `${kind}:${id}`;
@@ -15,10 +16,11 @@ export const keys = (c: Pick<Snapshot, "messages" | "notices" | "questions" | "c
 
 const byId = (a: { id: number }, b: { id: number }) => a.id - b.id;
 
-// merge is before's items that after lacks, then after: after's version of an item wins by id.
+// merge is before's items that after lacks, then after: after's version of an item wins by id,
+// and an item that didn't change stays the same object.
 function merge<T extends { id: string | number }>(before: T[], after: T[]): T[] {
   const ids = new Set(after.map((item) => item.id));
-  return [...before.filter((item) => !ids.has(item.id)), ...after];
+  return [...before.filter((item) => !ids.has(item.id)), ...keep(before, after)];
 }
 
 // loaded is false until the first snapshot arrives: what is empty before it is only unknown, and

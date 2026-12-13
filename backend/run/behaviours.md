@@ -55,6 +55,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.67` An open card edit survives an older page that holds a notice with the same id.
 - `chat.68` A failed load of older messages shows Try again beside its sentence, also in a chat that doesn't fill the window; Try again loads the page.
 - `chat.69` A send that fails after the owner switched to another bot leaves its text in that bot's composer and its sentence under it, shown when the owner comes back.
+- `chat.72` A status snapshot of a run, and a change to another bot, draw no message of the open chat that didn't change.
 
 ## Stop
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ClaudeBanner, useClaudePaused } from "@/components/claude-banner";
@@ -14,8 +14,9 @@ import { SharedFileDialog } from "@/modules/settings/components/shared-memory";
 import { saveSeen } from "@/utils/seen";
 
 // The side panel stays open when the owner opens another bot or a profile; everything else is per
-// bot. Layout holds it.
-export function BotPage({
+// bot. Layout holds it. A change to another bot leaves this bot's object as it was, so the page
+// doesn't render again.
+export const BotPage = memo(function BotPage({
   bot,
   panel,
   setPanel,
@@ -25,7 +26,7 @@ export function BotPage({
   setPanel: (open: boolean) => void;
 }) {
   return <BotView key={bot.id} bot={bot} panel={panel} setPanel={setPanel} />;
-}
+});
 
 function BotView({
   bot,
@@ -48,6 +49,13 @@ function BotView({
   const navigate = useNavigate();
   const openRoutine = chat.timers.find((t) => t.id === routine && t.kind === TimerRoutine);
   const openSkill = chat.skills.find((s) => s.name === skill);
+  const onJob = useCallback(
+    (id: string) => {
+      setJob(id);
+      setPanel(true);
+    },
+    [setPanel],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: a brief that lands while the chat is open is seen too
   useEffect(() => saveSeen(bot.id, Date.now()), [bot.id, bot.lastBrief]);
   return (
@@ -69,10 +77,7 @@ function BotView({
           onFile={setFile}
           onPersona={() => navigate(`/bots/${bot.id}/profile`)}
           onBrief={setRoutine}
-          onJob={(id) => {
-            setJob(id);
-            setPanel(true);
-          }}
+          onJob={onJob}
         />
       </section>
       {panel && (
