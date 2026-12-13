@@ -324,7 +324,8 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	}
 	r.start()
 	r.update(bot)
-	if r.active[id] == nil {
+	if r.active[id] == nil { // it waits ahead of the new jobs, so their places moved
+		r.moved()
 		return text(fmt.Sprintf("Job %s is queued (run %d) with your message: %s; it starts by itself when one ends.",
 			id, j.RunNo, busy(j.Kind)))
 	}
