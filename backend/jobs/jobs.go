@@ -55,6 +55,9 @@ type Runner struct {
 	stuck time.Duration // how long a job may send no message, after its first, before it is stopped
 	// blocked is why no job may start claude now, "" when one may.
 	blocked func(context.Context) string
+	// allowed is why a job of this kind may not start for this bot, from the bot's switches now, "" when
+	// it may; err is a failed read.
+	allowed func(ctx context.Context, bot int64, kind string) (why string, err error)
 	log     *slog.Logger
 
 	mu     sync.Mutex // guards the fields below; held across a store change and the launch it goes with
@@ -76,10 +79,12 @@ type session struct {
 
 // New makes a runner for the jobs in home, whose engines start as cfg says, and whose files and
 // reports become artifacts in art. A job that would start or resume while blocked says why ends
-// failed with that line instead.
+// failed with that line instead. A card's click starts no job that allowed refuses.
 func New(st *store.Store, cfg engine.Config, home string, art *artifacts.Artifacts, stuck time.Duration,
-	blocked func(context.Context) string, log *slog.Logger) *Runner {
-	return &Runner{st: st, cfg: cfg, home: home, art: art, stuck: stuck, blocked: blocked, log: log,
+	blocked func(context.Context) string,
+	allowed func(ctx context.Context, bot int64, kind string) (why string, err error),
+	log *slog.Logger) *Runner {
+	return &Runner{st: st, cfg: cfg, home: home, art: art, stuck: stuck, blocked: blocked, allowed: allowed, log: log,
 		update: func(int64) {},
 		active: map[string]*session{}, gone: map[int64]bool{}}
 }

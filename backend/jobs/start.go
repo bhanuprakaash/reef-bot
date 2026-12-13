@@ -119,6 +119,9 @@ func (r *Runner) Click(ctx context.Context, bot int64, owner []int64, brief json
 	if err != nil {
 		return said(err.Error(), nil)
 	}
+	if why, err := r.allowed(ctx, bot, b.Kind); err != nil || why != "" {
+		return said(why, err)
+	}
 	var repo store.Repo
 	if b.Kind != KindResearch {
 		var why string
