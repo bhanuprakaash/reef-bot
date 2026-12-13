@@ -162,6 +162,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		wk.bots[b.ID] = newBot(wk, b.ID)
 	}
 	wk.retireGone(home, bots)
+	wk.removeStaleLocks(home)
 	// Before any bot starts: a job's worktree is made before its row, so a sweep running beside a
 	// bot could take a new job's worktree for a gone one.
 	if err := jr.RemoveStrayWorktrees(ctx); err != nil {
@@ -377,6 +378,17 @@ func (wk *Worker) retireGone(home string, live []store.Bot) {
 		id, err := strconv.ParseInt(d.Name(), 10, 64)
 		if err == nil && !slices.ContainsFunc(live, func(b store.Bot) bool { return b.ID == id }) {
 			wk.retire(id)
+		}
+	}
+}
+
+// removeStaleLocks removes the index.lock a killed git left in each bot's artifacts repo: reefd's lock
+// on the home means no git of ours is running, so any lock found at start is stale.
+func (wk *Worker) removeStaleLocks(home string) {
+	locks, _ := filepath.Glob(filepath.Join(home, "bots", "*", "artifacts", ".git", "index.lock"))
+	for _, lock := range locks {
+		if err := os.Remove(lock); err != nil {
+			wk.log.Warn("stale artifacts lock not removed", "lock", lock, "err", err)
 		}
 	}
 }

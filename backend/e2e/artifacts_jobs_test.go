@@ -200,10 +200,10 @@ func TestJobsArtifacts(t *testing.T) {
 			c.ended(t, 4)
 			jobIn(t, c.home, id, "stopped")
 			folderGone(t, from)
-			var list []api.Artifact
-			decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", c.r.bot)), &list)
-			if len(list) != 0 {
-				t.Errorf("the artifacts %+v, want none from a stopped job", list)
+			var page api.ArtifactPage
+			decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", c.r.bot)), &page)
+			if len(page.Artifacts) != 0 {
+				t.Errorf("the artifacts %+v, want none from a stopped job", page.Artifacts)
 			}
 			snap := c.r.watch(t).until(t, "the first snapshot", first)
 			if got := noticesOf(snap, "job"); len(got) != 0 {

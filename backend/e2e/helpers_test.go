@@ -44,7 +44,8 @@ func (r *reefd) artifactsDir() string {
 func (r *reefd) artifactsBlock(owner string) string {
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + r.artifactsDir() + ". Read, Edit, Write and " +
 		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. Make small " +
-		"text artifacts yourself; you can't start a job, so say so for anything bigger.\n</artifacts>"
+		"text artifacts yourself; you can't start a job, so say so for anything bigger. You can't delete an artifact: " +
+		owner + " deletes it from its page in Reef.\n</artifacts>"
 }
 
 func useTool(name string, input map[string]string) call {

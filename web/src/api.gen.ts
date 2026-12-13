@@ -73,13 +73,16 @@ generated from it.
 	                               skill and the timers naming it; 400 as above; 404
 	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
 	                               name from every timer -> 204; 404
-	GET  /api/bots/{bot}/artifacts  []Artifact of the bot, newest change first; 404 for no such bot
+	GET  /api/bots/{bot}/artifacts[?offset=<n>]  ArtifactPage: 50 of the bot's artifacts, newest change
+	                               first, from the offset (0 by default) with the total; 400 for an offset
+	                               that is not a number of 0 or more; 404 for no such bot
 	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 	                               changes, newest first; 404
 	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
 	                               Content-Type of its kind, nosniff, and for html and svg a sealing
 	                               Content-Security-Policy; an older version is one of its changes by
 	                               sha, else 404
+	DELETE /api/bots/{bot}/artifacts/{name}  removes the artifact with a commit -> 204; 404
 	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
 	GET  /api/bots/{bot}/messages?before=<id>  History: up to 40 messages before that one; empty
@@ -418,7 +421,8 @@ export interface Notice {
   file: string; // the file saved: "people.md", "progress/p1.md", "artifacts/job-hunt.md"
   /**
    * Tool is the tool that saved it: "remember", "save_progress", "set_skill", …; for an artifact
-   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it.
+   * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added it;
+   * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
    */
   tool: string;
@@ -520,9 +524,17 @@ export interface Snapshot {
   brokenSkills: BrokenSkill[];
   files: MemoryFile[];
   /**
-   * Artifacts are the bot's artifacts, newest change first.
+   * Artifacts are the bot's newest 50 artifacts, newest change first; GET /api/bots/{bot}/artifacts
+   * has the rest.
    */
   artifacts: Artifact[];
+}
+/**
+ * ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has.
+ */
+export interface ArtifactPage {
+  artifacts: Artifact[];
+  total: number /* int */;
 }
 /**
  * Artifact is one file a bot made for the owner.

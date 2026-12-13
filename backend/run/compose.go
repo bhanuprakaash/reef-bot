@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -215,7 +216,8 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
 // is committed and noticed, and a Read of a file a job made is an outside read, as its content may
-// come from the web. The notice's tool is Write for a file it added, else Edit.
+// come from the web. The notice's tool is Write for a file it added, else Edit; not_committed when the
+// commit failed, so the file is saved but not in History.
 func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *store.Reads) {
 	if tool == "Read" {
 		if wk.art.MadeByJob(b.id, path) {
@@ -227,6 +229,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 	switch {
 	case err != nil:
 		wk.log.Warn("artifact not committed", "bot", b.id, "run", c.RunID, "err", err)
+		wk.notice(ctx, b, c.RunID, "not_committed", "artifacts/"+filepath.Base(path))
 	case ch.Name != "" && ch.Added:
 		wk.notice(ctx, b, c.RunID, "Write", "artifacts/"+ch.Name)
 	case ch.Name != "":
@@ -1308,12 +1311,35 @@ func (wk *Worker) MemoryFile(botID int64, name string) (api.MemoryText, error) {
 	return api.MemoryText{Name: name, Text: text}, err
 }
 
-// Artifacts are the bot's artifacts, the one changed last first. ErrNoBot for no such bot.
-func (wk *Worker) Artifacts(botID int64) ([]api.Artifact, error) {
+// Artifacts is _artifactsPage of the bot's artifacts from offset, the one changed last first, with
+// how many it has. ErrNoBot for no such bot.
+func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
 	if _, err := wk.bot(botID); err != nil {
-		return nil, err
+		return api.ArtifactPage{}, err
 	}
-	return wk.art.List(botID)
+	all, err := wk.art.List(botID)
+	if err != nil {
+		return api.ArtifactPage{}, err
+	}
+	from := min(offset, len(all))
+	return api.ArtifactPage{Artifacts: append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...), Total: len(all)}, nil
+}
+
+// _artifactsPage is how many artifacts a page of the list holds, and the snapshot carries.
+const _artifactsPage = 50
+
+// DeleteArtifact removes the bot's artifact name and tells its watchers. ErrNoBot or ErrNoArtifact for
+// no such bot or artifact.
+func (wk *Worker) DeleteArtifact(botID int64, name string) error {
+	b, err := wk.bot(botID)
+	if err != nil {
+		return err
+	}
+	if err := wk.art.Delete(botID, name); err != nil {
+		return err
+	}
+	b.changed()
+	return nil
 }
 
 // Artifact is one of the bot's artifacts with its path and changes. ErrNoBot or ErrNoArtifact for no
