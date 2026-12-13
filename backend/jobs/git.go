@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,40 +44,68 @@ func run(ctx context.Context, env []string, name string, args ...string) (string
 	return string(out), nil
 }
 
-// refs is every ref of the repo and the sha it points at, but for the job branches under
-// refs/heads/reef/, which jobs of one repo move each their own.
-func refs(ctx context.Context, repo string) (map[string]string, error) {
-	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname) %(objectname)")
+// gitDir is the folder that holds the repo's refs and its worktrees' folders, absolute and with
+// symlinks resolved as the sandbox matches them. It is not <repo>/.git when that is a file, in a
+// linked worktree or a submodule.
+func gitDir(ctx context.Context, repo string) (string, error) {
+	out, err := git(ctx, repo, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return "", fmt.Errorf("find the repo's git folder: %w", err)
+	}
+	dir := strings.TrimSpace(out)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repo, dir)
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// refsDenied is every path in the repo's git folder that the code job id, on branch, may not write:
+// every ref but its branch, and its lock, as the repo has them now; the tags, remotes, notes, replace
+// refs and stash; HEAD and packed-refs and their locks; every worktree's folder but its own; and, for
+// each of the other jobs in the repo, its branch, the lock and its worktree's folder, though none
+// exists yet. claude's sandbox lets a deny win over an allow inside it, so the job's branch can't be
+// carved out of a deny of refs/. A ref or worktree made after this, by a job with no row yet, is not
+// in it. The job's own folder is found by its name, never by what the job's worktree says: the job
+// writes there.
+func refsDenied(ctx context.Context, repo, id, branch string, others []string) ([]string, error) {
+	common, err := gitDir(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	found := map[string]string{}
-	for line := range strings.Lines(out) {
-		name, sha, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if !strings.HasPrefix(name, "refs/heads/reef/") {
-			found[name] = sha
-		}
-	}
-	return found, nil
-}
-
-// movedRefs says which of the refs in before are gone or elsewhere now, "" when none are.
-func movedRefs(ctx context.Context, repo string, before map[string]string) (string, error) {
-	after, err := refs(ctx, repo)
+	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname)")
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("list the repo's refs: %w", err)
 	}
-	var moved []string
-	for name, sha := range before {
-		switch now, ok := after[name]; {
-		case !ok:
-			moved = append(moved, name+" (deleted)")
-		case now != sha:
-			moved = append(moved, fmt.Sprintf("%s (%s -> %s)", name, sha[:12], now[:12]))
+	worktrees, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if err != nil {
+		return nil, fmt.Errorf("list the repo's worktrees: %w", err)
+	}
+	dirs := []string{"refs/tags", "refs/remotes", "refs/notes", "refs/replace", "refs/stash"}
+	deny := append([]string{"HEAD", "HEAD.lock", "packed-refs", "packed-refs.lock", "refs/stash.lock"}, dirs...)
+	for ref := range strings.Lines(out) {
+		ref = strings.TrimSpace(ref)
+		inDir := slices.ContainsFunc(dirs, func(d string) bool { return ref == d || strings.HasPrefix(ref, d+"/") })
+		if ref != "refs/heads/"+branch && !inDir {
+			deny = append(deny, ref, ref+".lock")
 		}
 	}
-	slices.Sort(moved)
-	return strings.Join(moved, ", "), nil
+	for _, other := range others {
+		if other != id {
+			deny = append(deny, "refs/heads/reef/"+other, "refs/heads/reef/"+other+".lock", "worktrees/"+other)
+		}
+	}
+	own := regexp.MustCompile("^" + regexp.QuoteMeta(id) + "[0-9]*$")
+	for _, w := range worktrees {
+		if !own.MatchString(w.Name()) {
+			deny = append(deny, "worktrees/"+w.Name())
+		}
+	}
+	slices.Sort(deny)
+	deny = slices.Compact(deny)
+	for i, p := range deny {
+		deny[i] = filepath.Join(common, p)
+	}
+	return deny, nil
 }
 
 // removeWorktree removes the job's worktree from its repo, branch kept. A repo that can't do it

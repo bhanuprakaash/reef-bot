@@ -40,7 +40,7 @@ func TestJobs_aheadCountsQueuedJobsOfAnyBot(t *testing.T) {
 		}
 	}
 	// The first job starts: it is no longer ahead of anyone.
-	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 		t.Fatalf("started %v, %v", started, err)
 	}
 	var got []string
@@ -70,7 +70,7 @@ func TestStartQueued_startsOnlyTheFreeSlots(t *testing.T) {
 	}
 	started := func(most int) []string {
 		t.Helper()
-		jobs, err := s.StartQueued(t.Context(), most)
+		jobs, err := s.StartQueued(t.Context(), most, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,6 +99,56 @@ func TestStartQueued_startsOnlyTheFreeSlots(t *testing.T) {
 	}
 }
 
+func TestStartQueued_poolsAreSeparateAndAFollowUpGoesFirst(t *testing.T) {
+	s, bot := openBot(t)
+	add := func(id, kind string) {
+		t.Helper()
+		job := NewJob{ID: id, Key: id, Bot: bot, Kind: kind, Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("c0", "code")
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if err := s.SetJobSession(t.Context(), "c0", "s0"); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := s.EndJob(t.Context(), "c0", JobEnd{State: JobNeedsInput, Report: "which?"}, "ended"); err != nil || !applied {
+		t.Fatalf("EndJob = %v, %v", applied, err)
+	}
+	add("c1", "code")
+	add("e0", "explore")
+	add("e1", "research")
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 2 {
+		t.Fatalf("started %v, %v, want a code job and an explore job, one each", started, err)
+	}
+	// c1 runs and e0 runs: the code pool and the other are full, and each has a queued job.
+	if _, err := s.QueueFollowUp(t.Context(), bot, "c0", "use main", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, id := range []string{"c0", "e1"} {
+		j, _, err := s.Job(t.Context(), bot, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s %s %d %v", j.ID, j.State, j.Ahead, j.Ended.IsZero()))
+	}
+	if want := []string{"c0 queued 0 true", "e1 queued 0 true"}; !slices.Equal(got, want) {
+		t.Errorf("jobs %v, want %v: each pool has its own place, and a queued follow-up holds no end time", got, want)
+	}
+	if _, err := s.StopJob(t.Context(), bot, "c1", "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	add("c2", "code")
+	started, err := s.StartQueued(t.Context(), 1, 1)
+	if err != nil || len(started) != 1 || started[0].ID != "c0" {
+		t.Errorf("started %+v, %v, want the follow-up c0 before the new job c2", started, err)
+	}
+}
+
 func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 	home := t.TempDir()
 	first, err := Open(t.Context(), home)
@@ -116,7 +166,7 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if started, err := first.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+	if started, err := first.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 		t.Fatalf("started %v, %v", started, err)
 	}
 	if err := first.Close(); err != nil {
@@ -140,7 +190,7 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 		t.Errorf("interrupted after Open = %v, want %v", got, want)
 	}
 
-	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 		t.Fatalf("started %v, %v", started, err)
 	}
 	if got, want := interrupted(), []string{"j1"}; !slices.Equal(got, want) {
@@ -148,6 +198,93 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 	}
 	if j, ok, err := s.Job(t.Context(), bot, "j2"); err != nil || !ok || j.State != "running" {
 		t.Errorf("j2 = %+v, %v, %v, want running", j, ok, err)
+	}
+}
+
+func TestRepoByJob_leavesOutJobsWithNoRepo(t *testing.T) {
+	s := open(t, t.TempDir())
+	bots, err := s.Bots(t.Context())
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	for id, kind := range map[string]string{"j1": "code", "j2": "code", "j3": "research"} {
+		repo := "/work/" + id
+		if kind == "research" {
+			repo = ""
+		}
+		job := NewJob{ID: id, Key: id, Bot: bots[0].ID, Kind: kind, Brief: "{}", Repo: repo, RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 2 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+
+	got, err := s.RepoByJob(t.Context())
+	if err != nil || len(got) != 2 || got["j1"] != "/work/j1" || got["j2"] != "/work/j2" {
+		t.Errorf("RepoByJob = %v, %v, want the repos of j1, running, and j2, queued", got, err)
+	}
+}
+
+func TestSetJobPhase_survivesAnInterruptionAndEndsWithTheJob(t *testing.T) {
+	home := t.TempDir()
+	first, err := Open(t.Context(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bots, err := first.Bots(t.Context())
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	bot := bots[0].ID
+	for _, id := range []string{"j1", "j2"} {
+		job := NewJob{ID: id, Key: id, Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := first.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if started, err := first.StartQueued(t.Context(), 2, 0); err != nil || len(started) != 2 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if _, err := first.StopJob(t.Context(), bot, "j2", "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.SetJobPhase(t.Context(), "j2", PhaseVerifying, JobEnd{Report: "late"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.SetJobPhase(t.Context(), "j1", PhaseVerifying, JobEnd{Report: "done it"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, home)
+	found, err := s.InterruptedJobs(t.Context())
+	if err != nil || len(found) != 1 || found[0].ID != "j1" {
+		t.Fatalf("interrupted = %+v, %v, want only j1", found, err)
+	}
+	if err := s.RunJob(t.Context(), "j1"); err != nil {
+		t.Fatal(err)
+	}
+	end := JobEnd{Report: "done it", Verdict: "pass", Verifier: "fine", USD: 0.5}
+	if err := s.SetJobPhase(t.Context(), "j1", PhasePushing, end, "abc123"); err != nil {
+		t.Fatal(err)
+	}
+	j, _, err := s.Job(t.Context(), bot, "j1")
+	if err != nil || j.State != JobRunning || j.Phase != PhasePushing || j.VerifiedSHA != "abc123" || j.Report != "done it" ||
+		j.Verdict != "pass" || j.Verifier != "fine" || j.USD != 0.5 || j.LastActivity != PhasePushing {
+		t.Errorf("j1 = %+v, %v, want it running, pushing abc123, with its report, verdict and cost", j, err)
+	}
+	if j, _, err := s.Job(t.Context(), bot, "j2"); err != nil || j.State != JobStopped || j.Phase != "" || j.Report != "stopped" {
+		t.Errorf("j2 = %+v, %v, want it stopped, in no phase, with its stop report", j, err)
+	}
+	if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobDone, Report: "done it"}, "ended"); err != nil || !applied {
+		t.Fatalf("EndJob = %v, %v", applied, err)
+	}
+	if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || j.Phase != "" {
+		t.Errorf("j1 = %+v, %v, want no phase once it ended", j, err)
 	}
 }
 
@@ -168,7 +305,7 @@ func TestJobs_endedIsZeroUntilTheJobEnds(t *testing.T) {
 	if ended() {
 		t.Error("a queued job has an end time")
 	}
-	if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+	if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 		t.Fatalf("started %v, %v", started, err)
 	}
 	if ended() {
@@ -190,7 +327,7 @@ func TestFail_jobEndRidesTheNextMessage(t *testing.T) {
 		if err := s.AddJob(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 			t.Fatalf("started %v, %v", started, err)
 		}
 		const wake = "[Job j1 ended: done.]"
@@ -224,7 +361,7 @@ func TestFail_jobEndRidesTheNextMessage(t *testing.T) {
 		if err := s.AddJob(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 			t.Fatalf("started %v, %v", started, err)
 		}
 		const wake = "[Job j1 ended: done.]"
@@ -274,14 +411,14 @@ func TestJobs_followUpsFromBeforeTheIdsWereKept(t *testing.T) {
 		follow_ups = '["use main"]' WHERE id = 'j1'`); err != nil {
 		t.Fatal(err)
 	}
-	j, err := s.ResumeJob(t.Context(), bot, "j1", 3, "and tests", []int64{4})
+	j, err := s.QueueFollowUp(t.Context(), bot, "j1", "and tests", []int64{4})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := s.Job(t.Context(), bot, "j1")
 	if err != nil || !ok || !slices.Equal(got.FollowUps, []string{"use main", "and tests"}) ||
 		len(got.Answered) != 2 || got.Answered[0] != nil || !slices.Equal(got.Answered[1], []int64{4}) {
-		t.Errorf("Job = %+v, %v, %v; ResumeJob gave %+v", got, ok, err, j)
+		t.Errorf("Job = %+v, %v, %v; QueueFollowUp gave %+v", got, ok, err, j)
 	}
 }
 
@@ -309,7 +446,7 @@ func TestEndJob_uncommittedNotices(t *testing.T) {
 		if err := s.AddJob(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
 			t.Fatalf("started %v, %v", started, err)
 		}
 		end := JobEnd{State: JobDone, Report: "ok", Artifacts: []string{"a.md"}, Uncommitted: []string{"b.md", "c.md"}}

@@ -54,6 +54,19 @@ func jobsFlows() map[string]jobsFlow {
 			}
 		}},
 		"jobs.63": {jobs: one("Your retry fix is **done**.")},
+		// The job's row is read as a verifier left a failed one: its report says success.
+		"jobs.85": {
+			jobs: one("Your retry fix is **done**."),
+			hook: func(t *testing.T, r *reefd, _ string) {
+				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET state = 'failed', report = ?1, verdict = 'fail', checks = ?2,
+					error = ?3 WHERE id = (SELECT id FROM jobs ORDER BY created_at, rowid LIMIT 1)`,
+					"Backoff now doubles up to 30 s; 212 tests pass.", `[{"command":"make test","exit":1}]`,
+					`check "make test" exited 1; verifier verdict fail`)
+				if err != nil {
+					t.Error(err)
+				}
+			},
+		},
 		"jobs.61": {jobs: func(chan struct{}) []uiJob {
 			return []uiJob{
 				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "The retry fix is done.", read: true},

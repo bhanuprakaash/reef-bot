@@ -560,6 +560,58 @@ test("settings.24 the Daily tidy row names the bot whose latest tidy failed, wit
   await expect(dialog.getByText("Not run yet")).toHaveCount(0);
 });
 
+test("settings.27 Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, at $5, $2, $1 and $2 at first", async ({
+  page,
+  reef,
+}) => {
+  const dialog = await settings(page, reef, "Reef agent");
+  await expect(dialog.getByText("Budgets", { exact: true })).toBeVisible();
+  const fields = [
+    ["Code job", "5"],
+    ["Explore job", "2"],
+    ["Research job", "1"],
+    ["Verifier", "2"],
+  ];
+  for (const [name, value] of fields) {
+    await expect(dialog.getByRole("spinbutton", { name: `${name} budget in dollars` })).toHaveValue(
+      value,
+    );
+  }
+  await shot(page, "budgets");
+});
+
+test("settings.28 leaving a budget field saves it and a reload shows it; a field left empty or at zero shows the saved value again", async ({
+  page,
+  reef,
+}) => {
+  const dialog = await settings(page, reef, "Reef agent");
+  const code = dialog.getByRole("spinbutton", { name: "Code job budget in dollars" });
+  const saved = async () =>
+    (await (await page.request.get(reef.api("/api/coding"))).json()).codeUSD;
+  await code.fill("7.5");
+  await code.press("Enter");
+  await expect.poll(saved).toBe(7.5);
+  await expect(code).toHaveValue("7.5");
+
+  await code.fill("0");
+  await code.press("Enter");
+  await expect(code).toHaveValue("7.5");
+  await code.fill("");
+  await code.press("Enter");
+  await expect(code).toHaveValue("7.5");
+  expect(await saved()).toBe(7.5);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page
+    .getByRole("dialog", { name: "Settings" })
+    .getByRole("button", { name: "Reef agent" })
+    .click();
+  await expect(page.getByRole("spinbutton", { name: "Code job budget in dollars" })).toHaveValue(
+    "7.5",
+  );
+});
+
 test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, with no model pickers", async ({
   page,
   reef,

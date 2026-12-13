@@ -13,6 +13,7 @@ import type {
   History,
   Home,
   JobDetail,
+  JobPage,
   MemoryText,
   NewRoutine,
   Owner,
@@ -176,6 +177,12 @@ export async function deleteRepo(repoId: number): Promise<void> {
 
 export async function getJob(botId: number, jobId: string): Promise<JobDetail> {
   return (await request("GET", `/api/bots/${botId}/jobs/${jobId}`)).json();
+}
+
+export async function getJobs(botId: number, before: string): Promise<JobPage> {
+  return (
+    await request("GET", `/api/bots/${botId}/jobs?before=${encodeURIComponent(before)}`)
+  ).json();
 }
 
 export async function stopJob(botId: number, jobId: string): Promise<void> {

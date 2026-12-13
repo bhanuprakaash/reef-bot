@@ -163,10 +163,10 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk.retireGone(home, bots)
 	wk.removeStaleLocks(home)
-	// Before any bot starts: a job's worktree is made before its row, so a sweep running beside a
-	// bot could take a new job's worktree for a gone one.
-	if err := jr.RemoveStrayWorktrees(ctx); err != nil {
-		wk.log.Warn("worktrees of gone jobs not removed", "err", err)
+	// Before any bot or job runs: no verifier is working yet, so a checkout of one, even of a job
+	// interrupted in its verifier, is a leftover.
+	if err := jr.RemoveStrays(ctx); err != nil {
+		wk.log.Warn("folders of gone jobs not removed", "err", err)
 	}
 	return wk, nil
 }
@@ -246,14 +246,9 @@ func (wk *Worker) wakeBot(id int64) {
 	}
 }
 
-// jobsChanged tells every bot's watchers that a job was made, started or stopped: the queue is
-// shared, so it moves the place of a queued job of any bot. It takes the job's bot only to fit the
-// runner's update, which names one.
-func (wk *Worker) jobsChanged(int64) {
-	wk.mu.Lock()
-	bots := slices.Collect(maps.Values(wk.bots))
-	wk.mu.Unlock()
-	for _, b := range bots {
+// jobsChanged tells the bot's watchers that one of its jobs was made, started or stopped.
+func (wk *Worker) jobsChanged(id int64) {
+	if b, err := wk.bot(id); err == nil {
 		b.changed()
 	}
 }
@@ -348,8 +343,8 @@ func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	close(b.gone)
 	wk.listChanged()
 	wk.retire(id)
-	if err := wk.jobs.RemoveWorktrees(context.WithoutCancel(ctx), js); err != nil {
-		wk.log.Warn("remove deleted bot's worktrees", "bot", id, "err", err)
+	if err := wk.jobs.RemoveFiles(context.WithoutCancel(ctx), js); err != nil {
+		wk.log.Warn("remove deleted bot's worktrees and logs", "bot", id, "err", err)
 	}
 	return nil
 }

@@ -278,6 +278,7 @@ func uiFixtures() map[string]uiFixture {
 				}
 			}
 		}},
+		"jobs.82": {seed: func(t *testing.T, r *reefd) { seedJobs(t, r.home, r.bot, 130) }},
 		"jobs.62": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
 			// After m1: a pending follow-up to research job jabc125, and one the owner sent.

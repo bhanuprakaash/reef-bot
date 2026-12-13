@@ -15,11 +15,15 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
+//   jobs.85: "Fix the payments retry backoff" in payments-api ends with "Your retry fix is done.";
+//     reef.hook() has it read as a failed job whose report says success and whose error says its check
+//     exited 1.
 //   settings.18: no jobs; the repos payments-api and billing are saved in its fixture.
 //   jobs.45: no jobs; the bot answers "Hi." then "Hi again."
 test.use({ viewport: { width: 1280, height: 1200 } });
 
 const crab = { name: "The Reef agent's crab" };
+const usd = { codeUSD: 5, exploreUSD: 2, researchUSD: 1, verifierUSD: 2 };
 const sameModel = "Checks the work needs a different model than Does the work.";
 
 async function open(page: Page, reef: Reef) {
@@ -385,6 +389,34 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   );
 });
 
+test("jobs.85 a job that failed its checks shows why in the side panel, beside the report it wrote", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await allowCoding(page, reef);
+  const goal = "Fix the payments retry backoff";
+  await startJob(page, reef, goal, ["Your retry fix is done.", 6]);
+
+  await reef.hook("failed");
+  await page.reload();
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await panel(page)
+    .getByRole("button", { name: /^View all jobs/ })
+    .click();
+  await panel(page)
+    .getByRole("region", { name: "All jobs", exact: true })
+    .getByRole("button")
+    .filter({ hasText: goal })
+    .click();
+  const job = jobRegion(page);
+  const why = job.getByText('check "make test" exited 1; verifier verdict fail', { exact: true });
+  await expect(why).toBeVisible();
+  await expect(why).toHaveCSS("color", colours.failed);
+  await expect(job.getByText("Backoff now doubles up to 30 s; 212 tests pass.")).toBeVisible();
+  await page.screenshot({ path: "test-results/jobs-failed-why.png" });
+});
+
 test("settings.18 Reef agent shows the crab, sets the job and verifier models refusing the same one, and lists the repos one line each, each removed from its menu", async ({
   page,
   reef,
@@ -410,7 +442,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(sameModel);
   await expect(job.getByRole("radio", { name: "Sonnet" })).toBeChecked();
-  expect(await coding(page, reef)).toEqual({ jobModel: "sonnet", verifierModel: "opus" });
+  expect(await coding(page, reef)).toEqual({ ...usd, jobModel: "sonnet", verifierModel: "opus" });
   await page.screenshot({ path: "test-results/settings-coding-agent-refused.png" });
 
   await verifier.getByRole("radio", { name: "Haiku" }).click();
@@ -418,7 +450,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(job.getByRole("radio", { name: "Opus" })).toBeChecked();
   await expect(dialog.getByRole("alert")).toBeHidden();
-  expect(await coding(page, reef)).toEqual({ jobModel: "opus", verifierModel: "haiku" });
+  expect(await coding(page, reef)).toEqual({ ...usd, jobModel: "opus", verifierModel: "haiku" });
 
   const repos: { name: string; path: string }[] = await (
     await page.request.get(reef.api("/api/repos"))

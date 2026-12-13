@@ -1441,14 +1441,14 @@ func usedBy(skill string, ts []store.Timer) []string {
 	return out
 }
 
-// CodingSettings are the models the coding agent runs on.
+// CodingSettings are the models the coding agent runs on and the default cost limits of its sessions.
 func (wk *Worker) CodingSettings(ctx context.Context) (api.CodingSettings, error) {
-	job, verifier, err := wk.store.CodingModels(ctx)
-	return api.CodingSettings{JobModel: job, VerifierModel: verifier}, err
+	return wk.store.CodingSettings(ctx)
 }
 
-// SetCodingSettings sets the models the coding agent runs on. ErrInvalid for a model not in the
-// list, or the same model for both: a verifier on the job's own model would check nothing.
+// SetCodingSettings sets the models the coding agent runs on and the cost limits above zero.
+// ErrInvalid for a model not in the list, or the same model for both: a verifier on the job's own
+// model would check nothing.
 func (wk *Worker) SetCodingSettings(ctx context.Context, req api.CodingSettings) (api.CodingSettings, error) {
 	switch {
 	case !slices.Contains(_models, req.JobModel), !slices.Contains(_models, req.VerifierModel):
@@ -1457,12 +1457,24 @@ func (wk *Worker) SetCodingSettings(ctx context.Context, req api.CodingSettings)
 		return api.CodingSettings{}, fmt.Errorf("%w: the verifier must run on a different model than the job",
 			ErrInvalid)
 	}
-	return req, wk.store.SetCodingModels(ctx, req.JobModel, req.VerifierModel)
+	if err := wk.store.SetCodingSettings(ctx, req); err != nil {
+		return api.CodingSettings{}, err
+	}
+	return wk.store.CodingSettings(ctx)
 }
 
 // Job is one of the bot's jobs, as its dialog shows it. ErrNoJob when it has none by this id.
 func (wk *Worker) Job(ctx context.Context, botID int64, id string) (api.JobDetail, error) {
 	return wk.jobs.Detail(ctx, botID, id)
+}
+
+// Jobs is a page of the bot's jobs, newest first, older than the job before; the newest when before
+// is "". ErrNoBot when there is no such bot.
+func (wk *Worker) Jobs(ctx context.Context, botID int64, before string) (api.JobPage, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return api.JobPage{}, err
+	}
+	return wk.jobs.Page(ctx, botID, before)
 }
 
 // StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.

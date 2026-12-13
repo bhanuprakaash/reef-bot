@@ -35,9 +35,23 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 		return api.JobDetail{}, ErrNoJob
 	}
 	return api.JobDetail{
-		Job: Row(j), Branch: j.Branch, Report: j.Report, Verdict: j.Verdict, Checks: checks(j.Checks),
+		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
 		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo,
 	}, nil
+}
+
+// Page is up to _paged of the bot's jobs as the side panel lists them, newest first, older than the job
+// before; the newest when before is "".
+func (r *Runner) Page(ctx context.Context, bot int64, before string) (api.JobPage, error) {
+	js, err := r.st.JobsBefore(ctx, bot, before, _paged+1)
+	if err != nil {
+		return api.JobPage{}, err
+	}
+	page := api.JobPage{Jobs: []api.Job{}, More: len(js) > _paged}
+	for _, j := range js[:min(len(js), _paged)] {
+		page.Jobs = append(page.Jobs, Row(j))
+	}
+	return page, nil
 }
 
 // checks reads the stored checks, as the verifier left them; none when it hasn't.

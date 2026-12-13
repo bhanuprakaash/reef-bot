@@ -45,6 +45,7 @@ export function useChat(botId: number): ChatState {
     cards: [],
     timers: [],
     jobs: [],
+    jobCount: 0,
     skills: [],
     brokenSkills: [],
     files: [],

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,6 +53,146 @@ func TestJobs(t *testing.T) {
 		equal(t, "the worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
 			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+tree+
 				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
+	})
+
+	t.Run("jobs.80 a job's change redraws its own bot's chat and no other's", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		scout := c.r.as(c.r.create(t, "Scout"))
+		other := scout.watch(t)
+		greeted := len(other.until(t, "the first snapshot", first).Messages)
+		other.last = nil // so the frames counted below are new ones
+		c.job("Lone", commits(), finishes(_success))
+		c.verifier("Lone", passes())
+		c.say("go", startCall("Lone work", c.repo))
+		c.wakes("Done.")
+		c.ended(t, 3)
+		jobIn(t, c.home, c.soleJob(t), "done")
+
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Text: "Scout here."})
+		scout.send(t, "m1", "hello")
+		redrawn := 0
+		other.until(t, "the other bot's own message", func(s api.Snapshot) bool {
+			if len(s.Messages) > greeted {
+				return true
+			}
+			redrawn++
+			return false
+		})
+		if redrawn != 0 {
+			t.Errorf("the other bot's stream drew %d snapshots for the first bot's job, want none", redrawn)
+		}
+		other.until(t, "its run ends", committed(greeted+2))
+	})
+
+	// Another bot's job is stopped: one queued ahead of the bot's, or one running, whose slot the one
+	// ahead then takes.
+	for kind, stopped := range map[string]int{"queued": 3, "running": 0} {
+		t.Run("jobs.80 a queued job's place is redrawn when a "+kind+" job of another bot is stopped", func(t *testing.T) {
+			t.Parallel()
+			c, ids := crowd(t, "M")
+			scout := c.r.as(c.r.create(t, "Scout"))
+			if res := scout.patch(t, scout.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+				t.Fatalf("coding: %d", res.StatusCode)
+			}
+			other := scout.watch(t)
+			greeted := len(other.until(t, "the first snapshot", first).Messages)
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_scout", Name: "mcp__jobs__start", Input: startCall("M5 work", newRepo(t)).input}},
+				fakeapi.Reply{Match: _bot, Text: "Queued."})
+			scout.send(t, "m1", "go")
+			ahead := func(want int) func(api.Snapshot) bool {
+				return func(s api.Snapshot) bool {
+					return len(s.Jobs) == 1 && s.Jobs[0].State == "queued" && s.Jobs[0].Ahead == want
+				}
+			}
+			other.until(t, "its job queued behind the other bot's", ahead(1))
+			other.until(t, "its run ends", committed(greeted+2))
+			if kind == "running" {
+				c.job("M4", held())
+			}
+			stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, ids[stopped])
+			if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("stop: %d", res.StatusCode)
+			}
+			other.until(t, "its job next in the queue", ahead(0))
+			if kind == "running" {
+				c.jobCalled(t, "M4", 1)
+			}
+		})
+	}
+
+	t.Run("jobs.80 a queued job's place is redrawn when a bot with a queued job ahead of it is deleted", func(t *testing.T) {
+		t.Parallel()
+		c, _ := crowd(t, "M")
+		// Two bots queue a job behind the crowd's: the second's has two ahead of it.
+		var watched []*feed
+		var third int64
+		for i, name := range []string{"Third", "Scout"} {
+			bot := c.r.create(t, name)
+			if i == 0 {
+				third = bot
+			}
+			b := c.r.as(bot)
+			if res := b.patch(t, bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+				t.Fatalf("coding: %d", res.StatusCode)
+			}
+			f := b.watch(t)
+			greeted := len(f.until(t, "the first snapshot", first).Messages)
+			c.fake.Queue(
+				fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_" + name, Name: "mcp__jobs__start", Input: startCall("M"+name+" work", newRepo(t)).input}},
+				fakeapi.Reply{Match: _bot, Text: "Queued."})
+			b.send(t, "m1", "go")
+			f.until(t, "its job queued", func(s api.Snapshot) bool {
+				return len(s.Jobs) == 1 && s.Jobs[0].State == "queued" && s.Jobs[0].Ahead == i+1
+			})
+			f.until(t, "its run ends", committed(greeted+2))
+			watched = append(watched, f)
+		}
+		del := fmt.Sprintf("%s/api/bots/%d", c.r.url, third)
+		if res := request(t, c.r.client, http.MethodDelete, del, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		watched[1].until(t, "its job with one ahead", func(s api.Snapshot) bool {
+			return len(s.Jobs) == 1 && s.Jobs[0].State == "queued" && s.Jobs[0].Ahead == 1
+		})
+	})
+
+	t.Run("jobs.81 a bot's snapshot holds its queued and running jobs and its 25 newest with a count of all, and GET /api/bots/{bot}/jobs pages the rest newest first", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		seedJobs(t, c.home, c.r.bot, 130)
+		if _, err := openDB(t, c.home).Exec(`UPDATE jobs SET state = 'running' WHERE id = 'j000001'`); err != nil {
+			t.Fatal(err)
+		}
+		snap := c.r.watch(t).until(t, "the first snapshot", first)
+		got := make([]string, len(snap.Jobs))
+		for i, j := range snap.Jobs {
+			got[i] = j.ID
+		}
+		want := []string{"j000130", "j000129", "j000128", "j000127", "j000126", "j000125", "j000124", "j000123",
+			"j000122", "j000121", "j000120", "j000119", "j000118", "j000117", "j000116", "j000115", "j000114",
+			"j000113", "j000112", "j000111", "j000110", "j000109", "j000108", "j000107", "j000106", "j000001"}
+		if !slices.Equal(got, want) || snap.JobCount != 130 {
+			t.Errorf("snapshot jobs %v with a count of %d, want %v and 130", got, snap.JobCount, want)
+		}
+
+		var listed []string
+		before := ""
+		for {
+			var page api.JobPage
+			decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/jobs?before=%s", c.r.bot, before)), &page)
+			for _, j := range page.Jobs {
+				listed = append(listed, j.ID)
+			}
+			if !page.More {
+				break
+			}
+			before = listed[len(listed)-1]
+		}
+		if len(listed) != 130 || listed[0] != "j000130" || listed[129] != "j000001" || !slices.IsSortedFunc(listed, func(a, b string) int { return strings.Compare(b, a) }) {
+			t.Errorf("the pages list %d jobs from %s to %s, want 130 from j000130 to j000001 in order", len(listed), listed[0], listed[len(listed)-1])
+		}
 	})
 
 	t.Run("jobs.13 stop on a running or queued job gives stopped, stores no event and wakes nothing; nothing later overwrites stopped", func(t *testing.T) {
@@ -373,17 +514,84 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.64 each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
+	t.Run("jobs.83 each start removes the worktrees and artifacts folders of jobs that are gone, keeping their branches, and this home's leftover verifier checkouts, not another's", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
-		start(t, home, fake).quit(t)
+		tmp, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := start(t, home, fake)
+		r.quit(t)
+		seedJob(t, home, r.bot, "j0000bb", t.TempDir())
+		seedJob(t, home, r.bot, "j0000dd", t.TempDir())
+		if _, err := openDB(t, home).Exec(`UPDATE jobs SET phase = 'verifying' WHERE id = 'j0000dd'`); err != nil {
+			t.Fatal(err)
+		}
 		writeFile(t, filepath.Join(worktreeOf(home, "j0000aa"), "a.txt"), "left behind")
-		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "kept")
+		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "of a gone job")
+		writeFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md"), "of a job that is there")
+		ours, other := filepath.Join(tmp, "reef-verify-j0000bb-1"), filepath.Join(tmp, "reef-verify-j0000cc-1")
+		writeFile(t, filepath.Join(ours, "a.txt"), "left by a verifier")
+		writeFile(t, filepath.Join(other, "a.txt"), "of another reefd's job")
+		verifying := filepath.Join(tmp, "reef-verify-j0000dd-1")
+		writeFile(t, filepath.Join(verifying, "a.txt"), "left by a verifier the restart cut off")
 
-		start(t, home, fake)
+		start(t, home, fake, "TMPDIR="+tmp)
 
 		noFile(t, worktreeOf(home, "j0000aa"))
-		equal(t, "the job's artifacts", readFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md")), "kept")
+		noFile(t, filesDir(home, "j0000aa"))
+		noFile(t, ours)
+		noFile(t, verifying)
+		equal(t, "the artifacts of a job that is there", readFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md")), "of a job that is there")
+		equal(t, "another job's checkout", readFile(t, filepath.Join(other, "a.txt")), "of another reefd's job")
+	})
+
+	t.Run("jobs.84 deleting a bot removes its jobs' logs and no other bot's", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		gone, kept := r.create(t, "Quill"), r.bot
+		r.quit(t)
+		seedJob(t, home, gone, "j0000aa", t.TempDir())
+		seedJob(t, home, gone, "j0000ab", t.TempDir())
+		seedJob(t, home, kept, "j0000bb", t.TempDir())
+		for _, id := range []string{"j0000aa", "j0000ab", "j0000bb"} {
+			writeFile(t, filepath.Join(home, "jobs", id+".log"), "12:00:00 init\n")
+		}
+
+		r = start(t, home, fake)
+		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+
+		noFile(t, filepath.Join(home, "jobs", "j0000aa.log"))
+		noFile(t, filepath.Join(home, "jobs", "j0000ab.log"))
+		equal(t, "the other bot's log", readFile(t, filepath.Join(home, "jobs", "j0000bb.log")), "12:00:00 init\n")
+	})
+
+	t.Run("jobs.85 a job's detail carries the reason it failed beside its report", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		r.quit(t)
+		seedJob(t, home, r.bot, "j0000aa", t.TempDir())
+		_, err := openDB(t, home).Exec(`UPDATE jobs SET state = 'failed', report = 'All done.', verdict = 'fail',
+			error = 'check "make test" exited 1; verifier verdict fail' WHERE id = 'j0000aa'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r = start(t, home, fake)
+		var detail struct {
+			Report string `json:"report"`
+			Error  string `json:"error"`
+		}
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/jobs/j0000aa", r.bot)), &detail)
+
+		equal(t, "the report", detail.Report, "All done.")
+		equal(t, "the error", detail.Error, `check "make test" exited 1; verifier verdict fail`)
 	})
 
 	t.Run("web.5 start with kind research is refused for a bot with Web off, and a bot with Web on and Coding Off can start research jobs only", func(t *testing.T) {
@@ -417,6 +625,18 @@ func TestJobs(t *testing.T) {
 			}
 		})
 	})
+}
+
+// seedJob adds a code job of the bot that has ended, as done, in repo.
+func seedJob(t *testing.T, home string, bot int64, id, repo string) {
+	t.Helper()
+	now := time.Now().UnixMilli()
+	_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+		created_at, updated_at, last_event_at, ended_at) VALUES (?1, ?2, ?1, 'code', '{}', ?3, 'done', 'reef/' || ?1,
+		'main', ?4, ?4, ?4, ?4)`, id, bot, repo, now)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func toolDescription(t *testing.T, req json.RawMessage, name string) string {

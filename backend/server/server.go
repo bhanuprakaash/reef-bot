@@ -59,6 +59,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("PUT /api/coding", s.setCoding)
 	mux.HandleFunc("GET /api/repos", s.repos)
 	mux.HandleFunc("DELETE /api/repos/{repo}", s.deleteRepo)
+	mux.HandleFunc("GET /api/bots/{bot}/jobs", s.jobs)
 	mux.HandleFunc("GET /api/bots/{bot}/jobs/{job}", s.job)
 	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/stop", s.stopJob)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
@@ -366,6 +367,17 @@ func (s *server) deleteRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// jobs answers api.JobPage for the jobs before the query's before id, the newest without one -> 200;
+// run.ErrNoBot -> 404.
+func (s *server) jobs(w http.ResponseWriter, r *http.Request) {
+	page, err := s.wk.Jobs(r.Context(), botID(r), r.URL.Query().Get("before"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 // job answers with one of the bot's jobs; run.ErrNoJob -> 404.

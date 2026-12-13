@@ -759,6 +759,25 @@ func committed(n int) func(api.Snapshot) bool {
 	return func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == n }
 }
 
+// seedJobs writes n ended explore jobs of the bot, "j000001" on, each "Seeded job 001" on and a
+// second after the one before, ending an hour ago, with no model call. Call it after start, which
+// makes the database.
+func seedJobs(t *testing.T, home string, bot int64, n int) {
+	t.Helper()
+	db := openDB(t, home)
+	base := time.Now().Add(-time.Hour).Add(-time.Duration(n) * time.Second).UnixMilli()
+	for i := 1; i <= n; i++ {
+		at := base + int64(i)*1000
+		_, err := db.Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+			created_at, updated_at, last_event_at, ended_at) VALUES (?, ?, ?, 'explore', ?, '/tmp/x', 'done',
+			'', '', ?, ?, ?, ?)`, fmt.Sprintf("j%06d", i), bot, fmt.Sprintf("seed%d", i),
+			fmt.Sprintf(`{"goal":"Seeded job %03d"}`, i), at, at, at, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // seedChat writes pairs owner messages, "m1" on ("Question 001"), each with its bot reply ("Answer
 // 001"), as committed runs into
 // the home's database, one second apart and ending an hour ago, with no model call. It returns the

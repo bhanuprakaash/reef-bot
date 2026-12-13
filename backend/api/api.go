@@ -42,11 +42,14 @@
 //	                               approves, and a sign-in already running is replaced
 //	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
 //	                               when signed out
-//	GET  /api/coding               CodingSettings: the job model and the verifier model
+//	GET  /api/coding               CodingSettings: the models and the default cost limits
 //	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
-//	                               in the lists or the same model for both
+//	                               in the lists or the same model for both; a zero cost limit
+//	                               keeps the stored one
 //	GET  /api/repos                []Repo: the repos a job may work in
 //	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
+//	GET  /api/bots/{bot}/jobs      JobPage of the bot's jobs before the query's before id, the
+//	                               newest without one; 404 for no such bot
 //	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 //	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 //	                               already ended; 404
@@ -403,9 +406,10 @@ type Snapshot struct {
 	Running   *Running   `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer `json:"timers"`
-	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
-	// starting, ending or stopping then shows in Work and View all with no second request.
+	// Jobs are the bot's queued and running jobs and its 25 newest, newest first. JobCount is how
+	// many jobs it has in all; View all jobs pages through GET /api/bots/{bot}/jobs.
 	Jobs         []Job         `json:"jobs"`
+	JobCount     int           `json:"jobCount"`
 	Skills       []Skill       `json:"skills"`
 	BrokenSkills []BrokenSkill `json:"brokenSkills"`
 	Files        []MemoryFile  `json:"files"`
@@ -474,16 +478,28 @@ type Job struct {
 	// Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or
 	// `Reading <url>`. "" before its first.
 	Step string `json:"step"`
-	// Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+	// Ahead is how many queued jobs, of any bot, in its pool (code, or explore and research) start
+	// before this one; 0 unless it is queued.
 	Ahead int `json:"ahead"`
+}
+
+// JobPage is a page of a bot's jobs, newest first.
+type JobPage struct {
+	Jobs []Job `json:"jobs"`
+	// More says a job older than this page's last exists.
+	More bool `json:"more"`
 }
 
 // JobDetail is one job as its dialog shows it.
 type JobDetail struct {
 	Job    Job    `json:"job"`
 	Branch string `json:"branch"`
-	// Report is the job's report, or the words our code gave a job that was cut off; "" until it ends.
+	// Report is the job's report, or the words our code gave a job that was cut off; "" until its
+	// session ends, so a code job's is there while its verifier runs.
 	Report string `json:"report"`
+	// Error is why the job failed, such as a check that exited non-zero after a report that says
+	// success; "" when it did not fail.
+	Error string `json:"error"`
 	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
 	Verdict string `json:"verdict"`
 	// Checks are the commands the job was told to check its work with and the exit code each gave;
@@ -569,10 +585,16 @@ type JobChange struct {
 	Started string `json:"started,omitempty"` // the job a done start card started
 }
 
-// CodingSettings are the models the coding agent runs on: they must differ.
+// CodingSettings are the models the coding agent runs on, which must differ, and the default cost
+// limit in dollars of each kind of session that has none of its own. A zero in a PUT keeps the
+// stored limit.
 type CodingSettings struct {
-	JobModel      string `json:"jobModel"`      // the model a job runs on; sonnet, opus or haiku
-	VerifierModel string `json:"verifierModel"` // the model a verifier runs on
+	JobModel      string  `json:"jobModel"`      // the model a job runs on; sonnet, opus or haiku
+	VerifierModel string  `json:"verifierModel"` // the model a verifier runs on
+	CodeUSD       float64 `json:"codeUSD"`
+	ExploreUSD    float64 `json:"exploreUSD"`
+	ResearchUSD   float64 `json:"researchUSD"`
+	VerifierUSD   float64 `json:"verifierUSD"`
 }
 
 // Repo is a repo a job may work in. Settings lists them, each with Remove.
