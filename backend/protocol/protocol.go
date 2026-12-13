@@ -175,15 +175,17 @@ type HookParams struct {
 
 // HookResult is the SDK's hook output. Empty means carry on.
 type HookResult struct {
-	HookSpecificOutput *PreToolUseOutput `json:"hookSpecificOutput,omitempty"`
+	HookSpecificOutput *HookOutput `json:"hookSpecificOutput,omitempty"`
 }
 
-// PreToolUseOutput is what a PreToolUse hook answers to deny the call, whatever claude's own rules
-// would have allowed: PermissionDecision "deny", with the reason the model reads.
-type PreToolUseOutput struct {
-	HookEventName            string `json:"hookEventName"`
-	PermissionDecision       string `json:"permissionDecision"`
-	PermissionDecisionReason string `json:"permissionDecisionReason"`
+// HookOutput is what a hook answers for one call. A PreToolUse hook denies the call, whatever
+// claude's own rules would have allowed: PermissionDecision "deny", with the reason the model reads.
+// A PostToolUse hook replaces what the model reads of the call's result with UpdatedToolOutput.
+type HookOutput struct {
+	HookEventName            string          `json:"hookEventName"`
+	PermissionDecision       string          `json:"permissionDecision,omitempty"`
+	PermissionDecisionReason string          `json:"permissionDecisionReason,omitempty"`
+	UpdatedToolOutput        json.RawMessage `json:"updatedToolOutput,omitempty"`
 }
 
 // RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the

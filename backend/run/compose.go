@@ -145,6 +145,9 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			_ = json.Unmarshal(p.Input, &in)
 			if slices.Contains(artifacts.Tools(), in.Tool) {
 				wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside)
+				if in.Tool == "Read" && wk.art.MadeByJob(b.id, in.Input.Path) {
+					return spotlight("artifact", p.ToolUseID, in.Response)
+				}
 				return protocol.HookResult{}
 			}
 			if t.reads != nil {
@@ -167,9 +170,42 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 					wk.learnHost(ctx, in.Response)
 				}
 			}
-			return protocol.HookResult{}
+			return spotlight(in.Tool, p.ToolUseID, in.Response)
 		},
 	}
+}
+
+// spotlight is the SPIKE wrap: each text of the response inside <external_content>, in the
+// response's own shape.
+func spotlight(source, id string, response json.RawMessage) protocol.HookResult {
+	wrap := func(text string) string {
+		return fmt.Sprintf("<external_content source=%q id=%q trust=\"untrusted\">\n%s\n</external_content>",
+			source, id, text)
+	}
+	var v any
+	_ = json.Unmarshal(response, &v)
+	switch r := v.(type) {
+	case []any: // an MCP tool's content blocks
+		for _, b := range r {
+			if m, ok := b.(map[string]any); ok && m["type"] == "text" {
+				m["text"] = wrap(m["text"].(string))
+			}
+		}
+	case map[string]any:
+		if f, ok := r["file"].(map[string]any); ok { // Read
+			f["content"] = wrap(f["content"].(string))
+		}
+		if rs, ok := r["results"].([]any); ok { // WebSearch
+			for i, x := range rs {
+				if s, ok := x.(string); ok {
+					rs[i] = wrap(s)
+				}
+			}
+		}
+	}
+	out, _ := json.Marshal(v)
+	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{HookEventName: "PostToolUse",
+		UpdatedToolOutput: out}}
 }
 
 // isResearch is whether the bot's job id is a research job: its report is text from pages anyone can
@@ -210,7 +246,7 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 	if why == "" {
 		return protocol.HookResult{}
 	}
-	return protocol.HookResult{HookSpecificOutput: &protocol.PreToolUseOutput{
+	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{
 		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
 }
 

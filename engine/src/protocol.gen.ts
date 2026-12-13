@@ -223,16 +223,18 @@ export interface HookParams {
  * HookResult is the SDK's hook output. Empty means carry on.
  */
 export interface HookResult {
-  hookSpecificOutput?: PreToolUseOutput;
+  hookSpecificOutput?: HookOutput;
 }
 /**
- * PreToolUseOutput is what a PreToolUse hook answers to deny the call, whatever claude's own rules
- * would have allowed: PermissionDecision "deny", with the reason the model reads.
+ * HookOutput is what a hook answers for one call. A PreToolUse hook denies the call, whatever
+ * claude's own rules would have allowed: PermissionDecision "deny", with the reason the model reads.
+ * A PostToolUse hook replaces what the model reads of the call's result with UpdatedToolOutput.
  */
-export interface PreToolUseOutput {
+export interface HookOutput {
   hookEventName: string;
-  permissionDecision: string;
-  permissionDecisionReason: string;
+  permissionDecision?: string;
+  permissionDecisionReason?: string;
+  updatedToolOutput?: unknown;
 }
 /**
  * RunResult answers `run`: the fields reefd needs from the SDK's result message. Result is the
