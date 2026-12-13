@@ -92,6 +92,8 @@ type JobEnd struct {
 	USD      float64
 	// Artifacts are the names of the artifacts the job's end added to its bot's, each a notice.
 	Artifacts []string
+	// Uncommitted are the names of artifacts the job's end wrote whose commit failed, each a notice.
+	Uncommitted []string
 }
 
 // Repo is a repo a job may work in.
@@ -368,6 +370,14 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
 			if err != nil {
 				return fmt.Errorf("notice job's artifact: %w", err)
+			}
+		}
+		for _, name := range end.Uncommitted {
+			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT e.id, 'not_committed', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
+				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
+			if err != nil {
+				return fmt.Errorf("notice job's uncommitted artifact: %w", err)
 			}
 		}
 		return nil

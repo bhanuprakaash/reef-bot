@@ -284,3 +284,53 @@ func TestJobs_followUpsFromBeforeTheIdsWereKept(t *testing.T) {
 		t.Errorf("Job = %+v, %v, %v; ResumeJob gave %+v", got, ok, err, j)
 	}
 }
+
+func TestArtifactBudget(t *testing.T) {
+	t.Parallel()
+	t.Run("art.24 the artifact budget is 250 MB until it is set, then what was set", func(t *testing.T) {
+		s := open(t, t.TempDir())
+		if got, err := s.ArtifactBudget(t.Context()); err != nil || got != 250<<20 {
+			t.Fatalf("ArtifactBudget = %d, %v, want 250 MB", got, err)
+		}
+		if err := s.SetArtifactBudget(t.Context(), 1234); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.ArtifactBudget(t.Context()); err != nil || got != 1234 {
+			t.Fatalf("ArtifactBudget after Set = %d, %v, want 1234", got, err)
+		}
+	})
+}
+
+func TestEndJob_uncommittedNotices(t *testing.T) {
+	t.Parallel()
+	t.Run("art.22 a job's end leaves a not_committed notice for each file whose commit failed, beside the job notices", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		end := JobEnd{State: JobDone, Report: "ok", Artifacts: []string{"a.md"}, Uncommitted: []string{"b.md", "c.md"}}
+		if applied, err := s.EndJob(t.Context(), "j1", end, "ended"); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+		rows, err := s.db.QueryContext(t.Context(), "SELECT tool, file FROM notices ORDER BY id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var got []string
+		for rows.Next() {
+			var tool, file string
+			if err := rows.Scan(&tool, &file); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, tool+" "+file)
+		}
+		if want := []string{"job artifacts/a.md", "not_committed artifacts/b.md", "not_committed artifacts/c.md"}; !slices.Equal(got, want) {
+			t.Errorf("notices %q, want %q", got, want)
+		}
+	})
+}

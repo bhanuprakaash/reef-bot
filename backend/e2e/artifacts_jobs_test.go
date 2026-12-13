@@ -30,7 +30,7 @@ func noticesOf(snap api.Snapshot, tool string) []string {
 func TestJobsArtifacts(t *testing.T) {
 	t.Parallel()
 
-	t.Run("art.4 files a job leaves in its folder become new artifacts when it ends, after a follow-up too; one over 25 MB is skipped and the report says so; an existing artifact is never changed", func(t *testing.T) {
+	t.Run("art.21 files a job leaves in its folder become artifacts when it ends, after a follow-up too; a name already there is updated in place, not copied; one over 25 MB is skipped and the report says so", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		dir := c.r.artifactsDir()
@@ -57,25 +57,33 @@ func TestJobsArtifacts(t *testing.T) {
 		if first := userTexts(t, c.jobCalled(t, "A4", 1)[0])[0]; !strings.HasSuffix(first, "\n\n"+_reportRule+filesRule(c.home, id)) {
 			t.Errorf("the job's first message %q, want it to end with the report rule and where to leave files", first)
 		}
-		equal(t, "the bot's own artifact", readFile(t, mine), "# Mine\n")
-		equal(t, "the clashing file's new name", readFile(t, filepath.Join(dir, "notes-2.md")), "# Notes\n")
+		equal(t, "the artifact the job's file clashes with", readFile(t, mine), "# Notes\n")
+		if _, err := os.Stat(filepath.Join(dir, "notes-2.md")); err == nil {
+			t.Error("the clashing file was copied under a new name")
+		}
 		equal(t, "chart.csv", readFile(t, filepath.Join(dir, "chart.csv")), "a,b\n1,2\n")
 		if _, err := os.Stat(filepath.Join(dir, "big.bin")); err == nil {
 			t.Error("the file over 25 MB became an artifact")
 		}
 		equal(t, "the folder's log", gitIn(t, dir, "log", "--format=%s"),
-			"job "+id+": Added notes-2.md\njob "+id+": Added chart.csv\nbot: Added notes.md")
-		equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "), "job artifacts/chart.csv, job artifacts/notes-2.md")
+			"job "+id+": Updated notes.md\njob "+id+": Added chart.csv\nbot: Added notes.md")
+		equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "), "job artifacts/chart.csv, job artifacts/notes.md")
+		var detail api.ArtifactDetail
+		decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/artifacts/notes.md", c.r.bot)), &detail)
+		if len(detail.History) != 2 || detail.History[0].Change != "Updated notes.md" ||
+			detail.History[1].Change != "Added notes.md" {
+			t.Errorf("notes.md's History %+v, want the job's update and the bot's first version", detail.History)
+		}
 		var listed []string
 		for _, a := range snap.Artifacts {
 			listed = append(listed, a.Name+" "+a.Job)
 		}
 		slices.Sort(listed)
-		equal(t, "the artifacts", strings.Join(listed, ", "), "chart.csv "+id+", notes-2.md "+id+", notes.md ")
+		equal(t, "the artifacts", strings.Join(listed, ", "), "chart.csv "+id+", notes.md "+id)
 		folderGone(t, from)
 		equal(t, "the worktree", gitIn(t, worktreeOf(c.home, id), "status", "--porcelain"), "")
 
-		want := "Artifacts added: chart.csv, notes-2.md.\nSkipped big.bin: over 25 MB."
+		want := "Artifacts added: chart.csv, notes.md.\nSkipped big.bin: over 25 MB."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), _success+"\n\n"+want)
 		if shown := c.shown(t, id, 5); !strings.Contains(shown, "report:\n"+_success+"\n\n"+want) {
 			t.Errorf("jobs showed %q, want the report with %q", shown, want)
@@ -86,8 +94,12 @@ func TestJobsArtifacts(t *testing.T) {
 		c.say("once more", followUpCall(id, "once more"))
 		c.wakes("Again.")
 		c.ended(t, 10)
-		equal(t, "chart.csv", readFile(t, filepath.Join(dir, "chart.csv")), "a,b\n1,2\n")
-		equal(t, "the follow-up's file", readFile(t, filepath.Join(dir, "chart-2.csv")), "again\n")
+		equal(t, "the follow-up's file updates chart.csv", readFile(t, filepath.Join(dir, "chart.csv")), "again\n")
+		if _, err := os.Stat(filepath.Join(dir, "chart-2.csv")); err == nil {
+			t.Error("the follow-up's file was copied under a new name")
+		}
+		equal(t, "chart.csv's log", gitIn(t, dir, "log", "--format=%s", "--", "chart.csv"),
+			"job "+id+": Updated chart.csv\njob "+id+": Added chart.csv")
 		folderGone(t, from)
 	})
 
@@ -113,7 +125,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 	})
 
-	t.Run("art.4 a job that ends blocked, failed, limited or stuck moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
+	t.Run("art.21 a job that ends blocked, failed, limited or stuck moves its files into artifacts too; one the owner stopped moves none", func(t *testing.T) {
 		t.Parallel()
 		leave := bash("toolu_leave", `printf 'note\n' > "$PWD-artifacts/note.md"`)
 		movedFiles := func(t *testing.T, c *coder, snap api.Snapshot, id, state, prefix string) {
@@ -238,7 +250,7 @@ func TestJobsArtifacts(t *testing.T) {
 		equal(t, "the partial artifact", readFile(t, filepath.Join(p.r.artifactsDir(), "a5p-fares.md")), partial)
 	})
 
-	t.Run("art.5 a research job that is blocked or errored saves no report; a follow-up's report is saved as -2", func(t *testing.T) {
+	t.Run("art.5 a research job that is blocked or errored saves no report; a follow-up's report updates it in place", func(t *testing.T) {
 		t.Parallel()
 
 		for _, tt := range []struct {
@@ -287,14 +299,16 @@ func TestJobsArtifacts(t *testing.T) {
 			c.wakes("The new report is saved.")
 			snap := c.ended(t, 6)
 
-			equal(t, "the first report", readFile(t, filepath.Join(c.r.artifactsDir(), "a5f-fares.md")), _findings)
-			equal(t, "the follow-up's report", readFile(t, filepath.Join(c.r.artifactsDir(), "a5f-fares-2.md")), again)
+			equal(t, "the follow-up's report", readFile(t, filepath.Join(c.r.artifactsDir(), "a5f-fares.md")), again)
+			if _, err := os.Stat(filepath.Join(c.r.artifactsDir(), "a5f-fares-2.md")); err == nil {
+				t.Error("the follow-up's report was copied under a new name")
+			}
 			equal(t, "the folder's log", gitIn(t, c.r.artifactsDir(), "log", "--format=%s"),
-				"job "+id+": Added a5f-fares-2.md\njob "+id+": Added a5f-fares.md")
+				"job "+id+": Updated a5f-fares.md\njob "+id+": Added a5f-fares.md")
 			equal(t, "the notices", strings.Join(noticesOf(snap, "job"), ", "),
-				"job artifacts/a5f-fares.md, job artifacts/a5f-fares-2.md")
+				"job artifacts/a5f-fares.md, job artifacts/a5f-fares.md")
 			_, report := jobState(t, c.home, id)
-			equal(t, "the follow-up's report", report, again+"\n\nArtifacts added: a5f-fares-2.md.")
+			equal(t, "the follow-up's report", report, again+"\n\nArtifacts added: a5f-fares.md.")
 		})
 	})
 
