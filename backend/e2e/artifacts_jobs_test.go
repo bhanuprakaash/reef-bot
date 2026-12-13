@@ -342,9 +342,10 @@ func TestJobsArtifacts(t *testing.T) {
 			own := filepath.Join(c.r.artifactsDir(), "own.md")
 			c.say("keep this", writeFileCall(own, "# Own\n"), readFileCall(own), setPersona)
 			snap := c.ended(t, 2)
-			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
-			if len(snap.Cards) != 0 {
-				t.Errorf("cards %+v, want none: the bot read its own artifact", snap.Cards)
+			equal(t, "set_persona, no read named", c.results(t)[2], _personaHeld)
+			equal(t, "persona", persona(t, c.r), "")
+			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
+				t.Errorf("cards %+v, want one pending persona card: the bot read its own artifact", snap.Cards)
 			}
 		})
 	})

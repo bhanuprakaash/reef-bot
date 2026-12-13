@@ -74,8 +74,8 @@ func briefLimits(t *testing.T, home, id string) (limits map[string]float64) {
 	return limits
 }
 
-// clearPersona puts the bot in setup, where set_persona saves at once unless the session has read
-// outside content.
+// clearPersona puts the bot in setup, where set_persona is a card that also names what the session
+// has read from outside.
 func clearPersona(t *testing.T, c *coder) {
 	t.Helper()
 	if res := c.r.patch(t, c.r.bot, `{"persona":""}`); res.StatusCode != http.StatusOK {
@@ -437,9 +437,10 @@ func TestJobsResearch(t *testing.T) {
 				Input: text}}, fakeapi.Reply{Match: _bot, Text: "Done."})
 			close(release)
 			snap := c.ended(t, 3)
-			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
-			if len(snap.Cards) != 0 {
-				t.Errorf("cards %+v, want none: the report was never read", snap.Cards)
+			equal(t, "set_persona, no read named", c.results(t)[0], _personaHeld)
+			equal(t, "persona", persona(t, c.r), "")
+			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
+				t.Errorf("cards %+v, want one pending persona card: the report was never read", snap.Cards)
 			}
 		})
 
@@ -454,9 +455,10 @@ func TestJobsResearch(t *testing.T) {
 			queueReads(c, c.soleJob(t))
 			close(release)
 			snap := c.ended(t, 3)
-			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
-			if len(snap.Cards) != 0 {
-				t.Errorf("cards %+v, want none after reading an explore job", snap.Cards)
+			equal(t, "set_persona, no read named", c.results(t)[1], _personaHeld)
+			equal(t, "persona", persona(t, c.r), "")
+			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
+				t.Errorf("cards %+v, want one pending persona card after reading an explore job", snap.Cards)
 			}
 		})
 	})

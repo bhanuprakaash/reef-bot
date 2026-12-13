@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"reefbot/api"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -20,8 +19,8 @@ func Greeting(name string) string {
 // _setPersona is the one tool of the setup server, as the gate sees it.
 const _setPersona = "mcp__setup__set_persona"
 
-// setupServer is the bot's tool for its persona: it saves while the persona is empty, and after
-// that proposes the new persona as a card. While the persona is empty it also has ask.
+// setupServer is the bot's tool for its persona, which proposes the new persona as a card. While the
+// persona is empty it also has ask.
 func setupServer(owner string, setup bool) protocol.Server {
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
@@ -93,25 +92,6 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	}
 	b.changed()
 	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
-}
-
-// setPersona saves the persona set_persona was given; saved is true when it was.
-func (wk *Worker) setPersona(ctx context.Context, b *bot, input json.RawMessage) (res protocol.CallToolResult, saved bool) {
-	var in struct {
-		Text string `json:"text"`
-	}
-	text := ""
-	if json.Unmarshal(input, &in) == nil {
-		text = strings.TrimSpace(in.Text)
-	}
-	if text == "" {
-		return toolText("could not save your persona", true), false
-	}
-	if _, err := wk.UpdateBot(ctx, b.id, api.UpdateBot{Persona: &text}); err != nil {
-		wk.log.Warn("persona not saved", "bot", b.id, "err", err)
-		return toolText("could not save your persona", true), false
-	}
-	return toolText("Saved.", false), true
 }
 
 func toolText(s string, isError bool) protocol.CallToolResult {

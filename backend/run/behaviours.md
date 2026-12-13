@@ -33,7 +33,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
 - `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
-- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>", "Set <bot>'s job and voice". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog, and the persona's opens the profile.
+- `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog.
 - `chat.34` Brief status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 - `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences, quotes and rules (a `---`, `***` or `___` line is a horizontal rule), with none of their symbols left; headings, tables and raw HTML show as typed, and the owner's messages stay plain text.
 - `chat.36` A chat opens at its latest message: from the sidebar, from the profile's Back or Escape, and on reload.
@@ -163,7 +163,7 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.1` A new bot's chat opens with the greeting and category chips, with no model call.
 - `setup.2` A chip sends its word as the owner's message.
 - `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
-- `setup.4` ~~`set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.~~ Retired: the notice reads as the design's; replaced by `setup.15`.
+- `setup.4` ~~`set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.~~ Retired: the notice reads as the design's; replaced by `setup.23`.
 - `setup.5` ~~Once the persona is set, the next run uses the normal prompt and has no `set_persona`.~~ Retired: replaced by `setup.8` and `cards.15`.
 - `setup.6` A persona typed in Profile ends setup too.
 - `setup.7` The greeting is not sent to the model as an owner message in `<recent_chat>`.
@@ -174,7 +174,7 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.12` Picking an option (a click or its number key) and Next (or Enter) sends the option's words as the owner's message; the question folds into one line with the answer and Change.
 - `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
 - `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
-- `setup.15` `set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.
+- `setup.15` ~~`set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.~~ Retired: setup's persona is a card too; replaced by `setup.23`.
 - `setup.16` A run that asked a setup question replies with the `answer` it gave beside the question, or with nothing; the model's own text, before or after the ask, is dropped.
 - `setup.17` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.
 - `setup.18` A second `ask` in one run is refused ("You already asked this turn. End your turn with no more text."), and so is one with fewer than 2 different options ("give 2 to 4 different options"); neither shows a question.
@@ -182,3 +182,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.20` While a setup question is open, keys typed in a dialog stay in the dialog: a digit types and Enter adds a line; no option is picked and nothing is sent.
 - `setup.21` A reopened setup question stays open while an older page loads above it, and the next message sent answers it.
 - `setup.22` A setup answer whose send fails after the owner switched bots is picked again, with its sentence, when the owner comes back; a question that opens again later shows no old failure.
+- `setup.23` In setup `set_persona` makes a persona card and saves nothing; Set saves the card's text as it is, and the profile shows it.

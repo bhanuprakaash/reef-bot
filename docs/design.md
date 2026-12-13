@@ -135,7 +135,7 @@ outside effect.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
-  is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
+  is a lasting injection), persona changes, the first in setup too. **Never cards:** the owner's own edits.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
@@ -149,7 +149,7 @@ outside effect.
 Text from outside (Slack, GitHub, web search, a research job's report, a job's artifact) can carry
 instructions.
 
-- **After an outside read, actions the bot could take alone become cards:** `set_persona` in setup,
+- **After an outside read, actions the bot could take alone become cards:**
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.

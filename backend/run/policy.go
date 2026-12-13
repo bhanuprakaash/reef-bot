@@ -26,7 +26,6 @@ type Action struct {
 	Kind string
 	Job  string    // job kind, for a job or a follow-up to one
 	At   time.Time // when a follow-up fires; zero at propose, as parsing the call refuses a past time
-	Set  bool      // a persona is already set
 }
 
 // Options is what a check knows besides the bot's switches and the action.
@@ -46,10 +45,8 @@ func (p Policy) Check(a Action, now time.Time, o Options) Verdict {
 	}
 	outside := len(o.Outside) > 0
 	switch a.Kind {
-	case api.CardSend, api.CardMemory, api.CardRoutine:
+	case api.CardSend, api.CardMemory, api.CardRoutine, api.CardPersona:
 		return Verdict{Card: true}
-	case api.CardPersona:
-		return Verdict{Card: a.Set || outside}
 	case api.CardFollowup, api.CardSkill:
 		return Verdict{Card: outside}
 	case api.CardJob:

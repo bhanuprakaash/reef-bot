@@ -425,11 +425,14 @@ func TestSlack(t *testing.T) {
 			t.Errorf("cards %v", got)
 		}
 
-		// A new session has read nothing yet.
+		// A new session has read nothing yet, so its held result names no read; it is a card all the same.
 		ageLastRun(t, home, 2*time.Hour)
 		got = c.say(t, call{_setPersona, `{"text":"Watch #eng closely."}`})
-		equal(t, "in a new session", got[0], "Saved.")
-		equal(t, "persona", persona(t, r), "Watch #eng closely.")
+		equal(t, "in a new session", got[0], _personaHeld)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona replaced", "persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
 	})
 
 	t.Run("slack.10 a run learns the workspace's link base from a Slack result with a link and lists it in <known>", func(t *testing.T) {

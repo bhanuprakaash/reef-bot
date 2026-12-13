@@ -196,19 +196,11 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Message Reef");
 });
 
-test("chat.33 a notice says what was saved with an icon, and opens the file, skill or profile", async ({
+test("chat.33 a notice says what was saved with an icon, and opens the file or skill", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
-  const bots: { id: number; name: string }[] = await (
-    await page.request.get(new URL("/api/bots", reef.url).href)
-  ).json();
-  const reefBot = bots.filter((b) => b.name === "Reef")[0].id;
-  // An empty persona puts the bot in setup, where set_persona saves at once with a notice.
-  await page.request.patch(new URL(`/api/bots/${reefBot}`, reef.url).href, {
-    data: { persona: "" },
-  });
   await send(page, "Tomas Ruiz leads infra");
   await expect(bot(page, "Done.")).toBeVisible();
 
@@ -217,13 +209,12 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
     "Updated people.md",
     "Saved progress: Draft DM to Sam: on-call swap",
     "Saved skill status-update",
-    "Set Reef's job and voice",
     "Saved progress: p2.md",
     "Removed progress: p2.md",
   ]);
-  for (const i of [0, 1, 2, 3, 4, 5]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3, 4]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
-  await expect(notices.nth(5)).not.toHaveRole("button");
+  await expect(notices.nth(4)).not.toHaveRole("button");
 
   await notices.nth(0).click();
   const file = page.getByRole("dialog", { name: "people.md" });
@@ -236,9 +227,6 @@ test("chat.33 a notice says what was saved with an icon, and opens the file, ski
     "status-update",
   );
   await page.keyboard.press("Escape");
-
-  await notices.nth(3).click();
-  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
 });
 
 test("chat.34 brief status lines sit above its text with an icon each", async ({ page, reef }) => {

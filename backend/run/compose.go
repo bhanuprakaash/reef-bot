@@ -347,7 +347,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
 			return deny("could not save your persona"), true
 		}
-		a = Action{Kind: api.CardPersona, Set: strings.TrimSpace(persona) != ""}
+		a = Action{Kind: api.CardPersona}
 	case timers.SetRoutine:
 		a = Action{Kind: api.CardRoutine}
 	case timers.ScheduleFollowup:
@@ -585,13 +585,6 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 		}
 		if p.Server == "setup" && p.Tool == "ask" {
 			return wk.ask(ctx, b, c.RunID, p.Input)
-		}
-		if p.Server == "setup" && p.Tool == "set_persona" {
-			res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
-			if saved {
-				wk.notice(ctx, b, c.RunID, p.Tool, "persona")
-			}
-			return res
 		}
 		res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
 		if saved != "" {

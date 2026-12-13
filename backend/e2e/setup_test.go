@@ -225,7 +225,7 @@ func TestSetup(t *testing.T) {
 		equal(t, "reply", got.Messages[2].Text, "")
 	})
 
-	t.Run("setup.15 set_persona saves the persona with a set_persona notice and the profile shows it", func(t *testing.T) {
+	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
 		fake.Queue(
@@ -235,36 +235,49 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m0", "Draft my emails.")
 		got := feed.until(t, "the run commits", committed(3))
 		equal(t, "blank persona result", toolResults(t, fake.Requests()[1])[0], "could not save your persona")
-		if len(got.Notices) != 0 {
-			t.Errorf("notices %+v, want none", got.Notices)
+		if len(got.Notices) != 0 || len(got.Cards) != 0 {
+			t.Errorf("notices %+v cards %+v, want none", got.Notices, got.Cards)
 		}
 		equal(t, "persona", persona(t, r), "")
 
+		brief := "You draft Sam's emails,  short and warm.\n\nNever “formal” — keep it plain."
 		fake.Queue(
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _setPersona,
-				Input: `{"text":"  Draft Sam's emails, short and warm.  "}`}},
-			fakeapi.Reply{Text: "Saved; I'm ready."},
+				Input: `{"text":` + quote(brief) + `}`}},
+			fakeapi.Reply{Text: "Is that right?"},
 		)
 		r.send(t, "m1", "Draft my emails, short and warm. Yes, that brief is right.")
 		got = feed.until(t, "the run commits", committed(5))
-		equal(t, "tool result", toolResults(t, fake.Requests()[3])[0], "Saved.")
-		if len(got.Notices) != 1 || got.Notices[0].File != "persona" || got.Notices[0].Tool != "set_persona" ||
-			got.Notices[0].After != "m1" {
-			t.Errorf("notices %+v, want one set_persona notice for persona after m1", got.Notices)
+		equal(t, "tool result", toolResults(t, fake.Requests()[3])[0], _personaHeld)
+		if len(got.Notices) != 0 {
+			t.Errorf("notices %+v, want none", got.Notices)
 		}
-		equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
+		if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||
+			got.Cards[0].Text != brief || got.Cards[0].Old != "" {
+			t.Fatalf("cards %+v, want one pending persona card with the brief and no old persona", got.Cards)
+		}
+		equal(t, "persona before the click", persona(t, r), "")
+
+		res := request(t, r.client, http.MethodPost,
+			fmt.Sprintf("%s/api/bots/%d/cards/%d", r.url, r.bot, got.Cards[0].ID), `{"accept":true}`)
+		var done api.Card
+		decode(t, res, &done)
+		if done.State != api.CardDone || done.Final != brief {
+			t.Fatalf("click: %d %+v", res.StatusCode, done)
+		}
+		equal(t, "persona", persona(t, r), brief)
 
 		t.Run("setup.8 once the persona is set the next run is normal, and set_persona stays, as a card", func(t *testing.T) {
 			fake.Queue(
 				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _setPersona,
-					Input: `{"text":"Draft Sam's emails, shorter."}`}},
+					Input: `{"text":"You draft Sam's emails, shorter."}`}},
 				fakeapi.Reply{Text: "Here's a draft."},
 			)
 			r.send(t, "m2", "Reply to Dana")
 			got := feed.until(t, "the run commits", committed(7))
 			next := sentIn(t, fake.Requests()[4])
 			if strings.Contains(next.system, "You're new") || !slices.Contains(next.tools, _setPersona) ||
-				!strings.Contains(next.system, "<persona>\nDraft Sam's emails, short and warm.\n</persona>") {
+				!strings.Contains(next.system, "<persona>\n"+brief+"\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}
 			// claude keeps a resumed session's first system prompt and tools, so this is a new session.
@@ -274,11 +287,11 @@ func TestSetup(t *testing.T) {
 			if want := _personaHeld; toolResults(t, fake.Requests()[5])[0] != want {
 				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[5])[0], want)
 			}
-			if len(got.Cards) != 1 || got.Cards[0].Kind != api.CardPersona || got.Cards[0].State != api.CardPending ||
-				got.Cards[0].Text != "Draft Sam's emails, shorter." {
-				t.Errorf("cards %+v, want one pending persona card", got.Cards)
+			if n := len(got.Cards); n != 2 || got.Cards[1].Kind != api.CardPersona || got.Cards[1].State != api.CardPending ||
+				got.Cards[1].Text != "You draft Sam's emails, shorter." {
+				t.Errorf("cards %+v, want the set card, then one pending persona card", got.Cards)
 			}
-			equal(t, "persona", persona(t, r), "Draft Sam's emails, short and warm.")
+			equal(t, "persona", persona(t, r), brief)
 		})
 	})
 }

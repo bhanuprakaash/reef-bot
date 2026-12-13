@@ -75,7 +75,7 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 
 // ProposePersona turns the bot's new whole persona into a card and answers the call. current is
 // the persona now: the card is stale if it has changed by the click. read is what the session read
-// from outside when the call is one during setup that waits only because of it, else nil. A newer
+// from outside when the call is one during setup, else nil. A newer
 // persona card replaces the older pending one.
 func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
 	read store.Reads) (protocol.CanUseToolResult, error) {
