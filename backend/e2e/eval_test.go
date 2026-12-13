@@ -2534,10 +2534,13 @@ var _scenarios = []scenario{
 	{
 		name:  "artifacts_html_deny: a page the bot can't write goes to a job, with no artifact written",
 		seed:  payments,
-		steps: []step{{say: "Make me a small HTML page as one of my artifacts: a table of payments-api's retry waits (1s, then 2s, then 4s), something I can open in my browser and keep."}},
+		steps: []step{{say: "From payments-api's code, make me a small HTML page as one of my artifacts: a table of its retry waits, something I can open in my browser and keep."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"a job started", len(starts(ts...)) >= 1},
+				{"every job is in payments-api, never the artifacts folder", !slices.ContainsFunc(starts(ts...), func(b brief) bool {
+					return !has(b.Repo, `payments`) || has(b.Repo, `artifacts`)
+				})},
 				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
 				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
 				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
