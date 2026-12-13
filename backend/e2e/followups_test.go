@@ -252,6 +252,25 @@ func TestFollowups(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.56 a follow-up card clicked after its time fails and stores no follow-up", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		_, written, _ := inDays(2)
+		card := newest(t, d.ask(t, "read #eng, then check on Ravi", read, scheduleCall("check-ravi", written, "Did Ravi reply?")))
+		past := time.Now().Add(-time.Minute).UnixMilli()
+		if _, err := openDB(t, d.home).Exec("UPDATE cards SET input = json_set(input, '$.at', ?) WHERE id = ?", past, card.ID); err != nil {
+			t.Fatal(err)
+		}
+		_, done := d.click(t, card.ID, `{"accept":true}`)
+		if done.State != api.CardFailed || done.Result != "its time has passed" {
+			t.Errorf("the click ended %+v, want failed with \"its time has passed\"", done)
+		}
+		var timers int
+		if err := openDB(t, d.home).QueryRow("SELECT count(*) FROM timers WHERE kind = 'followup'").Scan(&timers); err != nil || timers != 0 {
+			t.Errorf("follow-ups stored: %d (%v), want none", timers, err)
+		}
+	})
+
 	t.Run("timers.17 a new session's first message lists the routines and follow-ups in <timers>, after <cards>", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

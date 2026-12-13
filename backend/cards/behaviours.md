@@ -37,3 +37,6 @@ lives with the evals, not here.
 - `cards.32` A Send whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): the card fails with nothing sent, and the Send is not run again.
 - `cards.33` A delete that fails after it stopped a Send in progress leaves the card failed, as the Send ended, not answered; the bot works again and Slack was sent nothing.
 - `cards.34` When the last answer of an Approve all fails, "Couldn't do that" and the request's sentence show under that change's card, and its buttons work again.
+- `cards.35` A code or explore job card clicked after the bot's Coding is turned off fails "Not done — Coding is off for this bot" and starts no job.
+- `cards.36` A research job card clicked after the bot's Web is turned off fails "Not done — Web is off for this bot" and starts no job.
+- `cards.37` A send card clicked after Slack is turned off for its bot fails "Not done — Slack is off for this bot" and sends nothing.

@@ -412,6 +412,20 @@ func TestCards(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.37 a send card clicked after Slack is turned off for its bot fails and sends nothing", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		c := newest(t, d.propose(t, sendCall(_ship)))
+		d.r.connect(t, `[]`)
+		_, done := d.click(t, c.ID, `{"accept":true}`)
+		if done.State != api.CardFailed || done.Result != "Slack is off for this bot" {
+			t.Errorf("the click ended %+v, want failed with \"Slack is off for this bot\"", done)
+		}
+		if sent := d.posted(); len(sent) != 0 {
+			t.Errorf("Slack was sent %v", sent)
+		}
+	})
+
 	t.Run("cards.33 a delete that fails after stopping a Send leaves its card failed, not answered, and the bot whole", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
