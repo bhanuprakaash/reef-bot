@@ -603,7 +603,8 @@ export interface Job {
    */
   step: string;
   /**
-   * Ahead is how many queued jobs, of any bot, start before this one; 0 unless it is queued.
+   * Ahead is how many queued jobs, of any bot, in its pool (code, or explore and research) start
+   * before this one; 0 unless it is queued.
    */
   ahead: number /* int */;
 }

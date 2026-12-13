@@ -187,11 +187,17 @@ instructions.
   branch at the session's start and its `.lock`, tags, remotes, notes, replace refs, the stash,
   `HEAD`, `packed-refs` and the other worktrees' git folders, named one by one, as a deny wins over an allow inside it; each has an
   `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools.
+- **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
+  whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
   uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
   the exit codes.
+- **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
+  sha as the push starts, so a restart runs only the verifier or only the push, never the session again.
+- **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a
+  `needs_input` job queues it when its slots are full, ahead of new jobs, and it starts by itself.
 - **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
   stored at `start`, and opens a draft PR. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**

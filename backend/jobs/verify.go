@@ -154,10 +154,6 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 			"verifier must run on a different model.", model)
 		return v
 	}
-	if err := r.st.SetJobActivity(write, j.ID, "verifying"); err != nil {
-		r.broke(err)
-		return v
-	}
 	alive.wait()
 	// Outside the home, which the sandbox makes unreadable.
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("reef-verify-%s-%d", j.ID, j.RunNo))

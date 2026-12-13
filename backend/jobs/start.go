@@ -86,7 +86,7 @@ func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []in
 	}
 	waiting := ""
 	if j.State == store.JobQueued {
-		waiting = fmt.Sprintf(" (%d jobs are already running; it starts when one ends)", _most)
+		waiting = fmt.Sprintf(" (%s; it starts when one ends)", busy(j.Kind))
 	}
 	if j.Kind == KindResearch {
 		return text(fmt.Sprintf("Job %s is %s%s. It searches and reads the web and changes nothing. "+
@@ -157,8 +157,9 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 	return fail(why)
 }
 
-// begin makes the job of this brief in repo, a code job in a worktree of its own, an explore job
-// in the folder itself and a research job in none (repo is empty), and starts it when a slot is free.
+// begin makes the job of this brief in repo, a code job for a worktree of its own that it gets when
+// it starts, an explore job in the folder itself and a research job in none (repo is empty), and
+// starts it when a slot is free.
 // A research brief with no minutes gets 15 and with no dollars $1. fresh is false when the owner's messages, kind,
 // repo and goal made a job already: that is returned and nothing starts. why says what the model is told
 // when it can't be made.
@@ -185,6 +186,13 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 			return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
 		}
 	}
+	if b.Kind == KindCode {
+		// A job's commit rewrites the repo's one reftable list, so no sandbox rule can keep it off the other branches.
+		if format, _ := git(ctx, repo.Path, "rev-parse", "--show-ref-format"); strings.TrimSpace(format) == "reftable" {
+			return j, false, fmt.Sprintf("can't start a code job in %s: its refs are in reftable format, "+
+				"which a job's sandbox can't keep safe from the job", repo.Path), nil
+		}
+	}
 	if b.Kind == KindResearch {
 		limits := cmp.Or(b.Limits, &Limits{})
 		b.Limits = &Limits{Minutes: cmp.Or(limits.Minutes, 15), USD: cmp.Or(limits.USD, 1)}
@@ -193,15 +201,9 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if err != nil {
 		return j, false, "", err
 	}
-	// From here the start makes the job or undoes itself, even when ctx ends: a killed worktree add
-	// leaves a branch behind.
-	ctx = context.WithoutCancel(ctx)
-	branch, dir := "", r.worktree(id) // an explore or research job has no branch, and its dir is never made
+	branch := "" // an explore or research job has no branch; a code job's is made with its worktree, when it starts
 	if b.Kind == KindCode {
 		branch = "reef/" + id
-		if _, err := git(ctx, repo.Path, "worktree", "add", "-b", branch, dir, strings.TrimSpace(base)); err != nil {
-			return j, false, fmt.Sprintf("can't make a worktree in %s: %v", repo.Path, err), nil
-		}
 	}
 	// Taken now, so nothing the job writes to git's config can redirect the push. A repo with no origin gives "".
 	remote := ""
@@ -218,7 +220,6 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	}
 	r.mu.Unlock()
 	if err != nil || gone {
-		_ = removeWorktree(ctx, repo.Path, dir)
 		if gone {
 			return j, false, "This bot is being deleted.", nil
 		}

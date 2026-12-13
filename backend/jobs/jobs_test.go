@@ -163,7 +163,7 @@ func TestFollowUp_sameMessagesRunOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if started, err := st.StartQueued(ctx, 1); err != nil || len(started) != 1 {
+			if started, err := st.StartQueued(ctx, 1, 1); err != nil || len(started) != 1 {
 				t.Fatalf("started %v, %v", started, err)
 			}
 			if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {

@@ -9,7 +9,9 @@ lives with the evals, not here.
 - `jobs.2` `start`'s result names the repo and its path.
 - `jobs.3` A retried run (the same owner messages, kind, repo and goal, its spaces aside) gets the same job back and starts no second one.
 - `jobs.51` Two starts with different goals in one repo from one message make two jobs, and each card's click starts its own.
-- `jobs.4` At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.
+- `jobs.4` ~~At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.~~ Retired: code jobs and explore and research jobs have their own slots; replaced by `jobs.68` and `jobs.69`.
+- `jobs.68` At most 3 code jobs run at once; a 4th is `queued`, `start` says so, it has no worktree and no branch until it runs, and it starts when one ends.
+- `jobs.69` Explore and research jobs start at once while 3 code jobs run; at most 2 of them run at once, and a 3rd is `queued`.
 - `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
 - `jobs.60` A job's and its verifier's sessions load none of the owner's MCP servers or connectors.
 - `jobs.6` `start` and `follow_up` in a run with no owner message (a timer or job-end run) are refused ("this run has no message from the owner"), and start nothing.
@@ -38,14 +40,20 @@ lives with the evals, not here.
 
 ## Recovery
 
-- `jobs.17` A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.
+- `jobs.17` ~~A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.~~ Retired: a restart resumes a job at the phase it was in; replaced by `jobs.70`.
+- `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
+- `jobs.71` The owner committing on `main` and running `git fetch` in the repo while a code job runs doesn't fail the job: it finishes and its branch is pushed.
+- `jobs.72` A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.
+- `jobs.73` A code `start` in a repo whose refs are in reftable format is refused with the reason: no job and no worktree is made, and an explore `start` there runs.
 
 ## Needs input and follow-ups
 
 - `jobs.18` A report with Status `blocked` gives `needs_input` and wakes the bot with `[Job <id> is waiting for <owner>'s answer. Read it with jobs before telling <owner>.]`.
 - `jobs.19` `follow_up` resumes the job's session with the owner's words; its end wakes the bot again.
 - `jobs.66` `follow_up` called twice with the same owner messages after the job ended runs one session, and the second call says "Job <id> already ran with this message (run N)."
-- `jobs.20` `follow_up` is refused while the job is running or queued, when it has no session, when a code job's worktree is gone, and when 3 jobs already run.
+- `jobs.20` ~~`follow_up` is refused while the job is running or queued, when it has no session, when a code job's worktree is gone, and when 3 jobs already run.~~ Retired: a `follow_up` that finds its slots full is queued, not refused; replaced by `jobs.74` and `jobs.75`.
+- `jobs.74` The owner's answer to a `needs_input` job while its slots are full queues the job before new jobs, keeps its worktree, and starts it by itself when a slot frees: the owner sends no second message, and a second `follow_up` to it is refused as waiting.
+- `jobs.75` `follow_up` is refused while the job is running or queued for its first run, when it has no session, and when a code job's worktree is gone.
 
 ## Job events
 

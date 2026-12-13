@@ -342,6 +342,9 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 		if j.Kind != KindCode {
 			return text("explore and research jobs commit nothing, so they have no diff")
 		}
+		if j.State == store.JobQueued && !r.holdsWorktree(id) {
+			return text("the job hasn't started, so nothing is committed")
+		}
 		out, err := git(ctx, j.Repo, "diff", j.Base+"...refs/heads/"+j.Branch)
 		if err != nil {
 			return fail("can't read the diff: " + err.Error())

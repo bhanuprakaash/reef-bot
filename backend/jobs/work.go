@@ -258,8 +258,10 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string)
 	return spec
 }
 
-// work runs one session of the job and ends the job as it ended, unless the owner stopped it
-// (Stop wrote that) or reefd is quitting (the job stays running for the next start to resume).
+// work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
+// that) or reefd is quitting (the job stays running for the next start to resume). A code job gets
+// its worktree as it leaves the queue. One that was past its session when reefd stopped runs only
+// the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
@@ -273,6 +275,13 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	if err != nil {
 		r.broke(err)
 		return
+	}
+	if j.Kind == KindCode && !r.holdsWorktree(j.ID) {
+		if _, err := git(write, j.Repo, "worktree", "add", "-b", j.Branch, r.worktree(j.ID), j.Base); err != nil {
+			why := fmt.Sprintf("can't make a worktree in %s: %v", j.Repo, err)
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+			return
+		}
 	}
 	spec, err := r.spec(write, j, b, model, words, resume)
 	if err != nil {
@@ -316,14 +325,22 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		<-watching
 	}()
 
-	res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
-	if errors.Is(err, errStopped) || r.ctx.Err() != nil {
-		return
+	end, sha := kept(j)
+	if j.Phase == "" {
+		res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
+		if errors.Is(err, errStopped) || r.ctx.Err() != nil {
+			return
+		}
+		end = r.end(write, j, s, b, res, err, subtype)
 	}
-	end := r.end(write, j, s, b, res, err, subtype)
 	if end.State == store.JobDone && j.Kind == KindCode {
-		var sha string
-		end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
+		if sha == "" {
+			if err := r.st.SetJobPhase(write, j.ID, store.PhaseVerifying, end, ""); err != nil {
+				r.broke(err)
+				return
+			}
+			end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
+		}
 		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
 			stopWatch()
 			<-watching
@@ -336,6 +353,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
 			end.USD = usd
 		} else if end.State == store.JobDone {
+			if err := r.st.SetJobPhase(write, j.ID, store.PhasePushing, end, sha); err != nil {
+				r.broke(err)
+				return
+			}
+			end.USD = 0 // the phase kept it
 			end.Push, end.PR = r.push(ctx, j, b, end, sha)
 			if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {
 				return
@@ -346,6 +368,20 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		return
 	}
 	r.finish(write, j, end)
+}
+
+// kept is the end a run reached before reefd stopped, and the sha the verifier passed, as the job's
+// phase left them in the store: the session's report from verifying on, the verifier's findings and
+// sha from pushing on. Both are zero in the session.
+func kept(j store.Job) (end store.JobEnd, sha string) {
+	switch j.Phase {
+	case store.PhaseVerifying:
+		return store.JobEnd{State: store.JobDone, Report: j.Report}, ""
+	case store.PhasePushing:
+		return store.JobEnd{State: store.JobDone, Report: j.Report, Verdict: j.Verdict, Checks: j.Checks,
+			Verifier: j.Verifier}, j.VerifiedSHA
+	}
+	return store.JobEnd{}, ""
 }
 
 // answered is whether a job's end holds the report it wrote: done, or failed on its own word
