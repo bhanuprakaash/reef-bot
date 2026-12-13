@@ -213,6 +213,9 @@ instructions.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.
+- **The nightly tidy takes the runner's lock only to choose the worktrees it removes:** it marks each
+  job active meanwhile, so a `follow_up` refuses it and a bot delete waits, but `Stop` and starts
+  don't wait for git.
 
 ## Artifacts
 

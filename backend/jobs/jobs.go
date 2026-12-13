@@ -450,14 +450,32 @@ func (r *Runner) Released(bot int64) {
 }
 
 // Tidy removes the worktrees of the bot's jobs that ended more than three days before now, branches
-// kept. It holds mu, so no follow-up resumes a job whose worktree it is removing.
+// kept. It holds mu only to choose them: each is marked active with one placeholder session until
+// its removal ends, so FollowUp refuses it and StopBot waits for it, while Stop and starts don't
+// wait for git.
 func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
+	held := &session{cancel: func(error) {}, started: now, done: make(chan struct{})}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	js, err := r.st.EndedJobs(ctx, bot, now.Add(-_tidyAfter))
 	if err != nil {
+		r.mu.Unlock()
 		return err
 	}
+	js = slices.DeleteFunc(js, func(j store.Job) bool { return r.active[j.ID] != nil || !r.holdsWorktree(j.ID) })
+	for _, j := range js {
+		r.active[j.ID] = held
+	}
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		for _, j := range js {
+			if r.active[j.ID] == held {
+				delete(r.active, j.ID)
+			}
+		}
+		r.mu.Unlock()
+		close(held.done)
+	}()
 	for _, j := range js {
 		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
 			return err

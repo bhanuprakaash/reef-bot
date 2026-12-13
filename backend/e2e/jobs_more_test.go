@@ -1725,6 +1725,70 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "the explored repo's file", readFile(t, filepath.Join(explored, "r.txt")), "r\n")
 		equal(t, "the explored repo's status", gitIn(t, explored, "status", "--porcelain"), "")
 	})
+
+	t.Run("jobs.86 stop returns while the nightly tidy is still removing a worktree", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		bot := r.bot
+		r.quit(t)
+		repo := newRepo(t)
+		seedJob(t, home, bot, "j0000aa", repo)
+		tree := worktreeOf(home, "j0000aa")
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "reef/j0000aa", tree, "main")
+		if _, err := openDB(t, home).Exec("UPDATE jobs SET ended_at = ? WHERE id = 'j0000aa'",
+			time.Now().Add(-4*24*time.Hour).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		// A git that holds the first worktree remove until the file go is there, so the removal is
+		// slow however fast this Mac is.
+		stub, realGit := t.TempDir(), "git"
+		if path, err := exec.LookPath("git"); err == nil {
+			realGit = path
+		}
+		writeFile(t, filepath.Join(stub, "git"), fmt.Sprintf(`#!/bin/sh
+case " $* " in
+*" worktree remove "*)
+	: > %[1]s/removing
+	n=0
+	while [ ! -e %[1]s/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done ;;
+esac
+exec %[2]s "$@"
+`, stub, realGit))
+		if err := os.Chmod(filepath.Join(stub, "git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		timer := number(t, home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", bot)
+		setNext(t, home, timer, thisMinute().Add(-time.Minute))
+		r = start(t, home, fake, "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(stub, "removing")); err == nil {
+				break
+			} else if time.Now().After(end) {
+				t.Fatal("the tidy never began to remove the worktree")
+			}
+		}
+
+		quick := &http.Client{Jar: r.client.Jar, Timeout: 5 * time.Second}
+		res := request(t, quick, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/jobs/j0000aa/stop", r.url, bot), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Errorf("stop: %d", res.StatusCode)
+		}
+		if _, err := os.Stat(tree); err != nil {
+			t.Errorf("the worktree when stop returned: %v, want it still there", err)
+		}
+
+		writeFile(t, filepath.Join(stub, "go"), "")
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(tree); os.IsNotExist(err) {
+				break
+			} else if time.Now().After(end) {
+				t.Fatal("the tidy never removed the worktree")
+			}
+		}
+		gitIn(t, repo, "rev-parse", "--verify", "reef/j0000aa")
+	})
 }
 
 // startWith is the bot's start of a code job in repo with more of the brief.

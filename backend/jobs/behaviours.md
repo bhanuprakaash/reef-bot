@@ -106,6 +106,7 @@ lives with the evals, not here.
 - `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
 - `jobs.83` Each start removes the worktrees and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, and leaves those of any other id.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
+- `jobs.86` The nightly tidy removes a worktree without holding up `Stop`: while a removal is slow, stopping a job returns at once.
 - `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
 
 ## Sandbox
