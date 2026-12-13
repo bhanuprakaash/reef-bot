@@ -1,0 +1,76 @@
+== mcp__progress__drop_progress ==
+-- description
+Remove an item the owner no longer wants, or a task that's finished. A draft that was sent is removed for you.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"id":"p1"}
+-- result
+dropped p1
+
+== mcp__progress__read_progress ==
+-- description
+Read an unfinished item listed in <progress>. Read a draft before sending it, and send its text as it is.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "cursor": {
+      "description": "next_cursor from the previous page, to read the rest",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"id":"p1"}
+-- result
+# Draft to Dana
+Hi Dana
+
+
+== mcp__progress__save_progress ==
+-- description
+Keep unfinished work so a later chat can pick it up: the chat isn't kept, and only what's saved here survives. One item each. For a message the owner asked you to draft, `text` is the message word for word. For a half-done task, `text` says what's done and what's left. Not a step before sending: when they ask you to send or tell someone, send it, and the approval card shows them the text. Pass `id` to replace an item with its new version.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "about": {
+      "type": "string",
+      "description": "one line: what it is and who it's for, e.g. 'Draft DM to Sam Kumar: on-call schedule by Monday'"
+    },
+    "text": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "about",
+    "text"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"about":"Draft to Dana","text":"Hi Dana"}
+-- result
+saved as p1

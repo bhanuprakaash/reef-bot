@@ -1,0 +1,147 @@
+== mcp__jobs__follow_up ==
+-- description
+Send the owner's words to a job that isn't running (e.g. the answer to the question it ended on): its session continues with them. More work on the same repo and topic as a job you have goes here, not in a new start; answer from the job's report when that is enough. Same rule as start: only in a run with a message from the owner.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "text"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"id":"j1","text":"Thanks."}
+-- result
+no job j1
+
+== mcp__jobs__jobs ==
+-- description
+With no id: one line per job. With an id: its state, repo, times, cost, last activity, report, the verifier's verdict and checks, and the outcome of its push (Reef pushes a verified job and opens the draft pull request itself). `part: "diff"` is what it committed, `part: "log"` its tool calls; both come in pages.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "part": {
+      "type": "string",
+      "enum": [
+        "diff",
+        "log"
+      ]
+    },
+    "cursor": {
+      "description": "next_cursor from the previous page, to read the rest",
+      "type": "string"
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{}
+-- result
+no jobs
+
+== mcp__jobs__start ==
+-- description
+Hand a coding task to a coding agent that works in its own git branch and never pushes: Reef pushes the branch and opens a draft pull request once its work has been verified. You write the brief and never code yourself. Start one when the owner asks for a change to code, with the facts the job needs from Slack or the chat; not for a status check or an idea they are only thinking aloud about. A question about a repo's code is an explore job (kind explore): it reads the repo as it is and changes nothing, and its report wakes you to answer the owner from it. A further question or change on a repo a job of yours already worked on, even from a new angle, goes to that job with follow_up, not a new start, unless its worktree is gone. It works only in a run that holds a message from the owner; in any other run, propose the job in your message and the owner's yes starts it next run. After you have read outside content in this run, a code job's start shows the owner a card and returns "not started yet": the job starts only if they approve it after your turn, and they see the card, so don't describe it. Don't retry, and don't say it started. An explore job's start never shows a card. Otherwise it returns the job id at once; the job runs on in the background, for minutes or longer. The job sees the brief and the repo, nothing else, and never a secret. Brief: goal is one paragraph a stranger could act on; done_when is two to four lines a reviewer can check, one fact each; check is the commands that prove it, usually the repo's test command (npm test); each is one shell command the verifier runs word for word, never a sentence and never chained with &&: without one the job can't be verified, so add one even when the owner didn't name it; paths_forbidden, ref and limits only when the owner said so. kind is code to change the repo and explore to answer a question about it. repo is the folder's name of a repo you have used, or its full path the first time; use the repo the owner named, and if more than one repo could fit, ask the owner. A research job (kind research) answers a question from the web: it searches and reads pages, and its report, with its sources, wakes you to answer the owner from it. It needs no repo and holds none of your memory, so put everything it needs in goal. Start one for a question a quick search of your own won't settle (options to compare, several pages to read), not for a quick fact, which you search yourself. done_when (what the answer must cover) and limits are optional; limits default to 15 minutes and $1. After you have read Slack, email or the web in this run, a research job's start shows the owner a card too. A further question on a topic a research job already answered goes to that job with follow_up, which after such a read shows the owner a card too.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "goal": {
+      "type": "string",
+      "description": "what the job must achieve, written so it needs no other context"
+    },
+    "repo": {
+      "type": "string",
+      "description": "the folder's name of a repo you have used, or its full path the first time; the owner's repo, never a guess; none for research"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "code",
+        "explore",
+        "research"
+      ],
+      "description": "code to change the repo, explore to answer a question about it, research to answer one from the web"
+    },
+    "ref": {
+      "description": "branch, tag or commit to start from; default the repo's current HEAD",
+      "type": "string"
+    },
+    "paths_forbidden": {
+      "description": "paths the job must not change",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "done_when": {
+      "description": "acceptance lines: what must be true when it is done",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "check": {
+      "description": "commands that prove it, e.g. npm test",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "description": "stop the job after this many minutes or dollars",
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "required": [
+    "goal",
+    "kind"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"goal":"Fix the typo.","kind":"code","repo":"nowhere"}
+-- result
+There is no repo named nowhere: none is known yet. Ask the owner for the repo's full path; don't use another repo.
+
+== mcp__jobs__stop ==
+-- description
+Stop a running or queued job when the owner asks. It does not wake you.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"id":"j1"}
+-- result
+no job j1

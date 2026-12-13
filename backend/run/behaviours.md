@@ -153,6 +153,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
 - `bots.32` A delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start.
+- `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 
 ## Setup
 

@@ -1,0 +1,50 @@
+== mcp__routines__set_routine ==
+-- description
+Set a routine: a run on the owner's schedule, like a morning brief. A schedule is daily, weekdays, weekly on one weekday, or every N minutes. Give the whole routine each call. A different ask is a new routine with its own name, even when routines exist. Change an existing routine (<timers> lists them) only when the owner names it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep it without running it, `remove` to delete it, or `rename_to` to rename it. Name the skills from <skills> the routine's task uses. It shows the owner a card and returns "not set yet": the routine changes only if they approve it, after your turn. They see the card, so don't describe it. Don't retry, and don't say it is set.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "the routine's name: a new one for a new ask; an existing one changes that routine"
+    },
+    "schedule": {
+      "type": "string",
+      "description": "\"daily HH:MM\", \"weekdays HH:MM\", \"fridays HH:MM\" (weekly, any one weekday, plural) or \"every Nm\", in the owner's time zone, e.g. weekdays 08:30"
+    },
+    "prompt": {
+      "type": "string",
+      "description": "what each run does and what it tells the owner, written so you understand it later without this chat. A run with nothing new says nothing, so never ask it to say there is nothing new or to repeat a status that hasn't changed"
+    },
+    "paused": {
+      "type": "boolean",
+      "description": "true to keep the routine without running it; leave out to run it"
+    },
+    "remove": {
+      "type": "boolean",
+      "description": "true to delete the routine"
+    },
+    "rename_to": {
+      "type": "string",
+      "description": "a new name for the routine"
+    },
+    "skills": {
+      "description": "names from <skills> this run needs; their SKILL.md is put in its first message",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "name",
+    "schedule",
+    "prompt"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"name":"Brief","schedule":"daily 09:00","prompt":"Check the news."}
+-- result
+Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't mention the card, approving or waiting: a word like "Got it." is enough for it.

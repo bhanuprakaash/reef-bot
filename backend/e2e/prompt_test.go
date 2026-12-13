@@ -1,8 +1,13 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -106,3 +111,146 @@ var (
 	// claude writes these lines from the machine it runs on.
 	_machine = regexp.MustCompile(`(?m)^( - (?:Primary working directory|Platform|Shell|OS Version): |You are powered by the model named |Today's date is ).*$`)
 )
+
+// _toolCalls is one call of each of Reef's own tools, in the order they run. The inputs are fixed
+// so that each result is the same on every run.
+var _toolCalls = []call{
+	remember("people.md", "Omar covers billing."),
+	{"mcp__memory__edit_memory", `{"file":"people.md","old":"covers billing","new":"covers payroll"}`},
+	{"mcp__memory__read_memory", `{"file":"people.md","query":"Omar"}`},
+	{"mcp__progress__save_progress", `{"about":"Draft to Dana","text":"Hi Dana"}`},
+	{"mcp__progress__read_progress", `{"id":"p1"}`},
+	{"mcp__progress__drop_progress", `{"id":"p1"}`},
+	setRoutine("Brief", "daily 09:00", "Check the news.", ""),
+	{"mcp__setup__set_persona", `{"text":"You help Sam plan their week."}`},
+	setSkillCall("weekly-update", "Writes the weekly update.", "Collect the week's notes."),
+	readSkillCall("weekly-update", "", ""),
+	scheduleCall("check fares", "2099-01-01 09:00", "Check fares."),
+	{"mcp__timers__list_timers", `{}`},
+	cancelCall("f2"),
+	{"mcp__jobs__jobs", `{}`},
+	startCall("Fix the typo.", "nowhere"),
+	followUpCall("j1", "Thanks."),
+	stopCall("j1"),
+}
+
+// _memoryDate is the date remember writes at the start of a memory line: today's, so it changes daily.
+// Only a line that starts with it is replaced, so a date in any other result text still shows.
+var _memoryDate = regexp.MustCompile(`(?m)^- \d{4}-\d{2}-\d{2}: `)
+
+func TestToolTexts(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bots.33 every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		persona := `{"persona":"You help {owner} plan their week. Be brief.","model":"sonnet","effort":"medium","timezone":"UTC","coding":"code"}`
+		if res := r.patch(t, r.bot, persona); res.StatusCode != http.StatusOK {
+			t.Fatalf("set persona: %d", res.StatusCode)
+		}
+		r.web(t, true)
+		results := newTalk(t, r, fake).say(t, _toolCalls...)
+		if len(results) != len(_toolCalls) {
+			t.Fatalf("%d results for %d calls: %q", len(results), len(_toolCalls), results)
+		}
+		req := fake.Requests()[0]
+
+		var body struct {
+			Tools []struct {
+				Name        string          `json:"name"`
+				Description string          `json:"description"`
+				InputSchema json.RawMessage `json:"input_schema"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal(req, &body); err != nil {
+			t.Fatal(err)
+		}
+		sent := map[string]int{}
+		for i, tool := range body.Tools {
+			sent[tool.Name] = i
+		}
+		perServer := map[string][]string{}
+		for i, c := range _toolCalls {
+			ti, ok := sent[c.name]
+			if !ok {
+				t.Fatalf("%s is not among the request's tools (deferred behind ToolSearch: %v), so its description can't be pinned", c.name, slices.Contains(deferred(t, req), c.name))
+			}
+			tool := body.Tools[ti]
+			var schema bytes.Buffer
+			if err := json.Indent(&schema, tool.InputSchema, "", "  "); err != nil {
+				t.Fatalf("%s: input schema: %v", c.name, err)
+			}
+			server := strings.SplitN(strings.TrimPrefix(c.name, "mcp__"), "__", 2)[0]
+			perServer[server] = append(perServer[server], fmt.Sprintf("== %s ==\n-- description\n%s\n-- input schema\n%s\n-- call\n%s\n-- result\n%s\n",
+				c.name, tool.Description, schema.String(), c.input, _memoryDate.ReplaceAllString(results[i], "- <date>: ")))
+		}
+		for _, name := range offered(t, req) {
+			if strings.HasPrefix(name, "mcp__") && !slices.ContainsFunc(_toolCalls, func(c call) bool { return c.name == name }) {
+				t.Errorf("%s has no call in _toolCalls, so its texts are not pinned", name)
+			}
+		}
+
+		dir := filepath.Join("testdata", "tools")
+		update := os.Getenv("REEF_GOLDEN") == "update"
+		files, _ := filepath.Glob(filepath.Join(dir, "*.txt"))
+		for _, file := range files {
+			if _, ok := perServer[strings.TrimSuffix(filepath.Base(file), ".txt")]; !ok {
+				if update {
+					if err := os.Remove(file); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					t.Errorf("%s is a golden file for a tool server the bot no longer has; regenerate: %s", file, _goldenRegen)
+				}
+			}
+		}
+		for _, server := range slices.Sorted(maps.Keys(perServer)) {
+			sorted := slices.Clone(perServer[server])
+			slices.Sort(sorted)
+			got := strings.Join(sorted, "\n")
+			file := filepath.Join(dir, server+".txt")
+			if update {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			want, err := os.ReadFile(file)
+			if err != nil {
+				t.Errorf("%s: %v; regenerate: %s", file, err, _goldenRegen)
+				continue
+			}
+			if string(want) != got {
+				t.Errorf("the %s tools' texts differ from %s at %s; if the change is meant, regenerate: %s",
+					server, file, firstDiff(string(want), got), _goldenRegen)
+			}
+		}
+	})
+}
+
+const _goldenRegen = "cd backend && REEF_GOLDEN=update REEF_ENGINE=$PWD/../engine/dist/reef-engine go test -count=1 -run TestToolTexts ./e2e"
+
+// firstDiff names the first line where want and got differ, with both.
+func firstDiff(want, got string) string {
+	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
+	for i := 0; i < max(len(w), len(g)); i++ {
+		var wl, gl string
+		if i < len(w) {
+			wl = w[i]
+		}
+		if i < len(g) {
+			gl = g[i]
+		}
+		if wl != gl {
+			return fmt.Sprintf("line %d:\n  golden: %q\n  now:    %q\n", i+1, wl, gl)
+		}
+	}
+	return "no line"
+}
