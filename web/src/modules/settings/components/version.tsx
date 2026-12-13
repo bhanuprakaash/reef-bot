@@ -76,7 +76,7 @@ export function VersionRow() {
       {version}
       {text && <span className={`${sub} truncate`}>{text}</span>}
       {ask.error && (
-        <span role="alert" className="text-[12.5px] text-danger">
+        <span role="alert" className="text-[12.5px] text-del">
           {ask.error.message}
         </span>
       )}

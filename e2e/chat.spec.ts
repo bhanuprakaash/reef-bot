@@ -937,3 +937,21 @@ test("chat.71 a failed owner request shows the sentence and Try again, which loa
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   await expect(page.getByText(sentence)).toHaveCount(0);
 });
+
+test("chat.71 a render crash shows the sentence and Try again, which renders the app again", async ({
+  page,
+  reef,
+}) => {
+  // A bot list that isn't a list makes the page throw while it renders.
+  await page.route("**/api/bots/stream", (route) =>
+    route.fulfill({ contentType: "text/event-stream", body: "event: bots\ndata: {}\n\n" }),
+  );
+  await page.goto(reef.url);
+  await expect(page.getByText(sentence)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+
+  await page.unroute("**/api/bots/stream");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await expect(page.getByText(sentence)).toHaveCount(0);
+});

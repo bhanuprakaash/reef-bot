@@ -12,7 +12,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error?: 
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="h-screen">
+      <div className="flex h-screen flex-col">
+        <div data-tauri-drag-region className="h-14 flex-none" />
         <ErrorFallback
           error={this.state.error}
           onRetry={() => this.setState({ error: undefined })}

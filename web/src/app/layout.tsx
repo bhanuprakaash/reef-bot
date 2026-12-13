@@ -18,7 +18,12 @@ import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 
 export function Layout() {
   const bots = useBots();
-  const { data: owner, error, refetch } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
+  const {
+    data: owner,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({ queryKey: ["owner"], queryFn: getOwner });
   useUpdate();
   const { botId } = useParams();
   const [creating, setCreating] = useState(false);
@@ -30,8 +35,9 @@ export function Layout() {
   if (error instanceof RequestError && error.status === 401 && !owner) return <NoSession />;
   if (!owner) {
     return error ? (
-      <div className="h-screen">
-        <ErrorFallback error={error} onRetry={() => refetch()} />
+      <div className="flex h-screen flex-col">
+        <div data-tauri-drag-region className="h-14 flex-none" />
+        <ErrorFallback error={error} onRetry={() => refetch()} busy={isFetching} />
       </div>
     ) : null;
   }
