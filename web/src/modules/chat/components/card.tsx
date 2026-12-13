@@ -23,7 +23,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
-import { answerCard, sendMessage } from "@/lib/api-client";
+import { answerCard, said, sendMessage } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
 import { kindLabel } from "@/utils/job";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
@@ -596,8 +596,9 @@ function Stacked({
 // Cards are the cards in order: each its own card or outcome line, except that two or more pending
 // me.md changes after the same message stack as one where the first of them is. live says a card
 // arrived after the chat loaded. Approve all and Discard all answer a stack's changes one after
-// another, in order, each waiting for the one before. Their state lives here, not in the stack:
-// the stack goes once one change is left, while that change's answer is still on its way.
+// another, in order, each waiting for the one before. Their state lives here, one per stack by its
+// message, not in the stack: the stack goes once one change is left, while that change's answer is
+// still on its way.
 export function Cards({
   botId,
   botName,
@@ -611,35 +612,43 @@ export function Cards({
   cards: CardData[];
   live: (id: number) => boolean;
 }) {
-  const all = useMutation({
-    mutationFn: async ({ ids, accept }: { ids: number[]; accept: boolean }) => {
+  const [alls, setAlls] = useState<Record<string, { ids: number[]; busy: boolean; error: string }>>(
+    {},
+  );
+  async function answerAll(after: string, ids: number[], accept: boolean) {
+    const set = (busy: boolean, error = "") =>
+      setAlls((a) => ({ ...a, [after]: { ids, busy, error } }));
+    set(true);
+    try {
       for (const id of ids) await answerCard(botId, id, { accept });
-    },
-  });
-  const mine = (ids: number[]) => all.variables?.ids.some((id) => ids.includes(id)) ?? false;
-  const failed = (ids: number[]) =>
-    all.isError &&
-    mine(ids) && (
-      <small role="alert" className="text-[12.5px] text-del">
-        Couldn't do that: {all.error.message}
-      </small>
+      set(false);
+    } catch (err) {
+      set(false, said(err));
+    }
+  }
+  const allOf = (c: CardData) => {
+    const all = alls[c.after];
+    return all?.ids.includes(c.id) ? all : undefined;
+  };
+  const failed = (c: CardData) => {
+    const error = allOf(c)?.error;
+    return (
+      error && (
+        <small role="alert" className="text-[12.5px] text-del">
+          Couldn't do that: {error}
+        </small>
+      )
     );
+  };
   return cards.map((c) => {
     const pending = stacked(c) ? cards.filter((k) => stacked(k) && k.after === c.after) : [];
     if (pending.length < 2)
       return (
         <Live key={c.id} on={live(c.id)}>
-          <Card
-            botId={botId}
-            botName={botName}
-            zone={zone}
-            card={c}
-            held={all.isPending && mine([c.id])}
-          />
-          {stacked(c) && failed([c.id])}
+          <Card botId={botId} botName={botName} zone={zone} card={c} held={allOf(c)?.busy} />
+          {stacked(c) && failed(c)}
         </Live>
       );
-    const ids = pending.map((p) => p.id);
     return (
       c === pending[0] && (
         <Live key={`stack ${c.after}`} on={pending.some((p) => live(p.id))}>
@@ -648,10 +657,16 @@ export function Cards({
             botName={botName}
             zone={zone}
             pending={pending}
-            all={(accept) => all.mutate({ ids, accept })}
-            held={all.isPending && mine(ids)}
+            all={(accept) =>
+              answerAll(
+                c.after,
+                pending.map((p) => p.id),
+                accept,
+              )
+            }
+            held={pending.some((p) => allOf(p)?.busy)}
           />
-          {failed(ids)}
+          {pending.map((p) => failed(p)).find(Boolean)}
         </Live>
       )
     );
