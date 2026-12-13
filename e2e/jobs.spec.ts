@@ -20,6 +20,7 @@ import { expect, type Reef, test } from "./fixtures";
 test.use({ viewport: { width: 1280, height: 1200 } });
 
 const crab = { name: "The Reef agent's crab" };
+const usd = { codeUSD: 5, exploreUSD: 2, researchUSD: 1, verifierUSD: 2 };
 const sameModel = "Checks the work needs a different model than Does the work.";
 
 async function open(page: Page, reef: Reef) {
@@ -410,7 +411,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(sameModel);
   await expect(job.getByRole("radio", { name: "Sonnet" })).toBeChecked();
-  expect(await coding(page, reef)).toEqual({ jobModel: "sonnet", verifierModel: "opus" });
+  expect(await coding(page, reef)).toEqual({ ...usd, jobModel: "sonnet", verifierModel: "opus" });
   await page.screenshot({ path: "test-results/settings-coding-agent-refused.png" });
 
   await verifier.getByRole("radio", { name: "Haiku" }).click();
@@ -418,7 +419,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await job.getByRole("radio", { name: "Opus" }).click();
   await expect(job.getByRole("radio", { name: "Opus" })).toBeChecked();
   await expect(dialog.getByRole("alert")).toBeHidden();
-  expect(await coding(page, reef)).toEqual({ jobModel: "opus", verifierModel: "haiku" });
+  expect(await coding(page, reef)).toEqual({ ...usd, jobModel: "opus", verifierModel: "haiku" });
 
   const repos: { name: string; path: string }[] = await (
     await page.request.get(reef.api("/api/repos"))

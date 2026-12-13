@@ -472,6 +472,8 @@ func TestUI(t *testing.T) {
 		{"jobs.63", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
+		{"settings.27", nil},
+		{"settings.28", nil},
 		{"art.7", nil},
 		{"art.8", nil},
 		{"art.9", nil},

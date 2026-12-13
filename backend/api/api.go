@@ -42,9 +42,10 @@
 //	                               approves, and a sign-in already running is replaced
 //	DELETE /api/connections/github  deletes GitHub's token; bots keep their switch -> 204, also
 //	                               when signed out
-//	GET  /api/coding               CodingSettings: the job model and the verifier model
+//	GET  /api/coding               CodingSettings: the models and the default cost limits
 //	PUT  /api/coding               CodingSettings -> 200 CodingSettings; 400 Error for a model not
-//	                               in the lists or the same model for both
+//	                               in the lists or the same model for both; a zero cost limit
+//	                               keeps the stored one
 //	GET  /api/repos                []Repo: the repos a job may work in
 //	DELETE /api/repos/{repo}       forgets a repo; its jobs keep their paths -> 204; 404
 //	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
@@ -570,10 +571,16 @@ type JobChange struct {
 	Started string `json:"started,omitempty"` // the job a done start card started
 }
 
-// CodingSettings are the models the coding agent runs on: they must differ.
+// CodingSettings are the models the coding agent runs on, which must differ, and the default cost
+// limit in dollars of each kind of session that has none of its own. A zero in a PUT keeps the
+// stored limit.
 type CodingSettings struct {
-	JobModel      string `json:"jobModel"`      // the model a job runs on; sonnet, opus or haiku
-	VerifierModel string `json:"verifierModel"` // the model a verifier runs on
+	JobModel      string  `json:"jobModel"`      // the model a job runs on; sonnet, opus or haiku
+	VerifierModel string  `json:"verifierModel"` // the model a verifier runs on
+	CodeUSD       float64 `json:"codeUSD"`
+	ExploreUSD    float64 `json:"exploreUSD"`
+	ResearchUSD   float64 `json:"researchUSD"`
+	VerifierUSD   float64 `json:"verifierUSD"`
 }
 
 // Repo is a repo a job may work in. Settings lists them, each with Remove.

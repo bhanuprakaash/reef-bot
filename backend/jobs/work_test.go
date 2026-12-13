@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/store"
@@ -336,4 +337,82 @@ func TestOverdue(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSpecBudget(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	t.Cleanup(func() { _ = os.RemoveAll(home + "-worktrees") })
+	must := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := git(ctx, dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	repo := t.TempDir()
+	must(repo, "init", "-q", "-b", "main")
+	must(repo, "-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	repo, err := filepath.EvalSymlinks(repo) // git writes the real path into a worktree's .git file
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(ctx, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	set, err := st.CodingSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(st, engine.Config{}, home, nil, time.Minute,
+		func(context.Context) string { return "" }, slog.New(slog.DiscardHandler))
+	must(repo, "worktree", "add", "-q", "-b", "reef/j000001", r.worktree("j000001"), "main")
+
+	for _, tt := range []struct {
+		name  string
+		kind  string
+		brief Brief
+		want  float64
+	}{
+		{"jobs.76 a code job with no limits in its brief gets the code limit in Settings", KindCode, Brief{}, 5},
+		{"jobs.76 an explore job with no limits in its brief gets the explore limit in Settings", KindExplore, Brief{}, 2},
+		{"jobs.76 a research job with no limits in its brief gets the research limit in Settings", KindResearch, Brief{}, 1},
+		{"jobs.76 a brief with minutes only has no dollars of its own", KindCode, Brief{Limits: &Limits{Minutes: 3}}, 5},
+		{"jobs.76 the brief's dollars win over Settings", KindCode, Brief{Limits: &Limits{USD: 0.5}}, 0.5},
+		{"jobs.76 the brief's dollars win for a research job too", KindResearch, Brief{Limits: &Limits{USD: 3}}, 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			j := store.Job{ID: "j000001", Kind: tt.kind, Repo: repo, Branch: "reef/j000001"}
+			spec, err := r.spec(ctx, j, tt.brief, set.JobModel, defaultUSD(tt.kind, set), "go", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.MaxBudgetUSD != tt.want {
+				t.Errorf("MaxBudgetUSD = %v, want %v", spec.MaxBudgetUSD, tt.want)
+			}
+		})
+	}
+
+	t.Run("jobs.77 the verifier's spec carries the verifier limit in Settings", func(t *testing.T) {
+		j := store.Job{ID: "j000001", Kind: KindCode, Repo: repo, Branch: "reef/j000001"}
+		spec, err := r.spec(ctx, j, Brief{}, set.VerifierModel, set.VerifierUSD, "go", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.MaxBudgetUSD != 2 {
+			t.Errorf("MaxBudgetUSD = %v, want 2", spec.MaxBudgetUSD)
+		}
+	})
+
+	t.Run("jobs.76 each kind reads its own limit from Settings", func(t *testing.T) {
+		got := api.CodingSettings{JobModel: "opus", VerifierModel: "haiku", CodeUSD: 7, ExploreUSD: 3, ResearchUSD: 1.5, VerifierUSD: 4}
+		for kind, want := range map[string]float64{KindCode: 7, KindExplore: 3, KindResearch: 1.5} {
+			if usd := defaultUSD(kind, got); usd != want {
+				t.Errorf("%s limit = %v, want %v", kind, usd, want)
+			}
+		}
+	})
 }

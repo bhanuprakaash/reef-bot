@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/store"
@@ -190,9 +191,10 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 // hooks and off every ref but its own branch, and none of the bot's tools or servers; its files
 // folder is the one place besides the worktree it may write. A research job has no sandbox: it has
 // no Bash.
-func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model, words, resume string) (engine.Spec, error) {
+func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, usd float64, words,
+	resume string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
-		return r.researchSpec(j, b, model, words, resume), nil
+		return r.researchSpec(j, b, model, usd, words, resume), nil
 	}
 	gitDir := j.Repo + "/.git"
 	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
@@ -236,15 +238,32 @@ func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model, words, r
 		SettingSources: []string{"user", "project", "local"},
 		PermissionMode: "auto", PermissionPrompts: "none", Sandbox: sandbox, Settings: settings,
 	}
-	if b.Limits != nil {
-		spec.MaxBudgetUSD = b.Limits.USD
-	}
+	spec.MaxBudgetUSD = budget(b, usd)
 	return spec, nil
+}
+
+// budget is the dollars a session may cost: the brief's, else usd, the Settings default for its kind.
+func budget(b Brief, usd float64) float64 {
+	if b.Limits == nil {
+		return usd
+	}
+	return cmp.Or(b.Limits.USD, usd)
+}
+
+// defaultUSD is the cost limit in Settings for a session of this kind of job.
+func defaultUSD(kind string, set api.CodingSettings) float64 {
+	switch kind {
+	case KindExplore:
+		return set.ExploreUSD
+	case KindResearch:
+		return set.ResearchUSD
+	}
+	return set.CodeUSD
 }
 
 // researchSpec is the spec of a research job: only WebSearch and WebFetch, allowed by rule so nothing
 // asks, no settings files, in its empty folder.
-func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string) engine.Spec {
+func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, words, resume string) engine.Spec {
 	spec := engine.Spec{
 		Prompt: words, Model: model, Resume: resume, Dir: r.scratch(j.ID),
 		Tools:          []string{"WebSearch", "WebFetch"},
@@ -252,9 +271,7 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model, words, resume string)
 		Settings: json.RawMessage(`{"disableAllHooks":true,"autoMemoryEnabled":false,` +
 			`"permissions":{"allow":["WebSearch","WebFetch"]}}`),
 	}
-	if b.Limits != nil {
-		spec.MaxBudgetUSD = b.Limits.USD
-	}
+	spec.MaxBudgetUSD = budget(b, usd)
 	return spec
 }
 
@@ -271,7 +288,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	}
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
-	model, verifier, err := r.st.CodingModels(write)
+	set, err := r.st.CodingSettings(write)
 	if err != nil {
 		r.broke(err)
 		return
@@ -283,7 +300,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			return
 		}
 	}
-	spec, err := r.spec(write, j, b, model, words, resume)
+	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume)
 	if err != nil {
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
@@ -339,7 +356,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 				r.broke(err)
 				return
 			}
-			end, sha = r.verified(ctx, j, b, model, verifier, &alive, end)
+			end, sha = r.verified(ctx, j, b, set.JobModel, set.VerifierModel, set.VerifierUSD, &alive, end)
 		}
 		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
 			stopWatch()

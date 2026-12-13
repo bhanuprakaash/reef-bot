@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"reefbot/api"
@@ -501,40 +502,63 @@ func (s *Store) repos(ctx context.Context, tail string, args ...any) ([]Repo, er
 	return out, rows.Err()
 }
 
-// Defaults of the coding models: the job's and the verifier's, for the settings rows job_model and
-// verifier_model while they are unset.
+// Defaults of the coding settings, for the settings rows while they are unset: the job's and the
+// verifier's model, and each kind of session's cost limit in dollars.
 const (
 	DefaultJobModel      = "sonnet"
 	DefaultVerifierModel = "opus"
+	DefaultCodeUSD       = 5
+	DefaultExploreUSD    = 2
+	DefaultResearchUSD   = 1
+	DefaultVerifierUSD   = 2
 )
 
-// CodingModels returns the job model and the verifier model.
-func (s *Store) CodingModels(ctx context.Context) (job, verifier string, err error) {
-	job, verifier = DefaultJobModel, DefaultVerifierModel
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT key, value FROM settings WHERE key IN ('job_model', 'verifier_model')")
+// CodingSettings returns the coding models and the cost limits.
+func (s *Store) CodingSettings(ctx context.Context) (api.CodingSettings, error) {
+	c := api.CodingSettings{JobModel: DefaultJobModel, VerifierModel: DefaultVerifierModel,
+		CodeUSD: DefaultCodeUSD, ExploreUSD: DefaultExploreUSD, ResearchUSD: DefaultResearchUSD,
+		VerifierUSD: DefaultVerifierUSD}
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key IN
+		('job_model', 'verifier_model', 'code_usd', 'explore_usd', 'research_usd', 'verifier_usd')`)
 	if err != nil {
-		return "", "", fmt.Errorf("read coding models: %w", err)
+		return c, fmt.Errorf("read coding settings: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {
-			return "", "", fmt.Errorf("scan coding models: %w", err)
+			return c, fmt.Errorf("scan coding settings: %w", err)
 		}
-		if k == "job_model" {
-			job = v
-		} else {
-			verifier = v
+		usd, _ := strconv.ParseFloat(v, 64)
+		switch k {
+		case "job_model":
+			c.JobModel = v
+		case "verifier_model":
+			c.VerifierModel = v
+		case "code_usd":
+			c.CodeUSD = usd
+		case "explore_usd":
+			c.ExploreUSD = usd
+		case "research_usd":
+			c.ResearchUSD = usd
+		case "verifier_usd":
+			c.VerifierUSD = usd
 		}
 	}
-	return job, verifier, rows.Err()
+	return c, rows.Err()
 }
 
-// SetCodingModels sets the job model and the verifier model.
-func (s *Store) SetCodingModels(ctx context.Context, job, verifier string) error {
+// SetCodingSettings sets the models and each cost limit that is above zero: zero keeps the stored one.
+func (s *Store) SetCodingSettings(ctx context.Context, c api.CodingSettings) error {
+	set := map[string]string{"job_model": c.JobModel, "verifier_model": c.VerifierModel}
+	for k, usd := range map[string]float64{"code_usd": c.CodeUSD, "explore_usd": c.ExploreUSD,
+		"research_usd": c.ResearchUSD, "verifier_usd": c.VerifierUSD} {
+		if usd > 0 {
+			set[k] = strconv.FormatFloat(usd, 'f', -1, 64)
+		}
+	}
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		for k, v := range map[string]string{"job_model": job, "verifier_model": verifier} {
+		for k, v := range set {
 			_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v)
 			if err != nil {

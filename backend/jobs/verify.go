@@ -82,7 +82,7 @@ type verification struct {
 // verified is end, the end of a job that reported success, once it is judged: it is done only when
 // the verifier passes it, else failed with why. The branch's tip is read once: the forbidden paths,
 // the verifier and the push all take that sha, which a done job comes with.
-func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, verifier string,
+func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, verifier string, usd float64,
 	alive *pulse, end store.JobEnd) (store.JobEnd, string) {
 	sha, err := git(ctx, j.Repo, "rev-parse", "refs/heads/"+j.Branch)
 	sha = strings.TrimSpace(sha)
@@ -104,7 +104,7 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 		end.State, end.Error = store.JobFailed, "changed forbidden paths: "+strings.Join(files, ", ")
 		return end, ""
 	}
-	v := r.verify(ctx, j, b, model, verifier, alive, sha)
+	v := r.verify(ctx, j, b, model, verifier, usd, alive, sha)
 	end.Verdict, end.Verifier, end.USD = v.verdict, v.summary, v.usd
 	if len(v.checks) > 0 {
 		raw, _ := json.Marshal(v.checks)
@@ -142,7 +142,7 @@ func touched(ctx context.Context, j store.Job, sha string, forbidden []string) (
 
 // verify runs the verifier on the commit sha. It never fails: what it can't do is blocked. ctx
 // ends the verifier's session; its checkout is removed whatever ends it.
-func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifier string,
+func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifier string, usd float64,
 	alive *pulse, sha string) verification {
 	write := context.WithoutCancel(ctx)
 	v := verification{verdict: _blocked}
@@ -171,7 +171,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 	}()
 
-	spec, err := r.spec(write, j, Brief{}, verifier, verifierPrompt(b, j.FollowUps, sha), "")
+	spec, err := r.spec(write, j, Brief{}, verifier, usd, verifierPrompt(b, j.FollowUps, sha), "")
 	if err == nil { // the repo's .git holds the checkout's HEAD and the branches: commit and branch would write there
 		spec.Sandbox, err = r.sandbox(j.Repo + "/.git")
 	}

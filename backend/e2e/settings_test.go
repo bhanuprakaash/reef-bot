@@ -193,19 +193,19 @@ func TestCodingAgent(t *testing.T) {
 	}
 
 	t.Run("settings.18 the job and verifier models are refused when the same, and Remove forgets a repo", func(t *testing.T) {
-		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus"}); got != want {
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus", CodeUSD: 5, ExploreUSD: 2, ResearchUSD: 1, VerifierUSD: 2}); got != want {
 			t.Fatalf("the models at first %+v, want %+v", got, want)
 		}
 		if got := put(`{"jobModel":"opus","verifierModel":"opus"}`); got != http.StatusBadRequest {
 			t.Errorf("the same model for both: %d, want 400", got)
 		}
-		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus"}); got != want {
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus", CodeUSD: 5, ExploreUSD: 2, ResearchUSD: 1, VerifierUSD: 2}); got != want {
 			t.Errorf("after the refusal the models are %+v, want %+v", got, want)
 		}
 		if got := put(`{"jobModel":"opus","verifierModel":"haiku"}`); got != http.StatusOK {
 			t.Errorf("two different models: %d, want 200", got)
 		}
-		if got, want := coding(), (api.CodingSettings{JobModel: "opus", VerifierModel: "haiku"}); got != want {
+		if got, want := coding(), (api.CodingSettings{JobModel: "opus", VerifierModel: "haiku", CodeUSD: 5, ExploreUSD: 2, ResearchUSD: 1, VerifierUSD: 2}); got != want {
 			t.Errorf("after the change the models are %+v, want %+v", got, want)
 		}
 
@@ -228,6 +228,47 @@ func TestCodingAgent(t *testing.T) {
 		}
 		if got := repoList(t, r); len(got) != 0 {
 			t.Errorf("repos after both Removes: %+v, want none", got)
+		}
+	})
+}
+
+func TestCodingLimits(t *testing.T) {
+	t.Parallel()
+	r := start(t, t.TempDir(), fakeapi.New(t))
+	coding := func() api.CodingSettings {
+		var c api.CodingSettings
+		decode(t, r.get(t, "/api/coding"), &c)
+		return c
+	}
+	put := func(body string) int {
+		return request(t, r.client, http.MethodPut, r.url+"/api/coding", body).StatusCode
+	}
+
+	t.Run("settings.25 the cost limits are $5 for code, $2 for explore, $1 for research and $2 for the verifier until set, and a PUT of the four shows in the next GET", func(t *testing.T) {
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus", CodeUSD: 5, ExploreUSD: 2, ResearchUSD: 1, VerifierUSD: 2}); got != want {
+			t.Fatalf("the settings at first %+v, want %+v", got, want)
+		}
+		set := `{"jobModel":"sonnet","verifierModel":"opus","codeUSD":7.5,"exploreUSD":3,"researchUSD":0.5,"verifierUSD":4}`
+		if got := put(set); got != http.StatusOK {
+			t.Fatalf("PUT: %d, want 200", got)
+		}
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus", CodeUSD: 7.5, ExploreUSD: 3, ResearchUSD: 0.5, VerifierUSD: 4}); got != want {
+			t.Errorf("after the PUT the settings are %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("settings.26 a PUT with a zero cost limit keeps the stored one", func(t *testing.T) {
+		if got := put(`{"jobModel":"opus","verifierModel":"haiku","exploreUSD":9}`); got != http.StatusOK {
+			t.Fatalf("PUT: %d, want 200", got)
+		}
+		if got, want := coding(), (api.CodingSettings{JobModel: "opus", VerifierModel: "haiku", CodeUSD: 7.5, ExploreUSD: 9, ResearchUSD: 0.5, VerifierUSD: 4}); got != want {
+			t.Errorf("after a PUT of one limit the settings are %+v, want %+v", got, want)
+		}
+		if got := put(`{"jobModel":"sonnet","verifierModel":"opus"}`); got != http.StatusOK {
+			t.Fatalf("two-field PUT: %d, want 200", got)
+		}
+		if got, want := coding(), (api.CodingSettings{JobModel: "sonnet", VerifierModel: "opus", CodeUSD: 7.5, ExploreUSD: 9, ResearchUSD: 0.5, VerifierUSD: 4}); got != want {
+			t.Errorf("after a PUT of the models only the settings are %+v, want %+v", got, want)
 		}
 	})
 }

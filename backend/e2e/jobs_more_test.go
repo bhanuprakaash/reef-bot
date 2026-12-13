@@ -961,6 +961,42 @@ func TestJobsMore(t *testing.T) {
 		noVerifierCheckout(t, c, tmp)
 	})
 
+	t.Run("jobs.77 the verifier stops at the verifier cost limit in Settings, $2 until the owner sets one", func(t *testing.T) {
+		t.Parallel()
+		dear := func(r fakeapi.Reply) fakeapi.Reply {
+			r.Usage = map[string]int{"input_tokens": 100_000}
+			return r
+		}
+		for _, tt := range []struct {
+			name  string
+			limit string
+			state string
+		}{
+			{"default", `{"jobModel":"sonnet","verifierModel":"opus"}`, "done"},
+			{"set", `{"jobModel":"sonnet","verifierModel":"opus","verifierUSD":0.01}`, "failed"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				if res := request(t, c.r.client, http.MethodPut, c.r.url+"/api/coding", tt.limit); res.StatusCode != http.StatusOK {
+					t.Fatalf("set the limit: %d", res.StatusCode)
+				}
+				c.job("V77"+tt.name, commits(), finishes(_success))
+				c.verifier("V77"+tt.name, dear(passes()))
+				c.say("add a.txt", startCall("V77"+tt.name+" add a.txt", c.repo))
+				c.wakes("It ended.")
+				c.ended(t, 3)
+				id := c.soleJob(t)
+				jobIn(t, c.home, id, tt.state)
+				if found := verdictOf(t, c.home, id); tt.state == "failed" {
+					equal(t, "the verdict", found.verdict, "blocked")
+				} else {
+					equal(t, "the verdict", found.verdict, "pass")
+				}
+			})
+		}
+	})
+
 	t.Run("jobs.28 a committed change under paths_forbidden fails with no verifier checkout made", func(t *testing.T) {
 		t.Parallel()
 		c, tmp := newVerified(t)

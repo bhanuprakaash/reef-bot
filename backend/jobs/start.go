@@ -159,10 +159,10 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 
 // begin makes the job of this brief in repo, a code job for a worktree of its own that it gets when
 // it starts, an explore job in the folder itself and a research job in none (repo is empty), and
-// starts it when a slot is free.
-// A research brief with no minutes gets 15 and with no dollars $1. fresh is false when the owner's messages, kind,
-// repo and goal made a job already: that is returned and nothing starts. why says what the model is told
-// when it can't be made.
+// starts it when a slot is free. A research brief with no minutes gets 15 and with no dollars the
+// research limit in Settings. fresh is false when the owner's messages, kind, repo and goal made a
+// job already: that is returned and nothing starts. why says what the model is told when it can't
+// be made.
 func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, repo store.Repo) (j store.Job,
 	fresh bool, why string, err error) {
 	key := startKey(owner, b.Kind, repo.Path, b.Goal)
@@ -194,8 +194,12 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 		}
 	}
 	if b.Kind == KindResearch {
+		set, err := r.st.CodingSettings(ctx)
+		if err != nil {
+			return j, false, "", err
+		}
 		limits := cmp.Or(b.Limits, &Limits{})
-		b.Limits = &Limits{Minutes: cmp.Or(limits.Minutes, 15), USD: cmp.Or(limits.USD, 1)}
+		b.Limits = &Limits{Minutes: cmp.Or(limits.Minutes, 15), USD: cmp.Or(limits.USD, set.ResearchUSD)}
 	}
 	id, err := newID()
 	if err != nil {

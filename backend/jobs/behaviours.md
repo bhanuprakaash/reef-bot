@@ -109,6 +109,8 @@ lives with the evals, not here.
 - `jobs.55` A job's and a verifier's shell has none of the owner's shell aliases: `type ls` finds the program, whatever the owner's `.zshrc` aliases.
 - `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its worktree, by Bash or by Write; the folder's other files it can.
 - `jobs.67` A code job's `git update-ref refs/heads/main HEAD`, and of another job's `reef/` branch, is refused by the sandbox, and a Write of a ref file by its rules: `main` stays at its sha, no tag is made, and the job goes on to `done`; the owner moving another job's `reef/` branch doesn't fail it.
+- `jobs.76` A code, explore or research job whose brief gives no dollars runs under the cost limit for its kind in Settings ($5, $2 and $1 at first); the brief's dollars win.
+- `jobs.77` The verifier stops at the verifier cost limit in Settings ($2 at first).
 
 ## Screens
 
