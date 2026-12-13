@@ -26,7 +26,8 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"},
 		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| Acme | interview |\n"},
 	},
-	"art.9": {{"dashboard.html", sealedPage}},
+	"art.9":  {{"dashboard.html", sealedPage}},
+	"art.23": {{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"}},
 	"art.26": {
 		{"job-hunt.md", "# Job hunt\n\nAcme: applied\n"},
 		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
@@ -73,7 +74,8 @@ fetch("/api/bots").then(() => note("fetch", "reached"), () => note("fetch", "blo
 `
 
 // seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
-// flow's model script: art.7's bot writes report.md, art.28's latest.md, when the owner asks.
+// flow's model script: art.7's and art.23's bot writes report.md, art.28's latest.md, when the owner
+// asks. art.23's folder has a git lock, so the bot's file can't be committed.
 func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	t.Helper()
 	store := artifacts.New(r.home)
@@ -84,8 +86,12 @@ func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 			t.Fatal(err)
 		}
 	}
+	if id == "art.23" {
+		writeFile(t, filepath.Join(r.artifactsDir(), ".git", "index.lock"), "")
+	}
 	file, ok := map[string]artifactEdit{
 		"art.7":  {"report.md", "# Report\n\nFares are up.\n"},
+		"art.23": {"report.md", "# Report\n\nFares are up.\n"},
 		"art.28": {"latest.md", "# Latest\n"},
 	}[id]
 	if !ok {

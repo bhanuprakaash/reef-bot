@@ -7,6 +7,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     writes report.md.
 //   art.8: job-hunt.md, added, then changed to hold a table; Show in Finder is checked by the Go side.
 //   art.9: dashboard.html, a tall page that scripts what it can reach.
+//   art.23: job-hunt.md; the folder's git is locked, so the model's first call, which writes
+//     report.md, can't commit it.
 //   art.26: job-hunt.md, fares.csv and dashboard.html, in that order.
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -151,6 +153,19 @@ test("art.9 an HTML artifact runs in a sealed frame with no network and no acces
   expect(scrolled[1]).toBeGreaterThan(scrolled[2]);
   expect(await page.evaluate(() => scrollY)).toBe(0);
   expect(await title.boundingBox()).toEqual(before);
+});
+
+test("art.23 a Write whose commit fails leaves a notice in chat that the file isn't in History", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("textbox", { name: "Message" }).fill("Write the report");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(
+    page.getByRole("link", { name: "Couldn't save report.md to History" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Added report.md" })).toHaveCount(0);
 });
 
 test("art.26 an artifact's page deletes it, then it is gone from Profile › Artifacts and the side panel", async ({
