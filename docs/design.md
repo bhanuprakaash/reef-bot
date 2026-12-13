@@ -135,7 +135,8 @@ outside effect.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
-  passed) fails with its reason and does nothing.
+  passed) fails with its reason and does nothing. The same check runs again as a job leaves the
+  queue or resumes after a restart: one its bot's switches no longer allow ends failed with why.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.
 

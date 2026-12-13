@@ -568,6 +568,46 @@ func TestJobsMore(t *testing.T) {
 		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
+	t.Run("jobs.87 a job interrupted by a reefd restart while its bot's Coding was turned off ends failed with why, and runs no session", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("R87", commits(), held())
+		c.say("go", startCall("R87 x", c.repo))
+		c.wakes("It stopped.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R87", 2)
+
+		c.r.kill(t)
+		if _, err := openDB(t, c.home).Exec("UPDATE bots SET coding = 'off' WHERE id = ?", c.r.bot); err != nil {
+			t.Fatal(err)
+		}
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 3)
+
+		equal(t, "the report", jobIn(t, c.home, id, "failed"), "Coding is off for this bot")
+		if n := len(c.requests("Goal: R87")); n != 2 {
+			t.Errorf("the job made %d model calls, want the 2 from before the restart", n)
+		}
+	})
+
+	t.Run("jobs.87 a queued job whose bot's Coding was turned off ends failed with why when its slot frees, and runs no session", func(t *testing.T) {
+		t.Parallel()
+		c, ids := crowd(t, "C87")
+		c.wakes("The queued one failed.")
+		c.coding(api.CodingOff)
+		stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, ids[0])
+		if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("stop: %d", res.StatusCode)
+		}
+		c.ended(t, 3)
+		equal(t, "the queued job's report", jobIn(t, c.home, ids[3], "failed"), "Coding is off for this bot")
+		if n := len(c.requests("Goal: C874")); n != 0 {
+			t.Errorf("the queued job made %d model calls, want none", n)
+		}
+	})
+
 	t.Run("jobs.70 a reefd restart before the job has a session starts it again from its brief", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

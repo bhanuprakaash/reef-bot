@@ -84,7 +84,8 @@ type session struct {
 
 // New makes a runner for the jobs in home, whose engines start as cfg says, and whose files and
 // reports become artifacts in art. A job that would start or resume while blocked says why ends
-// failed with that line instead. A card's click starts no job that allowed refuses.
+// failed with that line instead. No job starts or resumes that allowed refuses: a card's click is
+// refused, and a queued or interrupted one ends failed with why.
 func New(st *store.Store, cfg engine.Config, home string, art *artifacts.Artifacts, stuck time.Duration,
 	blocked func(context.Context) string,
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error),

@@ -275,12 +275,22 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 }
 
 // work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
-// that) or reefd is quitting (the job stays running for the next start to resume). A code job gets
+// that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
+// switches no longer allow ends failed with why, running nothing. A code job gets
 // its worktree as it leaves the queue. One that was past its session when reefd stopped runs only
 // the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
+		r.logLine(j.ID, why)
+		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+		return
+	}
+	// The bot's switches may have changed since the job was queued or since reefd stopped.
+	if why, err := r.allowed(write, j.Bot, j.Kind); err != nil {
+		r.broke(err)
+		return
+	} else if why != "" {
 		r.logLine(j.ID, why)
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
 		return
