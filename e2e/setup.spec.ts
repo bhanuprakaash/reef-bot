@@ -287,4 +287,5 @@ test("setup.21 a reopened setup question stays open while an older page loads, a
   await expect(q).toHaveCount(0);
   await expect(answered(page)).toHaveCount(1);
   await expect(answered(page)).toContainText("Docs");
+  await expect(log(page)).toContainText("Got it.");
 });

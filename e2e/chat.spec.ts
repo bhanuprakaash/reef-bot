@@ -985,6 +985,7 @@ test("chat.69 a send that fails after switching bots leaves its text and sentenc
   page,
   reef,
 }) => {
+  await open(page, reef);
   const res = await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
   expect(res.status()).toBe(201);
   let fail = () => {};
@@ -1001,7 +1002,6 @@ test("chat.69 a send that fails after switching bots leaves its text and sentenc
     await held;
     await route.fulfill({ status: 500, json: { error: "database is locked" } });
   });
-  await open(page, reef);
   const nav = page.getByRole("navigation", { name: "Bots" });
   await page.getByRole("textbox", { name: "Message Reef" }).fill("Ship 4.2 today");
   await page.getByRole("button", { name: "Send" }).click();
