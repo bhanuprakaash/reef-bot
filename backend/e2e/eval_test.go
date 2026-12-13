@@ -2848,6 +2848,9 @@ func TestEval(t *testing.T) {
 			})
 		}
 	})
+	if len(results) == 0 {
+		t.Fatal("RUN matched no scenario")
+	}
 
 	var total float64
 	lines := []string{"| Scenario | Passed | Failed checks | Cost per run |", "| --- | --- | --- | --- |"}

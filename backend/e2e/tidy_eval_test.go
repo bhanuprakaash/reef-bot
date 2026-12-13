@@ -39,12 +39,12 @@ type tidyCase struct {
 	checks func(after map[string]string, cards []api.Card) []check
 }
 
-// TestEvalTidy runs each tidy case _runs times, selected by make eval's -run TestEval: a temp home
+// TestEvalTidy runs each tidy case _runs times (make eval RUN=tidy): a temp home
 // with the mock-up's owner, bot and zone, the memory seeded, the bot's tidy made due, and the real
 // reefd, engine and claude run it. Checks decide; the runs log the files before and after.
 func TestEvalTidy(t *testing.T) {
 	var mu sync.Mutex
-	passed := map[int]int{}
+	passed, ran := map[int]int{}, 0
 	t.Run("tidy held-out", func(t *testing.T) {
 		for _, c := range _tidyCases {
 			t.Run(fmt.Sprintf("%d %s", c.id, c.title), func(t *testing.T) {
@@ -53,10 +53,11 @@ func TestEvalTidy(t *testing.T) {
 					t.Run(strconv.Itoa(n), func(t *testing.T) {
 						t.Parallel()
 						defer func() {
+							mu.Lock()
+							defer mu.Unlock()
+							ran++
 							if !t.Failed() {
-								mu.Lock()
 								passed[c.id]++
-								mu.Unlock()
 							}
 						}()
 						after, cards := tidyRun(t, c)
@@ -70,6 +71,9 @@ func TestEvalTidy(t *testing.T) {
 			})
 		}
 	})
+	if ran == 0 {
+		t.Fatal("RUN matched no tidy case")
+	}
 	lines := []string{"| Case | Passed |", "| --- | --- |"}
 	for _, c := range _tidyCases {
 		lines = append(lines, fmt.Sprintf("| %d %s | %d/%d |", c.id, c.title, passed[c.id], _runs))

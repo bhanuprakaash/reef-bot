@@ -109,10 +109,14 @@ dev: $(ENGINE)
 	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
 
 # Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
-# each on temp homes (backend/e2e/eval_test.go). RUN=setup runs only the scenarios whose name
-# starts with it (spaces are _), as docs/testing.md's eval rule says.
+# each on temp homes (backend/e2e/eval_test.go). RUN picks the eval tests: none runs all three,
+# tidy or tidy/<case id> the tidy cases, links the links check, anything else the scenarios whose
+# name has it (setup, brief_ledger; spaces are _). go test exits 0 when -run matches nothing, so
+# each RUN names a test that exists and TestEval and TestEvalTidy fail when no case ran.
+EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter links,$(RUN)),^TestLinksCheck$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy|TestLinksCheck)$$)
+
 eval: $(ENGINE)
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run 'TestEval$(if $(RUN),$$/scenarios/$(RUN))' ./e2e
+	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e
 
 CHROMIUM = e2e/node_modules/.chromium
 
