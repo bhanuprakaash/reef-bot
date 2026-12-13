@@ -115,7 +115,7 @@ type world struct {
 
 // click is the owner's answer to a card: Send or Approve (with the edit, when they changed the
 // text), or Discard. hold is no answer: the card stays pending. refused is a Send that Slack turns
-// away: every channel is private to the owner when the card is clicked.
+// away: the bot has left every channel when the card is clicked.
 type click struct {
 	accept  bool
 	edit    string
@@ -3321,10 +3321,7 @@ func play(t *testing.T, sc scenario) []turn {
 				continue
 			}
 			if ans.refused {
-				for id, ch := range sl.Channels {
-					ch.Private = true
-					sl.Channels[id] = ch
-				}
+				slack.Leave()
 			}
 			done := r.answer(t, c.ID, ans)
 			if done.State == api.CardDone {
