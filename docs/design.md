@@ -132,10 +132,10 @@ outside effect.
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
   is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
-- **Cards record intent, never authority.** One check (`run/policy.go`) decides whether an action
-  needs a card or is refused: at propose with the run's switches, and again at the click with the
-  bot's switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose
-  time passed) fails with its reason and does nothing. Jobs get the same check for their starts.
+- **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
+  run's switches, whether an action needs a card, and checks it again at the click, with the bot's
+  switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
+  passed) fails with its reason and does nothing.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.
 

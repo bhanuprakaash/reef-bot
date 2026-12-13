@@ -267,8 +267,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 }
 
 // ownCard turns a call that would change what is the owner's own, or speak as them, into a card, and
-// answers it, as the run's policy says. A send the policy refuses is denied. Any other call it does not
-// hold for the owner, or refuses, is no card: ok is false and the call itself answers it.
+// answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
+// ok is false and the call itself answers it.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
@@ -317,10 +317,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	default:
 		return res, false
 	}
-	switch v := claimPolicy(c).Check(a, time.Now(), Options{Outside: outside}); {
-	case v.Why != "" && a.Kind == api.CardSend:
-		return deny(v.Why), true
-	case !v.Card:
+	if !claimPolicy(c).Check(a, time.Now(), Options{Outside: outside}).Card {
 		return res, false
 	}
 	switch p.ToolName {

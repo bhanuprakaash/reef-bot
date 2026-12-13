@@ -25,7 +25,7 @@ type Policy struct {
 type Action struct {
 	Kind string
 	Job  string    // job kind, for a job or a follow-up to one
-	At   time.Time // when a follow-up fires; zero at propose, where the call has been read already
+	At   time.Time // when a follow-up fires; zero at propose, as parsing the call refuses a past time
 	Set  bool      // a persona is already set
 }
 

@@ -381,7 +381,8 @@ func (s *Server) Arrive(channel string, m Message) error {
 	return nil
 }
 
-// Leave makes every channel private, so a read or a send to any of them is refused.
+// Leave makes every channel private, so a read or a send to any of them is refused. A DM to a user
+// with no DM channel yet makes a new one, which is not private.
 func (s *Server) Leave() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
