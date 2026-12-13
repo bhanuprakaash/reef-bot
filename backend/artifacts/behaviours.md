@@ -6,7 +6,7 @@ lives with the evals, not here.
 - `art.1` A bot's `Read`, `Edit`, `Write` and `Glob` are allowed only inside its own `artifacts/` folder; any other path is denied.
 - `art.2` A `Write` or `Edit` over 8 KB is denied with "Too big for chat: start a job to make it."
 - `art.3` Each change to an artifact is a commit in the folder's git repo and leaves a notice in chat that opens the artifact.
-- `art.4` Files a job leaves in its `artifacts/` folder become new artifacts of its bot when it ends; one over 25 MB is skipped and the job-end reply says so; a job never changes an existing artifact.
+- `art.4` ~~Files a job leaves in its `artifacts/` folder become new artifacts of its bot when it ends; one over 25 MB is skipped and the job-end reply says so; a job never changes an existing artifact.~~ Retired: replaced by `art.21`.
 - `art.5` A research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it.
 - `art.6` Reading an artifact a job made sets the outside-read flag; reading one the bot made does not.
 - `art.7` Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all.
@@ -19,3 +19,15 @@ lives with the evals, not here.
 - `art.14` A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.
 - `art.15` A job's file whose name holds a newline or a control character becomes an artifact under a safe name: each such character becomes `-`.
 - `art.16` The artifact routes answer the list, one artifact's detail with History, its content (an older one with `?version=`, sent `nosniff`), and Show in Finder (`open -R` on its file); an unknown name or version is a 404.
+- `art.17` At start-up reefd removes a stale `.git/index.lock` from each bot's artifacts repo, so the bot's next `Write` commits and shows its notice.
+- `art.18` An artifact is outside, for the outside-read flag, when a job committed it since it was last deleted or its file differs from its last commit: a bot's file the owner removed in Finder and a job made again is outside.
+- `art.19` A `Write` or `Edit` through another case of an artifact's name (`REPORT.md` for `report.md`) commits the artifact under its own name.
+- `art.20` A job session that ends again after a crash between a file's add and `.kept` leaves one artifact with one commit.
+- `art.21` Files a job leaves in its `artifacts/` folder become its bot's artifacts when it ends; a name already there is updated in place, a new version in its History, never `name-2`; one over 25 MB is skipped and the job-end reply says so.
+- `art.22` A job file whose commit fails stays in the artifacts folder, and the chat shows a notice that it isn't in History.
+- `art.23` A bot's `Write` or `Edit` whose commit fails leaves a notice in chat that the file isn't in History.
+- `art.24` A job's files stop at the bot's artifact budget (setting `artifact_budget`, 250 MB by default): the job-end reply says "Skipped <name>: artifacts full."
+- `art.25` `DELETE /api/bots/{bot}/artifacts/{name}` removes the artifact with a commit and answers 204, an unknown name 404; a name made again after a delete has a History of only the versions that hold it.
+- `art.26` An artifact's page has Delete; after it the artifact is gone from Profile › Artifacts and the side panel.
+- `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total.
+- `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.

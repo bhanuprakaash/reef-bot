@@ -142,7 +142,8 @@ instructions.
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
-- **An artifact counts as outside when its first commit is a job's,** and fails closed.
+- **An artifact counts as outside when a job committed it since it was last deleted, or its file
+  differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 
 ## Connections and web
 
@@ -195,7 +196,9 @@ instructions.
   and a job holds none of the bot's memory or the owner's context.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
-- **A job only adds artifacts, never overwrites one;** files opened no-follow, regular, size-capped.
+- **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
+  files opened no-follow, regular, size-capped, up to the bot's artifact budget. Only the owner
+  deletes one, as a commit, so its history stays.
 - **An HTML artifact runs in a sealed frame:** `sandbox="allow-scripts"`, never
   `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
 
