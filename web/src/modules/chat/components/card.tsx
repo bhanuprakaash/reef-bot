@@ -264,7 +264,6 @@ type Stack = {
   of: number;
   step: (by: number) => void;
   all: (accept: boolean) => void;
-  busy: boolean;
 };
 
 function Card({
@@ -273,12 +272,15 @@ function Card({
   zone,
   card,
   stack,
+  held,
 }: {
   botId: number;
   botName: string;
   zone: string;
   card: CardData;
   stack?: Stack;
+  // held: an Approve all or Discard all is still answering this card.
+  held?: boolean;
 }) {
   // The owner's edit, while the text is open for editing.
   const [edit, setEdit] = useState<string>();
@@ -292,7 +294,7 @@ function Card({
   const asked = card.state === CardAnswered;
   const timer = card.routine || card.followup;
   const shown = card.final || card.text;
-  const busy = answer.isPending || answer.isSuccess || stack?.busy;
+  const busy = answer.isPending || answer.isSuccess || held;
   const editing = pending && edit !== undefined;
   const ended = !pending && !asked ? outcome(card, zone) : undefined;
   // A card that ended before the chat showed it keeps its line still; one that ends here fades in.
@@ -560,54 +562,42 @@ function Card({
 // The me.md changes still waiting for the owner's answer stack as one card.
 const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPending;
 
-// Stacked shows one of the pending me.md changes and steps through the rest. Approve all and
-// Discard all answer them one after another, in order, each waiting for the one before.
+// Stacked shows one of the pending me.md changes and steps through the rest.
 function Stacked({
   botId,
   botName,
   zone,
   pending,
+  all,
+  held,
 }: {
   botId: number;
   botName: string;
   zone: string;
   pending: CardData[];
+  all: (accept: boolean) => void;
+  held: boolean;
 }) {
   const [at, setAt] = useState(0);
-  const all = useMutation({
-    mutationFn: async (accept: boolean) => {
-      for (const c of pending) await answerCard(botId, c.id, { accept });
-    },
-  });
   const now = Math.min(at, pending.length - 1);
   return (
-    <>
-      <Card
-        key={pending[now].id}
-        botId={botId}
-        botName={botName}
-        zone={zone}
-        card={pending[now]}
-        stack={{
-          at: now,
-          of: pending.length,
-          step: (by) => setAt(now + by),
-          all: all.mutate,
-          busy: all.isPending,
-        }}
-      />
-      {all.isError && (
-        <small role="alert" className="text-[12.5px] text-del">
-          Couldn't do that: {all.error.message}
-        </small>
-      )}
-    </>
+    <Card
+      key={pending[now].id}
+      botId={botId}
+      botName={botName}
+      zone={zone}
+      card={pending[now]}
+      held={held}
+      stack={{ at: now, of: pending.length, step: (by) => setAt(now + by), all }}
+    />
   );
 }
 
 // Cards are the cards in order: each its own card or outcome line, except that two or more pending
 // me.md changes after the same message stack as one where the first of them is. live says a card
-// arrived after the chat loaded.
+// arrived after the chat loaded. Approve all and Discard all answer a stack's changes one after
+// another, in order, each waiting for the one before. Their state lives here, not in the stack:
+// the stack goes once one change is left, while that change's answer is still on its way.
 export function Cards({
   botId,
   botName,
@@ -621,18 +611,47 @@ export function Cards({
   cards: CardData[];
   live: (id: number) => boolean;
 }) {
+  const all = useMutation({
+    mutationFn: async ({ ids, accept }: { ids: number[]; accept: boolean }) => {
+      for (const id of ids) await answerCard(botId, id, { accept });
+    },
+  });
+  const mine = (ids: number[]) => all.variables?.ids.some((id) => ids.includes(id)) ?? false;
+  const failed = (ids: number[]) =>
+    all.isError &&
+    mine(ids) && (
+      <small role="alert" className="text-[12.5px] text-del">
+        Couldn't do that: {all.error.message}
+      </small>
+    );
   return cards.map((c) => {
     const pending = stacked(c) ? cards.filter((k) => stacked(k) && k.after === c.after) : [];
     if (pending.length < 2)
       return (
         <Live key={c.id} on={live(c.id)}>
-          <Card botId={botId} botName={botName} zone={zone} card={c} />
+          <Card
+            botId={botId}
+            botName={botName}
+            zone={zone}
+            card={c}
+            held={all.isPending && mine([c.id])}
+          />
+          {stacked(c) && failed([c.id])}
         </Live>
       );
+    const ids = pending.map((p) => p.id);
     return (
       c === pending[0] && (
         <Live key={`stack ${c.after}`} on={pending.some((p) => live(p.id))}>
-          <Stacked botId={botId} botName={botName} zone={zone} pending={pending} />
+          <Stacked
+            botId={botId}
+            botName={botName}
+            zone={zone}
+            pending={pending}
+            all={(accept) => all.mutate({ ids, accept })}
+            held={all.isPending && mine(ids)}
+          />
+          {failed(ids)}
         </Live>
       )
     );
