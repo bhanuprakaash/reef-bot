@@ -19,6 +19,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.9` While a run works, the chat shows it running; once it ends, it doesn't.
 - `chat.10` Messages sent during a chat run wait, then go together in the next chat run.
 - `chat.28` While a run works the chat shows only its status line, never text the model writes before or between tool calls; the reply shows once, whole, as the bot's message when the run ends.
+- `chat.73` What a run reads from Slack, GitHub, a web search, a research job's report or a job's file reaches the model inside `<external_content source="…">`, in the tool's own shape; a `</external_content` in that text is escaped, and a result of a shape the wrap doesn't know is left as it is.
 
 ## History
 

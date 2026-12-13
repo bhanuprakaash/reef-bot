@@ -146,7 +146,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if slices.Contains(artifacts.Tools(), in.Tool) {
 				wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside)
 				if in.Tool == "Read" && wk.art.MadeByJob(b.id, in.Input.Path) {
-					return spotlight("artifact", p.ToolUseID, in.Response)
+					return spotlight(store.ReadArtifact, p.ToolUseID, in.Response)
 				}
 				return protocol.HookResult{}
 			}
@@ -156,35 +156,48 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
+			var source string
 			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
 				if !wk.isResearch(ctx, b.id, in.Input.ID) {
 					return protocol.HookResult{}
 				}
-				*outside = outside.With(store.ReadResearch)
+				source = store.ReadResearch
 			case in.Tool == _webSearch:
-				*outside = outside.With(store.ReadWeb)
+				source = store.ReadWeb
 			case isConn:
-				*outside = outside.With(name)
+				source = name
 				if name == connections.Slack {
 					maps.Copy(names, connections.Names(in.Response))
 					wk.learnHost(ctx, in.Response)
 				}
 			}
-			return spotlight(in.Tool, p.ToolUseID, in.Response)
+			if source == "" {
+				return protocol.HookResult{}
+			}
+			*outside = outside.With(source)
+			return spotlight(source, p.ToolUseID, in.Response)
 		},
 	}
 }
 
-// spotlight is the SPIKE wrap: each text of the response inside <external_content>, in the
-// response's own shape.
+// spotlight wraps each text of an outside read's response in <external_content>, so the model reads
+// it as data: the response keeps its own shape, which is the only shape the SDK takes back for a
+// built-in tool. source is the kind of read (store.ReadKinds). A "</external_content" inside the text is
+// escaped, so the text can't close the tag itself. A response of a shape it doesn't know is left as it
+// is: a replacement in another shape would be dropped or break the result.
 func spotlight(source, id string, response json.RawMessage) protocol.HookResult {
+	wrapped := false
 	wrap := func(text string) string {
+		wrapped = true
+		text = strings.ReplaceAll(text, "</external_content", "&lt;/external_content")
 		return fmt.Sprintf("<external_content source=%q id=%q trust=\"untrusted\">\n%s\n</external_content>",
 			source, id, text)
 	}
 	var v any
-	_ = json.Unmarshal(response, &v)
+	if json.Unmarshal(response, &v) != nil {
+		return protocol.HookResult{}
+	}
 	switch r := v.(type) {
 	case []any: // an MCP tool's content blocks
 		for _, b := range r {
@@ -205,6 +218,9 @@ func spotlight(source, id string, response json.RawMessage) protocol.HookResult 
 				}
 			}
 		}
+	}
+	if !wrapped {
+		return protocol.HookResult{}
 	}
 	out, _ := json.Marshal(v)
 	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{HookEventName: "PostToolUse",

@@ -150,6 +150,10 @@ instructions.
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
+- **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
+  kind of read; a `</external_content` inside the text is escaped. The wrap keeps the tool's own
+  result shape, which the SDK takes back through `HookOutput.UpdatedToolOutput` (`backend/protocol`),
+  a changed boundary: a result of another shape is left as it is.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a
