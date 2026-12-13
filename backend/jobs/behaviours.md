@@ -59,7 +59,11 @@ lives with the evals, not here.
 
 - `jobs.21` Every end but `stopped` stores one `job` event (`<id>:<run>`) and wakes the bot; jobs ending together give one run, in the chat's session, with one `[Job … ended: ….]` line each.
 - `jobs.65` A job end whose wake run fails or is stopped reaches the next run: it starts no run alone, and rides the owner's next message.
-- `jobs.23` `jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.
+- `jobs.23` ~~`jobs` with no id lists one line per job; with an id it shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` page; the log is `jobs/<id>.log` in the home.~~ Retired: the list is newest first and pages, and the job pages like its diff and log; replaced by `jobs.78` and `jobs.79`.
+- `jobs.78` `jobs` with no id lists the bot's jobs newest first, one line each, a page of at most 16,000 characters with a cursor that pages to the oldest.
+- `jobs.79` `jobs` with an id shows state, repo, times, cost, last activity, report, verdict, checks, verifier and push outcome; `part` `diff` and `log` show what it committed and its tool calls; every one pages at 16,000 characters, whatever the report's size; the log is `jobs/<id>.log` in the home.
+- `jobs.80` A job made, started or stopped redraws its own bot's chat and no other's; a bot with a queued job is redrawn when another bot's job starts or a queued job stops, its place in the queue having moved.
+- `jobs.81` A bot's snapshot holds its queued and running jobs and its 25 newest, with the count of all its jobs; `GET /api/bots/{bot}/jobs?before=<id>` pages the rest, newest first.
 
 ## Verifying
 

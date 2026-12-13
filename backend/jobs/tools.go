@@ -31,6 +31,11 @@ const (
 )
 
 const (
+	// _listed is how many jobs a page of the list holds: a line is at most about 130 characters, so
+	// a page stays under _pageChars.
+	_listed = 100
+	// _paged is how many jobs a page of the side panel's list holds.
+	_paged     = 50
 	_pageChars = 16_000
 	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
 		"rest.\n"
@@ -136,8 +141,8 @@ func withResearch(start protocol.Tool, schema string) protocol.Tool {
 func researchJobsTool() protocol.Tool {
 	return protocol.Tool{
 		Name: "jobs",
-		Description: "With no id: one line per job. With an id: its state, times, cost, last activity and " +
-			"report. `part: \"log\"` is its tool calls, in pages.",
+		Description: "With no id: one line per job, newest first. With an id: its state, times, cost, last " +
+			"activity and report. `part: \"log\"` is its tool calls. All of it comes in pages.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"part":{"type":"string","enum":["log"]},` +
 			`"cursor":{"description":"next_cursor from the previous page, to read the rest",` +
@@ -195,10 +200,10 @@ func Servers(access Access) []protocol.Server {
 			`"required":["goal","repo","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name: "jobs",
-		Description: "With no id: one line per job. With an id: its state, repo, times, cost, last " +
-			"activity, report, the verifier's verdict and checks, and the outcome of its push (Reef " +
+		Description: "With no id: one line per job, newest first. With an id: its state, repo, times, cost, " +
+			"last activity, report, the verifier's verdict and checks, and the outcome of its push (Reef " +
 			"pushes a verified job and opens the draft pull request itself). `part: \"diff\"` is what " +
-			"it committed, `part: \"log\"` its tool calls; both come in pages.",
+			"it committed, `part: \"log\"` its tool calls. All of it comes in pages.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"part":{"type":"string","enum":["diff","log"]},` +
 			`"cursor":{"description":"next_cursor from the previous page, to read the rest",` +
@@ -275,7 +280,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 			return fail("bad input: " + err.Error())
 		}
 		if a.ID == "" {
-			return r.list(ctx, bot)
+			return r.list(ctx, bot, a.Cursor)
 		}
 		return r.show(ctx, bot, a.ID, a.Part, a.Cursor)
 	case "follow_up":
@@ -308,17 +313,29 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 	return fail("no tool " + p.Server + "." + p.Tool)
 }
 
-func (r *Runner) list(ctx context.Context, bot int64) protocol.CallToolResult {
-	js, err := r.st.BotJobs(ctx, bot)
-	if err != nil {
-		return r.failed("read the jobs", err)
+// list is the bot's jobs, newest first, _listed at a time; cursor is the id that ended the page before.
+func (r *Runner) list(ctx context.Context, bot int64, cursor *string) protocol.CallToolResult {
+	before := ""
+	if cursor != nil {
+		before = *cursor
 	}
-	if len(js) == 0 {
+	js, err := r.st.JobsBefore(ctx, bot, before, _listed+1)
+	switch {
+	case err != nil:
+		return r.failed("read the jobs", err)
+	case len(js) == 0 && before != "":
+		return fail(fmt.Sprintf(`bad cursor "%s": use the next_cursor of the last page`, before))
+	case len(js) == 0:
 		return text("no jobs")
 	}
+	more := len(js) > _listed
+	js = js[:min(len(js), _listed)]
 	lines := make([]string, len(js))
 	for i, j := range js {
 		lines[i] = fmt.Sprintf("- %s %s: %s (%s ago)", j.ID, j.State, short(goal(j), 80), age(time.Since(j.Created)))
+	}
+	if more {
+		lines = append(lines, _more+fmt.Sprintf(`paging: {"has_more":true,"next_cursor":"%s"}`, js[len(js)-1].ID))
 	}
 	return text(strings.Join(lines, "\n"))
 }
@@ -354,7 +371,7 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 		}
 		return paged(out, cursor)
 	}
-	return text(describe(j))
+	return paged(describe(j), cursor)
 }
 
 // goal is the goal of the job's brief.

@@ -139,6 +139,34 @@ func (s *Store) BotJobs(ctx context.Context, bot int64) ([]Job, error) {
 	return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at, rowid", bot)
 }
 
+// JobsBefore returns up to n of the bot's jobs, newest first, that are older than the job before, or
+// the newest when before is "". Nothing when before is not the bot's job.
+func (s *Store) JobsBefore(ctx context.Context, bot int64, before string, n int) ([]Job, error) {
+	if before == "" {
+		return s.jobs(ctx, "WHERE bot_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", bot, n)
+	}
+	return s.jobs(ctx, `WHERE bot_id = ? AND (created_at, rowid) < (SELECT created_at, rowid FROM jobs
+		WHERE bot_id = ? AND id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`, bot, bot, before, n)
+}
+
+// QueuedBots returns the bots that have a queued job.
+func (s *Store) QueuedBots(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT bot_id FROM jobs WHERE state = 'queued'")
+	if err != nil {
+		return nil, fmt.Errorf("list bots with queued jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var bots []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan bot: %w", err)
+		}
+		bots = append(bots, id)
+	}
+	return bots, rows.Err()
+}
+
 // JobIDs returns the id of every job.
 func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id FROM jobs")

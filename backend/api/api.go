@@ -404,9 +404,10 @@ type Snapshot struct {
 	Running   *Running   `json:"running"`
 	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
 	Timers []Timer `json:"timers"`
-	// Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
-	// starting, ending or stopping then shows in Work and View all with no second request.
+	// Jobs are the bot's queued and running jobs and its 25 newest, newest first. JobCount is how
+	// many jobs it has in all; View all jobs pages through GET /api/bots/{bot}/jobs.
 	Jobs         []Job         `json:"jobs"`
+	JobCount     int           `json:"jobCount"`
 	Skills       []Skill       `json:"skills"`
 	BrokenSkills []BrokenSkill `json:"brokenSkills"`
 	Files        []MemoryFile  `json:"files"`
@@ -478,6 +479,13 @@ type Job struct {
 	// Ahead is how many queued jobs, of any bot, in its pool (code, or explore and research) start
 	// before this one; 0 unless it is queued.
 	Ahead int `json:"ahead"`
+}
+
+// JobPage is a page of a bot's jobs, newest first.
+type JobPage struct {
+	Jobs []Job `json:"jobs"`
+	// More says a job older than this page's last exists.
+	More bool `json:"more"`
 }
 
 // JobDetail is one job as its dialog shows it.

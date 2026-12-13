@@ -517,10 +517,11 @@ export interface Snapshot {
    */
   timers: Timer[];
   /**
-   * Jobs are all of the bot's jobs, newest first. Why all: a row is small, and a job
-   * starting, ending or stopping then shows in Work and View all with no second request.
+   * Jobs are the bot's queued and running jobs and its 25 newest, newest first. JobCount is how
+   * many jobs it has in all; View all jobs pages through GET /api/bots/{bot}/jobs.
    */
   jobs: Job[];
+  jobCount: number /* int */;
   skills: Skill[];
   brokenSkills: BrokenSkill[];
   files: MemoryFile[];
@@ -608,6 +609,16 @@ export interface Job {
    * before this one; 0 unless it is queued.
    */
   ahead: number /* int */;
+}
+/**
+ * JobPage is a page of a bot's jobs, newest first.
+ */
+export interface JobPage {
+  jobs: Job[];
+  /**
+   * More says a job older than this page's last exists.
+   */
+  more: boolean;
 }
 /**
  * JobDetail is one job as its dialog shows it.

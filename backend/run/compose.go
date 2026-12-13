@@ -1468,6 +1468,15 @@ func (wk *Worker) Job(ctx context.Context, botID int64, id string) (api.JobDetai
 	return wk.jobs.Detail(ctx, botID, id)
 }
 
+// Jobs is a page of the bot's jobs, newest first, older than the job before; the newest when before
+// is "". ErrNoBot when there is no such bot.
+func (wk *Worker) Jobs(ctx context.Context, botID int64, before string) (api.JobPage, error) {
+	if _, err := wk.bot(botID); err != nil {
+		return api.JobPage{}, err
+	}
+	return wk.jobs.Page(ctx, botID, before)
+}
+
 // StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.
 // ErrNoJob when it has none by this id.
 func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {

@@ -207,6 +207,9 @@ instructions.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 - **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
   job was started in, never in one a worktree's own `.git` names.
+- **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
+  the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
+  and a bot with a queued job when the queue moves.
 
 ## Artifacts
 

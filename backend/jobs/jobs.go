@@ -229,6 +229,22 @@ func (r *Runner) start() {
 		r.launch(j, words, resume)
 		r.update(j.Bot)
 	}
+	if len(js) > 0 {
+		r.moved()
+	}
+}
+
+// moved redraws every bot that has a queued job, each one's place in the queue having changed. mu
+// is held.
+func (r *Runner) moved() {
+	bots, err := r.st.QueuedBots(r.ctx)
+	if err != nil {
+		r.log.Warn("bots with queued jobs not listed", "err", err)
+		return
+	}
+	for _, bot := range bots {
+		r.update(bot)
+	}
 }
 
 // launch starts the job's session; the store already says it is running. mu is held.
@@ -331,6 +347,9 @@ func (r *Runner) Stop(ctx context.Context, bot int64, id string) (j store.Job, w
 	was, err = r.stop(ctx, j, "the owner stopped it")
 	if err == nil && was != "" {
 		r.update(bot)
+	}
+	if was == store.JobQueued {
+		r.moved()
 	}
 	return j, was, err
 }

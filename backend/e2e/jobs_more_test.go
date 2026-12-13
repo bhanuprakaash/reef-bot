@@ -754,7 +754,7 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.23 jobs lists a line per job, or shows one job; part diff and log page; the log is jobs/<id>.log in the home", func(t *testing.T) {
+	t.Run("jobs.79 jobs lists a line per job, or shows one job; part diff and log page; the log is jobs/<id>.log in the home", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		base := gitIn(t, c.repo, "rev-parse", "main")
