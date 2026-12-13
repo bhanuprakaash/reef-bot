@@ -388,8 +388,6 @@ func uiFixtures() map[string]uiFixture {
 				slack.Stop()
 			}
 		}},
-		// Scout asks its first question with no owner message before it: a reply that asked, stored
-		// like any other.
 		// 25 messages and replies, the 24th reply asked a setup question that the 25th message
 		// answered: the question is in the last 40 and an older page is above it.
 		"setup.21": {seed: func(t *testing.T, r *reefd) {
@@ -398,6 +396,8 @@ func uiFixtures() map[string]uiFixture {
 				SELECT run_id, 'What do you write most?', '["Emails","Slack replies","Docs"]', '', 1, 1,
 				created_at FROM events WHERE source_id = 'm24' AND bot_id = ?`, r.bot)
 		}},
+		// Scout asks its first question with no owner message before it: a reply that asked, stored
+		// like any other.
 		"setup.17": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
 			db := openDB(t, r.home)
 			now := time.Now().UnixMilli()

@@ -176,3 +176,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.19` A later session sees each setup question in `<recent_chat>`: the bot's reply carries "I asked: <question> (a / b / c)".
 - `setup.20` While a setup question is open, keys typed in a dialog stay in the dialog: a digit types and Enter adds a line; no option is picked and nothing is sent.
 - `setup.21` A reopened setup question stays open while an older page loads above it, and the next message sent answers it.
+- `setup.22` A setup answer whose send fails after the owner switched bots is picked again, with its sentence, when the owner comes back; a question that opens again later shows no old failure.

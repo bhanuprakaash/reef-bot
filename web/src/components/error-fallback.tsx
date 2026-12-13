@@ -22,7 +22,7 @@ export function ErrorFallback({
   const sentence = what ? `${what}: ${said(error)}` : said(error);
   if (inline) {
     return (
-      <div className="flex items-center gap-2 self-center text-[12.5px]">
+      <div className="flex items-center gap-2 self-center">
         <small role="alert" className="text-[12.5px] text-del">
           {sentence}
         </small>
@@ -30,7 +30,7 @@ export function ErrorFallback({
           type="button"
           onClick={onRetry}
           disabled={busy}
-          className="motion-state text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
+          className="motion-state text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
         >
           Try again
         </button>

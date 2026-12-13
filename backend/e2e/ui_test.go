@@ -459,6 +459,9 @@ func TestUI(t *testing.T) {
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
+		{"setup.22", func(release chan struct{}) []fakeapi.Reply {
+			return append(asks(write)(release), fakeapi.Reply{Text: "Noted."})
+		}},
 		{"setup.21", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}}
 		}},
