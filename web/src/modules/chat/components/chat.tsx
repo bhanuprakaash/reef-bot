@@ -1,4 +1,12 @@
-import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import {
   CardAnswered,
@@ -90,6 +98,48 @@ function Unsent({ m }: { m: Message }) {
     </small>
   );
 }
+
+// MessageItem is one message. A snapshot keeps the object of a message that didn't change
+// (use-chat), so a status snapshot renders no message again.
+const MessageItem = memo(function MessageItem({
+  m,
+  live,
+  hasQuestion,
+  zone,
+  colour,
+  onBrief,
+  onJob,
+}: {
+  m: Message;
+  live: boolean;
+  hasQuestion: boolean;
+  zone: string;
+  colour: string;
+  onBrief: (timer: number) => void;
+  onJob: (job: string) => void;
+}) {
+  return (
+    <Live on={live}>
+      {m.from === FromOwner ? (
+        <div
+          data-from={m.from}
+          className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
+        >
+          <p className={ownerBubble}>{m.text}</p>
+          <Unsent m={m} />
+        </div>
+      ) : m.brief ? (
+        <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
+      ) : m.jobs?.length ? (
+        <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
+      ) : m.text === "" && hasQuestion ? null : (
+        <div data-from={m.from} className={botBubble}>
+          <BotText text={m.text} />
+        </div>
+      )}
+    </Live>
+  );
+});
 
 export function Chat({
   chat: {
@@ -285,31 +335,15 @@ export function Chat({
           )}
           {messages.map((m) => (
             <Fragment key={m.id}>
-              <Live on={live("message", m.id)}>
-                {m.from === FromOwner ? (
-                  <div
-                    data-from={m.from}
-                    className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
-                  >
-                    <p className={ownerBubble}>{m.text}</p>
-                    <Unsent m={m} />
-                  </div>
-                ) : m.brief ? (
-                  <Brief
-                    brief={m.brief}
-                    text={m.text}
-                    zone={zone}
-                    colour={colour}
-                    onOpen={onBrief}
-                  />
-                ) : m.jobs?.length ? (
-                  <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
-                ) : m.text === "" && questions.some((q) => q.after === m.id) ? null : (
-                  <div data-from={m.from} className={botBubble}>
-                    <BotText text={m.text} />
-                  </div>
-                )}
-              </Live>
+              <MessageItem
+                m={m}
+                live={live("message", m.id)}
+                hasQuestion={questions.some((q) => q.after === m.id)}
+                zone={zone}
+                colour={colour}
+                onBrief={onBrief}
+                onJob={onJob}
+              />
               {asked.states
                 .filter((s) => s.question.after === m.id)
                 .map((s) => (

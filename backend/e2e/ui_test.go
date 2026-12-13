@@ -179,6 +179,7 @@ func TestUI(t *testing.T) {
 				{Text: "Morning. Nothing urgent today.", Pause: release},
 			}
 		}},
+		{"chat.72", held},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", nil},
 		{"chat.48", nil},
