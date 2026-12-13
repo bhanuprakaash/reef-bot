@@ -997,6 +997,45 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.76 a code or explore job stops at its own kind's cost limit in Settings and not at the other's", func(t *testing.T) {
+		t.Parallel()
+		dear := func(r fakeapi.Reply) fakeapi.Reply {
+			r.Usage = map[string]int{"input_tokens": 100_000}
+			return r
+		}
+		for _, tt := range []struct {
+			name, kind, limit, state string
+		}{
+			{"code job, code limit set", "code", "codeUSD", "limited"},
+			{"code job, explore limit set", "code", "exploreUSD", "done"},
+			{"explore job, explore limit set", "explore", "exploreUSD", "limited"},
+			{"explore job, code limit set", "explore", "codeUSD", "done"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				body := `{"jobModel":"sonnet","verifierModel":"opus","` + tt.limit + `":0.01}`
+				if res := request(t, c.r.client, http.MethodPut, c.r.url+"/api/coding", body); res.StatusCode != http.StatusOK {
+					t.Fatalf("set the limit: %d", res.StatusCode)
+				}
+				start := startCall("L76 add a.txt", c.repo)
+				replies := []fakeapi.Reply{dear(commits())}
+				switch {
+				case tt.kind == "explore":
+					start, replies = exploreCall("L76 look", c.repo), []fakeapi.Reply{dear(finishes(_answers))}
+				case tt.state == "done":
+					replies = append(replies, finishes(_success))
+					c.verifier("L76", passes())
+				}
+				c.job("L76", replies...)
+				c.say("go", start)
+				c.wakes("It ended.")
+				c.ended(t, 3)
+				jobIn(t, c.home, c.soleJob(t), tt.state)
+			})
+		}
+	})
+
 	t.Run("jobs.28 a committed change under paths_forbidden fails with no verifier checkout made", func(t *testing.T) {
 		t.Parallel()
 		c, tmp := newVerified(t)
