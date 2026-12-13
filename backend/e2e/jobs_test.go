@@ -478,17 +478,54 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.64 each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
+	t.Run("jobs.83 each start removes the worktrees and artifacts folders of jobs that are gone, keeping their branches, and this home's leftover verifier checkouts, not another's", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
-		start(t, home, fake).quit(t)
+		tmp, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := start(t, home, fake)
+		r.quit(t)
+		seedJob(t, home, r.bot, "j0000bb", t.TempDir())
 		writeFile(t, filepath.Join(worktreeOf(home, "j0000aa"), "a.txt"), "left behind")
-		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "kept")
+		writeFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md"), "of a gone job")
+		writeFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md"), "of a job that is there")
+		ours, other := filepath.Join(tmp, "reef-verify-j0000bb-1"), filepath.Join(tmp, "reef-verify-j0000cc-1")
+		writeFile(t, filepath.Join(ours, "a.txt"), "left by a verifier")
+		writeFile(t, filepath.Join(other, "a.txt"), "of another reefd's job")
 
-		start(t, home, fake)
+		start(t, home, fake, "TMPDIR="+tmp)
 
 		noFile(t, worktreeOf(home, "j0000aa"))
-		equal(t, "the job's artifacts", readFile(t, filepath.Join(filesDir(home, "j0000aa"), "report.md")), "kept")
+		noFile(t, filesDir(home, "j0000aa"))
+		noFile(t, ours)
+		equal(t, "the artifacts of a job that is there", readFile(t, filepath.Join(filesDir(home, "j0000bb"), "report.md")), "of a job that is there")
+		equal(t, "another job's checkout", readFile(t, filepath.Join(other, "a.txt")), "of another reefd's job")
+	})
+
+	t.Run("jobs.84 deleting a bot removes its jobs' logs and no other bot's", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		gone, kept := r.create(t, "Quill"), r.bot
+		r.quit(t)
+		seedJob(t, home, gone, "j0000aa", t.TempDir())
+		seedJob(t, home, gone, "j0000ab", t.TempDir())
+		seedJob(t, home, kept, "j0000bb", t.TempDir())
+		for _, id := range []string{"j0000aa", "j0000ab", "j0000bb"} {
+			writeFile(t, filepath.Join(home, "jobs", id+".log"), "12:00:00 init\n")
+		}
+
+		r = start(t, home, fake)
+		res := request(t, r.client, http.MethodDelete, fmt.Sprintf("%s/api/bots/%d", r.url, gone), "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+
+		noFile(t, filepath.Join(home, "jobs", "j0000aa.log"))
+		noFile(t, filepath.Join(home, "jobs", "j0000ab.log"))
+		equal(t, "the other bot's log", readFile(t, filepath.Join(home, "jobs", "j0000bb.log")), "12:00:00 init\n")
 	})
 
 	t.Run("web.5 start with kind research is refused for a bot with Web off, and a bot with Web on and Coding Off can start research jobs only", func(t *testing.T) {
@@ -522,6 +559,18 @@ func TestJobs(t *testing.T) {
 			}
 		})
 	})
+}
+
+// seedJob adds a code job of the bot that has ended, as done, in repo.
+func seedJob(t *testing.T, home string, bot int64, id, repo string) {
+	t.Helper()
+	now := time.Now().UnixMilli()
+	_, err := openDB(t, home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+		created_at, updated_at, last_event_at, ended_at) VALUES (?1, ?2, ?1, 'code', '{}', ?3, 'done', 'reef/' || ?1,
+		'main', ?4, ?4, ?4, ?4)`, id, bot, repo, now)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func toolDescription(t *testing.T, req json.RawMessage, name string) string {

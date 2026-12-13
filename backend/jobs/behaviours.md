@@ -104,6 +104,8 @@ lives with the evals, not here.
 ## Cleanup
 
 - `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
+- `jobs.83` Each start removes the worktrees and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, and leaves those of any other id.
+- `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
 - `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
 
 ## Sandbox
@@ -130,4 +132,4 @@ lives with the evals, not here.
 - `jobs.61` A job card's title names its kind ("Code job" or "Research job"; an explore start is never a card), its icon is the crab, and its buttons are Start and Discard, with no Edit; Start starts the job, and the card ends as "Started <Kind> N" (Discard: "Discarded").
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.
-- `jobs.64` Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.
+- `jobs.64` ~~Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.~~ Retired: a gone job's artifacts folder is removed too, so it no longer survives a start; replaced by `jobs.83`.

@@ -185,6 +185,25 @@ func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// RepoByJob returns the repo of each job that has one and is not in its verifier's phase, by id.
+func (s *Store) RepoByJob(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, repo FROM jobs WHERE repo != '' AND COALESCE(phase, '') != ?", PhaseVerifying)
+	if err != nil {
+		return nil, fmt.Errorf("list job repos: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	repos := map[string]string{}
+	for rows.Next() {
+		var id, repo string
+		if err := rows.Scan(&id, &repo); err != nil {
+			return nil, fmt.Errorf("scan job repo: %w", err)
+		}
+		repos[id] = repo
+	}
+	return repos, rows.Err()
+}
+
 // EndedJobs returns the bot's jobs that last ended before t.
 func (s *Store) EndedJobs(ctx context.Context, bot int64, t time.Time) ([]Job, error) {
 	return s.jobs(ctx, "WHERE bot_id = ? AND ended_at IS NOT NULL AND ended_at < ?", bot, t.UnixMilli())

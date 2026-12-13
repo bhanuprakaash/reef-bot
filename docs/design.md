@@ -205,8 +205,11 @@ instructions.
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
   owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
-- **Each start removes the worktrees no job row names, branches kept;** git runs only in a repo a
-  job was started in, never in one a worktree's own `.git` names.
+- **Each start removes the worktrees and `<id>-artifacts` folders no job row names, branches kept,
+  and the verifier checkouts in the temp folder of this home's jobs that aren't verifying:** the temp
+  folder is shared with other reefds, so a checkout of an id this home lacks stays. Git runs only in
+  a repo a job was started in, never in one a worktree's own `.git` names. Deleting a bot removes its
+  jobs' worktrees and logs.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.

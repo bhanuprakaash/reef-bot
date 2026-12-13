@@ -35,7 +35,10 @@ const _codeSlots, _otherSlots = 3, 2
 // _tidyAfter is how long a worktree stays once its job has ended.
 const _tidyAfter = 3 * 24 * time.Hour
 
-var _jobDir = regexp.MustCompile(`^j[0-9a-f]{6}$`)
+var (
+	_jobDir    = regexp.MustCompile(`^j[0-9a-f]{6}$`)
+	_verifyDir = regexp.MustCompile(`^reef-verify-(j[0-9a-f]{6})-[0-9]+$`)
+)
 
 var (
 	// The causes a job's session is cancelled for.
@@ -122,12 +125,13 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	return nil
 }
 
-// RemoveStrayWorktrees removes every worktree beside the home that no job row names, branches kept.
-func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
+// RemoveStrays removes, before any job runs, each worktree and artifacts folder beside the home that
+// no job row names, branches kept; and each verifier checkout in the temp folder of a job this home
+// has that is not verifying. The temp folder is shared with other reefds, so a checkout of a job
+// this home doesn't have is not ours to remove.
+func (r *Runner) RemoveStrays(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("list worktrees: %w", err)
 	}
 	ids, err := r.st.JobIDs(ctx)
@@ -140,10 +144,17 @@ func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
 	}
 	var errs []error
 	for _, d := range dirs {
-		if !d.IsDir() || !_jobDir.MatchString(d.Name()) || slices.Contains(ids, d.Name()) {
+		id, artifacts := strings.CutSuffix(d.Name(), "-artifacts")
+		if !d.IsDir() || !_jobDir.MatchString(id) || slices.Contains(ids, id) {
 			continue
 		}
 		dir := r.worktree(d.Name())
+		if artifacts {
+			if err := os.RemoveAll(dir); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
 		// The job controls its worktree, so its .git can be a FIFO or a link to /dev/zero: only a
 		// regular file is read, and a bounded part of it. And git runs outside the sandbox in the
 		// repo it names, so that repo counts only when it is saved, as it is when a job starts in it.
@@ -164,6 +175,23 @@ func (r *Runner) RemoveStrayWorktrees(ctx context.Context) error {
 			err = os.RemoveAll(dir)
 		}
 		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	tmp, err := os.ReadDir(os.TempDir())
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("list temp folder: %w", err))...)
+	}
+	repoOf, err := r.st.RepoByJob(ctx)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, d := range tmp {
+		match := _verifyDir.FindStringSubmatch(d.Name())
+		if match == nil || !d.IsDir() || repoOf[match[1]] == "" {
+			continue
+		}
+		if err := removeWorktree(ctx, repoOf[match[1]], filepath.Join(os.TempDir(), d.Name())); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -370,7 +398,7 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 }
 
 // StopBot stops the bot's jobs, waits for their engines to be gone and returns them, for
-// RemoveWorktrees once the bot is deleted. Its job rows are the store's to delete with the bot.
+// RemoveFiles once the bot is deleted. Its job rows are the store's to delete with the bot.
 func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	var ending []*session
 	r.mu.Lock()
@@ -399,11 +427,14 @@ func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	return js, nil
 }
 
-// RemoveWorktrees removes the worktrees of the jobs StopBot returned, branches kept.
-func (r *Runner) RemoveWorktrees(ctx context.Context, js []store.Job) error {
+// RemoveFiles removes the worktrees of the jobs StopBot returned, branches kept, and their logs.
+func (r *Runner) RemoveFiles(ctx context.Context, js []store.Job) error {
 	var errs []error
 	for _, j := range js {
 		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+			errs = append(errs, err)
+		}
+		if err := os.Remove(filepath.Join(r.home, "jobs", j.ID+".log")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}

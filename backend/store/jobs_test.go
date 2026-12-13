@@ -201,6 +201,35 @@ func TestOpen_interruptsJobsLeftRunning(t *testing.T) {
 	}
 }
 
+func TestRepoByJob_leavesTheJobsInTheirVerifier(t *testing.T) {
+	s := open(t, t.TempDir())
+	bots, err := s.Bots(t.Context())
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	for id, kind := range map[string]string{"j1": "code", "j2": "code", "j3": "research"} {
+		repo := "/work/" + id
+		if kind == "research" {
+			repo = ""
+		}
+		job := NewJob{ID: id, Key: id, Bot: bots[0].ID, Kind: kind, Brief: "{}", Repo: repo, RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if started, err := s.StartQueued(t.Context(), 2, 1); err != nil || len(started) != 3 {
+		t.Fatalf("started %v, %v", started, err)
+	}
+	if err := s.SetJobPhase(t.Context(), "j2", PhaseVerifying, JobEnd{Report: "done it"}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.RepoByJob(t.Context())
+	if err != nil || len(got) != 1 || got["j1"] != "/work/j1" {
+		t.Errorf("RepoByJob = %v, %v, want only j1's repo", got, err)
+	}
+}
+
 func TestSetJobPhase_survivesAnInterruptionAndEndsWithTheJob(t *testing.T) {
 	home := t.TempDir()
 	first, err := Open(t.Context(), home)

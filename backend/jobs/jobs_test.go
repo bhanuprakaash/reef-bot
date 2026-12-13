@@ -21,7 +21,7 @@ import (
 // allowAll is an allowed that refuses no job.
 func allowAll(context.Context, int64, string) (string, error) { return "", nil }
 
-func TestRemoveStrayWorktrees(t *testing.T) {
+func TestRemoveStrays(t *testing.T) {
 	t.Run("removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
 		ctx := t.Context()
 		must := func(dir string, args ...string) string {
@@ -69,12 +69,14 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		if err := st.DeleteBot(ctx, other.ID); err != nil {
 			t.Fatal(err)
 		}
-		artifacts := r.files("j000002")
-		if err := os.MkdirAll(artifacts, 0o700); err != nil {
-			t.Fatal(err)
+		gone, kept := r.files("j000002"), r.files("j000001")
+		for _, dir := range []string{gone, kept} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
 
-		if err := r.RemoveStrayWorktrees(ctx); err != nil {
+		if err := r.RemoveStrays(ctx); err != nil {
 			t.Fatal(err)
 		}
 
@@ -87,7 +89,10 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 		if branches := must(repo, "branch", "--list", "reef/j000002"); branches == "" {
 			t.Error("the removed worktree's branch is gone")
 		}
-		for _, kept := range []string{r.worktree("j000001"), artifacts} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Error("the artifacts folder of the deleted bot's job is still there after the start")
+		}
+		for _, kept := range []string{r.worktree("j000001"), kept} {
 			if _, err := os.Stat(kept); err != nil {
 				t.Errorf("%s was removed: %v", kept, err)
 			}
@@ -95,7 +100,7 @@ func TestRemoveStrayWorktrees(t *testing.T) {
 	})
 }
 
-func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
+func TestRemoveStrays_unreadableGitFile(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	st, err := store.Open(ctx, home)
@@ -114,7 +119,7 @@ func TestRemoveStrayWorktrees_unreadableGitFile(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- r.RemoveStrayWorktrees(ctx) }()
+	go func() { done <- r.RemoveStrays(ctx) }()
 	select {
 	case err := <-done:
 		if err != nil {
