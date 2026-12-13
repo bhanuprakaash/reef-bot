@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -339,6 +340,26 @@ func TestMessage(t *testing.T) {
 				equal(t, "reply", got.Messages[1].Text, c.want)
 			})
 		}
+	})
+
+	t.Run("chat.75 a chat request asks for adaptive thinking", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Hi."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "hello")
+		feed.until(t, "the run commits", committed(2))
+
+		var req struct {
+			Thinking struct {
+				Type string `json:"type"`
+			} `json:"thinking"`
+		}
+		if err := json.Unmarshal(fake.Requests()[0], &req); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "thinking type", req.Thinking.Type, "adaptive")
 	})
 
 	t.Run("chat.30 each memory and progress tool call shows its sentence", func(t *testing.T) {
