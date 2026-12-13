@@ -71,7 +71,9 @@ func TestSpotlight(t *testing.T) {
 				}
 				delete(want, b.ID)
 				var text string
-				var parts []struct{ Text string }
+				var parts []struct {
+					Text string `json:"text"`
+				}
 				if json.Unmarshal(b.Content, &text) != nil && json.Unmarshal(b.Content, &parts) == nil && len(parts) == 1 {
 					text = parts[0].Text
 				}
