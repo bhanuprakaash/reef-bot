@@ -202,14 +202,16 @@ func spotlight(source, id string, response json.RawMessage) protocol.HookResult 
 	case []any: // an MCP tool's content blocks
 		for _, b := range r {
 			if m, ok := b.(map[string]any); ok && m["type"] == "text" {
-				text, _ := m["text"].(string)
-				m["text"] = wrap(text)
+				if text, ok := m["text"].(string); ok {
+					m["text"] = wrap(text)
+				}
 			}
 		}
 	case map[string]any:
 		if f, ok := r["file"].(map[string]any); ok { // Read
-			text, _ := f["content"].(string)
-			f["content"] = wrap(text)
+			if text, ok := f["content"].(string); ok {
+				f["content"] = wrap(text)
+			}
 		}
 		if rs, ok := r["results"].([]any); ok { // WebSearch
 			for i, x := range rs {
