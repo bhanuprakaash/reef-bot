@@ -11,6 +11,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 func TestSetup(t *testing.T) {
@@ -223,6 +224,57 @@ func TestSetup(t *testing.T) {
 		r.send(t, "m1", "Docs")
 		got := feed.until(t, "the run commits", committed(3))
 		equal(t, "reply", got.Messages[2].Text, "")
+	})
+
+	t.Run("setup.24 a setup run's system prompt has <capabilities> from the bot's switches now", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fakeslack.New(t, fake, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r = r.as(r.create(t, "Scout"))
+		feed := r.watch(t)
+		r.connect(t, `["slack","github:code","github:ci"]`)
+		if res := r.patch(t, r.bot, `{"coding":"explore"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("coding: %d", res.StatusCode)
+		}
+
+		fake.Queue(fakeapi.Reply{Text: "What do you write most?"})
+		r.send(t, "m1", "Writing")
+		feed.until(t, "the run commits", committed(3))
+		want := `<capabilities>
+Slack: read channels and threads; a message goes out only after Sam approves it
+GitHub code: read repositories, files, branches and commits
+GitHub pull requests: Not connected yet
+GitHub issues: Not connected yet
+GitHub CI: read workflow runs and job logs
+Coding: explore jobs that read a repo and answer questions about its code
+Web: Not connected yet
+</capabilities>`
+		if system := sentIn(t, fake.Requests()[0]).system; !strings.Contains(system, want) {
+			t.Errorf("system prompt lacks\n%s\n\nin\n%s", want, system)
+		}
+
+		r.web(t, true)
+		fake.Queue(fakeapi.Reply{Text: "And who do you write for?"})
+		r.send(t, "m2", "Docs")
+		feed.until(t, "the run commits", committed(5))
+		system := sentIn(t, fake.Requests()[1]).system
+		if !strings.Contains(system, "\nWeb: search the web, and research jobs that read pages and report\n</capabilities>") {
+			t.Errorf("system prompt after turning Web on:\n%s", system)
+		}
+
+		if res := r.patch(t, r.bot, `{"persona":"You draft Sam's docs."}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("persona: %d", res.StatusCode)
+		}
+		fake.Queue(fakeapi.Reply{Text: "Here."})
+		r.send(t, "m3", "Hello")
+		feed.until(t, "the run commits", committed(7))
+		if system := sentIn(t, fake.Requests()[2]).system; strings.Contains(system, "capabilities") {
+			t.Errorf("a chat run's system prompt names capabilities:\n%s", system)
+		}
 	})
 
 	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {

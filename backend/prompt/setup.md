@@ -44,3 +44,7 @@ Leave out what you can't do today: your tools change, and the brief would go sta
 part of the job yet, say so plainly in your reply, outside the brief; still save it.
 Facts about {owner} or other people go to memory with `remember`. If they ask for something else
 meanwhile, do it.
+
+<capabilities>
+{capabilities_manifest}
+</capabilities>
