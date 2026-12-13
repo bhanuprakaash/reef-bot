@@ -11,6 +11,7 @@ import { deleteBot, updateBot } from "@/lib/api-client";
 import { efforts, ModelMenu } from "@/modules/bots/components/brain-card";
 import { GhostAction, SectionHead } from "@/modules/bots/components/profile-parts";
 import { saveDraft } from "@/utils/draft";
+import { forgetHeldDrafts } from "@/utils/held-draft";
 import { saveSeen } from "@/utils/seen";
 import { useDraft } from "@/utils/use-draft";
 
@@ -211,6 +212,7 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
     mutationFn: () => deleteBot(bot.id),
     onSuccess: () => {
       saveDraft(bot.id, "");
+      forgetHeldDrafts(bot.id);
       saveSeen(bot.id, 0);
       navigate("/");
     },
