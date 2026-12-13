@@ -89,7 +89,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
-  `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`).
+  `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run
+  that ends on `remember` or `edit_memory` with no reply of its own replies with the text it wrote
+  beside that call.
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
@@ -118,7 +120,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 A card is a stored proposal the owner answers with a click: how a bot does anything with lasting or
 outside effect.
 
-- **The bot's call never runs.** The gate denies it, stores the card and returns a fixed result.
+- **The bot's call never runs.** The gate denies it, stores the card and returns a fixed JSON result:
+  `pending_approval`, the card's kind, and what the session read when the card waits only for that.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
   second click does nothing. The action runs on reefd's context, so a closed page can't cut it
   off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
