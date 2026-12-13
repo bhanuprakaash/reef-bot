@@ -1016,14 +1016,11 @@ test("chat.69 a send that fails after switching bots leaves its text and sentenc
   await expect(page.getByRole("alert")).toHaveText("Something went wrong in Reef. Try again.");
 });
 
-// renders counts, through React's devtools hook, each time a message element is drawn again: an
-// element whose props object changed since the last commit. No app code is added for it.
+// countRenders counts, through React's devtools hook, each time a message element is drawn again:
+// an element whose props object changed since the last commit. No app code is added for it.
 async function countRenders(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { __renders: string[]; __commits: number } & Record<
-      string,
-      unknown
-    >;
+    const w = window as unknown as { __renders: string[] } & Record<string, unknown>;
     type Fiber = {
       tag: number;
       stateNode: unknown;
@@ -1033,7 +1030,6 @@ async function countRenders(page: Page) {
     };
     const last = new WeakMap<Element, unknown>();
     w.__renders = [];
-    w.__commits = 0;
     const walk = (first: Fiber | null) => {
       for (let f = first; f; f = f.sibling) {
         const el = f.stateNode;
@@ -1049,20 +1045,16 @@ async function countRenders(page: Page) {
       renderers: new Map(),
       inject: () => 1,
       onScheduleFiberRoot: () => {},
-      onCommitFiberRoot: (_: number, root: { current: Fiber }) => {
-        w.__commits++;
-        walk(root.current);
-      },
+      onCommitFiberRoot: (_: number, root: { current: Fiber }) => walk(root.current),
       onPostCommitFiberRoot: () => {},
       onCommitFiberUnmount: () => {},
       checkDCE: () => {},
     };
   });
+  type W = { __renders: string[] };
   return {
-    reset: () =>
-      page.evaluate(() => ((window as unknown as { __renders: string[] }).__renders = [])),
-    renders: () => page.evaluate(() => (window as unknown as { __renders: string[] }).__renders),
-    commits: () => page.evaluate(() => (window as unknown as { __commits: number }).__commits),
+    reset: () => page.evaluate(() => ((window as unknown as W).__renders = [])),
+    renders: () => page.evaluate(() => (window as unknown as W).__renders),
   };
 }
 
@@ -1080,27 +1072,28 @@ test("chat.72 a status snapshot and another bot's change draw no unchanged messa
   const nav = page.getByRole("navigation", { name: "Bots" });
   await expect(nav).toContainText("Scout");
   await expect(messages(page)).toHaveCount(40);
-  await hook.reset();
-  const before = await hook.commits();
 
+  // The run's snapshots: the new message and the status line draw, no seeded message does.
+  await hook.reset();
   await send(page, "anything urgent?");
   await expect(owner(page, "anything urgent?")).toBeVisible();
   await expect(bot(page, "Checking your notes…")).toBeVisible();
   await reef.answering(2);
+  const run = await hook.renders();
+  expect(run.filter((text) => seeded.test(text))).toEqual([]);
+  expect(run).toContain("Checking your notes…");
 
+  // Another bot's change draws nothing in the open chat, not even the status line.
+  await hook.reset();
   const patch = await page.request.patch(reef.api(`/api/bots/${scout}`), {
     data: { name: "Scout 2" },
   });
   expect(patch.ok()).toBe(true);
   await expect(nav).toContainText("Scout 2");
+  expect(await hook.renders()).toEqual([]);
+
+  await hook.reset();
   await reef.release();
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
-
-  const renders = await hook.renders();
-  console.log(
-    `chat.72: ${(await hook.commits()) - before} commits; message elements drawn again: ${JSON.stringify(renders)}`,
-  );
-  expect(renders.filter((text) => seeded.test(text))).toEqual([]);
-  // The hook sees React's commits: the status line, a message element, was drawn again as it changed.
-  expect(renders).toContain("Checking your notes…");
+  expect((await hook.renders()).filter((text) => seeded.test(text))).toEqual([]);
 });

@@ -179,13 +179,7 @@ func TestUI(t *testing.T) {
 				{Text: "Morning. Nothing urgent today.", Pause: release},
 			}
 		}},
-		{"chat.72", func(release chan struct{}) []fakeapi.Reply {
-			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
-			return []fakeapi.Reply{
-				{Text: "Let me look in memory first.", Tool: &look},
-				{Text: "Morning. Nothing urgent today.", Pause: release},
-			}
-		}},
+		{"chat.72", held},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", nil},
 		{"chat.48", nil},

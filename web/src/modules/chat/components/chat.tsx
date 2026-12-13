@@ -104,7 +104,7 @@ function Unsent({ m }: { m: Message }) {
 const MessageItem = memo(function MessageItem({
   m,
   live,
-  asked,
+  hasQuestion,
   zone,
   colour,
   onBrief,
@@ -112,7 +112,7 @@ const MessageItem = memo(function MessageItem({
 }: {
   m: Message;
   live: boolean;
-  asked: boolean;
+  hasQuestion: boolean;
   zone: string;
   colour: string;
   onBrief: (timer: number) => void;
@@ -132,7 +132,7 @@ const MessageItem = memo(function MessageItem({
         <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
       ) : m.jobs?.length ? (
         <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
-      ) : m.text === "" && asked ? null : (
+      ) : m.text === "" && hasQuestion ? null : (
         <div data-from={m.from} className={botBubble}>
           <BotText text={m.text} />
         </div>
@@ -338,7 +338,7 @@ export function Chat({
               <MessageItem
                 m={m}
                 live={live("message", m.id)}
-                asked={questions.some((q) => q.after === m.id)}
+                hasQuestion={questions.some((q) => q.after === m.id)}
                 zone={zone}
                 colour={colour}
                 onBrief={onBrief}
