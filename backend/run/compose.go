@@ -640,7 +640,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 			return err
 		}
 		if asked {
-			res.Reply = answer
+			res.Reply, res.LastTool = answer, ""
 		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
 		for _, name := range res.Down {
@@ -918,10 +918,18 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 	return connections.NoSlack(down)
 }
 
+// _memorySaves are the memory tools whose call can be the last of a run: the model has written its
+// answer beside the save and then has nothing to add.
+var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
+
 // reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
-// the Slack line, if any.
+// the Slack line, if any. A run that ended on a memory save with no reply of its own replies with the
+// text it wrote beside that save: the owner sees nothing else of the run.
 func reply(res engine.Result, signIn []string, slack string) string {
 	out := res.Reply
+	if out == "" && slices.Contains(_memorySaves, res.LastTool) {
+		out = strings.TrimSpace(res.LastText)
+	}
 	for _, line := range []string{connections.SignIn(signIn), slack} {
 		switch {
 		case line == "":

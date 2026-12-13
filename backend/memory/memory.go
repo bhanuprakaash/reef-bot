@@ -23,11 +23,6 @@ import (
 	"reefbot/protocol"
 )
 
-// Unseen ends what a memory tool, or the card that stands for one, tells the model.
-const Unseen = " The owner hasn't seen anything from this turn yet, not even what you wrote " +
-	"before this call: your message after your last tool call is all they see, so the whole answer " +
-	"goes there. A save is not the answer."
-
 const (
 	_pageChars = 16_000
 	_more      = "More follows: call this tool again with `cursor` set to next_cursor to read the " +
@@ -261,7 +256,7 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 			return m.broke("save", base, err)
 		}
 	}
-	return text("saved to " + base + "." + Unseen)
+	return text("saved to " + base + ".")
 }
 
 func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -294,7 +289,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	if err := c.put(path, base, replaced(body, a.Old, a.New)); err != nil {
 		return m.broke("save", base, err)
 	}
-	return text("updated " + base + "." + Unseen)
+	return text("updated " + base + ".")
 }
 
 func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
