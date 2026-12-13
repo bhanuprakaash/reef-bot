@@ -60,7 +60,7 @@ function status(job: Job, failedChecks: boolean): { text: string; tone: string }
 
 const runs = (n: number) => `${n} run${n === 1 ? "" : "s"}`;
 
-// JobPanel is a job in the side panel: its goal, state and facts, live from the snapshot, and what
+// JobPanel is a job in the side panel: its goal, state and facts, live from the snapshot (read once for a job it lacks), and what
 // the job holds once it has ended. Stop is there while the job works or waits.
 export function JobPanel({
   bot,
