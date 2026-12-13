@@ -188,9 +188,19 @@ func TestGraderCalibration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("labels.md: %v", err)
 	}
+	failLabelled := map[string]bool{}
 	for _, g := range set {
 		if len(marks[g.ID]) != len(g.Rubric) {
 			t.Fatalf("labels.md: %s has %d marked lines, want %d (one per rubric line)", g.ID, len(marks[g.ID]), len(g.Rubric))
+		}
+		for i, pass := range marks[g.ID] {
+			if !pass {
+				failLabelled[g.Rubric[i]] = true
+			}
+		}
+		// Calibrating on a line the scenario no longer has proves nothing about the line it has.
+		if i := slices.IndexFunc(_scenarios, func(sc scenario) bool { return sc.name == g.Scenario }); i < 0 || !slices.Equal(_scenarios[i].rubric, g.Rubric) {
+			t.Errorf("%s: the frozen rubric is not the current rubric of %q: re-freeze the transcripts and label them again", g.ID, g.Scenario)
 		}
 	}
 
@@ -225,6 +235,11 @@ func TestGraderCalibration(t *testing.T) {
 	table := []string{"| Rubric line | Agree | False fail | False pass |", "| --- | --- | --- | --- |"}
 	for _, l := range lines {
 		table = append(table, fmt.Sprintf("| %s | %d | %d | %d |", l, stats[l][0], stats[l][1], stats[l][2]))
+	}
+	for _, l := range lines {
+		if !failLabelled[l] {
+			t.Logf("uncalibrated: no failing example labelled: %s", l)
+		}
 	}
 	got := 100 * float64(agree) / float64(max(total, 1))
 	t.Logf("grader vs labels:\n%s\nagreement %d/%d = %.1f%%, the owner wants %.1f%%", strings.Join(table, "\n"), agree, total, got, want)
