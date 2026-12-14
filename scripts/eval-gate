@@ -19,10 +19,14 @@
 # "model", "grader_model", "claude_version"}}, "exceptions": {"<case>": "why, with its tracking issue"}}.
 # A change to an input needs every case of the areas it feeds recorded at that area's current hash. A
 # Regression case recorded on the branch needs passed == runs. A case on origin/main's baseline that is
-# gone from the branch's, or scores fewer passes, fails. A Capability case never fails the gate. The
-# exceptions, area and tier that count are the ones on origin/main, so a branch can't excuse its own drop
-# or move a case out of Regression. The gate warns when a recorded case's pass rate or an efficiency
-# metric moves more than 25% from origin/main's.
+# gone from the branch's, or scores fewer passes, fails. A Capability case's score never fails the gate,
+# but it must be recorded at its area's current hash like the rest. The exceptions, area and tier that
+# count are the ones on origin/main, so a branch can't excuse its own drop; a case whose tier differs from
+# origin/main's is reported, and fails when it leaves Regression. An affected area's scenario (a name:
+# line of its eval file) with no case in the baseline fails, and once origin/main's cases carry an area,
+# so does a case that differs from origin/main's only in its hash: record rewrites the metrics, so it
+# was not run. A line of evals/areas with no area fails. The gate warns when a recorded case's pass rate
+# or an efficiency metric moves more than 25% from origin/main's.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -30,7 +34,7 @@ baseline=evals/baseline.json
 areas_file=evals/areas
 results=.test-results/eval
 # The files a change to which must be in the map.
-eval_inputs='^(backend/prompt/[^/]*\.md|backend/memory/tidy\.md|backend/e2e/[^/]*_eval_test\.go|backend/e2e/testdata/(tools|prompts)/[^/]*)$'
+eval_inputs='^(backend/prompt/[^/]*\.md|backend/memory/tidy\.md|backend/e2e/[^/]*_eval_test\.go|backend/e2e/testdata/(tools|prompts)/[^/]*|backend/internal/fake(slack|github)/(fake[a-z]*\.go|tools\.json|testdata/[^/]*))$'
 
 # area_map is the lines of evals/areas: origin/main's, then the branch's.
 area_map() {
@@ -51,6 +55,13 @@ inputs_of() {
 		case " $areas " in *" $1 "* | *" * "*) ;; *) continue ;; esac
 		for f in $pat; do [ -f "$f" ] && echo "$f"; done
 	done | LC_ALL=C sort -u
+}
+
+# scenarios_of lists the scenario names of area $1: the name: lines of its eval files.
+scenarios_of() {
+	{ inputs_of "$1" | grep '_eval_test\.go$' || true; } | while IFS= read -r f; do
+		grep -E $'^\t\tname: +["`]' "$f" | sed -E $'s/^\t\tname: +.(.*).,$/\\1/' || true
+	done
 }
 
 inputs_hash() {
@@ -143,8 +154,12 @@ esac
 
 note_map
 changed=$(changed_files)
-found=$(affected_areas <<<"$changed")
 bad=0
+while IFS= read -r line; do
+	echo "eval-gate: $areas_file line has no area: $line"
+	bad=1
+done < <(area_map | awk 'NF < 2')
+found=$(affected_areas <<<"$changed")
 for f in $(grep '^?' <<<"$found" | tr -d '?' || true); do
 	echo "eval-gate: $f is an eval input that $areas_file doesn't list"
 	bad=1
@@ -157,7 +172,9 @@ main=$(git show "origin/main:$baseline" 2>/dev/null || echo '{}')
 
 rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
 	--argjson hashes "$(inputs_hash | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s add)" \
-	--argjson affected "$(printf '%s' "$affected" | jq -R 'select(length > 0)' | jq -s .)" '
+	--argjson affected "$(printf '%s' "$affected" | jq -R 'select(length > 0)' | jq -s .)" \
+	--argjson scenarios "$(for a in $affected; do scenarios_of "$a" | sed "s|^|$a	|"; done |
+		jq -R 'split("\t") | {area: .[0], name: .[1]}' | jq -s .)" '
 	def moved($a; $b): if $a == null or $b == null then false elif $a == 0 then $b != 0 else (($b - $a) | fabs) / $a > 0.25 end;
 	def rate: if .runs > 0 then .passed / .runs else 0 end;
 	def bare: del(.inputs, .area, .tier);
@@ -167,6 +184,7 @@ rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
 	# fresh: recorded on this branch, as against only rehashed
 	def fresh($k): ($mc[$k] == null) or (($mc[$k] | bare) != ($bc[$k] | bare));
 	(
+		($scenarios[] | select($bc["TestEval/" + .name] == null) | ["unrun", "TestEval/" + .name, .area, "-", "-", ""]),
 		(($bc | keys[]) as $k | select($bc[$k].inputs != $hashes[area($k)] and (($affected | index(area($k))) != null or fresh($k))) |
 			["stale", $k, area($k), "-", "-", ""]),
 		($affected[] as $a | select([$bc | keys[] | select(area(.) == $a)] | length == 0) | ["empty", $a, "-", "-", "-", ""]),
@@ -175,6 +193,10 @@ rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
 			elif $bc[$k].passed < $mc[$k].passed then
 				["drop", $k, tier($k), "\($mc[$k].passed)/\($mc[$k].runs)", "\($bc[$k].passed)/\($bc[$k].runs)", ($ex[$k] // "")]
 			else empty end),
+		(($bc | keys[]) as $k | select($mc[$k].area != null and ($mc[$k] | bare) == ($bc[$k] | bare) and $mc[$k].inputs != $bc[$k].inputs) |
+			["pasted", $k, area($k), "-", "-", ""]),
+		(($bc | keys[]) as $k | select($mc[$k].tier != null and $bc[$k].tier != null and $mc[$k].tier != $bc[$k].tier) |
+			["tier", $k, $mc[$k].tier, "-", $bc[$k].tier, ""]),
 		(($bc | keys[]) as $k | select(tier($k) == "regression" and fresh($k) and $bc[$k].passed != $bc[$k].runs) |
 			["short", $k, "regression", "\($bc[$k].passed)/\($bc[$k].runs)", "-", ($ex[$k] // "")]),
 		(($bc | keys[]) as $k | select(($mc | has($k)) and fresh($k)) |
@@ -195,6 +217,15 @@ while IFS=$'\t' read -r kind name tier was now why; do
 	empty)
 		echo "eval-gate: the $name area has no case in $baseline"
 		bad=1 ;;
+	unrun)
+		echo "eval-gate: $name is a scenario of the $tier area with no case in $baseline: it was never run"
+		bad=1 ;;
+	pasted)
+		echo "eval-gate: $name is at the current inputs of the $tier area with origin/main's numbers: it was not run"
+		bad=1 ;;
+	tier)
+		echo "eval-gate: $name moved from $tier to $now on this branch"
+		[ "$tier" != regression ] || bad=1 ;;
 	gone | drop | short)
 		case $kind in
 		gone) what="is on origin/main's baseline and gone from this branch's" ;;

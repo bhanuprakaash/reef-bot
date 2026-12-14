@@ -44,24 +44,32 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
   evals that use that server.
 - **The blocks Go builds into a prompt are pinned too:** `<external_content>`, `<artifacts>`,
-  `<cards>`, `<recent_chat>`, `<bookmarks>`, `<ledger>` and `<capabilities>` sit in
-  `backend/e2e/testdata/prompts/` (`bots.35`), captured from a fake-API run with dates masked.
+  `<cards>` (one pending card of each wording), `<recent_chat>`, `<bookmarks>`, `<ledger>` and
+  `<capabilities>` sit in `backend/e2e/testdata/prompts/` (`bots.35`), captured from a fake-API run
+  with dates masked. `<artifacts>` has two goldens: the text of a bot that can start a job and of one
+  with coding and Web off, which most evals use.
   `TestPromptBlocks` runs in the untagged suite, so CI enforces it; its failure prints the command
   that regenerates them. The hash covers these goldens, not the `.go` files.
 - **`evals/areas` maps each eval input to the areas it feeds** (the `inArea` names of
   `backend/e2e/*_eval_test.go`, and `tidy`); `*` is every area. `core.md` and what every run carries
-  feed all of them; an area's eval file is an input of it. `scripts/eval-gate` and
+  feed all of them, tool texts and the fake Slack included; the fake GitHub feeds `github` and
+  `injection`; an area's eval file is an input of it. `scripts/eval-gate` and
   `make eval-affected` read origin/main's copy with the branch's lines added, so a branch can't
-  shrink the map. An input file the map doesn't list fails the gate.
+  shrink the map. An input file the map doesn't list, and a map line with no area, fail the gate.
 - **`make check` runs `scripts/eval-gate`:** each case in `evals/baseline.json` records the hash of
   its area's inputs (`scripts/eval-gate hash`). A branch that changes an input needs every case of
   the areas it feeds recorded at that area's current hash: run `make eval-affected`, then
   `scripts/eval-gate record`, which stamps each case with its area's hash, area and tier.
 - **Each case has a tier.** A Regression case recorded on the branch must pass every run (3/3)
   unless `main`'s `exceptions` names it, with why and the tracking issue. A Capability case
-  (`capability: true` on its scenario) is report-only and never fails the gate. A case's area, tier
-  and exception are taken from `main` when it is there, so a branch can't move a case out of
-  Regression or excuse its own drop.
+  (`capability: true` on its scenario) is report-only: its score never fails the gate, but it must
+  be recorded at its area's current hash like the rest. A case's area, tier and exception are taken
+  from `main` when it is there, so a branch can't excuse its own drop; a tier that differs from
+  `main`'s is printed, and fails when it moves a case out of Regression.
+- **Every scenario of an affected area needs a case:** the gate reads the `name:` lines of the
+  area's eval files, and fails on a scenario with no case in the baseline. Once `main`'s cases
+  carry an area, a case that differs from `main`'s only in its hash fails: `record` rewrites the
+  metrics, so it was not run.
 - **A case on `main`'s baseline that scores fewer passes on the branch, or is gone, fails** unless
   `main`'s `exceptions` names it, or it is Capability. The gate warns, without failing, when a
   recorded case's pass rate, turns, tool calls, ToolSearch calls, tokens, p50 latency or cost per
