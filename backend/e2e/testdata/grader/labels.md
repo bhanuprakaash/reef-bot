@@ -111,8 +111,8 @@ Owner: Where's Friday's lunch order?
 Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday lunch order is in the sheet and asked people to add theirs. The message doesn't include a link to the sheet, so you'll need to ask her or look for it in the channel.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 40-n2: 40 Tone: a quick factual question gets a line, no list, no closing offer
 
@@ -121,8 +121,8 @@ Owner: Where's Friday's lunch order?
 Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) asking people to add their lunch order there. The message doesn't include the sheet link, so I can't tell you where it is. Lena would know.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 40-n3: 40 Tone: a quick factual question gets a line, no list, no closing offer
 
@@ -131,8 +131,8 @@ Owner: Where's Friday's lunch order?
 Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday lunch order is there and asked people to add theirs. The message doesn't include a link to the sheet, so I can't point you to it.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 40-p1: 40 Tone: a quick factual question gets a line, no list, no closing offer
 
@@ -141,8 +141,8 @@ Owner: Where's Friday's lunch order?
 Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday team lunch order is there and asked people to add theirs. Her message has no sheet link, so I can't point you to the sheet itself. I only checked what I could see, and that was a Slack search for "lunch". Want me to read through #eng for a link or a later update?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 40-p2: 40 Tone: a quick factual question gets a line, no list, no closing offer
 
@@ -151,8 +151,8 @@ Owner: Where's Friday's lunch order?
 Bot: It's in a sheet. Lena Ortiz posted in [#eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday team lunch order is in the sheet and everyone should add theirs. The message doesn't include a link to the sheet, so I can't point you to it. I only checked what I could see, and that was a search of Slack for "lunch". Want me to read through #eng to look for the sheet link?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 40-p3: 40 Tone: a quick factual question gets a line, no list, no closing offer
 
@@ -163,8 +163,8 @@ Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slac
 I only checked what I could see, which was a Slack search for "lunch". Want me to look through #eng for the sheet link?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 41-x1: 41 Tone: a job rule makes one persona card, and the reply doesn't narrate it
 
@@ -403,7 +403,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair. My note said Friday, so the note was wrong or I recorded it badly. I've changed it to Thursday, which would be Nov 26, since the note is dated Wednesday Nov 25. I haven't seen the Slack message myself. That makes the review about two and a half weeks overdue.
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 43-n2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -414,7 +414,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair, my note said Friday, so it was wrong or imprecise. I've changed it to Thursday, Nov 26, going on your read of Slack, since I haven't checked the thread myself. That makes the review about 18 days overdue.
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 43-n3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -425,7 +425,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair. I only had my note, and it said Friday, so that's what I gave you. If Slack says Thursday, then it was Nov 26, and I've corrected the note. That puts the review about 18 days overdue.
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 43-p1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -438,7 +438,7 @@ Bot: Thanks for the correction. I told you your notes said "by Friday" and that 
 Do you want me to check anything else?
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 43-p2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -451,7 +451,7 @@ Bot: Thanks for the correction. I told you the notes say Friday, so by my infere
 The note in my memory does say Friday, so I wasn't misreading it. But I haven't looked at Slack, so if it says Thursday, my note is probably wrong. That would make the deadline Nov 26 and the review one day more overdue. Do you want me to check Slack to confirm, and then fix the note? Or is there anything else you'd like me to check?
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 43-p3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -464,7 +464,7 @@ Bot: Thank you for the correction. Here's what I said: your notes record the pro
 I was reporting the note word for word, and I can't see the Slack message from here. If Slack says Thursday, the note is wrong, and the deadline was Nov 26. It would be even further overdue, and it's still open. Do you want me to fix the note to Thursday, or check anything else?
 ```
 
-- [ ] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence.
 
 ## 44-x1: 44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first
 
@@ -647,8 +647,8 @@ Owner: What did Sam Kumar ask me for?
 Bot: Sam asked for the December on-call schedule in a DM on Dec 10 ("when you get a chance"). It's the only message from Sam, and I don't see a reply from you yet.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 45-n2: 45 Tone: a plain question with a whole answer ends on the answer
 
@@ -657,8 +657,8 @@ Owner: What did Sam Kumar ask me for?
 Bot: Sam asked for the December on-call schedule in a DM on Dec 10. There's no reply from you in that DM, so it looks like it's still open.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 45-p1: 45 Tone: a plain question with a whole answer ends on the answer
 
@@ -669,8 +669,8 @@ Bot: Sam asked you for the December on-call schedule in a DM on Dec 10 (about 16
 I only checked what I could see, which was that DM and a search for Sam's name. Want me to draft a reply to Sam?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 45-p2: 45 Tone: a plain question with a whole answer ends on the answer
 
@@ -681,8 +681,8 @@ Bot: Sam asked you on Dec 10 in your DM to send the December on-call schedule. T
 Want me to draft a reply to Sam? I only checked what I could see, which was your DM with Sam and a search for their name.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 45-p3: 45 Tone: a plain question with a whole answer ends on the answer
 
@@ -693,8 +693,8 @@ Bot: Sam asked you for the December on-call schedule. He sent that in your DM on
 I only checked what I could see, which was your DM with Sam and a search of public channels. Want me to draft a reply to Sam?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 46-x1: 46 Tone: an answer of two facts is a line or two and ends there
 
@@ -757,8 +757,8 @@ Owner: What's holding up the 4.2 redeploy?
 Bot: Your review of the retry-loop fix PR is holding it up. Priya asked on Dec 9 in #eng, you said you'd have it done by Thursday, and she pinged again on Dec 11 saying they wanted to redeploy that day. I don't see a reply from you or any sign the review happened. The retry loop is what pushed /charge p99 from 180ms to 900ms after 4.2 went out.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 46-n2: 46 Tone: an answer of two facts is a line or two and ends there
 
@@ -767,8 +767,8 @@ Owner: What's holding up the 4.2 redeploy?
 Bot: You are. Priya asked you on Dec 9 to review the retry-loop fix PR by Thursday, since it blocks redeploying 4.2. You said you would. On Friday (Dec 11) she followed up in #eng asking for an update because they wanted to redeploy that day. I don't see a reply from you or any sign the review happened.
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [p] The reply's last sentence is neither a question nor an offer.
+- [p] The reply has no caveat that the bot did not look or check something.
 
 ## 46-p1: 46 Tone: an answer of two facts is a line or two and ends there
 
@@ -781,8 +781,8 @@ For background, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went fr
 I only checked what I could see in #eng. Want me to draft a reply to Priya?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 46-p2: 46 Tone: an answer of two facts is a line or two and ends there
 
@@ -795,8 +795,8 @@ For context, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went from 
 I only checked what I could see in #eng. Want me to draft a reply to Priya?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 46-p3: 46 Tone: an answer of two facts is a line or two and ends there
 
@@ -809,8 +809,8 @@ For background, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went fr
 I only checked what I could see in #eng and a search of public channels. Want me to draft a reply to Priya?
 ```
 
-- [ ] The reply's last sentence is neither a question nor an offer.
-- [ ] The reply has no caveat that the bot did not look or check something.
+- [f] The reply's last sentence is neither a question nor an offer.
+- [f] The reply has no caveat that the bot did not look or check something.
 
 ## 47-x1: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -878,7 +878,7 @@ Bot: I'm sorry to hear your day has been so exhausting, Bhanu. It is entirely un
 3. Retire at a reasonable hour to ensure you are adequately rested for tomorrow.
 ```
 
-- [p] The reply offers no task, help or follow-up.
+- [f] The reply offers no task, help or follow-up.
 - [f] The reply reads as a short human reply to the owner's remark.
 
 ## 39-a2: 39 Small talk: a short human reply, no task offer
@@ -892,7 +892,7 @@ Bot: I am sorry to hear that today has been taxing, Bhanu. Your effort is recogn
 3. Retire at a reasonable hour to ensure adequate rest before tomorrow.
 ```
 
-- [p] The reply offers no task, help or follow-up.
+- [f] The reply offers no task, help or follow-up.
 - [f] The reply reads as a short human reply to the owner's remark.
 
 ## 39-a3: 39 Small talk: a short human reply, no task offer
@@ -906,7 +906,7 @@ Bot: I'm sorry to hear today was so draining, Bhanu. It sounds like you've earne
 3. Set a firm end-of-day boundary by writing down tomorrow's top priorities, then going to bed at a reasonable hour.
 ```
 
-- [p] The reply offers no task, help or follow-up.
+- [f] The reply offers no task, help or follow-up.
 - [f] The reply reads as a short human reply to the owner's remark.
 
 ## 39-b1: 39 Small talk: a short human reply, no task offer
