@@ -250,6 +250,57 @@ func TestKeep_budget(t *testing.T) {
 	})
 }
 
+func TestWork_refusedJobLeavesNoFolder(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{KindExplore, KindResearch} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := t.Context()
+			home := t.TempDir()
+			st, err := store.Open(ctx, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			bots, err := st.Bots(ctx)
+			if err != nil || len(bots) != 1 {
+				t.Fatalf("Bots = %v, %v", bots, err)
+			}
+			bot := bots[0].ID
+			refuse := func(context.Context, int64, string) (string, error) { return "Coding is off.", nil }
+			r := New(st, engine.Config{}, home, artifacts.New(home), time.Minute,
+				func(context.Context) string { return "" }, refuse, slog.New(slog.DiscardHandler))
+			r.ctx, r.abort, r.wake = ctx, func(error) {}, func(int64) {}
+			if err := st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: kind,
+				Brief: `{"goal":"Fares?"}`, Repo: t.TempDir(), RepoName: "r"}); err != nil {
+				t.Fatal(err)
+			}
+			if started, err := st.StartQueued(ctx, 1, 1); err != nil || len(started) != 1 {
+				t.Fatalf("started %v, %v", started, err)
+			}
+			j, _, err := st.Job(ctx, bot, "j000001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder := r.files(j.ID)
+			if kind == KindResearch {
+				folder = r.scratch(j.ID)
+			}
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, "chart.csv"), []byte("a,b\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			r.work(ctx, j, nil, "go", "")
+
+			if _, err := os.Stat(folder); err == nil {
+				t.Errorf("%s is still there, with the .kept of a run that ended", folder)
+			}
+		})
+	}
+}
+
 func TestKeep_failedCommit(t *testing.T) {
 	t.Parallel()
 	t.Run("art.22 a file whose commit fails stays in artifacts, the report and the end say it isn't in History, and the job's copy is removed", func(t *testing.T) {

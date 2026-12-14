@@ -281,6 +281,15 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 // the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
+	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
+	if j.Kind == KindResearch {
+		folder = r.scratch(j.ID) // holds the report until it is copied
+	}
+	defer func() {
+		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
+			_ = os.RemoveAll(folder)
+		}
+	}()
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
 		r.logLine(j.ID, why)
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
@@ -332,19 +341,10 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
-	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
-	if j.Kind == KindResearch {
-		folder = spec.Dir // made for each session; it holds the report until it is copied
-	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
-	defer func() {
-		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
-			_ = os.RemoveAll(folder)
-		}
-	}()
 
 	var alive pulse
 	alive.wait()
