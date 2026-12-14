@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -35,8 +36,11 @@ var (
 	_tidyPrompt string
 
 	_tidied = []string{"me.md", "people.md", "loops.md", "done.md"}
-	_dated  = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
-	_month  = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
+	// _guarded are the files whose links and stale marks a tidy edit may not drop.
+	_guarded = []string{"people.md", "loops.md", "done.md"}
+	_keep    = regexp.MustCompile("https?://[^\\s<>)\\]\"'`*|]+|\\[stale[^\\]]*\\]")
+	_dated   = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
+	_month   = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
 	// _retired is the name of a folder Retire left in deleted/: the bot's id, the time, and for
 	// skills "-skills" and for artifacts "-artifacts", then "-2", "-3" when the name was taken.
 	_retired = regexp.MustCompile(`^\d+-(\d{8}T\d{6}Z)(?:-skills|-artifacts)?(?:-\d+)?$`)
@@ -160,6 +164,39 @@ func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
 		m.log.Warn("tidy marks", "bot", botID, "err", err)
 	}
 	return res, saved
+}
+
+// dropped is why a tidy's edit of the file base, from before to after, is refused, "" when it is
+// not: a guarded file keeps every link (a trailing .,;:!? is not part of one) and `[stale…]` mark
+// it had. It compares sets, not counts, so merging two lines that share a link passes. The refusal
+// names what the edit would drop, so the model restores it.
+func dropped(base, before, after string) string {
+	if !slices.Contains(_guarded, strings.ToLower(base)) {
+		return ""
+	}
+	found := func(text string) []string {
+		kept := _keep.FindAllString(text, -1)
+		for i, k := range kept {
+			kept[i] = strings.TrimRight(k, ".,;:!?")
+		}
+		return kept
+	}
+	have := map[string]bool{}
+	for _, k := range found(after) {
+		have[k] = true
+	}
+	var gone []string
+	for _, k := range found(before) {
+		if !have[k] {
+			gone = append(gone, k)
+			have[k] = true
+		}
+	}
+	if len(gone) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("this edit would drop from %s: %s. Keep each in \"new\" and edit again; nothing was written.",
+		base, strings.Join(gone, ", "))
 }
 
 // leaving runs f, which writes memory files, and moves each file of left that f changed from the

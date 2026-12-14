@@ -287,7 +287,13 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	if count != 1 {
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
-	if err := c.put(path, base, replaced(body, a.Old, a.New)); err != nil {
+	after := replaced(body, a.Old, a.New)
+	if c.tidy {
+		if why := dropped(base, body, after); why != "" {
+			return fail(why)
+		}
+	}
+	if err := c.put(path, base, after); err != nil {
 		return m.broke("save", base, err)
 	}
 	return text("updated " + base + ".")

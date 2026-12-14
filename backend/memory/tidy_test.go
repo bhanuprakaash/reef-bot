@@ -393,6 +393,80 @@ func TestTidyCall(t *testing.T) {
 		same(t, "the same read in a chat run", got, "# People: who's who and how to reach them\n- Priya Shah: infra lead.\n")
 	})
 
+	t.Run("memory.34 a tidy edit that drops a link or a stale mark from loops.md, done.md or people.md is refused, names what it drops, and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		const (
+			link  = "https://acme.slack.com/archives/C1/p17"
+			other = "https://github.com/acme/api/pull/7"
+			stale = "[stale: open since 2026-11-01]"
+		)
+		loops := "# Loops: open promises and people waiting\n" +
+			"- 2026-11-01: Kim is waiting on the budget. " + link + " " + stale + "\n" +
+			"- 2026-11-02: Kim is still waiting on the budget (" + link + ").\n" +
+			"- 2026-11-03: Review " + other + ", please.\n"
+		for _, tt := range []struct {
+			name, file, old, new, want string // want is the refusal, "" when the edit passes
+		}{
+			{"the link goes", "loops.md", "Review " + other + ", please.", "Review the PR.",
+				"this edit would drop from loops.md: " + other + ". Keep each in \"new\" and edit again; nothing was written."},
+			{"the stale mark goes", "loops.md", " " + stale, "",
+				"this edit would drop from loops.md: " + stale + ". Keep each in \"new\" and edit again; nothing was written."},
+			{"an old that starts inside the link", "loops.md", "github.com/acme/api/pull/7, please.", "github.com.",
+				"this edit would drop from loops.md: " + other + ". Keep each in \"new\" and edit again; nothing was written."},
+			{"two things go, in the file's order", "loops.md", " " + stale + "\n- 2026-11-02: Kim is still waiting on the budget (" + link + ").\n- 2026-11-03: Review " + other + ", please.", "",
+				"this edit would drop from loops.md: " + stale + ", " + other + ". Keep each in \"new\" and edit again; nothing was written."},
+			{"the file's name in another case", "Loops.md", "Review " + other + ", please.", "Review the PR.",
+				"this edit would drop from Loops.md: " + other + ". Keep each in \"new\" and edit again; nothing was written."},
+			{"a line that repeats a link goes while the link stays", "loops.md",
+				"- 2026-11-02: Kim is still waiting on the budget (" + link + ").\n", "", ""},
+			{"the link is wrapped in code marks", "loops.md", "Review " + other + ", please.", "Review `" + other + "`, please.", ""},
+			{"the link is made bold", "loops.md", "Review " + other + ", please.", "Review **" + other + "**, please.", ""},
+			{"the link gets a label", "loops.md", "Review " + other + ", please.", "Review <" + other + "|the PR>, please.", ""},
+			{"the link moves, its punctuation changes", "loops.md", "Review " + other + ", please.", "Review " + other + ".", ""},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				m, home := newMemory(t)
+				path := filepath.Join(home, "bots", "7", "memory", "loops.md")
+				put(t, path, loops)
+				input, _ := json.Marshal(map[string]string{"file": tt.file, "old": tt.old, "new": tt.new})
+				res := tidyCall(t, m, "edit_memory", string(input))
+				if tt.want == "" {
+					if res.IsError {
+						t.Errorf("refused: %s", res.Content[0].Text)
+					}
+					return
+				}
+				if !res.IsError || res.Content[0].Text != tt.want {
+					t.Errorf("result %+v, want the error %q", res, tt.want)
+				}
+				same(t, "loops.md", text(t, path), loops)
+			})
+		}
+
+		t.Run("done.md and people.md are guarded, me.md is not, and a chat run's edit is not", func(t *testing.T) {
+			m, home := newMemory(t)
+			body := "# Head\n- Priya: https://acme.example/p/1\n"
+			for _, f := range []struct{ name, path string }{
+				{"done.md", filepath.Join(home, "bots", "7", "memory", "done.md")},
+				{"people.md", filepath.Join(home, "memory", "people.md")},
+				{"me.md", filepath.Join(home, "memory", "me.md")},
+			} {
+				put(t, f.path, body)
+				res := tidyCall(t, m, "edit_memory", `{"file":"`+f.name+`","old":"https://acme.example/p/1","new":"a link"}`)
+				if refused := res.IsError; refused != (f.name != "me.md") {
+					t.Errorf("%s: refused %v: %s", f.name, refused, res.Content[0].Text)
+				}
+				if got, want := text(t, f.path), body; (got == want) != (f.name != "me.md") {
+					t.Errorf("%s is now %q", f.name, got)
+				}
+			}
+			put(t, filepath.Join(home, "memory", "people.md"), body)
+			if got := call(m, 7, "memory", "edit_memory", `{"file":"people.md","old":"https://acme.example/p/1","new":"a link"}`); got != "updated people.md." {
+				t.Errorf("a chat run's edit: %q", got)
+			}
+		})
+	})
+
 	t.Run("memory.33 a tidy's first message has me.md inside memory_content, and a chat's <known> has it as it was", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
