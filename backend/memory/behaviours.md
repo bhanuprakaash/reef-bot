@@ -34,7 +34,6 @@ lives with the evals, not here.
 - `memory.24` The nightly pass removes folders in `~/.reef/deleted/` older than 30 days and leaves newer ones.
 - `memory.29` A tidy that fails (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
 - `memory.30` A tidy that hits a rate limit runs again after the reset and still tidies `people.md`.
-- `memory.31` The tidy's system prompt is its own, with no core prompt and no persona.
 - `memory.32` The model pass gets only the files changed since the last tidy, named in its message, `read_memory` and `edit_memory` only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.
 - `memory.33` The tidy's `read_memory` returns the file's text inside `<memory_content file="…" trust="data">`, a `</memory_content` in the text escaped, and the paging line after the tag; me.md in the tidy's first message is inside it too. A chat run's reads and `<known>` are unchanged.
 - `memory.34` A tidy edit of `loops.md`, `done.md` or `people.md` is refused, and writes nothing, when a link (`http://` or `https://`) or a `[stale…]` mark the file had is not in it after the edit; the refusal names each one it would drop. Merging lines that keep the link passes, and `me.md` and a chat run's edits are not checked.
