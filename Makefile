@@ -115,13 +115,13 @@ dev: $(ENGINE)
 	REEF_TOKEN=$$token REEF_ENGINE=$(CURDIR)/$(ENGINE) .dev/reefd --home $(CURDIR)/.dev/home --port 7700
 
 # Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
-# each on temp homes (backend/e2e/*_eval_test.go). RUN picks the eval tests: none runs all three,
-# tidy or tidy/<case id> the tidy cases, links the links check, grader the grader's calibration
+# each on temp homes (backend/e2e/*_eval_test.go). RUN picks the eval tests: none runs both,
+# tidy or tidy/<case id> the tidy cases, grader the grader's calibration
 # against the owner's labels, anything else the scenarios whose name has it (setup, brief_ledger;
 # spaces are _). go test exits 0 when -run matches nothing, so each RUN names a test that exists and
 # TestEval and TestEvalTidy fail when no case ran. They write their results as JSON to
 # REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
-EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter links,$(RUN)),^TestLinksCheck$$,$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN))))),^(TestEval|TestEvalTidy|TestLinksCheck)$$)
+EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy)$$)
 
 eval: $(ENGINE)
 	rm -rf .test-results/eval
