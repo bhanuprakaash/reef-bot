@@ -144,7 +144,7 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card, turn) {
 			cards = append(cards, card)
 		}
 	}
-	log := readClaudeLog(t, config, from)
+	log := readClaudeLog(t, config, filepath.Join(home, "work"), from)
 	tn.took = time.Duration(took) * time.Millisecond
 	tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
 	_used.Lock()

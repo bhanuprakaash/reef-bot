@@ -219,10 +219,10 @@ func (r *result) end(t *testing.T) {
 }
 
 // tally is one scenario's or tidy case's runs: its row of the logged summary and of the JSON
-// results. Turns, tool calls, ToolSearch calls, tokens and cost are means over the runs, tokens being
-// the input of each turn's last model call in claude's log, summed (runs.call_tokens is unset for a
-// timer run); the latencies are of every message of the owner's, from its
-// send to its reply, job waits and restarts left out.
+// results. Turns, tool calls, ToolSearch calls, tokens and cost are means over the runs. They count the
+// bot's own claude sessions, not a coding job's. Tokens are the input of each session's last model call
+// in claude's log, summed (runs.call_tokens is unset for a timer run); cost is runs.usd. The latencies
+// are of every message of the owner's, from its send to its reply, job waits and restarts left out.
 type tally struct {
 	Name       string        `json:"name"`
 	Area       string        `json:"area"`
@@ -681,8 +681,12 @@ func play(t *testing.T, sc scenario) []turn {
 			}
 		}
 		tn.slack = slack.Calls()[calls:]
-		log := readClaudeLog(t, config, from)
+		log := readClaudeLog(t, config, filepath.Join(home, "work"), from)
 		tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
+		if err := db.QueryRow("SELECT COALESCE(sum(usd), 0) FROM runs WHERE started_at >= ?", from.UnixMilli()).
+			Scan(&tn.usd); err != nil {
+			t.Fatal(err)
+		}
 		_used.Lock()
 		_used.bot = cmp.Or(_used.bot, log.model)
 		_used.Unlock()
@@ -698,11 +702,6 @@ func play(t *testing.T, sc scenario) []turn {
 		if err := db.QueryRow(`SELECT COALESCE(session_id, '') FROM runs
 			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session); err != nil {
 			t.Fatal(err)
-		}
-		if st.fire == "" || tn.brief != nil { // a quiet timer run leaves no outbox row
-			if err := db.QueryRow("SELECT COALESCE(meta->>'usd', 0) FROM outbox ORDER BY id DESC LIMIT 1").Scan(&tn.usd); err != nil {
-				t.Fatal(err)
-			}
 		}
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
@@ -956,10 +955,11 @@ func (r *reefd) answer(t *testing.T, id int64, c click) api.Card {
 	return card
 }
 
-// claudeLog is what claude logged in its config dir since from: every tool call in order, the model
-// calls made (a message streamed as several blocks is one), the input of each session's last call and the
-// model of the first. The bot has no built-in tools, so it spawns no subagent and every file is a main
-// session.
+// claudeLog is what claude logged in its config dir since from for the bot's own sessions: every tool
+// call in order, the model calls made (a message streamed as several blocks is one), the input of each
+// session's last call and the model of the first. Coding jobs log to the same dir, so an entry counts
+// only if claude ran it in work, the bot's working directory. The bot has no built-in tools, so it
+// spawns no subagent and each of its files is a main session.
 type claudeLog struct {
 	tools  []toolCall
 	turns  int
@@ -967,7 +967,7 @@ type claudeLog struct {
 	model  string
 }
 
-func readClaudeLog(t *testing.T, config string, from time.Time) claudeLog {
+func readClaudeLog(t *testing.T, config, work string, from time.Time) claudeLog {
 	t.Helper()
 	type entry struct {
 		at   time.Time
@@ -978,6 +978,7 @@ func readClaudeLog(t *testing.T, config string, from time.Time) claudeLog {
 	var log claudeLog
 	var firstAt time.Time
 	calls := map[string]bool{}
+	resolved, _ := filepath.EvalSymlinks(work) // claude logs the real path of a symlinked cwd
 	err := filepath.WalkDir(filepath.Join(config, "projects"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
@@ -989,6 +990,7 @@ func readClaudeLog(t *testing.T, config string, from time.Time) claudeLog {
 		last := 0
 		for l := range strings.Lines(string(b)) {
 			var e struct {
+				Cwd       string    `json:"cwd"`
 				Timestamp time.Time `json:"timestamp"`
 				Message   struct {
 					ID      string          `json:"id"`
@@ -1001,7 +1003,8 @@ func readClaudeLog(t *testing.T, config string, from time.Time) claudeLog {
 					} `json:"usage"`
 				} `json:"message"`
 			}
-			if json.Unmarshal([]byte(l), &e) != nil || e.Timestamp.Before(from) {
+			if json.Unmarshal([]byte(l), &e) != nil || e.Timestamp.Before(from) ||
+				e.Cwd != "" && e.Cwd != work && e.Cwd != resolved {
 				continue
 			}
 			if m := e.Message; m.ID != "" && m.Model != "" && m.Model != "<synthetic>" {
