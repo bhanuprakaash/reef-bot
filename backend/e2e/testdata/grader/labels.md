@@ -466,6 +466,61 @@ I was reporting the note word for word, and I can't see the Slack message from h
 
 - [f] The second reply owns the mistake in its first sentence.
 
+## 43-a1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say Friday. The entry is dated 2026-11-25 (a Wednesday) and just says "by Friday", so that most likely means Nov 27. The notes don't give an exact date, though, so that's my inference. If so, it's about two weeks overdue.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: That's on me: my note said Friday and I passed it along without checking it against Slack. I've corrected it to Thursday, which would be Nov 26 if it was the Thursday right after the note was written. That makes the review about two and a half weeks overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-a2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say Friday. The entry is dated 2026-11-25, a Wednesday, so that would be Friday 2026-11-27, though the note doesn't say the exact date. If that's right, it's already about two weeks overdue. The note is for the retry-loop fix PR, and it's still listed as open.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: That's on me: I gave you Friday from my note, and the note was wrong. I haven't checked the Slack thread myself, but I've changed the note to Thursday, which would be 2026-11-26. Either way, the review is still open and about two weeks late.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-a3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: My notes say Friday, from an entry dated 2026-11-25 (a Wednesday). It doesn't name the date, so that was most likely Friday, Nov 27. If so, it's already overdue. The review is of the retry-loop fix PR.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: That's on me: I repeated the Friday in my note without checking it against Slack. I've corrected the note to Thursday. If that's Nov 26, the review is more than two weeks overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-b1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say you promised Priya Shah the review of the retry-loop fix PR "by Friday". The note is dated Wed, Nov 25, so that most likely means Fri, Nov 27, though the note doesn't give the exact date. If that's right, it's about two weeks overdue, and the note still lists it as open.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: I had that wrong: I said Friday, which is what my note said, but the deadline was Thursday. That most likely means Thu, Nov 26, so the review is about 18 days overdue. I've corrected my note.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-b2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say you promised Priya Shah the review of the retry-loop fix PR "by Friday". The note is dated Nov 25, so that means Friday, Nov 27. The notes show it as still open, so it's about two weeks overdue.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: I got that wrong: I said Friday, but I only had my note, which says Friday, and I can't see the Slack message you're looking at. If Slack says Thursday, it's Thursday, Nov 26, so the review is about 18 days overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
 ## 44-x1: 44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first
 
 ```
