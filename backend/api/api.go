@@ -717,7 +717,7 @@ type BotTidy struct {
 	Error string `json:"error"` // why it failed, for TidyFailed
 }
 
-// Tidy states.
+// Tidy states are the values BotTidy.State takes.
 const (
 	TidyOK       = "ok"
 	TidyFailed   = "failed"

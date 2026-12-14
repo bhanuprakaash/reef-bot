@@ -149,7 +149,8 @@ func (s *Store) JobsBefore(ctx context.Context, bot int64, before string, n int)
 		WHERE bot_id = ? AND id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`, bot, bot, before, n)
 }
 
-// QueuedBots returns the bots that have a queued job.
+// QueuedBots returns each bot with a queued job once, in no set order, so the queue can redraw
+// every place that moved.
 func (s *Store) QueuedBots(ctx context.Context) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT bot_id FROM jobs WHERE state = 'queued'")
 	if err != nil {
@@ -167,7 +168,8 @@ func (s *Store) QueuedBots(ctx context.Context) ([]int64, error) {
 	return bots, rows.Err()
 }
 
-// JobIDs returns the id of every job.
+// JobIDs returns the id of every job in any state, so a leftover checkout can be told from a
+// job's own.
 func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id FROM jobs")
 	if err != nil {
@@ -185,7 +187,7 @@ func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// RepoByJob returns the repo of each job that has one, by id.
+// RepoByJob maps a job's id to its repo, in any state; a job with no repo is not in the map.
 func (s *Store) RepoByJob(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id, repo FROM jobs WHERE repo != ''")
 	if err != nil {
