@@ -27,6 +27,12 @@ var (
 	//
 	//go:embed setup.md
 	_setup string
+
+	// _tidy is the system prompt of the nightly memory tidy, with {owner} to fill: it has no core
+	// prompt and no persona.
+	//
+	//go:embed tidy_system.md
+	_tidy string
 )
 
 // _knownKey is the name in Plan.Seen of what in <known> after memory's is hashed (not the jobs and
@@ -132,7 +138,8 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 
 // Tidy plans the nightly memory tidy's run at now: a new session whose first message is the memory
 // without its progress items and without recent chat (the tidy has no tool for either), known's
-// blocks, the time, and then instruction.
+// blocks, the time, and then instruction. Its system prompt is the memory worker's, not the core
+// prompt with the bot's persona.
 func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction string,
 	now time.Time) (Plan, error) {
 	loc, err := time.LoadLocation(c.Timezone)
@@ -143,8 +150,8 @@ func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction str
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{System: systemPrompt(c), Prompt: "<known>\n" + snap.Files + known +
-		"\n</known>\n\n[Now: " + Stamp(now, loc) + "]\n" + instruction}, nil
+	return Plan{System: strings.ReplaceAll(_tidy, "{owner}", c.Owner),
+		Prompt: "<known>\n" + snap.Files + known + "\n</known>\n\n[Now: " + Stamp(now, loc) + "]\n" + instruction}, nil
 }
 
 // resumes is the one rule for a chat run (a timer run always starts a new session): it continues

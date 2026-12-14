@@ -1987,7 +1987,7 @@ func sentIn(t *testing.T, req json.RawMessage) sent {
 }
 
 func (s sent) setup() bool {
-	return strings.Contains(s.system, "<persona>\nYou're new, and Sam hasn't told you your job yet.") &&
+	return strings.Contains(s.system, "<persona>\nYou are a new personal bot for Sam, and they have not set your job yet.") &&
 		slices.Contains(s.tools, _setPersona)
 }
 

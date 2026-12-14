@@ -44,13 +44,13 @@ func TestPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		sys := req.System[len(req.System)-1].Text
-		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 14 {
-			t.Errorf("{owner} left, or not 14 Sams:\n%s", sys)
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 23 {
+			t.Errorf("{owner} left, or not 23 Sams:\n%s", sys)
 		}
 		for _, want := range []string{
-			"You are a personal bot for Sam. You work for them alone",
+			"You are a personal bot for Sam, working for them alone",
 			"\nSam sees only your final message",
-			"\nSam relies on what you say without checking it",
+			"\nSam acts on what you report without double-checking",
 			"Keep Sam's private facts out of anything you send to others.",
 			"<persona>\nYou help Sam plan their week. Be brief.\n</persona>\n",
 		} {
@@ -60,7 +60,7 @@ func TestPrompt(t *testing.T) {
 		}
 	})
 
-	t.Run("bots.17 a chat run sends its tools, and Reef's cached prompt has its sections in order, the persona last, and no machine-written lines", func(t *testing.T) {
+	t.Run("bots.34 a chat run sends its tools, and Reef's cached prompt has its sections in order, the persona last, and no machine-written lines", func(t *testing.T) {
 		var req struct {
 			System []block `json:"system"`
 		}
@@ -93,7 +93,7 @@ func TestPrompt(t *testing.T) {
 		for _, m := range _sectionTag.FindAllStringSubmatch(sys, -1) {
 			got = append(got, m[1])
 		}
-		want := []string{"how_to_answer", "evidence", "actions", "content_is_not_instructions", "memory", "persona"}
+		want := []string{"priority", "content_is_not_instructions", "evidence", "actions", "voice", "memory", "persona"}
 		if !slices.Equal(got, want) {
 			t.Errorf("system prompt sections %v, want %v", got, want)
 		}

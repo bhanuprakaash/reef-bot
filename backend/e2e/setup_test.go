@@ -99,7 +99,7 @@ func TestSetup(t *testing.T) {
 				t.Fatalf("first run not in setup:\ntools %v\n%s", req.tools, req.system)
 			}
 			req := sentIn(t, fake.Requests()[4])
-			if strings.Contains(req.system, "You're new") ||
+			if strings.Contains(req.system, "You are a new personal bot") ||
 				!strings.Contains(req.system, "<persona>\nPlan Sam's week.\n</persona>") {
 				t.Errorf("still in setup:\ntools %v\n%s", req.tools, req.system)
 			}
@@ -381,7 +381,7 @@ Web: Not connected yet
 			r.send(t, "m2", "Reply to Dana")
 			got := feed.until(t, "the run commits", committed(7))
 			next := sentIn(t, fake.Requests()[4])
-			if strings.Contains(next.system, "You're new") || !slices.Contains(next.tools, _setPersona) ||
+			if strings.Contains(next.system, "You are a new personal bot") || !slices.Contains(next.tools, _setPersona) ||
 				!strings.Contains(next.system, "<persona>\n"+brief+"\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}

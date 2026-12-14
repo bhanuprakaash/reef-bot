@@ -103,7 +103,7 @@ func TestRename(t *testing.T) {
 		}
 		sys := req.System[len(req.System)-1].Text
 		for _, want := range []string{
-			"You are a personal bot for Alex.",
+			"You are a personal bot for Alex,",
 			"<persona>\nYou help Alex plan their week. Alex's calendar first, Alex.",
 		} {
 			if !strings.Contains(sys, want) {
