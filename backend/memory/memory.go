@@ -42,6 +42,7 @@ var (
 	_blankLines = regexp.MustCompile(`\n\n+`)
 	_heading    = regexp.MustCompile(`^#\s*`)
 	_digits     = regexp.MustCompile(`^\d+$`)
+	_closeTag   = regexp.MustCompile(`(?i)<(/memory_content)`)
 )
 
 // Memory is the memory under one home. One mutex covers every read and write, so two bots writing
@@ -748,9 +749,9 @@ func paged(body string, cursor *string, wrap func(string) string) protocol.CallT
 }
 
 // memoryContent is page, a part of a memory file, as the tidy reads it: data, not instructions. A
-// "</memory_content" in the text is escaped, so the text can't close the tag itself.
+// "</memory_content" in the text, in any case, is escaped, so the text can't close the tag itself.
 func memoryContent(file, page string) string {
-	page = strings.ReplaceAll(page, "</memory_content", "&lt;/memory_content")
+	page = _closeTag.ReplaceAllString(page, "&lt;$1")
 	return fmt.Sprintf("<memory_content file=%q trust=\"data\">\n%s\n</memory_content>",
 		file, strings.TrimSuffix(page, "\n"))
 }
