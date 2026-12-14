@@ -36,7 +36,7 @@ List the owner's routines (change them with set_routine) and your follow-ups tha
 
 == mcp__timers__schedule_followup ==
 -- description
-Come back to something later on your own, e.g. check tomorrow morning whether Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> first so you don't set the same one twice. After you have read outside content in this run, it shows the owner a card and returns "not set yet": the follow-up is set only if they approve it, after your turn. They see the card, so don't describe it. Don't retry, and don't say it is set.
+Come back to something later on your own, e.g. check tomorrow morning whether Ravi replied. At `at` you get a run with `prompt` as its instruction. Check <timers> first so you don't set the same one twice. After you have read outside content in this run, it shows the owner a card: the follow-up is set only if they approve it, after your turn. They see the card, so don't describe it. Don't retry, and don't say it is set.
 -- input schema
 {
   "type": "object",

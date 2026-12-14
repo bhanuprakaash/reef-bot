@@ -44,8 +44,8 @@ func TestPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		sys := req.System[len(req.System)-1].Text
-		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 23 {
-			t.Errorf("{owner} left, or not 23 Sams:\n%s", sys)
+		if strings.Contains(sys, "{") || strings.Count(sys, "Sam") != 22 {
+			t.Errorf("{owner} left, or not 22 Sams:\n%s", sys)
 		}
 		for _, want := range []string{
 			"You are a personal bot for Sam, working for them alone",
