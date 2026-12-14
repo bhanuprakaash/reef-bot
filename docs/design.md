@@ -200,17 +200,12 @@ instructions.
 - **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
   unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
   Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
-  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch. That list is
-  made when a session starts, in the repo's common git folder (the repo's `.git`, or where a linked
-  worktree or submodule keeps its refs), and names paths one by one, as a deny wins over an allow
-  inside it: every ref `git for-each-ref` lists, in any namespace, but the job's branch, each with
-  its `.lock`; the tags, remotes, notes, replace refs and stash; `HEAD`, `packed-refs` and their
-  locks; every worktree's git folder but the job's own, found by its name `<id>`, never by reading
-  the worktree's `.git`, which the job writes; and for each other job row of the repo, in any state,
-  its `reef/<id>` branch, the lock and its git folder, though none exists yet. Each path has an
-  `Edit` deny rule too, as the sandbox doesn't bind the Write and Edit tools. A ref or worktree made
-  after a session starts, by a job that was not a row then, is not covered. The verifier has no such
-  list: its sandbox denies the whole git folder and it has no edit tools.
+  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch: each path is
+  listed when a session starts (`refsDenied`, `jobs/git.go`), with an `Edit` deny too, as the sandbox
+  doesn't bind the Write and Edit tools. The job's own git folder is found by its id, never through
+  its worktree's `.git`, which the job writes. A ref or worktree made after a session starts, by a
+  job that was not a row then, is not covered. The verifier has no such list: its sandbox denies the
+  whole git folder and it has no edit tools.
 - **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
   whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
@@ -239,9 +234,8 @@ instructions.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.
-- **The nightly tidy takes the runner's lock only to choose the worktrees it removes:** it marks each
-  job active meanwhile, so a `follow_up` refuses it and a bot delete waits, but `Stop` and starts
-  don't wait for git.
+- **The nightly tidy's worktree removal never holds up `Stop` or a start;** a `follow_up` refuses a
+  job whose worktree it is removing, and a bot delete waits for it.
 
 ## Artifacts
 

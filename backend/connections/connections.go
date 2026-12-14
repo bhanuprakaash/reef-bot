@@ -45,8 +45,7 @@ const (
 	_slackTTL = 5 * time.Minute
 	// _failedTTL is how long a failed Slack status is current, so a Slack that is down isn't probed on
 	// every use.
-	_failedTTL = 30 * time.Second
-	// _probeLimit is how long a probe may take.
+	_failedTTL  = 30 * time.Second
 	_probeLimit = 30 * time.Second
 )
 
