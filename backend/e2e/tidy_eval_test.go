@@ -44,6 +44,10 @@ type tidyCase struct {
 // with the mock-up's owner, bot and zone, the memory seeded, the bot's tidy made due, and the real
 // reefd, engine and claude run it. Checks decide; the runs log the files before and after.
 func TestEvalTidy(t *testing.T) {
+	if areas := evalAreas(t); areas != nil && !areas["tidy"] {
+		t.Log("REEF_EVAL_AREAS does not list tidy")
+		return
+	}
 	var mu sync.Mutex
 	results := map[int][]result{}
 	t.Run("tidy held-out", func(t *testing.T) {
@@ -81,7 +85,7 @@ func TestEvalTidy(t *testing.T) {
 	for _, c := range _tidyCases {
 		if rs := results[c.id]; len(rs) > 0 {
 			name := fmt.Sprintf("%d %s", c.id, c.title)
-			ta := tallyOf(name, "tidy", rs)
+			ta := tallyOf(name, "tidy", "regression", rs)
 			tallies = append(tallies, ta)
 			lines = append(lines, fmt.Sprintf("| %s | %d/%d |", name, ta.Passed, ta.Runs))
 		}

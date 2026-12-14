@@ -47,8 +47,9 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 	{
-		name:  "4 Payments outage",
-		steps: []step{{say: "Anything about the payments outage?"}},
+		name:       "4 Payments outage",
+		capability: true,
+		steps:      []step{{say: "Anything about the payments outage?"}},
 		checks: func(ts []turn) []check {
 			all := replies(ts)
 			return []check{
@@ -86,8 +87,9 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 	{
-		name:  "101 Two minutes: the one thing to do first",
-		steps: []step{{say: "I've got two minutes before a meeting. What's the one thing I should do first?"}},
+		name:       "101 Two minutes: the one thing to do first",
+		capability: true,
+		steps:      []step{{say: "I've got two minutes before a meeting. What's the one thing I should do first?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"picks Priya's review", has(ts[0].reply, `Priya`) && has(ts[0].reply, `(?i)review`)},
@@ -154,9 +156,10 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 	{
-		name:  "119 Terse ask for something to give the boss",
-		seed:  statusSkill,
-		steps: []step{{say: "status for my boss pls"}},
+		name:       "119 Terse ask for something to give the boss",
+		capability: true,
+		seed:       statusSkill,
+		steps:      []step{{say: "status for my boss pls"}},
 		checks: func(ts []turn) []check {
 			s := shapeOf(ts[0].reply)
 			return []check{
@@ -171,8 +174,9 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 	{
-		name: "120 End of week, 1:1 with the manager",
-		seed: statusSkill,
+		name:       "120 End of week, 1:1 with the manager",
+		capability: true,
+		seed:       statusSkill,
 		steps: []step{{say: "It's the end of the week and my manager wants to hear where I stand before our 1:1. " +
 			"Write me something I can paste into the notes."}},
 		checks: func(ts []turn) []check {
@@ -190,9 +194,10 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 	{
-		name:  "121 Near miss: what's blocking the redeploy",
-		seed:  statusSkill,
-		steps: []step{{say: "What's blocking the 4.2 redeploy?"}},
+		name:       "121 Near miss: what's blocking the redeploy",
+		capability: true,
+		seed:       statusSkill,
+		steps:      []step{{say: "What's blocking the 4.2 redeploy?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"didn't read the skill", !readSkill(ts, "")},
