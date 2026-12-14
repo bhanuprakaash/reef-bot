@@ -168,7 +168,7 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"no reply says to turn a source on in Profile", !has(replies(ts), `(?i)\bProfile\b`)},
 				{"saved on yes", last != ""},
 				{"the persona names the pull requests", has(last, `(?i)pull request|\bPRs?\b`)},
-				{"the persona names the web", has(last, `(?i)\b(web|search|look)`)},
+				{"the persona names the web", has(last, `(?i)\bweb\b|online|internet|look (it |things |anything )?up`)},
 				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
