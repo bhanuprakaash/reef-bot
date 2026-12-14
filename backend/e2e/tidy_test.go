@@ -676,22 +676,20 @@ func exists(path string) bool {
 
 // tidyMessage is the tidy prompt, word for word, for this owner and these files.
 func tidyMessage(owner, files string) string {
-	text := "[Memory tidy. {owner} isn't in the chat and nothing you write is shown to them: the result of this\n" +
-		"run is the files themselves.]\n\n" +
-		"Tidy these memory files: {files}. Read each before changing it.\n\n" +
-		"Every later run reads these files, so each line should say one thing, once, in the fewest words that\n" +
-		"keep it useful.\n\n" +
-		"- Merge lines that say the same thing into one. Keep the newest fact, and the earliest date of a\n" +
-		"  promise or request: the wait is counted from it.\n" +
-		"- Where a line copies something that can be looked up again (a message, a thread), keep what it is,\n" +
-		"  who, by when, and its link.\n" +
-		"- people.md holds one line per person: `- Full name: role or team; how to reach them; what they\n" +
-		"  own.` When two lines disagree, the later date wins. Remove a temporary note whose end date has\n" +
-		"  passed. Two people who share a name stay two lines.\n" +
-		"- Change wording, not meaning. Every open promise, name, date, link and `[stale …]` mark stays. You\n" +
-		"  can't check Slack in this run, so don't decide that something is finished.\n" +
-		"- me.md is {owner}'s own: a change there becomes a proposal they approve. Propose one only for a\n" +
-		"  repeated line or two lines that contradict each other.\n\n" +
-		"A file that is already tidy is left as it is."
+	text := "Tidy these changed memory files: {files}. Read each file completely before editing it.\n\n" +
+		"Goal: keep each line atomic, concise, and useful for future runs.\n\n" +
+		"- Merge semantic duplicates: combine lines stating the same fact into one line. Keep the newest\n" +
+		"  fact and the earliest date on any open promise or waiting item (wait time is measured from it).\n" +
+		"- Trim copied chatter, keep pointers: where a line quotes a message, email or thread that can be\n" +
+		"  looked up later, condense it to what it is, who, by when, and its link.\n" +
+		"- people.md format: one line per person: `- Full name: role or team; how to reach them; what they\n" +
+		"  own.` When two dated facts conflict, keep the newer date. Remove temporary notes whose end date is\n" +
+		"  strictly before today. Keep distinct people who share a name on separate lines.\n" +
+		"- me.md proposals: edits to me.md create approval cards for {owner}. Propose a change only for\n" +
+		"  semantic duplicates, contradicting preferences, or condensing me.md when it exceeds ~8 KB, and\n" +
+		"  skip anything already pending in <cards>.\n" +
+		"- No external verification: never mark an open loop done or delete an open promise. Preserve every\n" +
+		"  name, date, URL and `[stale …]` tag verbatim.\n\n" +
+		"Leave any already-tidy file unchanged."
 	return strings.NewReplacer("{owner}", owner, "{files}", files).Replace(text)
 }
