@@ -68,14 +68,12 @@ func (p Policy) refuse(a Action, now time.Time) string {
 			return "its time has passed"
 		}
 	case api.CardJob, _jobFollowUp:
-		switch {
-		case a.Job == jobs.KindResearch:
-			if !p.Web {
-				return "Web is off for this bot"
-			}
-		case p.Coding == api.CodingOff:
+		switch (jobs.Access{Coding: p.Coding, Web: p.Web}).Barred(a.Job) {
+		case jobs.BarWeb:
+			return "Web is off for this bot"
+		case jobs.BarCoding:
 			return "Coding is off for this bot"
-		case a.Job == jobs.KindCode && p.Coding != api.CodingCode:
+		case jobs.BarExploreOnly:
 			return "Coding is set to explore only for this bot"
 		}
 	}

@@ -33,6 +33,34 @@ type Access struct {
 	Web    bool
 }
 
+// Bar is the switch of a bot that keeps it from a job of some kind.
+type Bar int
+
+// The switches a Bar names: none, Web off for research, Coding off for explore and code, and Coding
+// set to explore for code.
+const (
+	BarNone Bar = iota
+	BarWeb
+	BarCoding
+	BarExploreOnly
+)
+
+// Barred is the switch that keeps a bot with this access from a job of this kind, BarNone when it
+// may. Each place that refuses a job words it for its own reader.
+func (a Access) Barred(kind string) Bar {
+	switch {
+	case kind == KindResearch:
+		if !a.Web {
+			return BarWeb
+		}
+	case a.Coding == api.CodingOff:
+		return BarCoding
+	case kind == KindCode && a.Coding != api.CodingCode:
+		return BarExploreOnly
+	}
+	return BarNone
+}
+
 // Brief is what the bot hands a job, as the start tool's input.
 type Brief struct {
 	Goal           string   `json:"goal"`
@@ -246,21 +274,23 @@ func (r *Runner) Check(ctx context.Context, access Access, owner []int64, b Brie
 
 func (r *Runner) check(ctx context.Context, access Access, owner []int64, b Brief) (store.Repo, string,
 	error) {
-	switch {
-	case len(owner) == 0:
+	if len(owner) == 0 {
 		return store.Repo{}, "Can't start a job: this run has no message from the owner. Propose it in " +
 			"your message; if the owner says yes, that message starts the next run and you can do it then.", nil
-	case b.Kind == KindResearch && !access.Web:
+	}
+	switch access.Barred(b.Kind) {
+	case BarWeb:
 		return store.Repo{}, "This bot can't start research jobs: its Web switch is off. Tell the owner " +
 			"they can turn Web on in its Profile.", nil
-	case b.Kind == KindResearch:
-		return store.Repo{}, "", nil
-	case access.Coding == api.CodingOff:
+	case BarCoding:
 		return store.Repo{}, "This bot can start research jobs only. Tell the owner it can start explore " +
 			"or code jobs once its Coding is set in its Profile.", nil
-	case b.Kind == KindCode && access.Coding != api.CodingCode:
+	case BarExploreOnly:
 		return store.Repo{}, "This bot can start explore jobs only, not code jobs. Tell the owner it can " +
 			"start code jobs once its Coding is set to Code and explore in its Profile.", nil
+	}
+	if b.Kind == KindResearch {
+		return store.Repo{}, "", nil
 	}
 	return r.resolve(ctx, b.Repo)
 }
