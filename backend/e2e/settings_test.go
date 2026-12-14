@@ -258,6 +258,9 @@ func TestCodingLimits(t *testing.T) {
 	})
 
 	t.Run("settings.26 a PUT with a zero cost limit keeps the stored one", func(t *testing.T) {
+		if got := put(`{"jobModel":"sonnet","verifierModel":"opus","codeUSD":7.5,"exploreUSD":3,"researchUSD":0.5,"verifierUSD":4}`); got != http.StatusOK {
+			t.Fatalf("first PUT: %d, want 200", got)
+		}
 		if got := put(`{"jobModel":"opus","verifierModel":"haiku","exploreUSD":9}`); got != http.StatusOK {
 			t.Fatalf("PUT: %d, want 200", got)
 		}

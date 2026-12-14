@@ -21,7 +21,6 @@ import (
 	"sync"
 	"time"
 
-	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/protocol"
@@ -311,6 +310,7 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
+	bar := access.Barred(j.Kind)
 	switch {
 	case err != nil:
 		return r.failed("follow up", err)
@@ -331,11 +331,11 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 		return fail(fmt.Sprintf("Job %s hasn't started yet (queued).", id))
 	case r.active[id] != nil:
 		return fail(fmt.Sprintf("Job %s's last session is still ending; try again in a moment.", id))
-	case j.Kind == KindResearch && !access.Web:
+	case bar == BarWeb:
 		return fail("This bot can't work on research jobs: its Web switch is off.")
-	case j.Kind != KindResearch && access.Coding == api.CodingOff:
+	case bar == BarCoding:
 		return fail("This bot can't work on explore or code jobs: its Coding is off.")
-	case j.Kind == KindCode && access.Coding != api.CodingCode:
+	case bar == BarExploreOnly:
 		return fail("This bot can't work on code jobs: its Coding is not set to Code.")
 	case j.Session == "":
 		return fail(fmt.Sprintf("Job %s has no session to continue.", id))

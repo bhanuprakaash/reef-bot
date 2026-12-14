@@ -381,7 +381,7 @@ func Open(ctx context.Context, home string) (*Store, error) {
 	return s, nil
 }
 
-// Close closes the databases and releases the lock.
+// Close frees the home for another reefd to open. Call it once, after the last query.
 func (s *Store) Close() error {
 	var readErr error
 	if s.read != nil {

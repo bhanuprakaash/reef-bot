@@ -281,6 +281,15 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 // the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
+	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
+	if j.Kind == KindResearch {
+		folder = r.scratch(j.ID) // holds the report until it is copied
+	}
+	defer func() {
+		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
+			_ = os.RemoveAll(folder)
+		}
+	}()
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
 		r.logLine(j.ID, why)
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
@@ -332,19 +341,10 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
-	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
-	if j.Kind == KindResearch {
-		folder = spec.Dir // made for each session; it holds the report until it is copied
-	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
 	}
-	defer func() {
-		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
-			_ = os.RemoveAll(folder)
-		}
-	}()
 
 	var alive pulse
 	alive.wait()
@@ -464,7 +464,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	}
 	entries, _ := os.ReadDir(from) // none when the job never started
 	var budget int64
-	have := map[string]int64{} // each artifact's size, by name
+	have := map[string]int64{} // each artifact's size, by lowercase name: the volume treats case-only names as one file
 	if len(entries) > 0 {
 		var err error
 		budget, err = r.st.ArtifactBudget(context.Background())
@@ -477,7 +477,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 			r.log.Warn("artifacts not listed", "job", j.ID, "err", err)
 		}
 		for _, a := range list {
-			have[a.Name] = a.Size
+			have[strings.ToLower(a.Name)] = a.Size
 		}
 	}
 	for _, e := range entries {
@@ -528,7 +528,7 @@ func (r *Runner) move(j store.Job, path string, have map[string]int64, budget in
 	if info.Size() > artifacts.MaxFile {
 		return "", "Skipped " + name + ": over 25 MB.", ""
 	}
-	used := info.Size() - have[artifacts.SafeName(name)] // an update counts only what it adds
+	used := info.Size() - have[strings.ToLower(artifacts.SafeName(name))] // an update counts only what it adds
 	for _, size := range have {
 		used += size
 	}
@@ -541,14 +541,14 @@ func (r *Runner) move(j store.Job, path string, have map[string]int64, budget in
 		return "", "Skipped " + name + ": over 25 MB.", ""
 	case errors.Is(err, artifacts.ErrNotCommitted):
 		r.log.Warn("job file not committed", "job", j.ID, "file", name, "err", err)
-		have[added] = info.Size()
+		have[strings.ToLower(added)] = info.Size()
 		_ = os.Remove(path)
 		return "", "Not in History: " + added + " is in artifacts, but its commit failed.", added
 	case err != nil:
 		r.log.Warn("job file not kept", "job", j.ID, "file", name, "err", err)
 		return "", "Not saved: " + name + ".", ""
 	}
-	have[added] = info.Size()
+	have[strings.ToLower(added)] = info.Size()
 	if k, err := os.OpenFile(filepath.Join(filepath.Dir(path), _kept), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		_, _ = k.WriteString(added + "\n")
 		_ = k.Close()

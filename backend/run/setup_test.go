@@ -1,6 +1,7 @@
 package run
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -80,6 +81,43 @@ func TestOwnerSaid(t *testing.T) {
 		}
 		if want := []string{"Dana sends me reports on Fridays.", "The Friday ones."}; !slices.Equal(got, want) {
 			t.Errorf("ownerSaid = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("setup.25 what the owner said is the last 20 exchanges and this run's message", func(t *testing.T) {
+		wk, bot := worker(t)
+		ctx := t.Context()
+		var want []string
+		for i := 1; i <= 21; i++ {
+			text := fmt.Sprintf("Said %d.", i)
+			if err := wk.store.AddMessage(ctx, bot, fmt.Sprintf("m%d", i), text); err != nil {
+				t.Fatal(err)
+			}
+			c, err := wk.store.Claim(ctx, bot, store.KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := wk.store.Commit(ctx, c.RunID, text, "Noted.", store.Meta{}, store.Session{}); err != nil {
+				t.Fatal(err)
+			}
+			if i > 1 {
+				want = append(want, text)
+			}
+		}
+		if err := wk.store.AddMessage(ctx, bot, "m22", "Said now."); err != nil {
+			t.Fatal(err)
+		}
+		c, err := wk.store.Claim(ctx, bot, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, "Said now.")
+		if !slices.Equal(got, want) {
+			t.Errorf("ownerSaid = %q, want the 2nd to 21st exchange and %q", got, "Said now.")
 		}
 	})
 }

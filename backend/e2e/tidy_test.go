@@ -514,8 +514,10 @@ func TestTidyPasses(t *testing.T) {
 		input, _ := json.Marshal(map[string]string{"file": "people.md",
 			"old": "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n",
 			"new": "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"})
+		// claude prices the bot's model at about $2 per million input tokens (the limit trips between
+		// 240k and 260k), so 300k is over $0.50 and the next test's 200k under it.
 		dear := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
-			Usage: map[string]int{"input_tokens": 5_000_000}}
+			Usage: map[string]int{"input_tokens": 300_000}}
 		b.fake.Queue(dear, fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
 		reqs := b.fake.Requests()
@@ -538,6 +540,26 @@ func TestTidyPasses(t *testing.T) {
 		b.night(t)
 		if n := len(b.fake.Requests()); n != 2 {
 			t.Errorf("%d model calls after the next night, want 2: both passes counted as tidied", n)
+		}
+	})
+
+	t.Run("memory.35 a pass under its cost limit goes on in its own session before the next pass", func(t *testing.T) {
+		t.Parallel()
+		b := passBot(t)
+		input, _ := json.Marshal(map[string]string{"file": "people.md",
+			"old": "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n",
+			"new": "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"})
+		near := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
+			Usage: map[string]int{"input_tokens": 200_000}}
+		b.fake.Queue(near, fakeapi.Reply{Text: "Tidied."}, fakeapi.Reply{Text: "Tidied."})
+		b.wake(t)
+		reqs := b.fake.Requests()
+		if len(reqs) != 3 {
+			t.Fatalf("%d model calls, want 3: the first pass's two and the next pass's one", len(reqs))
+		}
+		texts := userTexts(t, reqs[2])
+		if len(texts) != 1 || !strings.HasSuffix(texts[0], tidyMessage("Sam", "loops.md")) {
+			t.Errorf("the next pass's messages %q, want one new session's, ending with the message for loops.md", texts)
 		}
 	})
 }

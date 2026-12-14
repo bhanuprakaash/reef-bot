@@ -7,19 +7,12 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/protocol"
 	"reefbot/store"
 )
 
 func TestHeld(t *testing.T) {
 	t.Parallel()
-
-	t.Run("cards.43 a held result is JSON that says the card waits and the owner sees it", func(t *testing.T) {
-		t.Parallel()
-		want := `{"status":"pending_approval","action":"send","visible_to_owner":true}`
-		if got := held(api.CardSend, nil); got != want {
-			t.Errorf("held(send) = %s, want %s", got, want)
-		}
-	})
 
 	tests := []struct {
 		name string
@@ -44,6 +37,112 @@ func TestHeld(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPropose(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cards.43 a held result is the same JSON for every kind of card, and a card waiting, declined or already proposed keeps its sentence", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		st, err := store.Open(ctx, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		bots, err := st.Bots(ctx)
+		if err != nil || len(bots) != 1 {
+			t.Fatalf("Bots = %v, %v", bots, err)
+		}
+		if err := st.AddMessage(ctx, bots[0].ID, "m1", "Go."); err != nil {
+			t.Fatal(err)
+		}
+		c, err := st.Claim(ctx, bots[0].ID, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slack := store.Reads{}.With(store.ReadSlack)
+		want := func(kind, read string) string {
+			return `{"status":"pending_approval","action":"` + kind + `","visible_to_owner":true` + read + `}`
+		}
+		if got := held(api.CardSend, nil); got != want("send", "") {
+			t.Errorf("held(send) = %s, want %s", got, want("send", ""))
+		}
+		for _, tt := range []struct {
+			name string
+			do   func() (protocol.CanUseToolResult, error)
+			want string
+		}{
+			{"a me.md change", func() (protocol.CanUseToolResult, error) {
+				return ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{Text: "- Sam likes DMs.\n", Date: "2026-12-14"})
+			}, want("memory", "")},
+			{"a persona", func() (protocol.CanUseToolResult, error) {
+				return ProposePersona(ctx, st, c.RunID, "Sam", "You draft Sam's emails.", "", nil)
+			}, want("persona", "")},
+			{"a routine", func() (protocol.CanUseToolResult, error) {
+				return ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Schedule: "daily 8:00"}, "Send the digest.")
+			}, want("routine", "")},
+			{"a routine's removal", func() (protocol.CanUseToolResult, error) {
+				return ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Remove: true}, "")
+			}, want("routine", "")},
+			{"a follow-up", func() (protocol.CanUseToolResult, error) {
+				return ProposeFollowup(ctx, st, c.RunID, "Sam", api.FollowupChange{Name: "ping", At: 1}, "Ping Dana.", slack)
+			}, want("followup", `,"read":["slack"]`)},
+			{"a skill", func() (protocol.CanUseToolResult, error) {
+				return ProposeSkill(ctx, st, c.RunID, "Sam", api.SkillChange{Name: "triage", Description: "Sort mail.", Text: "Sort it."}, slack)
+			}, want("skill", `,"read":["slack"]`)},
+			{"a job", func() (protocol.CanUseToolResult, error) {
+				return ProposeJob(ctx, st, c.RunID, "Sam", "Add a.txt", JobStart{Repo: "app", Path: "/work/app"}, slack)
+			}, want("job", `,"read":["slack"]`)},
+			{"a job's follow-up", func() (protocol.CanUseToolResult, error) {
+				return ProposeJobFollowUp(ctx, st, c.RunID, "Sam", "j1", "Fares to Delhi?", nil, slack)
+			}, want("job", `,"read":["slack"]`)},
+		} {
+			got, err := tt.do()
+			if err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+			if got.Behavior != "deny" || got.Message != tt.want {
+				t.Errorf("%s: %q %q, want deny %q", tt.name, got.Behavior, got.Message, tt.want)
+			}
+		}
+
+		memory := func(text string) string {
+			t.Helper()
+			got, err := ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{Text: text, Date: "2026-12-14"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got.Message
+		}
+		answer := func(text, to string) {
+			t.Helper()
+			pending, err := st.PendingCards(ctx, bots[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range pending {
+				if p.Kind == api.CardMemory && p.Text == text {
+					if _, _, err := st.MoveCard(ctx, bots[0].ID, p.ID, api.CardPending, to, text, "", Told("Sam")); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+		const approved, discarded = "- Sam likes DMs.\n", "- Sam likes email.\n"
+		memory(discarded)
+		if got, want := memory(approved), "This change to me.md is already waiting for Sam's answer."; got != want {
+			t.Errorf("a card waiting: %q, want %q", got, want)
+		}
+		answer(discarded, api.CardDiscarded)
+		if got, want := memory(discarded), "Sam already declined this change to me.md; don't propose it again."; got != want {
+			t.Errorf("a card declined: %q, want %q", got, want)
+		}
+		answer(approved, api.CardDone)
+		if got, want := memory(approved), "This was already proposed: Sam approved your change to me.md: \"- Sam likes DMs.\n\". Don't propose it again."; got != want {
+			t.Errorf("a card already proposed: %q, want %q", got, want)
+		}
+	})
 }
 
 func TestBlock(t *testing.T) {

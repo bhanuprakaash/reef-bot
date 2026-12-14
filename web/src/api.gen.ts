@@ -963,15 +963,15 @@ export interface BotTidy {
   error: string; // why it failed, for TidyFailed
 }
 /**
- * Tidy states.
+ * Tidy states are the values BotTidy.State takes.
  */
 export const TidyOK = "ok";
 /**
- * Tidy states.
+ * Tidy states are the values BotTidy.State takes.
  */
 export const TidyFailed = "failed";
 /**
- * Tidy states.
+ * Tidy states are the values BotTidy.State takes.
  */
 export const TidyRetrying = "retrying"; // waiting out a rate limit
 /**

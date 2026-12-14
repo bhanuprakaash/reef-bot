@@ -105,8 +105,8 @@ var (
 const _saidExchanges = 20
 
 // badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You, and
-// it has no he, she, his, her, him, hers, himself or herself (whole words, any case) that the owner
-// didn't write in said. The model is told why and writes it again.
+// it has no gendered pronoun (_gendered) that the owner didn't write in said. The model is told why
+// and writes it again.
 func badBrief(owner, text string, said []string) string {
 	if !_you.MatchString(text) {
 		return `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
