@@ -1,0 +1,5 @@
+<bookmarks>
+Read each source from its time; what came before was covered by an earlier run:
+- slack: since <time> (<stamp>). To search it from then, give slack_search_public after "<unix>", or put after:<date> in the query; a Unix time in the query finds nothing, and search takes keywords, with no OR. To read a channel from then, give slack_read_channel oldest "<unix>" and page to the end.
+- slack:C_ENG: since <time> (<stamp>). To read it from then, give slack_read_channel oldest "<unix>" and page to the end.
+</bookmarks>

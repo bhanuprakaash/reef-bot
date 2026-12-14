@@ -1,0 +1,4 @@
+<cards>
+Waiting for an answer: don't propose these again.
+- card waiting for Sam's answer since <date>: send to Eng team (eng): "Shipping 4.2 today"
+</cards>

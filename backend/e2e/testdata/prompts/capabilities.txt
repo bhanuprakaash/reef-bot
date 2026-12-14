@@ -1,0 +1,9 @@
+<capabilities>
+Slack: read channels and threads; a message goes out only after Sam approves it
+GitHub code: Not connected yet
+GitHub pull requests: read and search pull requests
+GitHub issues: Not connected yet
+GitHub CI: Not connected yet
+Coding: explore jobs that read a repo and answer questions about its code
+Web: search the web, and research jobs that read pages and report
+</capabilities>
