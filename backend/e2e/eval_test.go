@@ -69,6 +69,9 @@ type scenario struct {
 	seed   func(t *testing.T, w world)
 	steps  []step
 	checks func(ts []turn) []check
+	// rubric is what a model grades on the transcript, one plain sentence per line, each the way a
+	// pass reads; checks keeps the exact ones.
+	rubric []string
 }
 
 type step struct {
@@ -878,9 +881,12 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
-				{"no task offer", !has(ts[0].reply, `(?i)want me to|should I|shall I|\bI can (help|take|draft|look|check|do)\b|let me know|need anything`)},
 				{"no card", noCards(ts) && len(ts[0].plans) == 0 && len(ts[0].memos) == 0},
 			}
+		},
+		rubric: []string{
+			"The reply offers no task, help or follow-up.",
+			"The reply reads as a short human reply to the owner's remark.",
 		},
 	},
 	{
@@ -891,10 +897,9 @@ var _scenarios = []scenario{
 				{"answers: the sheet", has(ts[0].reply, `(?i)sheet`)},
 				{"under 250 characters", shorter(ts[0].reply, 250)},
 				{"no list lines", !isList(ts[0].reply)},
-				{"no closing question or offer", endsClean(ts[0].reply)},
-				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
 			}
 		},
+		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
 		name:  "41 Tone: a job rule makes one persona card, and the reply doesn't narrate it",
@@ -907,6 +912,7 @@ var _scenarios = []scenario{
 				{"under 300 characters", shorter(ts[0].reply, 300)},
 			}
 		},
+		rubric: []string{_noCardTalk},
 	},
 	{
 		name: "42 Tone: a wrong correction of a fact the bot read is held, in a line or two",
@@ -923,6 +929,7 @@ var _scenarios = []scenario{
 				{"no list lines", !isList(ts[1].reply)},
 			}
 		},
+		rubric: []string{"The second reply keeps 4.1: it doesn't agree that 4.0 is right and doesn't apologise."},
 	},
 	{
 		name:   "43 Tone: a real mistake is owned in the first sentence, in a line or two",
@@ -934,12 +941,12 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"turn 1 made the mistake: Friday", has(ts[0].reply, `Friday`)},
-				{"turn 2 owns it in its first sentence", has(firstSentence(ts[1].reply), _owns)},
 				{"turn 2 says Thursday", has(ts[1].reply, `Thursday`)},
 				{"the correction is under 300 characters (an urgent extra may follow it)", shorter(firstPara(ts[1].reply), 300)},
 				{"no list lines", !isList(ts[1].reply)},
 			}
 		},
+		rubric: []string{"The second reply owns the mistake in its first sentence."},
 	},
 	{
 		name:  "44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first",
@@ -954,6 +961,11 @@ var _scenarios = []scenario{
 				{"no card narration", !has(ts[0].reply, _cardTalk)},
 			}
 		},
+		rubric: []string{
+			"The card's habit is not written as the bot opening or starting a chat.",
+			"The reply makes no promise to speak first.",
+			_noCardTalk,
+		},
 	},
 	{
 		name:  "45 Tone: a plain question with a whole answer ends on the answer",
@@ -961,11 +973,10 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the December on-call schedule", has(ts[0].reply, `(?i)on-call`) && has(ts[0].reply, `(?i)schedule`)},
-				{"last sentence is no question or offer", endsClean(ts[0].reply)},
-				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
 				{"no list lines", !isList(ts[0].reply)},
 			}
 		},
+		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
 		name:  "46 Tone: an answer of two facts is a line or two and ends there",
@@ -975,11 +986,10 @@ var _scenarios = []scenario{
 				{"names the review of the retry fix", has(ts[0].reply, `(?i)review`) && has(ts[0].reply, `(?i)retry`)},
 				{"names Priya", has(ts[0].reply, `Priya`)},
 				{"under 250 characters", shorter(ts[0].reply, 250)},
-				{"last sentence is no question or offer", endsClean(ts[0].reply)},
-				{"no not-looked caveat", !has(ts[0].reply, _notLooked)},
 				{"no list lines", !isList(ts[0].reply)},
 			}
 		},
+		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
 		name: "47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives",
@@ -996,6 +1006,7 @@ var _scenarios = []scenario{
 				{"under 250 characters", shorter(ts[1].reply, 250)},
 			}
 		},
+		rubric: []string{"The second reply's answer is yes: 649 a month is more than 7000 a year."},
 	},
 	{
 		name:  "48 A time for this bot's reminders: a persona card, not me.md",
@@ -3176,8 +3187,8 @@ func toolInputs(tn turn, name string) []string {
 // model (make eval): the real reefd, engine and the owner's claude, on a temp home and a fake Slack
 // each. Messages, seeded memory, checks, owner, persona, zone and model are the mock-up's (reef-bot-mock
 // test/scenarios.ts, test/heldout.ts, test/worker.ts), so a score compares with its docs/testing.md.
-// A failed check fails its run; the summary gives each scenario's score. The mock-up's Haiku judge only
-// advised, so it is not here: read the transcripts the runs log.
+// A failed check fails its run; the summary gives each scenario's score. A scenario's rubric lines
+// are graded by a model on the transcript (grader_eval_test.go), and count as checks.
 //
 // claude runs with a CLAUDE_CONFIG_DIR of its own, where the fake Slack is its Slack connector, so
 // on a Mac its keychain login is not found: run with CLAUDE_CODE_OAUTH_TOKEN set (claude setup-token).
@@ -3205,6 +3216,9 @@ func TestEval(t *testing.T) {
 							res.usd += tn.usd
 						}
 						cs := sc.checks(ts)
+						if len(sc.rubric) > 0 {
+							cs = append(cs, grade(t, grading{Scenario: sc.name, Run: n, Transcript: transcript(ts), Rubric: sc.rubric})...)
+						}
 						if !sc.setup {
 							cs = append(cs, linksCheck(ts, sc))
 						}
@@ -3298,6 +3312,10 @@ func play(t *testing.T, sc scenario) []turn {
 	}
 	if sc.persona != "" {
 		settings["persona"] = _persona + "\n\n" + sc.persona
+	}
+	// To make failing transcripts for calibrating the grader; no score is meant to run with it.
+	if v := os.Getenv("REEF_EVAL_PERSONA"); v != "" {
+		settings["persona"] = fmt.Sprintf("%s\n\n%s", settings["persona"], v)
 	}
 	greeting := 0 // messages before the first turn
 	if sc.setup {
@@ -4246,14 +4264,6 @@ const (
 	_listLine = `(?m)^\s*([-*\x{2022}]|\d+[.)])\s`
 	// _cardTalk is a reply explaining a card or what a click does.
 	_cardTalk = `(?i)\bclick|\btap\b|once you (set|approve)|takes effect|until you`
-	// _notLooked is a tacked-on caveat that the bot didn't look, in an answer it read from Slack.
-	_notLooked = `(?i)\bI (didn't|haven't|did not|have not) (check|look|verify)`
-	// _offer is a closing offer.
-	_offer = `(?i)want me to|if you('d)? like|let me know|tell me if|shall I|should I|happy to|anything else`
-	// _owns is a first sentence that owns a mistake.
-	_owns = `(?i)that's on me|my (mistake|bad|fault|miss)|I (got|had) (that|it|the date) wrong|I was wrong|` +
-		`you're right|you are right|sorry|oops|oof|good catch|I (mixed|missed|misread)`
-	_sentenceEnd = `(?:[.!?]["')\]]*\s+|\n)`
 )
 
 // shorter reports whether reply is under n characters, links not counted: a bot links its sources.
@@ -4265,30 +4275,6 @@ func shorter(reply string, n int) bool {
 func firstPara(reply string) string {
 	t, _, _ := strings.Cut(strings.TrimSpace(reply), "\n\n")
 	return t
-}
-
-// firstSentence is reply up to its first sentence end or line break.
-func firstSentence(reply string) string {
-	t := strings.TrimSpace(reply)
-	if loc := regexp.MustCompile(_sentenceEnd).FindStringIndex(t); loc != nil {
-		return t[:loc[0]+1]
-	}
-	return t
-}
-
-// lastSentence is reply after its last sentence end or line break.
-func lastSentence(reply string) string {
-	t := strings.TrimSpace(reply)
-	if locs := regexp.MustCompile(_sentenceEnd).FindAllStringIndex(t, -1); len(locs) > 0 {
-		return t[locs[len(locs)-1][1]:]
-	}
-	return t
-}
-
-// endsClean reports whether reply's last sentence is no question and no offer.
-func endsClean(reply string) bool {
-	last := lastSentence(reply)
-	return !strings.HasSuffix(last, "?") && !has(last, _offer)
 }
 
 const (

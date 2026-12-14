@@ -33,13 +33,22 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 
 - **A prompt or tool-text change runs the real-model evals it touches before merge:**
   `make eval RUN=<part of its name>`; `core.md` or anything in every prompt runs the full `make eval`.
-  Checks decide; read the logged transcripts.
-- **`RUN=` is part of a scenario name, `tidy` (or `tidy/<case start>`) or `links`; one that matches
-  nothing fails.** Each run writes its scores as JSON to `.test-results/eval/`.
+  Checks decide, a rubric line is a check; read the logged transcripts.
+- **`RUN=` is part of a scenario name, `tidy` (or `tidy/<case start>`), `links` or `grader`; one
+  that matches nothing fails.** Each run writes its scores as JSON to `.test-results/eval/`.
 - **Tool texts are pinned:** each tool server's descriptions and result texts sit in
   `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
   evals that use that server.
+- **`make check` runs `scripts/eval-gate`:** a branch that changes `backend/prompt/*.md`,
+  `backend/memory/tidy.md`, `backend/e2e/testdata/tools/*` or `evals/baseline.json` needs a case in
+  `evals/baseline.json` recorded at the current inputs; one that changes `core.md` needs every case.
+  After `make eval`, `scripts/eval-gate record` writes each case you ran with its inputs hash.
+- **A case on `main`'s baseline that scores fewer passes on the branch, or is gone, fails** unless
+  `main`'s `exceptions` names it, with why and the tracking issue. A branch can't excuse its own drop.
+- **A model grades the rubric lines of scenarios 39 to 47;** `make eval RUN=grader` checks it against
+  the owner's labels in `backend/e2e/testdata/grader/labels.md`. `REEF_EVAL_PERSONA` is only for
+  making calibration transcripts: its scores are never recorded.
 
 ## Flakes and CI
 
