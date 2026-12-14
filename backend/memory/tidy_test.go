@@ -485,3 +485,31 @@ func TestTidyCall(t *testing.T) {
 			"\n- people.md: People: who's who and how to reach them")
 	})
 }
+
+func TestTidyPasses(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.36 each file over 32 KB is a pass of its own, after one pass for the rest", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		put(t, filepath.Join(home, "memory", "me.md"), "# Me\n")
+		put(t, filepath.Join(home, "memory", "people.md"), strings.Repeat("x", 32<<10+1))
+		put(t, filepath.Join(home, "bots", "7", "memory", "loops.md"), strings.Repeat("x", 32<<10))
+		put(t, filepath.Join(home, "bots", "7", "memory", "done.md"), strings.Repeat("x", 40<<10))
+
+		for _, tt := range []struct {
+			files []string
+			want  [][]string
+		}{
+			{[]string{"me.md", "people.md", "loops.md", "done.md"}, [][]string{{"me.md", "loops.md"}, {"people.md"}, {"done.md"}}},
+			{[]string{"people.md", "done.md"}, [][]string{{"people.md"}, {"done.md"}}},
+			{[]string{"me.md", "loops.md"}, [][]string{{"me.md", "loops.md"}}},
+			{[]string{"me.md", "gone.md"}, [][]string{{"me.md", "gone.md"}}},
+			{nil, nil},
+		} {
+			if got := m.TidyPasses(7, tt.files); !slices.EqualFunc(got, tt.want, slices.Equal) {
+				t.Errorf("passes of %v: %v, want %v", tt.files, got, tt.want)
+			}
+		}
+	})
+}

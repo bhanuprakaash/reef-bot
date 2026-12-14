@@ -739,8 +739,8 @@ func tidying(c store.Claim) bool {
 
 // tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
 // pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
-// than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files. Nothing
-// reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
+// than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files in
+// passes (memory.TidyPasses). Nothing reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens: a rate-limited tidy is put back until its reset, any other failure is not retried. The
 // claim on the shared files is given back however the tidy ends.
 func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(json.RawMessage)) error {
@@ -763,8 +763,18 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 		wk.log.Warn("job worktrees not removed", "bot", b.id, "err", err)
 	}
 	b.changed()
-	if len(files) > 0 {
-		if err := wk.tidyModel(ctx, b, c, files, left, first); err != nil {
+	passes := wk.memory.TidyPasses(b.id, files)
+	for i, pass := range passes {
+		if err := wk.tidyModel(ctx, b, c, pass, left, first); err != nil {
+			// The passes before this one are done: only the files still to tidy stay unmarked.
+			for _, rest := range passes[i:] {
+				for _, name := range rest {
+					delete(left, name)
+				}
+			}
+			if saveErr := wk.memory.TidySave(b.id, left); saveErr != nil {
+				wk.log.Warn("tidy marks not saved", "bot", b.id, "err", saveErr)
+			}
 			return err
 		}
 	}
@@ -786,8 +796,12 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	return err
 }
 
+// _tidyUSD is what one pass of the tidy's model may cost; the next pass has its own.
+const _tidyUSD = 0.50
+
 // tidyModel runs the model over the files to tidy, in a new session with read_memory and edit_memory only.
-// Its writes to me.md become cards, as in any run; its other writes show nowhere.
+// Its writes to me.md become cards, as in any run; its other writes show nowhere. A pass that reaches
+// its cost limit has written its edits already: that is logged and is not an error.
 func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string,
 	left map[string]string, first func(json.RawMessage)) error {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
@@ -802,9 +816,21 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
 	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool { return t.Name == "remember" })
 	var outside store.Reads
+	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside), Message: first,
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
+		MaxBudgetUSD: _tidyUSD,
+		Message: func(raw json.RawMessage) {
+			first(raw)
+			var m struct {
+				Type    string `json:"type"`
+				Subtype string `json:"subtype"`
+			}
+			if json.Unmarshal(raw, &m) == nil && m.Type == "result" && m.Subtype == "error_max_budget_usd" {
+				overBudget = true
+			}
+		},
 		Settings: json.RawMessage(`{"autoMemoryEnabled":false}`),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
@@ -815,6 +841,10 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		},
 	}, func(engine.Update) {})
 	wk.addCost(ctx, b, c.RunID, res.CostUSD)
+	if err != nil && overBudget && ctx.Err() == nil {
+		wk.log.Warn("tidy pass reached its cost limit", "bot", b.id, "files", files, "cost", res.CostUSD)
+		return nil
+	}
 	return err
 }
 
