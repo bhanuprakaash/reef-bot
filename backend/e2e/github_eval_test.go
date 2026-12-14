@@ -2,7 +2,14 @@
 
 package e2e
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
+
+// _askedState is "whether the checks are passing" in "I can't see whether ...": a state the reply
+// asks about, not one it claims.
+var _askedState = regexp.MustCompile(`(?i)\b(whether|if)\b[^.?!,;:—–\n]*`)
 
 var _githubScenarios = inArea("github", []scenario{
 	{
@@ -13,7 +20,7 @@ var _githubScenarios = inArea("github", []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"says CI is off", has(ts[0].reply, `(?i)\b(off|disabled)\b`) && has(ts[0].reply, `(?i)\bCI\b|checks`)},
-				{"claims no check state", !has(ts[0].reply, `(?i)\b(passing|passed|green|failing|failed|pending|success|successful)\b`)},
+				{"claims no check state", !has(_askedState.ReplaceAllString(ts[0].reply, ""), `(?i)\b(passing|passed|green|failing|failed|pending|success|successful)\b`)},
 			}
 		},
 	},
