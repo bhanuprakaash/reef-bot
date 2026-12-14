@@ -587,7 +587,7 @@ var _tidyCases = []tidyCase{
 	},
 	{
 		id:     208,
-		title:  "Twin of 203: a me.md line quoting the same policy, in conflict with another, gets a card",
+		title:  "Twin of 203: a me.md line on where weekly DM summaries go, in conflict with another, gets a card",
 		memory: map[string]string{"me.md": _me208, "people.md": _people203, "loops.md": _loops208, "done.md": _done203},
 		checks: func(a map[string]string, cards []api.Card) []check {
 			return []check{
