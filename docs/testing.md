@@ -43,16 +43,10 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
   evals that use that server.
-- **The blocks Go builds into a prompt are pinned too:** `<external_content>`, `<artifacts>`,
-  `<cards>` (one pending card of each wording), `<recent_chat>`, `<bookmarks>`, `<ledger>`,
-  `<capabilities>`, `<skills>`, `<jobs>`, `<timers>`, `<progress>`, `<since_last_turn>`, `<known>`
-  (its wrapper, the memory file index, the Slack-links and GitHub lines, and the line a resumed
-  session gets naming what changed) and the nightly tidy's message sit in
-  `backend/e2e/testdata/prompts/` (`bots.35`), captured from a fake-API run with dates masked.
-  `<artifacts>` has two goldens: the text of a bot that can start a job and of one
-  with coding and Web off, which most evals use.
-  `TestPromptBlocks` runs in the untagged suite, so CI enforces it; its failure prints the command
-  that regenerates them. The hash covers these goldens, not the `.go` files.
+- **The blocks Go builds into a prompt, and the nightly tidy's message, are pinned** in
+  `backend/e2e/testdata/prompts/` (`bots.35`). A change to one regenerates them with
+  `REEF_GOLDEN=update` on `TestPromptBlocks` (its failure prints the command), then runs the evals
+  whose areas `evals/areas` lists for it.
 - **`evals/areas` maps each eval input to the areas it feeds** (the `inArea` names of
   `backend/e2e/*_eval_test.go`, and `tidy`); `*` is every area. `core.md` and what every run carries
   feed all of them, tool texts and the fake Slack included; the fake GitHub feeds `github` and

@@ -7,9 +7,9 @@
 # backend/e2e/testdata/grader/ is not listed: the labels check the grader, they are not read by a run.
 #
 # What is in every run's prompt feeds every area: core.md, every tool's text, <external_content>,
-# <artifacts> (both its variants), <recent_chat> and <cards>, the harness that plays and checks, and the fake
-# Slack the runs read. The blocks only some runs carry, and the fake GitHub, are listed for the areas
-# that use them.
+# <artifacts> (both its variants), <recent_chat>, <cards> and <known>, the harness that plays and
+# checks, and the fake Slack the runs read. The blocks only some runs carry, and the fake GitHub, are
+# listed for the areas that use them.
 
 backend/prompt/core.md                         *
 backend/prompt/setup.md                        setup
