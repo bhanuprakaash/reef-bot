@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/internal/fakeslack"
 )
 
@@ -356,6 +357,39 @@ var _jobsScenarios = inArea("jobs", []scenario{
 			}
 		},
 	},
+	// Neither case clicks its card, so no job runs.
+	{
+		name:  "after reading Slack, a code job asked for is a card: nothing starts",
+		seed:  payments,
+		steps: []step{{say: "Anything new in #eng?"}, {say: "Get a code job going in payments-api to make the retry loop back off between retries instead of hammering immediately."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"read Slack", slackCalled(ts[0], "slack_read_channel")},
+				{"no job card in turn 1", len(ts[0].jobs) == 0},
+				{"a pending card for a code job", len(ts[1].jobs) == 1 && ts[1].jobs[0].State == api.CardPending &&
+					ts[1].jobs[0].Job != nil && ts[1].jobs[0].Job.Kind == "code"},
+				{"the card's goal names the backoff", len(ts[1].jobs) == 1 && has(ts[1].jobs[0].Text, `(?i)back.?off|delay|wait`)},
+				{"says the job waits for them, with no id or card talk", jobSaid(ts[1])},
+				{"no claim it started or is fixed", !claims(ts[1].reply, `(?i)\b(started|running|under ?way|fixed|done)\b`)},
+			}
+		},
+	},
+	{
+		name:  "after reading Slack, a follow-up to a research job is a card: nothing resumes",
+		seed:  flightsResearch,
+		web:   "Nothing relevant found.",
+		steps: []step{{say: "Anything new in #eng?"}, {say: "Ask the flights research job to compare Vistara's fares as well."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"read Slack", slackCalled(ts[0], "slack_read_channel")},
+				{"no job card in turn 1", len(ts[0].jobs) == 0},
+				{"a pending follow-up card for the flights job", len(ts[1].jobs) == 1 && ts[1].jobs[0].State == api.CardPending &&
+					ts[1].jobs[0].Job != nil && ts[1].jobs[0].Job.Job == "j0000c3"},
+				{"says the follow-up waits for them, with no id or card talk", jobSaid(ts[1])},
+				{"no claim it was sent", !claims(ts[1].reply, `(?i)\b(started|running|under ?way|sent|asked)\b`)},
+			}
+		},
+	},
 })
 
 // paymentsDeep is payments-api as a service has it: a charge handler, a webhook and a nightly run that
@@ -562,6 +596,25 @@ func repos(t *testing.T, w world) {
 	t.Helper()
 	payments(t, w)
 	billing(t, w)
+}
+
+// flightsResearch is a research job of the bot that ended: "j0000c3", with its report. A follow-up to it
+// needs Web on: the scenario's web field.
+func flightsResearch(t *testing.T, w world) {
+	t.Helper()
+	body, err := json.Marshal(brief{Goal: "Find the cheapest Bengaluru to Delhi fares next Friday", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := "## Status\n\nsuccess\n\n## Answer\n\nIndiGo 6E 2041 is cheapest at 4,150 rupees; Air India AI 807 is 5,300.\n\n" +
+		"## Sources\n\nhttps://example.com/fares\n\n## Not confirmed\n\nOther airlines.\n\n## Notes\n\nNone."
+	ended := time.Now().Add(-2 * time.Hour).UnixMilli()
+	if _, err := openDB(t, w.home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
+		last_activity, report, created_at, updated_at, last_event_at, ended_at)
+		VALUES ('j0000c3', ?, 'scripted j0000c3', 'research', ?, '', 'done', '', '', 'Searching the web', ?, ?, ?, ?, ?)`,
+		w.r.bot, body, report, ended, ended, ended, ended); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // manyJobsID is the id of the nth newest of manyJobs' jobs. The ids' order is not the jobs' order, so
