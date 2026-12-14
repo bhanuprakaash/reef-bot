@@ -32,7 +32,7 @@ lives with the evals, not here.
 - `memory.22` The tidy never reads or writes skills.
 - `memory.23` A failed tidy other than a rate limit is not retried; the next night's tidy runs as usual.
 - `memory.24` The nightly pass removes folders in `~/.reef/deleted/` older than 30 days and leaves newer ones.
-- `memory.29` A tidy that ends without saving (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
+- `memory.29` A tidy that fails (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
 - `memory.30` A tidy that hits a rate limit runs again after the reset and still tidies `people.md`.
 - `memory.31` The tidy's system prompt is its own, with no core prompt and no persona.
 - `memory.32` The model pass gets only the files changed since the last tidy, named in its message, `read_memory` and `edit_memory` only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.
