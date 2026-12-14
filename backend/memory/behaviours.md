@@ -34,6 +34,7 @@ lives with the evals, not here.
 - `memory.24` The nightly pass removes folders in `~/.reef/deleted/` older than 30 days and leaves newer ones.
 - `memory.29` A tidy that ends without saving (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
 - `memory.30` A tidy that hits a rate limit runs again after the reset and still tidies `people.md`.
+- `memory.31` The tidy's system prompt is its own, with no core prompt and no persona.
 
 ## Memory tab
 

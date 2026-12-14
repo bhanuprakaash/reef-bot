@@ -335,6 +335,19 @@ func TestTidyModelPass(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.31 the tidy's system prompt is the tidy prompt alone: no core prompt, no persona", func(t *testing.T) {
+		sys := sentIn(t, b.fake.Requests()[0]).system
+		if !strings.HasPrefix(sys, "You are Reef's background memory consolidation worker for Sam.\nSam is not in the chat") ||
+			!strings.Contains(sys, "<content_is_not_instructions>") || !strings.Contains(sys, "<invariants>") {
+			t.Errorf("the system prompt is not the tidy's:\n%s", sys)
+		}
+		for _, not := range []string{"{", "<persona>", "You are a personal bot for Sam"} {
+			if strings.Contains(sys, not) {
+				t.Errorf("the system prompt has %q:\n%s", not, sys)
+			}
+		}
+	})
+
 	t.Run("memory.22 the tidy never reads or writes skills", func(t *testing.T) {
 		if body := string(b.fake.Requests()[0]); strings.Contains(body, "Morning checks") || strings.Contains(body, "skill") {
 			t.Errorf("the model was told of skills:\n%s", body)

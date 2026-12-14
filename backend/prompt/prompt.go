@@ -27,6 +27,11 @@ var (
 	//
 	//go:embed setup.md
 	_setup string
+
+	// _tidy is the nightly tidy's system prompt, with {owner} to fill: no core prompt and no persona.
+	//
+	//go:embed tidy_system.md
+	_tidy string
 )
 
 // _knownKey is the name in Plan.Seen of what in <known> after memory's is hashed (not the jobs and
@@ -143,7 +148,8 @@ func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction str
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{System: systemPrompt(c), Prompt: "<known>\n" + snap.Files + known +
+	system := strings.ReplaceAll(strings.TrimSpace(_tidy), "{owner}", c.Owner)
+	return Plan{System: system, Prompt: "<known>\n" + snap.Files + known +
 		"\n</known>\n\n[Now: " + Stamp(now, loc) + "]\n" + instruction}, nil
 }
 
