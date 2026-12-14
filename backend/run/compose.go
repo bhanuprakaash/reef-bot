@@ -739,7 +739,7 @@ func tidying(c store.Claim) bool {
 
 // tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
 // pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
-// than 30 days go, and the model, with the memory tools alone, tidies the claimed files. Nothing
+// than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files. Nothing
 // reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens: a rate-limited tidy is put back until its reset, any other failure is not retried. The
 // claim on the shared files is given back however the tidy ends.
@@ -786,7 +786,7 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	return err
 }
 
-// tidyModel runs the model over the files to tidy, in a new session with the memory server only.
+// tidyModel runs the model over the files to tidy, in a new session with read_memory and edit_memory only.
 // Its writes to me.md become cards, as in any run; its other writes show nowhere.
 func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string,
 	left map[string]string, first func(json.RawMessage)) error {
@@ -800,6 +800,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		return err
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
+	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool { return t.Name == "remember" })
 	var outside store.Reads
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,

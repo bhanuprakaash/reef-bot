@@ -263,7 +263,7 @@ func TestTidyCodePass(t *testing.T) {
 		wantArchives()
 	})
 
-	t.Run("memory.20 the chat shows nothing of the tidy but the me.md card", func(t *testing.T) {
+	t.Run("memory.32 the chat shows nothing of the tidy but the me.md card", func(t *testing.T) {
 		b.nothingInChat(t, snap)
 	})
 
@@ -310,7 +310,7 @@ func TestTidyModelPass(t *testing.T) {
 	feed := b.r.watch(t)
 	answering(t, b.fake, 1)
 
-	t.Run("memory.20 the model pass has a new session with the 5-minute cache and the memory tools only", func(t *testing.T) {
+	t.Run("memory.32 the model pass has a new session with the 5-minute cache and read_memory and edit_memory only", func(t *testing.T) {
 		if env := claudeEnvs(t, b.r.bin); !strings.Contains(env, "CLAUDE_CODE_PROMPT_CACHE_TTL=5m") ||
 			!strings.Contains(env, "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m") {
 			t.Errorf("the tidy's processes lack the 5-minute cache variables: %s", env)
@@ -318,7 +318,7 @@ func TestTidyModelPass(t *testing.T) {
 		req := b.fake.Requests()[0]
 		got := slices.DeleteFunc(toolNames(t, req), func(name string) bool { return name == "DeferredToolPlaceholder" })
 		slices.Sort(got)
-		if want := []string{"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember"}; !slices.Equal(got, want) {
+		if want := []string{"mcp__memory__edit_memory", "mcp__memory__read_memory"}; !slices.Equal(got, want) {
 			t.Errorf("tools %q, want %q", got, want)
 		}
 		texts := userTexts(t, req)
@@ -368,7 +368,7 @@ func TestTidyModelPass(t *testing.T) {
 	b.finished(t)
 	snap := b.r.watch(t).until(t, "the first snapshot", first)
 
-	t.Run("memory.20 the model pass tidies the changed file only, and nothing shows in the chat but a me.md card", func(t *testing.T) {
+	t.Run("memory.32 the model pass tidies the changed file only, and nothing shows in the chat but a me.md card", func(t *testing.T) {
 		if n := len(b.fake.Requests()); n != 3 {
 			t.Errorf("%d model calls, want 3", n)
 		}
