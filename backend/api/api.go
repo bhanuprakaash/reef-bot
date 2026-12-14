@@ -523,7 +523,7 @@ type JobCheck struct {
 const (
 	CardSend    = "send"    // a Slack message: Send or Discard
 	CardMemory  = "memory"  // a me.md change: Approve or Discard
-	CardPersona = "persona" // a new persona after setup: Set or Discard
+	CardPersona = "persona" // a new persona: Set or Discard
 	// CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
 	CardRoutine = "routine"
 	// CardFollowup is a follow-up the bot set after an outside read: Set or Discard.

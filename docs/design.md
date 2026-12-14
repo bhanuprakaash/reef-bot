@@ -53,7 +53,11 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   can never write.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
-  a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy saves.
+  a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
+  saves, or, when a model pass fails, for the files of the passes before it.
+- **The tidy's model is boxed in:** only `read_memory` and `edit_memory`, and each file it reads arrives inside `<memory_content>` as data. In code, an edit of
+  `loops.md`, `done.md` or `people.md` that drops a link or a `[stale…]` mark is refused. Each pass has
+  a cost limit and a file over 32 KB is a pass of its own, so one big file can't starve the rest.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
@@ -89,7 +93,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
-  `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`).
+  `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run
+  that ends on `remember` or `edit_memory` with no reply of its own replies with the text it wrote
+  beside that call.
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
@@ -118,7 +124,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 A card is a stored proposal the owner answers with a click: how a bot does anything with lasting or
 outside effect.
 
-- **The bot's call never runs.** The gate denies it, stores the card and returns a fixed result.
+- **The bot's call never runs.** The gate denies it, stores the card and returns a fixed JSON result:
+  `pending_approval`, the card's kind, and what the session read when the card waits only for that.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
   second click does nothing. The action runs on reefd's context, so a closed page can't cut it
   off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
@@ -132,7 +139,10 @@ outside effect.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
-  is a lasting injection), persona changes after setup. **Never cards:** the owner's own edits.
+  is a lasting injection), persona changes, the first in setup too. **Never cards:** the owner's own edits.
+- **A setup persona is checked in code before it is a card:** it must begin with "You" and use no
+  he, she, his, her, him, hers, himself or herself the owner didn't write in their recent chat. The
+  setup prompt lists what the bot can use from its switches, so the model never infers it.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
@@ -146,10 +156,15 @@ outside effect.
 Text from outside (Slack, GitHub, web search, a research job's report, a job's artifact) can carry
 instructions.
 
-- **After an outside read, actions the bot could take alone become cards:** `set_persona` in setup,
+- **After an outside read, actions the bot could take alone become cards:**
   `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
+- **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
+  kind of read; a `</external_content` inside the text is escaped. The wrap keeps the tool's own
+  result shape, the only one the SDK takes back; a result of another shape is left as it is. Two
+  trades follow: a web search's link titles are not wrapped, and a wrapped file read shows line
+  numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a

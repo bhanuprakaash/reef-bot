@@ -26,7 +26,7 @@ Change or remove text in a memory file. `old` must match exactly once; empty `ne
 -- call
 {"file":"people.md","old":"covers billing","new":"covers payroll"}
 -- result
-updated people.md. The owner hasn't seen anything from this turn yet, not even what you wrote before this call: your message after your last tool call is all they see, so the whole answer goes there. A save is not the answer.
+updated people.md. A save is not the answer.
 
 == mcp__memory__read_memory ==
 -- description
@@ -83,4 +83,4 @@ Save one fact for later as a dated line in a memory file (created if missing). A
 -- call
 {"file":"people.md","line":"Omar covers billing."}
 -- result
-saved to people.md. The owner hasn't seen anything from this turn yet, not even what you wrote before this call: your message after your last tool call is all they see, so the whole answer goes there. A save is not the answer.
+saved to people.md. A save is not the answer.

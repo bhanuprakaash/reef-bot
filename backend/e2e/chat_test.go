@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -304,6 +305,61 @@ func TestMessage(t *testing.T) {
 			{ID: "m1", From: api.FromOwner, Text: "anything urgent?", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Morning. Nothing urgent today."},
 		})
+	})
+
+	t.Run("chat.74 a run that ends on a memory save with no reply of its own replies with the text it wrote beside that save", func(t *testing.T) {
+		t.Parallel()
+		saved := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
+		edited := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__memory__edit_memory",
+			Input: `{"file":"notes.md","old":"Dinner is at 5","new":"Dinner is at 6"}`}}
+		first := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
+		read := fakeapi.Reply{Text: "Let me look.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory",
+			Input: `{"file":"notes.md"}`}}
+		// claude asks once more after a reply with no visible output, so a run ends empty on the second.
+		none := fakeapi.Reply{}
+		for _, c := range []struct {
+			name    string
+			replies []fakeapi.Reply
+			want    string
+		}{
+			{"remember", []fakeapi.Reply{saved, none, none}, "Booked for 5."},
+			{"edit_memory", []fakeapi.Reply{first, edited, none, none}, "Booked for 5."},
+			{"a reply of its own wins", []fakeapi.Reply{saved, {Text: "Done."}}, "Done."},
+			{"another tool is not a save", []fakeapi.Reply{read, none, none}, ""},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				fake := fakeapi.New(t)
+				fake.Queue(c.replies...)
+				r := start(t, t.TempDir(), fake)
+				feed := r.watch(t)
+				r.send(t, "m1", "dinner at 5")
+				got := feed.until(t, "the run commits", committed(2))
+				equal(t, "reply", got.Messages[1].Text, c.want)
+			})
+		}
+	})
+
+	t.Run("chat.75 a chat request asks for adaptive thinking", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		fake.Queue(fakeapi.Reply{Text: "Hi."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "hello")
+		feed.until(t, "the run commits", committed(2))
+
+		var req struct {
+			Thinking struct {
+				Type string `json:"type"`
+			} `json:"thinking"`
+		}
+		if err := json.Unmarshal(fake.Requests()[0], &req); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "thinking type", req.Thinking.Type, "adaptive")
 	})
 
 	t.Run("chat.30 each memory and progress tool call shows its sentence", func(t *testing.T) {

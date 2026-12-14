@@ -33,7 +33,7 @@ func TestWeb(t *testing.T) {
 		if !slices.Contains(tools, "WebSearch") || slices.Contains(tools, "WebFetch") {
 			t.Errorf("a bot with Web on has %v, want WebSearch and no WebFetch", tools)
 		}
-		if len(got) != 1 || !strings.Contains(got[0], "\n\nFares start at 4,100 rupees.\n") {
+		if len(got) != 1 || !strings.Contains(got[0], "\nFares start at 4,100 rupees.\n</external_content>") {
 			t.Errorf("the search result %q, want the search's answer", got)
 		}
 
@@ -82,12 +82,11 @@ func TestWeb(t *testing.T) {
 		r = r.as(r.create(t, "Scout"))
 		r.web(t, true)
 		c := newTalk(t, r, fake)
-		held := "Not set yet: this run has searched the web, so Sam sees a card for it. Don't retry, " +
-			"don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+		held := `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":["web"]}`
 
 		c.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
 		got := c.say(t,
-			call{_setPersona, `{"text":"Find fares for Sam."}`},
+			call{_setPersona, `{"text":"You find fares for Sam."}`},
 			remember("me.md", "Sam flies BLR to DEL."))
 		equal(t, "set_persona after the search", got[1], held)
 		equal(t, "persona", persona(t, r), "")

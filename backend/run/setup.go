@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
-	"reefbot/api"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -20,15 +21,14 @@ func Greeting(name string) string {
 // _setPersona is the one tool of the setup server, as the gate sees it.
 const _setPersona = "mcp__setup__set_persona"
 
-// setupServer is the bot's tool for its persona: it saves while the persona is empty, and after
-// that proposes the new persona as a card. While the persona is empty it also has ask.
+// setupServer is the bot's tool for its persona, which proposes the new persona as a card. While the
+// persona is empty it also has ask.
 func setupServer(owner string, setup bool) protocol.Server {
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
-		Description: "Save your job and voice as your persona, replacing the whole text. In setup, only after " +
-			owner + " agreed to the brief, and text is that brief copied from your reply exactly: add, drop " +
-			"and reword nothing. After setup, this proposes the new whole " +
-			"persona as a card they see, so don't describe it. When " + owner + " gives you a standing " +
+		Description: "Propose your job and voice as your persona, replacing the whole text: " + owner +
+			" sees it as a card and saves it, so don't describe it. In setup, text is the brief they agreed " +
+			"to, copied from your reply exactly: add, drop and reword nothing. When " + owner + " gives you a standing " +
 			"duty (something to watch or do from now on), call this with your whole persona with it " +
 			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +
 			"first reply, never as opening a chat; loops.md is " +
@@ -95,23 +95,50 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
 }
 
-// setPersona saves the persona set_persona was given; saved is true when it was.
-func (wk *Worker) setPersona(ctx context.Context, b *bot, input json.RawMessage) (res protocol.CallToolResult, saved bool) {
-	var in struct {
-		Text string `json:"text"`
+var (
+	_you      = regexp.MustCompile(`^You\b`)
+	_gendered = regexp.MustCompile(`(?i)\b(he|she|his|her|him|hers|himself|herself)\b`)
+)
+
+// _saidExchanges is how many earlier exchanges count as what the owner said, as setup asks at most
+// four questions.
+const _saidExchanges = 20
+
+// badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You, and
+// it has no he, she, his, her, him, hers, himself or herself (whole words, any case) that the owner
+// didn't write in said. The model is told why and writes it again.
+func badBrief(owner, text string, said []string) string {
+	if !_you.MatchString(text) {
+		return `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
+			`anything else. Rewrite it and call set_persona again.`
 	}
-	text := ""
-	if json.Unmarshal(input, &in) == nil {
-		text = strings.TrimSpace(in.Text)
+	wrote := map[string]bool{}
+	for _, s := range said {
+		for _, w := range _gendered.FindAllString(s, -1) {
+			wrote[strings.ToLower(w)] = true
+		}
 	}
-	if text == "" {
-		return toolText("could not save your persona", true), false
+	for _, w := range _gendered.FindAllString(text, -1) {
+		if !wrote[strings.ToLower(w)] {
+			return fmt.Sprintf(`Not proposed: the brief says "%s", a word %s never wrote. Use their name or `+
+				`"they" instead, then call set_persona again.`, w, owner)
+		}
 	}
-	if _, err := wk.UpdateBot(ctx, b.id, api.UpdateBot{Persona: &text}); err != nil {
-		wk.log.Warn("persona not saved", "bot", b.id, "err", err)
-		return toolText("could not save your persona", true), false
+	return ""
+}
+
+// ownerSaid is what the owner wrote to the bot: this run's messages and those of its last exchanges.
+func (wk *Worker) ownerSaid(ctx context.Context, c store.Claim) ([]string, error) {
+	said, err := wk.store.OwnerSaid(ctx, c.Bot, _saidExchanges)
+	if err != nil {
+		return nil, err
 	}
-	return toolText("Saved.", false), true
+	for _, e := range c.Events {
+		if e.Source == "chat" {
+			said = append(said, e.Text)
+		}
+	}
+	return said, nil
 }
 
 func toolText(s string, isError bool) protocol.CallToolResult {

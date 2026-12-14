@@ -257,8 +257,6 @@ func TestUI(t *testing.T) {
 					Input: `{"about":"Draft DM to Sam: on-call swap","text":"Happy to swap Thursday."}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: "mcp__skills__set_skill",
 					Input: `{"name":"status-update","description":"Writes Sam's weekly status update.","text":"Three bullets."}`}},
-				{Tool: &fakeapi.ToolUse{ID: "toolu_4", Name: "mcp__setup__set_persona",
-					Input: `{"text":"You keep Sam on top of Slack."}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_5", Name: "mcp__progress__save_progress",
 					Input: `{"about":"Finish the report","text":"Half done"}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_6", Name: "mcp__progress__drop_progress",

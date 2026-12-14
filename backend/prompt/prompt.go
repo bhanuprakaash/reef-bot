@@ -95,7 +95,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
-	system := systemPrompt(c.Owner, c.Persona)
+	system := systemPrompt(c)
 	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
 		Date: now.In(loc).Format(time.DateOnly), Seen: maps.Clone(snap.Hashes), Mark: mark, Turn: 1}
@@ -143,7 +143,7 @@ func Tidy(mem *memory.Memory, botID int64, c store.Claim, known, instruction str
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{System: systemPrompt(c.Owner, c.Persona), Prompt: "<known>\n" + snap.Files + known +
+	return Plan{System: systemPrompt(c), Prompt: "<known>\n" + snap.Files + known +
 		"\n</known>\n\n[Now: " + Stamp(now, loc) + "]\n" + instruction}, nil
 }
 
@@ -238,11 +238,51 @@ func zoneName(t time.Time) string {
 }
 
 // systemPrompt is the core prompt with the owner's name in every {owner}, the persona's included.
-// An empty persona is setup: setup.md goes in its place.
-func systemPrompt(owner, persona string) string {
+// An empty persona is setup: setup.md goes in its place, with what the bot can use now.
+func systemPrompt(c store.Claim) string {
+	persona := c.Persona
 	if strings.TrimSpace(persona) == "" {
-		persona = _setup
+		persona = strings.Replace(_setup, "{capabilities_manifest}", capabilities(c), 1)
 	}
-	fill := strings.NewReplacer("{owner}", owner).Replace
+	fill := strings.NewReplacer("{owner}", c.Owner).Replace
 	return strings.Replace(fill(_core), "{persona}", strings.TrimSpace(fill(persona)), 1)
+}
+
+// _capabilities are the switches setup lists, in this order: a bot has one when its claim has the
+// connection (or Web) on, and the setup is told the others are not connected. The connection names
+// are connections', which a shared package can't import.
+var _capabilities = []struct{ connection, name, what string }{
+	{"slack", "Slack", "read channels and threads; a message goes out only after {owner} approves it"},
+	{"github:code", "GitHub code", "read repositories, files, branches and commits"},
+	{"github:pulls", "GitHub pull requests", "read and search pull requests"},
+	{"github:issues", "GitHub issues", "read and search issues"},
+	{"github:ci", "GitHub CI", "read workflow runs and job logs"},
+}
+
+// capabilities is what c's switches let the bot do, one line each. It states the switches, not
+// whether a sign-in works: a capability that is off reads "Not connected yet". A GitHub group is on
+// only with "github" itself, which adds the server.
+func capabilities(c store.Claim) string {
+	const off = "Not connected yet"
+	var lines []string
+	for _, k := range _capabilities {
+		what := off
+		if slices.Contains(c.Connections, k.connection) &&
+			(!strings.HasPrefix(k.connection, "github:") || slices.Contains(c.Connections, "github")) {
+			what = k.what
+		}
+		lines = append(lines, k.name+": "+what)
+	}
+	coding := map[string]string{
+		"explore": "explore jobs that read a repo and answer questions about its code",
+		"code":    "explore jobs, and coding jobs that change a repo's code in a branch for a draft pull request",
+	}[c.Coding]
+	if coding == "" {
+		coding = off
+	}
+	web := off
+	if c.Web {
+		web = "search the web, and research jobs that read pages and report"
+	}
+	return strings.Join(append(lines, "Coding: "+coding, "Web: "+web), "\n")
 }

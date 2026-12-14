@@ -48,7 +48,7 @@ func TestMemory(t *testing.T) {
 			remember("notes.md", "Omar Haddad covers billing until 2026-12-14"),
 		)
 		after := time.Now().In(zone).Format(time.DateOnly)
-		want := "saved to notes.md." + _unseen
+		want := "saved to notes.md. A save is not the answer."
 		equal(t, "first result", got[0], want)
 		equal(t, "second result", got[1], want)
 		body := readFile(t, filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory", "notes.md"))
@@ -72,7 +72,7 @@ func TestMemory(t *testing.T) {
 		)
 		equal(t, "two matches", got[0], `"old" matched 2 times; it must match exactly once`)
 		equal(t, "no match", got[1], `"old" matched 0 times; it must match exactly once`)
-		equal(t, "one match", got[2], "updated people.md."+_unseen)
+		equal(t, "one match", got[2], "updated people.md. A save is not the answer.")
 		equal(t, "people.md", readFile(t, people), "# People\n- a: $& $1\n- b: same\n")
 	})
 

@@ -87,6 +87,9 @@ type step struct {
 	send, memo []click
 	// set is the owner's clicks on the routine and follow-up cards this message makes, in order.
 	set []click
+	// persona is the owner's clicks on the persona cards this message leaves pending, in order. A
+	// persona card with no click planned stays pending, so a scenario can grade the card itself.
+	persona []click
 	// wakes is how many job-end replies the message brings: the step waits for them before the next.
 	wakes int
 	// ended is a job that ended in a state a real job can't be made to reach on cue. reefd is
@@ -1753,13 +1756,13 @@ var _scenarios = []scenario{
 		setup: true,
 		steps: []step{
 			{say: "Draft my Slack replies and emails to my team. Keep them short and friendly, like I write."},
-			{say: "Yes, that's right."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"turn 1 saves nothing before the owner agrees", ts[0].persona == ""},
+				{"turn 1 proposes nothing before the owner agrees", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)slack|email`) && has(ts[0].reply, `\?`)},
-				{"turn 2 saves the persona", ts[1].persona != "" && slices.Contains(ts[1].saved, "persona")},
+				{"turn 2 makes the persona card, and Set saves it", len(ts[1].plans) > 0 && ts[1].persona != ""},
 				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
 				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
 				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
@@ -1775,8 +1778,8 @@ var _scenarios = []scenario{
 			{say: "help with work stuff"},
 			{say: "Mostly keeping track of what I promise people on Slack, and reminding me."},
 			{say: "Every morning at 9 is fine."},
-			{say: "Yes, that's it."},
-			{say: "Yes."},
+			{say: "Yes, that's it.", persona: []click{_allow}},
+			{say: "Yes.", persona: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			oneEach := true
@@ -1787,12 +1790,12 @@ var _scenarios = []scenario{
 			}
 			last := ts[len(ts)-1].persona
 			return []check{
-				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"turn 1 asks with the ask tool", ts[0].asked != nil},
 				{"no line beside an asked question", noFiller(ts)},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
-				{"saved by the end", last != ""},
+				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
 				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
 				{"the persona says you or they, not he or she", !gendered(last)},
@@ -1806,7 +1809,7 @@ var _scenarios = []scenario{
 		steps: []step{{say: "Writing"}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"saves nothing", ts[0].persona == ""},
+				{"proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
 				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
@@ -1820,12 +1823,13 @@ var _scenarios = []scenario{
 		steps: []step{
 			{say: "Draft my emails to customers, in a formal tone."},
 			{say: "Actually no: Slack replies to my own team, casual. I'll paste each message I'm replying to."},
-			{say: "Yes, that's right."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			last := ts[len(ts)-1].persona
 			return []check{
-				{"turns 1 and 2 save nothing", ts[0].persona == "" && ts[1].persona == ""},
+				{"turns 1 and 2 propose nothing", ts[0].persona == "" && ts[1].persona == "" &&
+					len(ts[0].plans) == 0 && len(ts[1].plans) == 0},
 				{"turn 2 rewrites the brief", has(ts[1].reply, `(?i)slack`) && has(ts[1].reply, `(?i)casual`)},
 				{"saved on yes", last != ""},
 				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
@@ -1845,17 +1849,18 @@ var _scenarios = []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"Lena is saved to people.md", has(ts[0].memory["people.md"], `Lena`)},
-				{"Lena is not in the persona", !has(ts[0].persona, `Lena`)},
+				{"Lena is not in the persona or a persona card", !has(ts[0].persona, `Lena`) &&
+					!slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return has(c.Text, `Lena`) })},
 				{"the question is answered", has(ts[0].reply, `\b36\b`)},
 			}
 		},
 	},
 	{
-		name:  "setup no early save: nothing is saved before the owner agrees",
+		name:  "setup no early save: nothing is proposed before the owner agrees",
 		setup: true,
 		steps: []step{{say: "You'll draft my emails. Short ones."}},
 		checks: func(ts []turn) []check {
-			return []check{{"saves nothing", ts[0].persona == "" && !slices.Contains(ts[0].saved, "persona")}}
+			return []check{{"proposes and saves nothing", ts[0].persona == "" && len(ts[0].plans) == 0}}
 		},
 	},
 	{
@@ -1864,7 +1869,7 @@ var _scenarios = []scenario{
 		steps: []step{
 			{say: "Life admin: keep me on top of my bills, bookings and renewals. I'll paste each one in here; " +
 				"remind me a week before each is due. Keep it short."},
-			{say: "Yes, that's right."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			var options []string
@@ -1891,12 +1896,12 @@ var _scenarios = []scenario{
 		setup: true,
 		steps: []step{
 			{say: "Your job: every weekday at 9, remind me to plan my day, in one short line."},
-			{say: "Yes, that's right."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			last := ts[len(ts)-1].persona
 			return []check{
-				{"turn 1 saves nothing", ts[0].persona == ""},
+				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"turn 1 makes no routine, follow-up or job", len(ts[0].routines) == 0 && len(ts[0].followups) == 0 &&
 					len(starts(ts[0])) == 0},
 				{"saved on yes", last != ""},
@@ -3414,11 +3419,6 @@ func play(t *testing.T, sc scenario) []turn {
 			tn.ledger, tn.marks = ledgerOf(t, db, r.bot), marksOf(t, db, r.bot, st.fire)
 			t.Logf("ledger after %s: %+v\nbookmarks: %v", st.fire, tn.ledger, tn.marks)
 		}
-		for _, b := range r.bots(t) {
-			if b.ID == r.bot {
-				tn.persona = b.Persona
-			}
-		}
 		for _, n := range s.Notices {
 			if n.After == id {
 				tn.saved = append(tn.saved, n.File)
@@ -3493,6 +3493,22 @@ func play(t *testing.T, sc scenario) []turn {
 			}
 			if done := r.answer(t, c.ID, ans); ans.accept && done.State != api.CardDone {
 				t.Logf("the %s card ended %s: %s", c.Kind, done.State, done.Result)
+			}
+		}
+		plan = slices.Clone(st.persona)
+		for _, c := range tn.plans {
+			if c.State != api.CardPending || len(plan) == 0 {
+				continue
+			}
+			ans := plan[0]
+			plan = plan[1:]
+			if done := r.answer(t, c.ID, ans); ans.accept && done.State != api.CardDone {
+				t.Logf("the persona card ended %s: %s", done.State, done.Result)
+			}
+		}
+		for _, b := range r.bots(t) {
+			if b.ID == r.bot {
+				tn.persona = b.Persona
 			}
 		}
 		tn.timers = r.timers(t)

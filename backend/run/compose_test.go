@@ -171,3 +171,16 @@ func TestSpec_everyOutsideRead(t *testing.T) {
 		}
 	})
 }
+
+func TestSpotlight_unknownShape(t *testing.T) {
+	t.Parallel()
+
+	for _, response := range []string{``, `null`, `"plain text"`, `{"results":[{"title":"t"}]}`, `[{"type":"image"}]`, `{"type":"image","file":{"base64":"x"}}`, `[{"type":"text"}]`} {
+		t.Run("chat.73 a response of an unknown shape is not rewritten: "+response, func(t *testing.T) {
+			t.Parallel()
+			if got := spotlight(store.ReadWeb, "toolu_1", json.RawMessage(response)); got.HookSpecificOutput != nil {
+				t.Errorf("spotlight(%s) rewrote it: %s", response, got.HookSpecificOutput.UpdatedToolOutput)
+			}
+		})
+	}
+}

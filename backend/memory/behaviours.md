@@ -27,13 +27,18 @@ lives with the evals, not here.
 - `memory.17` `done.md` keeps the last 30 days in the bot's zone; older dated lines move to `done/YYYY-MM.md` by their date, under its first line; undated lines stay; a second roll the same day moves nothing; `read_memory` reads `done/YYYY-MM.md`.
 - `memory.18` Exact repeats in `me.md` make one memory card (the whole file without them) and no write; the same repeats on a later night make no second card while it is pending or after it was discarded.
 - `memory.19` With no tidied file changed since the last tidy, there is no model call.
-- `memory.20` The model pass gets only the files changed since the last tidy, named in its message, memory tools only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.
+- `memory.20` ~~The model pass gets only the files changed since the last tidy, named in its message, memory tools only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.~~ Retired: the tidy has no `remember`; replaced by `memory.32`.
 - `memory.21` A shared file one bot's tidy saved is skipped by another bot's tidy until it changes; two tidies at once don't both take it.
 - `memory.22` The tidy never reads or writes skills.
 - `memory.23` A failed tidy other than a rate limit is not retried; the next night's tidy runs as usual.
 - `memory.24` The nightly pass removes folders in `~/.reef/deleted/` older than 30 days and leaves newer ones.
-- `memory.29` A tidy that ends without saving (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
+- `memory.29` A tidy that fails (an error, Stop, the time limit, a rate limit) gives back its claim: the next tidy of any bot takes the shared file again.
 - `memory.30` A tidy that hits a rate limit runs again after the reset and still tidies `people.md`.
+- `memory.32` The model pass gets only the files changed since the last tidy, named in its message, `read_memory` and `edit_memory` only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.
+- `memory.33` The tidy's `read_memory` returns the file's text inside `<memory_content file="…" trust="data">`, a `</memory_content` in the text escaped, and the paging line after the tag; me.md in the tidy's first message is inside it too. A chat run's reads and `<known>` are unchanged.
+- `memory.34` A tidy edit of `loops.md`, `done.md` or `people.md` is refused, and writes nothing, when a link (`http://` or `https://`) or a `[stale…]` mark the file had is not in it after the edit; the refusal names each one it would drop. Merging lines that keep the link passes, and `me.md` and a chat run's edits are not checked.
+- `memory.35` Each pass of the tidy's model costs at most $0.50; a pass that reaches it keeps the edits it made, the tidy goes on with the next pass, and nothing shows in the chat. The files of a capped pass count as tidied.
+- `memory.36` Each file over 32 KB is tidied in a pass of its own, a new session whose message names it alone, after one pass for the other files; a pass that fails leaves the files of the passes before it tidied, so the next night tidies only the rest.
 
 ## Memory tab
 

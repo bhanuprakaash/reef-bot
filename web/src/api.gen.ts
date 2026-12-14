@@ -674,7 +674,7 @@ export const CardMemory = "memory"; // a me.md change: Approve or Discard
 /**
  * Card kinds.
  */
-export const CardPersona = "persona"; // a new persona after setup: Set or Discard
+export const CardPersona = "persona"; // a new persona: Set or Discard
 /**
  * CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
  */

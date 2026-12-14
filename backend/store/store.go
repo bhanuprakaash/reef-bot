@@ -1268,6 +1268,31 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
+// OwnerSaid returns the owner's chat messages of the bot's last n exchanges, oldest first: what they
+// wrote, without the card, job and timer lines a run's prompt carries beside it.
+func (s *Store) OwnerSaid(ctx context.Context, botID int64, n int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT payload->>'text' FROM events
+		WHERE bot_id = ? AND source = 'chat' AND run_id IN (SELECT run_id FROM outbox
+			WHERE bot_id = ? AND brief IS NULL AND prompt != '' ORDER BY id DESC LIMIT ?)
+		ORDER BY id`, botID, botID, n)
+	if err != nil {
+		return nil, fmt.Errorf("list owner messages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, fmt.Errorf("scan owner message: %w", err)
+		}
+		out = append(out, text)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list owner messages: %w", err)
+	}
+	return out, nil
+}
+
 // Fail ends the run with reason; the owner's messages it took read as failed and are never retried.
 // The card and job events it took go back to pending: the bot has not heard them. A job's end is
 // held for the owner's next message: a run at once would fail the same way while Claude stays

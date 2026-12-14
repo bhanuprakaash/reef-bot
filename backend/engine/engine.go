@@ -102,6 +102,9 @@ type Result struct {
 	Turns    int
 	// SessionID is the model session the run ended in.
 	SessionID string
+	// LastTool is the last tool the model called, named as Update.Tool is, and LastText the text
+	// the model wrote in the message of that call; both are empty when it called none.
+	LastTool, LastText string
 	// Tokens is the input of the run's last model call, cache reads and writes included;
 	// FirstTokens is the first call's.
 	Tokens, FirstTokens int
@@ -162,6 +165,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	done := ctx.Done()
 	var answer *protocol.Message
 	var tokens, firstTokens int
+	var last lastCall
 	for lines := p.lines; lines != nil; {
 		select {
 		case m, ok := <-lines:
@@ -178,6 +182,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 				for _, u := range updates(m.Params) {
 					on(u)
 				}
+				last.see(m.Params)
 				if n := callTokens(m.Params); n > 0 {
 					tokens = n
 					if firstTokens == 0 {
@@ -238,6 +243,7 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	}
 	res, err := outcome(r)
 	res.SessionID, res.Tokens, res.FirstTokens = r.SessionID, tokens, firstTokens
+	res.LastTool, res.LastText = last.tool, strings.Join(last.toolText, "\n\n")
 	for _, s := range r.Down {
 		res.Down = append(res.Down, s.Name)
 		if s.Status == "needs-auth" {
@@ -405,13 +411,15 @@ func read(r io.Reader, lines chan<- protocol.Message) error {
 type sdkMessage struct {
 	Type    string `json:"type"` // "assistant"
 	Message struct {
+		ID    string `json:"id"`
 		Usage struct {
 			Input         int `json:"input_tokens"`
 			CacheRead     int `json:"cache_read_input_tokens"`
 			CacheCreation int `json:"cache_creation_input_tokens"`
 		} `json:"usage"`
 		Content []struct {
-			Type  string          `json:"type"` // "tool_use"
+			Type  string          `json:"type"` // "text" or "tool_use"
+			Text  string          `json:"text"`
 			Name  string          `json:"name"`
 			Input json.RawMessage `json:"input"`
 		} `json:"content"`
@@ -432,11 +440,48 @@ func updates(params json.RawMessage) []Update {
 	var us []Update
 	for _, c := range m.Message.Content {
 		if c.Type == "tool_use" {
-			name := strings.Replace(strings.TrimPrefix(c.Name, "mcp__"), "__", ".", 1)
-			us = append(us, Update{Tool: name, ToolInput: c.Input})
+			us = append(us, Update{Tool: shortName(c.Name), ToolInput: c.Input})
 		}
 	}
 	return us
+}
+
+// shortName is a tool's name without mcp__, as "server.tool".
+func shortName(name string) string {
+	return strings.Replace(strings.TrimPrefix(name, "mcp__"), "__", ".", 1)
+}
+
+// lastCall follows the assistant messages of a run for the last tool call and the text written
+// beside it. The SDK yields the text and the tool_use of one model message as separate messages
+// with the same message id, so the text is kept by id until the tool_use of that id shows.
+type lastCall struct {
+	tool     string
+	toolText []string // the text blocks of the message that called tool
+	toolID   string
+	id       string
+	text     []string // the text blocks of the message with id so far
+}
+
+func (l *lastCall) see(params json.RawMessage) {
+	var p protocol.SDKParams
+	var m sdkMessage
+	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Message, &m) != nil || m.Type != "assistant" {
+		return
+	}
+	if m.Message.ID != l.id {
+		l.id, l.text = m.Message.ID, nil
+	}
+	for _, c := range m.Message.Content {
+		switch c.Type {
+		case "text":
+			l.text = append(l.text, c.Text)
+		case "tool_use":
+			l.tool, l.toolID = shortName(c.Name), l.id
+		}
+	}
+	if l.tool != "" && l.toolID == l.id {
+		l.toolText = l.text
+	}
 }
 
 func callTokens(params json.RawMessage) int {

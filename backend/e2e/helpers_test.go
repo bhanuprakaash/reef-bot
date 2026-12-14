@@ -1559,11 +1559,6 @@ func repoList(t *testing.T, r *reefd) []api.Repo {
 	return repos
 }
 
-// _unseen ends the result of every remember and edit_memory.
-const _unseen = " The owner hasn't seen anything from this turn yet, not even what you wrote before this " +
-	"call: your message after your last tool call is all they see, so the whole answer goes there. A save " +
-	"is not the answer."
-
 type call struct{ name, input string }
 
 // talk is one bot's chat in a test. Each say sends a message, has the scripted model make the calls
@@ -1701,8 +1696,7 @@ type block struct {
 
 var _retryEnv = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,600ms,900ms"}
 
-const _routineHeld = "Not set yet: Sam sees a card for it. Don't retry, don't say it is set, and don't " +
-	"mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+const _routineHeld = `{"status":"pending_approval","action":"routine","visible_to_owner":true}`
 
 // setRoutine is a call of set_routine; more is further JSON fields, each with its leading comma.
 func setRoutine(name, schedule, prompt, more string) call {

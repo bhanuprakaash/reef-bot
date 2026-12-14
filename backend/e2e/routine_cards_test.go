@@ -12,8 +12,6 @@ import (
 )
 
 const (
-	_removeHeld = "Not removed yet: Sam sees a card for it. Don't retry, don't say it is removed, and " +
-		"don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
 	_brief  = "Read #eng since the last brief."
 	_stale  = "your change to the routine %q was stale (the routine changed since), nothing set"
 	_ownWay = "Owner's own words."
@@ -167,7 +165,7 @@ func TestRoutineCards(t *testing.T) {
 		wantCard(t, card, "Read #eng and #ops each morning.", api.RoutineChange{
 			Name: "Dawn brief", Schedule: "daily 09:15", Remove: true,
 			Old: &api.Routine{Name: "Dawn brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."}})
-		equal(t, "the answer", d.results(t)[0], _removeHeld)
+		equal(t, "the answer", d.results(t)[0], _routineHeld)
 		if routine(snap, "Dawn brief") == nil {
 			t.Errorf("timers %+v, want the routine kept until the click", snap.Timers)
 		}

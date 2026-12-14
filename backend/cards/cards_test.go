@@ -10,8 +10,16 @@ import (
 	"reefbot/store"
 )
 
-func TestReadWords(t *testing.T) {
+func TestHeld(t *testing.T) {
 	t.Parallel()
+
+	t.Run("cards.43 a held result is JSON that says the card waits and the owner sees it", func(t *testing.T) {
+		t.Parallel()
+		want := `{"status":"pending_approval","action":"send","visible_to_owner":true}`
+		if got := held(api.CardSend, nil); got != want {
+			t.Errorf("held(send) = %s, want %s", got, want)
+		}
+	})
 
 	tests := []struct {
 		name string
@@ -19,19 +27,20 @@ func TestReadWords(t *testing.T) {
 		want string
 	}{
 		{"Slack, GitHub and the web", []string{store.ReadWeb, store.ReadGitHub, store.ReadSlack},
-			"read Slack and GitHub and searched the web"},
-		{"three names", []string{store.ReadArtifact, store.ReadResearch, store.ReadSlack},
-			"read Slack, a research job's report and a file a job made"},
+			`["slack","github","web"]`},
+		{"a research report and a job's file", []string{store.ReadArtifact, store.ReadResearch},
+			`["research","artifact"]`},
 	}
 	for _, tt := range tests {
-		t.Run("cards.26 a held card names "+tt.name+" in order", func(t *testing.T) {
+		t.Run("cards.44 a held result names "+tt.name+" in order", func(t *testing.T) {
 			t.Parallel()
 			var read store.Reads
 			for _, source := range tt.give {
 				read = read.With(source)
 			}
-			if got := readWords(read); got != tt.want {
-				t.Errorf("readWords(%v) = %q, want %q", read, got, tt.want)
+			want := `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":` + tt.want + `}`
+			if got := held(api.CardPersona, read); got != want {
+				t.Errorf("held(persona, %v) = %s, want %s", read, got, want)
 			}
 		})
 	}

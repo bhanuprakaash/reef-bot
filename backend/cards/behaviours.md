@@ -28,7 +28,7 @@ lives with the evals, not here.
 - `cards.23` Approve all applies the stacked changes in order; each shows its own outcome: "Saved to me.md", or "Stale — redraft?" or "Not done — <why>" for one that went stale or failed, without stopping the rest. While it works, the buttons of the change on screen are disabled, also those of the last change once it shows alone and its answer is still on its way.
 - `cards.24` Discard all discards every stacked change, each showing "Discarded".
 - `cards.25` Pending `me.md` cards after different messages stack apart, one stack for each message, also while their messages are not loaded.
-- `cards.26` A held card's result names what the session read, in this order: Slack, GitHub, a research job's report, a file a job made, a web search ("this run has read Slack and searched the web"); a source read in an earlier run of the session counts.
+- `cards.26` ~~A held card's result names what the session read, in this order: Slack, GitHub, a research job's report, a file a job made, a web search ("this run has read Slack and searched the web"); a source read in an earlier run of the session counts.~~ Retired: the result is JSON; replaced by `cards.44`.
 - `cards.27` Every ended card's line ("Saved to me.md", "Discarded" and the rest of `cards.19`) sits centred in the chat column.
 - `cards.28` A pending card stays in the chat after its message leaves the last 40, and can still be answered; once answered it stays, with its outcome.
 - `cards.29` A newer `set_persona` replaces the older pending persona card; an equal one is refused ("This persona is already waiting for <owner>'s answer.").
@@ -41,3 +41,5 @@ lives with the evals, not here.
 - `cards.36` A research job card clicked after the bot's Web is turned off fails "Not done — Web is off for this bot" and starts no job.
 - `cards.37` A send card clicked after Slack is turned off for its bot fails "Not done — Slack is off for this bot" and sends nothing.
 - `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.
+- `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job; a card already waiting, one declined and one already proposed keep their sentences.
+- `cards.44` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.

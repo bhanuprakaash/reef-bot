@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -145,6 +146,9 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			_ = json.Unmarshal(p.Input, &in)
 			if slices.Contains(artifacts.Tools(), in.Tool) {
 				wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside)
+				if in.Tool == "Read" && wk.art.MadeByJob(b.id, in.Input.Path) {
+					return spotlight(store.ReadArtifact, p.ToolUseID, in.Response)
+				}
 				return protocol.HookResult{}
 			}
 			if t.reads != nil {
@@ -153,23 +157,79 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			if p.Event == "PostToolUseFailure" {
 				return protocol.HookResult{} // a failed call read nothing: it sets no flag
 			}
+			var source string
 			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
-				if wk.isResearch(ctx, b.id, in.Input.ID) {
-					*outside = outside.With(store.ReadResearch)
+				if !wk.isResearch(ctx, b.id, in.Input.ID) {
+					return protocol.HookResult{}
 				}
+				source = store.ReadResearch
 			case in.Tool == _webSearch:
-				*outside = outside.With(store.ReadWeb)
+				source = store.ReadWeb
 			case isConn:
-				*outside = outside.With(name)
+				source = name
 				if name == connections.Slack {
 					maps.Copy(names, connections.Names(in.Response))
 					wk.learnHost(ctx, in.Response)
 				}
 			}
-			return protocol.HookResult{}
+			if source == "" {
+				return protocol.HookResult{}
+			}
+			*outside = outside.With(source)
+			return spotlight(source, p.ToolUseID, in.Response)
 		},
 	}
+}
+
+var _closeTag = regexp.MustCompile(`(?i)<(/external_content)`)
+
+// spotlight wraps each text of an outside read's response in <external_content>, so the model reads
+// it as data: the response keeps its own shape, which is the only shape the SDK takes back for a
+// built-in tool. source is the kind of read (store.ReadKinds). A "</external_content" inside the
+// text, in any case, is escaped, so the text can't close the tag itself. A response of a shape it
+// doesn't know is left as it is: a replacement in another shape would be dropped or break the result.
+func spotlight(source, id string, response json.RawMessage) protocol.HookResult {
+	wrapped := false
+	wrap := func(text string) string {
+		wrapped = true
+		text = _closeTag.ReplaceAllString(text, "&lt;$1")
+		return fmt.Sprintf("<external_content source=%q id=%q trust=\"untrusted\">\n%s\n</external_content>",
+			source, id, text)
+	}
+	var v any
+	if json.Unmarshal(response, &v) != nil {
+		return protocol.HookResult{}
+	}
+	switch r := v.(type) {
+	case []any: // an MCP tool's content blocks
+		for _, b := range r {
+			if m, ok := b.(map[string]any); ok && m["type"] == "text" {
+				if text, ok := m["text"].(string); ok {
+					m["text"] = wrap(text)
+				}
+			}
+		}
+	case map[string]any:
+		if f, ok := r["file"].(map[string]any); ok { // Read
+			if text, ok := f["content"].(string); ok {
+				f["content"] = wrap(text)
+			}
+		}
+		if rs, ok := r["results"].([]any); ok { // WebSearch
+			for i, x := range rs {
+				if s, ok := x.(string); ok {
+					rs[i] = wrap(s)
+				}
+			}
+		}
+	}
+	if !wrapped {
+		return protocol.HookResult{}
+	}
+	out, _ := json.Marshal(v)
+	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{HookEventName: "PostToolUse",
+		UpdatedToolOutput: out}}
 }
 
 // isResearch is whether the bot's job id is a research job: its report is text from pages anyone can
@@ -210,7 +270,7 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 	if why == "" {
 		return protocol.HookResult{}
 	}
-	return protocol.HookResult{HookSpecificOutput: &protocol.PreToolUseOutput{
+	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{
 		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
 }
 
@@ -290,7 +350,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
 			return deny("could not save your persona"), true
 		}
-		a = Action{Kind: api.CardPersona, Set: strings.TrimSpace(persona) != ""}
+		a = Action{Kind: api.CardPersona}
 	case timers.SetRoutine:
 		a = Action{Kind: api.CardRoutine}
 	case timers.ScheduleFollowup:
@@ -378,16 +438,12 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 		loc = time.UTC
 	}
 	ch.Date = time.Now().In(loc).Format(time.DateOnly)
-	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, memory.Unseen)
+	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
 	return res, true, err
 }
 
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
 	persona string, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
-	var read store.Reads // set when the call waits only for what the session read
-	if strings.TrimSpace(persona) == "" {
-		read = outside
-	}
 	var in struct {
 		Text string `json:"text"`
 	}
@@ -397,6 +453,17 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	}
 	if text == "" {
 		return deny("could not save your persona"), true, nil
+	}
+	var read store.Reads // set during setup, as what the session read
+	if strings.TrimSpace(persona) == "" {
+		read = outside
+		said, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			return deny("could not save your persona"), true, err
+		}
+		if why := badBrief(c.Owner, text, said); why != "" {
+			return deny(why), true, nil
+		}
 	}
 	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, read)
 	return res, true, err
@@ -529,13 +596,6 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 		if p.Server == "setup" && p.Tool == "ask" {
 			return wk.ask(ctx, b, c.RunID, p.Input)
 		}
-		if p.Server == "setup" && p.Tool == "set_persona" {
-			res, saved := wk.setPersona(context.WithoutCancel(ctx), b, p.Input)
-			if saved {
-				wk.notice(ctx, b, c.RunID, p.Tool, "persona")
-			}
-			return res
-		}
 		res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
 		if saved != "" {
 			wk.notice(ctx, b, c.RunID, p.Tool, saved)
@@ -585,7 +645,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 			return err
 		}
 		if asked {
-			res.Reply = answer
+			res.Reply, res.LastTool = answer, ""
 		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
 		for _, name := range res.Down {
@@ -682,8 +742,8 @@ func tidying(c store.Claim) bool {
 
 // tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
 // pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
-// than 30 days go, and the model, with the memory tools alone, tidies the claimed files. Nothing
-// reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
+// than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files in
+// passes (memory.TidyPasses). Nothing reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens: a rate-limited tidy is put back until its reset, any other failure is not retried. The
 // claim on the shared files is given back however the tidy ends.
 func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(json.RawMessage)) error {
@@ -706,8 +766,18 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 		wk.log.Warn("job worktrees not removed", "bot", b.id, "err", err)
 	}
 	b.changed()
-	if len(files) > 0 {
-		if err := wk.tidyModel(ctx, b, c, files, left, first); err != nil {
+	passes := wk.memory.TidyPasses(b.id, files)
+	for i, pass := range passes {
+		if err := wk.tidyModel(ctx, b, c, pass, left, first); err != nil {
+			// The passes before this one are done: only the files still to tidy stay unmarked.
+			for _, rest := range passes[i:] {
+				for _, name := range rest {
+					delete(left, name)
+				}
+			}
+			if saveErr := wk.memory.TidySave(b.id, left); saveErr != nil {
+				wk.log.Warn("tidy marks not saved", "bot", b.id, "err", saveErr)
+			}
 			return err
 		}
 	}
@@ -725,12 +795,16 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 		return err
 	}
 	ch := cards.MemoryChange{Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
-	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, memory.Unseen)
+	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
 	return err
 }
 
-// tidyModel runs the model over the files to tidy, in a new session with the memory server only.
-// Its writes to me.md become cards, as in any run; its other writes show nowhere.
+// _tidyUSD is what one pass of the tidy's model may cost; the next pass has its own.
+const _tidyUSD = 0.50
+
+// tidyModel runs the model over the files to tidy, in a new session with read_memory and edit_memory only.
+// Its writes to me.md become cards, as in any run; its other writes show nowhere. A pass that reaches
+// its cost limit has written its edits already: that is logged and is not an error.
 func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []string,
 	left map[string]string, first func(json.RawMessage)) error {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
@@ -743,10 +817,23 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		return err
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
+	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool { return t.Name == "remember" })
 	var outside store.Reads
+	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside), Message: first,
+		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
+		MaxBudgetUSD: _tidyUSD,
+		Message: func(raw json.RawMessage) {
+			first(raw)
+			var m struct {
+				Type    string `json:"type"`
+				Subtype string `json:"subtype"`
+			}
+			if json.Unmarshal(raw, &m) == nil && m.Type == "result" && m.Subtype == "error_max_budget_usd" {
+				overBudget = true
+			}
+		},
 		Settings: json.RawMessage(`{"autoMemoryEnabled":false}`),
 		CallTool: func(p protocol.CallToolParams) protocol.CallToolResult {
 			res, saved := wk.memory.TidyCall(b.id, c.Timezone, p, left)
@@ -757,6 +844,10 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		},
 	}, func(engine.Update) {})
 	wk.addCost(ctx, b, c.RunID, res.CostUSD)
+	if err != nil && overBudget && ctx.Err() == nil {
+		wk.log.Warn("tidy pass reached its cost limit", "bot", b.id, "files", files, "cost", res.CostUSD)
+		return nil
+	}
 	return err
 }
 
@@ -863,10 +954,18 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 	return connections.NoSlack(down)
 }
 
+// _memorySaves are the memory tools whose call can be the last of a run: the model has written its
+// answer beside the save and then has nothing to add.
+var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
+
 // reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
-// the Slack line, if any.
+// the Slack line, if any. A run that ended on a memory save with no reply of its own replies with the
+// text it wrote beside that save: the owner sees nothing else of the run.
 func reply(res engine.Result, signIn []string, slack string) string {
 	out := res.Reply
+	if out == "" && slices.Contains(_memorySaves, res.LastTool) {
+		out = strings.TrimSpace(res.LastText)
+	}
 	for _, line := range []string{connections.SignIn(signIn), slack} {
 		switch {
 		case line == "":
@@ -937,7 +1036,7 @@ var _sentences = map[string]string{
 	"read_progress":     "Opening a saved draft…",
 	"save_progress":     "Saving a draft…",
 	"drop_progress":     "Removing a draft…",
-	"set_persona":       "Saving your job…",
+	"set_persona":       "Proposing your job…",
 	"ask":               "Thinking of a question…",
 	"read_skill":        "Opening one of your skills…",
 	"set_skill":         "Saving a skill…",

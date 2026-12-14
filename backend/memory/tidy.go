@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,8 @@ const (
 	// _keepDone is how much of done.md stays; _keepDeleted how long a deleted bot's folders do.
 	_keepDone    = 30 * 24 * time.Hour
 	_keepDeleted = 30 * 24 * time.Hour
+	// _passBytes is the size above which a file is tidied in a pass of its own.
+	_passBytes = 32 << 10
 )
 
 var (
@@ -35,8 +38,11 @@ var (
 	_tidyPrompt string
 
 	_tidied = []string{"me.md", "people.md", "loops.md", "done.md"}
-	_dated  = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
-	_month  = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
+	// _guarded are the files whose links and stale marks a tidy edit may not drop.
+	_guarded = []string{"people.md", "loops.md", "done.md"}
+	_keep    = regexp.MustCompile("https?://[^\\s<>)\\]\"'`*|]+|\\[stale[^\\]]*\\]")
+	_dated   = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
+	_month   = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
 	// _retired is the name of a folder Retire left in deleted/: the bot's id, the time, and for
 	// skills "-skills" and for artifacts "-artifacts", then "-2", "-3" when the name was taken.
 	_retired = regexp.MustCompile(`^\d+-(\d{8}T\d{6}Z)(?:-skills|-artifacts)?(?:-\d+)?$`)
@@ -107,7 +113,8 @@ func (m *Memory) TidyClaim(botID int64) (changed []string, left map[string]strin
 // TidySave records the files as the tidy left them, so the next tidy gives the model only what
 // changes after it. A file someone else wrote since keeps its old mark. A shared file is marked
 // only when this tidy holds it: a tidy that didn't claim it would erase the claimer's give-back,
-// and a tidy that fails never gets here, so its files stay changed for the next one.
+// and a tidy that fails in a pass saves only the files of the passes before it, so the rest stay
+// changed for the next one.
 func (m *Memory) TidySave(botID int64, left map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -148,18 +155,51 @@ func (m *Memory) TidySave(botID int64, left map[string]string) error {
 	return writeMarks(m.own(botID), own)
 }
 
-// TidyCall is Call for the tidy's model: a file of left that the call writes, and that was as the
-// tidy left it, moves in left.
+// TidyCall is Call for the tidy's model: read_memory answers a file's text inside memory_content,
+// and a file of left that the call writes, and that was as the tidy left it, moves in left.
 func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
 	left map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.leaving(botID, left, func() {
-		res, saved = m.call(botID, zone, p, map[string]string{})
+		res, saved = m.call(botID, zone, p, &change{seen: map[string]string{}, tidy: true})
 	}); err != nil {
 		m.log.Warn("tidy marks", "bot", botID, "err", err)
 	}
 	return res, saved
+}
+
+// dropped is why a tidy's edit of the file base, from before to after, is refused, "" when it is
+// not: a guarded file keeps every link (a trailing .,;:!? is not part of one) and `[stale…]` mark
+// it had. It compares sets, not counts, so merging two lines that share a link passes. The refusal
+// names what the edit would drop, so the model restores it.
+func dropped(base, before, after string) string {
+	if !slices.Contains(_guarded, strings.ToLower(base)) {
+		return ""
+	}
+	found := func(text string) []string {
+		kept := _keep.FindAllString(text, -1)
+		for i, k := range kept {
+			kept[i] = strings.TrimRight(k, ".,;:!?")
+		}
+		return kept
+	}
+	have := map[string]bool{}
+	for _, k := range found(after) {
+		have[k] = true
+	}
+	var gone []string
+	for _, k := range found(before) {
+		if !have[k] {
+			gone = append(gone, k)
+			have[k] = true
+		}
+	}
+	if len(gone) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("this edit would drop from %s: %s. Keep each in \"new\" and edit again; nothing was written.",
+		base, strings.Join(gone, ", "))
 }
 
 // leaving runs f, which writes memory files, and moves each file of left that f changed from the
@@ -198,6 +238,27 @@ func (m *Memory) sums(botID int64, left map[string]string) (map[string]string, e
 		out[name] = h
 	}
 	return out, nil
+}
+
+// TidyPasses splits files, the ones to tidy, into the model's passes: the files of 32 KB or less in
+// one pass, then each larger file in a pass of its own, so a big file doesn't starve the others of
+// the pass's budget. Sizes are as they are now, after the code pass. A file it can't size is with
+// the rest.
+func (m *Memory) TidyPasses(botID int64, files []string) [][]string {
+	var rest []string
+	var big [][]string
+	for _, name := range files {
+		path, _, _ := m.file(botID, name)
+		if info, err := os.Stat(path); err == nil && info.Size() > _passBytes {
+			big = append(big, []string{name})
+			continue
+		}
+		rest = append(rest, name)
+	}
+	if len(rest) == 0 {
+		return big
+	}
+	return append([][]string{rest}, big...)
 }
 
 // TidyCode is the tidy's code pass at now, in the bot's zone: exact duplicate lines go from

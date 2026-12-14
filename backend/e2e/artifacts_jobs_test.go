@@ -14,6 +14,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/store"
 )
 
 // noticesOf is the notices of the snapshot made by the tool, as "<tool> <file>".
@@ -230,7 +231,7 @@ func TestJobsArtifacts(t *testing.T) {
 		}
 		want := _findings + "\n\nArtifacts added or updated: " + name + "."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), want)
-		shown := c.shown(t, id, 3)
+		shown := unwrap(c.shown(t, id, 3))
 		if !strings.Contains(shown, "report:\n"+want) {
 			t.Errorf("jobs showed %q, want the report with its artifact", shown)
 		}
@@ -314,7 +315,7 @@ func TestJobsArtifacts(t *testing.T) {
 
 	t.Run("art.6 reading an artifact a job made sets the outside-read flag; reading one the bot made does not", func(t *testing.T) {
 		t.Parallel()
-		setPersona := call{_setPersona, `{"text":"Find fares for Sam."}`}
+		setPersona := call{_setPersona, `{"text":"You find fares for Sam."}`}
 
 		t.Run("made by a job", func(t *testing.T) {
 			t.Parallel()
@@ -327,7 +328,7 @@ func TestJobsArtifacts(t *testing.T) {
 			ageLastRun(t, c.home, 2*time.Hour)
 			c.say("show me", readFileCall(filepath.Join(c.r.artifactsDir(), "a6-fares.md")), setPersona)
 			snap := c.ended(t, 5)
-			equal(t, "set_persona after the read", c.results(t)[1], heldAfter("read a file a job made"))
+			equal(t, "set_persona after the read", c.results(t)[1], heldAfter(store.ReadArtifact))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card", snap.Cards)
@@ -341,9 +342,10 @@ func TestJobsArtifacts(t *testing.T) {
 			own := filepath.Join(c.r.artifactsDir(), "own.md")
 			c.say("keep this", writeFileCall(own, "# Own\n"), readFileCall(own), setPersona)
 			snap := c.ended(t, 2)
-			equal(t, "persona", persona(t, c.r), "Find fares for Sam.")
-			if len(snap.Cards) != 0 {
-				t.Errorf("cards %+v, want none: the bot read its own artifact", snap.Cards)
+			equal(t, "set_persona, no read named", c.results(t)[2], _personaHeld)
+			equal(t, "persona", persona(t, c.r), "")
+			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
+				t.Errorf("cards %+v, want one pending persona card: the bot read its own artifact", snap.Cards)
 			}
 		})
 	})

@@ -174,7 +174,7 @@ func TestSlack(t *testing.T) {
 				Messages       string `json:"messages"`
 				PaginationInfo string `json:"pagination_info"`
 			}
-			if err := json.Unmarshal([]byte(talk.say(t, slackCall("read_channel", input))[0]), &page); err != nil {
+			if err := json.Unmarshal([]byte(unwrap(talk.say(t, slackCall("read_channel", input))[0])), &page); err != nil {
 				t.Fatalf("page %d: %v", pages, err)
 			}
 			for _, l := range strings.Split(page.Messages, "\n") {
@@ -394,8 +394,7 @@ func TestSlack(t *testing.T) {
 		r = r.as(r.create(t, "Scout"))
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
-		held := "Not set yet: this run has read Slack, so Sam sees a card for it. Don't retry, " +
-			"don't say it is set, and don't mention the card, approving or waiting: a word like \"Got it.\" is enough for it."
+		held := `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":["slack"]}`
 		states := func() []string {
 			var out []string
 			for _, card := range c.feed.until(t, "the chat", first).Cards {
@@ -405,7 +404,7 @@ func TestSlack(t *testing.T) {
 		}
 
 		got := c.say(t, slackCall("read_channel", `{"channel_id":"eng"}`),
-			call{_setPersona, `{"text":"Watch #eng for Sam."}`})
+			call{_setPersona, `{"text":"You watch #eng for Sam."}`})
 		equal(t, "after the read", got[1], held)
 		equal(t, "persona", persona(t, r), "")
 		if got := states(); !slices.Equal(got, []string{"persona pending"}) {
@@ -413,11 +412,11 @@ func TestSlack(t *testing.T) {
 		}
 
 		// The next run reads nothing, but it resumes the session that did.
-		got = c.say(t, call{_setPersona, `{"text":"Watch #eng and #ops for Sam."}`})
+		got = c.say(t, call{_setPersona, `{"text":"You watch #eng and #ops for Sam."}`})
 		// The pending persona card is in <known>, so the run is sent it again, in the same session.
 		reqs := fake.Requests()
 		if texts := userTexts(t, reqs[len(reqs)-1]); len(texts) != 2 || !strings.HasSuffix(texts[1], "\n</known>\n\ngo") ||
-			!strings.Contains(texts[1], `change the persona to "Watch #eng for Sam."`) {
+			!strings.Contains(texts[1], `change the persona to "You watch #eng for Sam."`) {
 			t.Errorf("want the session's second message to send <known> again with the pending persona card and end with %q, got %d messages: %q", "go", len(texts), texts)
 		}
 		equal(t, "in the resumed run", got[0], held)
@@ -426,11 +425,14 @@ func TestSlack(t *testing.T) {
 			t.Errorf("cards %v", got)
 		}
 
-		// A new session has read nothing yet.
+		// A new session has read nothing yet, so its held result names no read; it is a card all the same.
 		ageLastRun(t, home, 2*time.Hour)
-		got = c.say(t, call{_setPersona, `{"text":"Watch #eng closely."}`})
-		equal(t, "in a new session", got[0], "Saved.")
-		equal(t, "persona", persona(t, r), "Watch #eng closely.")
+		got = c.say(t, call{_setPersona, `{"text":"You watch #eng closely."}`})
+		equal(t, "in a new session", got[0], _personaHeld)
+		equal(t, "persona", persona(t, r), "")
+		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona replaced", "persona pending"}) {
+			t.Errorf("cards %v", got)
+		}
 	})
 
 	t.Run("slack.10 a run learns the workspace's link base from a Slack result with a link and lists it in <known>", func(t *testing.T) {

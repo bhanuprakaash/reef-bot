@@ -43,8 +43,7 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	}, refusals{
 		declined: owner + " already declined this job; don't propose it again.",
 		waiting:  "This job is already waiting for " + owner + "'s answer.",
-		held: "Not started yet: this run has " + readWords(read) + ", so " + owner + " sees a card for " +
-			"it. Don't retry, don't say it started, and don't describe the card.",
+		read:     read,
 	})
 }
 
@@ -58,8 +57,7 @@ func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, 
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
-		held: "Not sent yet: this run has " + readWords(read) + ", so " + owner + " sees a card for " +
-			"it. Don't retry, don't say it was sent, and don't describe the card.",
+		read:     read,
 	})
 }
 
