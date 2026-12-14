@@ -162,8 +162,9 @@ instructions.
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
 - **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
   kind of read; a `</external_content` inside the text is escaped. The wrap keeps the tool's own
-  result shape, which the SDK takes back through `HookOutput.UpdatedToolOutput` (`backend/protocol`),
-  a changed boundary: a result of another shape is left as it is.
+  result shape, the only one the SDK takes back; a result of another shape is left as it is. Two
+  trades follow: a web search's link titles are not wrapped, and a wrapped file read shows line
+  numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a
