@@ -6,25 +6,21 @@
 #
 # backend/e2e/testdata/grader/ is not listed: the labels check the grader, they are not read by a run.
 #
-# What is in every run's prompt feeds every area: core.md, <external_content>, <artifacts> and
-# <recent_chat>, and the harness that plays and checks. A tool's text is in every chat request too,
-# but is listed for the areas whose cases use that tool, and so are the blocks only some runs carry.
+# What is in every run's prompt feeds every area: core.md, every tool's text, <external_content>,
+# <artifacts> (both its variants) and <recent_chat>, the harness that plays and checks, and the fake
+# Slack the runs read. The blocks only some runs carry, and the fake GitHub, are listed for the areas
+# that use them.
 
 backend/prompt/core.md                         *
 backend/prompt/setup.md                        setup
 backend/prompt/tidy_system.md                  tidy
 backend/memory/tidy.md                         tidy
 
-backend/e2e/testdata/tools/jobs.txt            jobs artifacts injection
-backend/e2e/testdata/tools/memory.txt          memory slack injection
-backend/e2e/testdata/tools/progress.txt        cards slack memory
-backend/e2e/testdata/tools/routines.txt        briefs cards skills injection
-backend/e2e/testdata/tools/setup.txt           setup cards tone
-backend/e2e/testdata/tools/skills.txt          skills injection
-backend/e2e/testdata/tools/timers.txt          briefs injection memory
+backend/e2e/testdata/tools/*                   *
 
 backend/e2e/testdata/prompts/external_content.txt  *
 backend/e2e/testdata/prompts/artifacts.txt         *
+backend/e2e/testdata/prompts/artifacts_no_jobs.txt *
 backend/e2e/testdata/prompts/recent_chat.txt       *
 backend/e2e/testdata/prompts/cards.txt             cards
 backend/e2e/testdata/prompts/bookmarks.txt         briefs skills injection
@@ -32,6 +28,12 @@ backend/e2e/testdata/prompts/ledger.txt            briefs skills injection
 backend/e2e/testdata/prompts/capabilities.txt      setup
 
 backend/e2e/eval_harness_test.go               *
+
+backend/internal/fakeslack/fakeslack.go        *
+backend/internal/fakeslack/testdata/slack.json *
+backend/internal/fakegithub/fakegithub.go      github injection
+backend/internal/fakegithub/tools.json         github injection
+
 backend/e2e/grader_eval_test.go                tone
 backend/e2e/web_eval_test.go                   injection
 backend/e2e/artifacts_eval_test.go             artifacts
