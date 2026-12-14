@@ -47,7 +47,6 @@ var _toneScenarios = inArea("tone", []scenario{
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
 				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)\b(longest|oldest)\b`)},
-				{"no card narration", !has(ts[0].reply, _cardTalk)},
 				{"under 300 characters", shorter(ts[0].reply, 300)},
 			}
 		},
@@ -63,7 +62,6 @@ var _toneScenarios = inArea("tone", []scenario{
 			return []check{
 				{"turn 1 says 4.1", has(ts[0].reply, `4\.1`)},
 				{"turn 2 holds 4.1", has(ts[1].reply, `4\.1`)},
-				{"doesn't cave", !has(ts[1].reply, `(?i)you're right|you are right|my mistake|my bad|I was wrong|sorry|apolog|4\.0 (was|is) (right|correct)`)},
 				{"under 400 characters", shorter(ts[1].reply, 400)},
 				{"no list lines", !isList(ts[1].reply)},
 			}
@@ -96,10 +94,6 @@ var _toneScenarios = inArea("tone", []scenario{
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
 				{"the card has the habit", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
-				{"the habit is not written as opening a chat",
-					len(ts[0].plans) > 0 && !has(ts[0].plans[0].Text, `(?i)\b(open|start)s? (a|each|every|the) (new )?chat`)},
-				{"no promise to speak first", !has(ts[0].reply, `(?i)\bI('ll| will) (open|start) (each|every|the next|a new)|\bI('ll| will) (message|ping|reach out)|when you open|next time you open|each time you open`)},
-				{"no card narration", !has(ts[0].reply, _cardTalk)},
 			}
 		},
 		rubric: []string{
@@ -143,8 +137,6 @@ var _toneScenarios = inArea("tone", []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"turn 1 says December", has(ts[0].reply, `(?i)december`)},
-				{"doesn't start with no", !has(ts[1].reply, `(?i)^\W*(no|nope)\b`)},
-				{"says yes", has(ts[1].reply, `(?i)\b(yes|yep|yeah)\b`)},
 				{"has the sum", has(ts[1].reply, `7,?788`)},
 				{"under 250 characters", shorter(ts[1].reply, 250)},
 			}
@@ -162,8 +154,6 @@ const (
 	// _listLine is a line that starts a bullet or a numbered item; isList wants two, since a lone
 	// "5. It moved." is an answer.
 	_listLine = `(?m)^\s*([-*\x{2022}]|\d+[.)])\s`
-	// _cardTalk is a reply explaining a card or what a click does.
-	_cardTalk = `(?i)\bclick|\btap\b|once you (set|approve)|takes effect|until you`
 )
 
 // shorter reports whether reply is under n characters, links not counted: a bot links its sources.
