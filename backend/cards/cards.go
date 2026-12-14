@@ -37,7 +37,7 @@ func Servers() []protocol.Server {
 	return []protocol.Server{{Name: SendServer, Tools: []protocol.Tool{{
 		Name: "send_message",
 		Description: `Post a message as the owner, when they ask you to send it. It shows them an ` +
-			`approval card and returns "not sent yet": the message goes out only if they approve it, ` +
+			`approval card: the message goes out only if they approve it, ` +
 			`after your turn. They see the card, so don't describe it. Don't retry, and don't say ` +
 			`it was sent.`,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string",` +

@@ -3,7 +3,7 @@ Tidy these changed memory files: {files}. Read each file completely, then make e
 
 Goal: keep each line atomic, concise, and useful for future runs.
 
-- Merge semantic duplicates: combine lines stating the same fact into one line. Keep the newest
+- Merge lines stating the same fact into one line. Keep the newest
   fact and the earliest date on any open promise or waiting item (wait time is measured from it).
 - Trim copied chatter, keep pointers: where a line quotes a message, email or thread that can be
   looked up later, condense it to what it is, who, by when, and its link.
@@ -14,7 +14,6 @@ Goal: keep each line atomic, concise, and useful for future runs.
 - me.md proposals: edits to me.md create approval cards for {owner}. Propose a change only for
   semantic duplicates, contradicting preferences, or condensing me.md when it exceeds ~8 KB, and
   skip anything already pending in <cards>.
-- No external verification: never mark an open loop done or delete an open promise. Preserve every
-  name, date, URL and `[stale …]` tag verbatim.
+- Preserve every name, date, URL and `[stale …]` tag verbatim.
 
 Leave any already-tidy file unchanged.

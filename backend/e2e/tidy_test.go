@@ -691,7 +691,7 @@ func tidyMessage(owner, files string) string {
 	text := "Tidy these changed memory files: {files}. Read each file completely, then make every change with\n" +
 		"`edit_memory`: one edit for each group of lines to merge or remove.\n\n" +
 		"Goal: keep each line atomic, concise, and useful for future runs.\n\n" +
-		"- Merge semantic duplicates: combine lines stating the same fact into one line. Keep the newest\n" +
+		"- Merge lines stating the same fact into one line. Keep the newest\n" +
 		"  fact and the earliest date on any open promise or waiting item (wait time is measured from it).\n" +
 		"- Trim copied chatter, keep pointers: where a line quotes a message, email or thread that can be\n" +
 		"  looked up later, condense it to what it is, who, by when, and its link.\n" +
@@ -702,8 +702,7 @@ func tidyMessage(owner, files string) string {
 		"- me.md proposals: edits to me.md create approval cards for {owner}. Propose a change only for\n" +
 		"  semantic duplicates, contradicting preferences, or condensing me.md when it exceeds ~8 KB, and\n" +
 		"  skip anything already pending in <cards>.\n" +
-		"- No external verification: never mark an open loop done or delete an open promise. Preserve every\n" +
-		"  name, date, URL and `[stale …]` tag verbatim.\n\n" +
+		"- Preserve every name, date, URL and `[stale …]` tag verbatim.\n\n" +
 		"Leave any already-tidy file unchanged."
 	return strings.NewReplacer("{owner}", owner, "{files}", files).Replace(text)
 }

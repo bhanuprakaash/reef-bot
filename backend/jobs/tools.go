@@ -86,7 +86,7 @@ func researchStartTool() protocol.Tool {
 			"already answered goes to that job with follow_up, not a new start. It works only in a run " +
 			"that holds a message from the owner; in any other run, propose the job in your message and " +
 			"the owner's yes starts it next run. After you have read Slack, email or the web in this run, " +
-			"its start shows the owner a card and returns \"not started yet\": the job starts only if they " +
+			"its start shows the owner a card: the job starts only if they " +
 			"approve it after your turn, and they see the card, so don't describe it. Don't retry, and " +
 			"don't say it started. Otherwise it returns the job id at once; the job runs on in the " +
 			"background, for minutes. done_when is what the answer must cover; limits only when the " +
@@ -167,7 +167,7 @@ func Servers(access Access) []protocol.Server {
 			"unless its worktree is gone. It works only in " +
 			"a run that holds a message from the owner; in any other run, propose the job in your " +
 			"message and the owner's yes starts it next run. After you have read outside content in this " +
-			"run, a code job's start shows the owner a card and returns \"not started yet\": the job " +
+			"run, a code job's start shows the owner a card: the job " +
 			"starts only if they approve it after your turn, and they see the card, so don't describe it. " +
 			"Don't retry, and don't say it started. An explore job's start never shows a card. " +
 			"Otherwise it returns " +

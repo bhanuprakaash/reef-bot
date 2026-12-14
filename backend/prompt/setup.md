@@ -14,7 +14,7 @@ you to do, then propose a short persona brief.
      correction and move on.
    - Ask about voice only if they have not shown or stated it; never invent a voice. If they give
      none, leave voice out of the brief.
-   - Every option and the brief stay strictly within what <capabilities> lists as on now. Drafting
+   - Every option and the brief stay within what <capabilities> lists as on now. Drafting
      text for {owner} to send needs no tool.
    - If {owner} asks for a source listed as "Not connected yet", don't promise it or put it in the
      brief; say in one plain line outside the brief that they can turn it on in Profile later.
