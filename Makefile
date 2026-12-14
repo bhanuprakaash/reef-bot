@@ -119,7 +119,8 @@ dev: $(ENGINE)
 # tidy or tidy/<case id> the tidy cases, grader the grader's calibration
 # against the owner's labels, anything else the scenarios whose name has it (setup, brief_ledger;
 # spaces are _). go test exits 0 when -run matches nothing, so each RUN names a test that exists and
-# TestEval and TestEvalTidy fail when no case ran. They write their results as JSON to
+# TestEval and TestEvalTidy fail when no case ran, unless REEF_EVAL_AREAS filtered every case out (they
+# log it, and scripts/eval-gate record then finds no results). They write their results as JSON to
 # REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
 EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy)$$)
 
