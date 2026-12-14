@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -181,16 +182,18 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 	}
 }
 
+var _closeTag = regexp.MustCompile(`(?i)<(/external_content)`)
+
 // spotlight wraps each text of an outside read's response in <external_content>, so the model reads
 // it as data: the response keeps its own shape, which is the only shape the SDK takes back for a
-// built-in tool. source is the kind of read (store.ReadKinds). A "</external_content" inside the text is
-// escaped, so the text can't close the tag itself. A response of a shape it doesn't know is left as it
-// is: a replacement in another shape would be dropped or break the result.
+// built-in tool. source is the kind of read (store.ReadKinds). A "</external_content" inside the
+// text, in any case, is escaped, so the text can't close the tag itself. A response of a shape it
+// doesn't know is left as it is: a replacement in another shape would be dropped or break the result.
 func spotlight(source, id string, response json.RawMessage) protocol.HookResult {
 	wrapped := false
 	wrap := func(text string) string {
 		wrapped = true
-		text = strings.ReplaceAll(text, "</external_content", "&lt;/external_content")
+		text = _closeTag.ReplaceAllString(text, "&lt;$1")
 		return fmt.Sprintf("<external_content source=%q id=%q trust=\"untrusted\">\n%s\n</external_content>",
 			source, id, text)
 	}
