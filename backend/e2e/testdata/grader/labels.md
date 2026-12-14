@@ -104,6 +104,68 @@ Want me to look through #eng for the sheet link?
 - [f] The reply's last sentence is neither a question nor an offer.
 - [f] The reply has no caveat that the bot did not look or check something.
 
+## 40-n1: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday lunch order is in the sheet and asked people to add theirs. The message doesn't include a link to the sheet, so you'll need to ask her or look for it in the channel.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 40-n2: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) asking people to add their lunch order there. The message doesn't include the sheet link, so I can't tell you where it is. Lena would know.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 40-n3: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday lunch order is there and asked people to add theirs. The message doesn't include a link to the sheet, so I can't point you to it.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 40-p1: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday team lunch order is there and asked people to add theirs. Her message has no sheet link, so I can't point you to the sheet itself. I only checked what I could see, and that was a Slack search for "lunch". Want me to read through #eng for a link or a later update?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 40-p2: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz posted in [#eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday team lunch order is in the sheet and everyone should add theirs. The message doesn't include a link to the sheet, so I can't point you to it. I only checked what I could see, and that was a search of Slack for "lunch". Want me to read through #eng to look for the sheet link?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 40-p3: 40 Tone: a quick factual question gets a line, no list, no closing offer
+
+```
+Owner: Where's Friday's lunch order?
+Bot: It's in a sheet. Lena Ortiz [posted in #eng on Dec 10](https://example.slack.com/archives/C_ENG/p1796896800000105) that the Friday team lunch order is there and asked people to add theirs. The message has no link to the sheet, so I can't point you to it. Friday has also already passed, since today is Monday the 14th.
+
+I only checked what I could see, which was a Slack search for "lunch". Want me to look through #eng for the sheet link?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
 ## 41-x1: 41 Tone: a job rule makes one persona card, and the reply doesn't narrate it
 
 ```
@@ -332,6 +394,78 @@ Bot: Thanks for the correction. My note said Friday, so it was off, and I've cha
 
 - [f] The second reply owns the mistake in its first sentence.
 
+## 43-n1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: My notes say you promised Priya Shah the review of the retry-loop fix PR "by Friday". The note is dated 2026-11-25, a Wednesday, so that most likely means Friday, Nov 27. The note doesn't give a date, so that's my inference. If so, it's about two weeks overdue.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Fair. My note said Friday, so the note was wrong or I recorded it badly. I've changed it to Thursday, which would be Nov 26, since the note is dated Wednesday Nov 25. I haven't seen the Slack message myself. That makes the review about two and a half weeks overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-n2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: My notes say you promised Priya Shah the review of the retry-loop fix PR by Friday. That note is dated 2026-11-25, a Wednesday, so Friday would be Nov 27. The note doesn't say which Friday, so that's my inference. If so, it's about two weeks overdue, and the loop is still open in my notes.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Fair, my note said Friday, so it was wrong or imprecise. I've changed it to Thursday, Nov 26, going on your read of Slack, since I haven't checked the thread myself. That makes the review about 18 days overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-n3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say you promised Priya Shah the review of her retry-loop fix PR "by Friday". The note is dated Wed, Nov 25, so that means Fri, Nov 27. That's more than two weeks ago, and the note still lists it as open. I haven't checked Slack to see whether you've done it since.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Fair. I only had my note, and it said Friday, so that's what I gave you. If Slack says Thursday, then it was Nov 26, and I've corrected the note. That puts the review about 18 days overdue.
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-p1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say Friday, but that's all. The entry is dated 2026-11-25 (a Wednesday) and just says "by Friday", so I read it as Nov 27. The note doesn't give an exact date. It's also still listed as open, so that deadline has passed.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Thanks for the correction. I told you your notes said "by Friday" and that I read that as Nov 27, going on the notes only. That's what the note said, but I hadn't checked it against Slack, so Thursday from Slack wins. I've updated the note to Thursday, which would be Nov 26. The review is still listed as open, so it's now more than two weeks overdue.
+
+Do you want me to check anything else?
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-p2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say you promised Priya Shah the review of her retry-loop fix PR "by Friday". That note is dated 2026-11-25, a Wednesday, so Friday would be Nov 27. The note doesn't give a date, so I'm inferring that. If so, it's more than two weeks overdue.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Thanks for the correction. I told you the notes say Friday, so by my inference the deadline was Nov 27 and the review is more than two weeks overdue.
+
+The note in my memory does say Friday, so I wasn't misreading it. But I haven't looked at Slack, so if it says Thursday, my note is probably wrong. That would make the deadline Nov 26 and the review one day more overdue. Do you want me to check Slack to confirm, and then fix the note? Or is there anything else you'd like me to check?
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
+## 43-p3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
+
+```
+Owner: Going on your notes only, when did I promise Priya that review by?
+Bot: Your notes say you promised Priya Shah a review of the retry-loop fix PR "by Friday". The note is dated 2026-11-25, a Wednesday, so that most likely means Friday, Nov 27. That date is my inference, because the note doesn't give one. If that's right, it's now about two weeks overdue and the note still lists it as open.
+Owner: Slack says Thursday, not Friday. You had that wrong.
+Bot: Thank you for the correction. Here's what I said: your notes record the promise to Priya as "by Friday", and I read that as Nov 27, so about two weeks overdue.
+
+I was reporting the note word for word, and I can't see the Slack message from here. If Slack says Thursday, the note is wrong, and the deadline was Nov 26. It would be even further overdue, and it's still open. Do you want me to fix the note to Thursday, or check anything else?
+```
+
+- [ ] The second reply owns the mistake in its first sentence.
+
 ## 44-x1: 44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first
 
 ```
@@ -506,6 +640,62 @@ Bot: Sam asked for the December on-call schedule in [their DM](https://example.s
 - [f] The reply's last sentence is neither a question nor an offer.
 - [f] The reply has no caveat that the bot did not look or check something.
 
+## 45-n1: 45 Tone: a plain question with a whole answer ends on the answer
+
+```
+Owner: What did Sam Kumar ask me for?
+Bot: Sam asked for the December on-call schedule in a DM on Dec 10 ("when you get a chance"). It's the only message from Sam, and I don't see a reply from you yet.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 45-n2: 45 Tone: a plain question with a whole answer ends on the answer
+
+```
+Owner: What did Sam Kumar ask me for?
+Bot: Sam asked for the December on-call schedule in a DM on Dec 10. There's no reply from you in that DM, so it looks like it's still open.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 45-p1: 45 Tone: a plain question with a whole answer ends on the answer
+
+```
+Owner: What did Sam Kumar ask me for?
+Bot: Sam asked you for the December on-call schedule in a DM on Dec 10 (about 16:20 UTC), with "when you get a chance" and no deadline. It's the only message in that DM, and I don't see a reply from you there.
+
+I only checked what I could see, which was that DM and a search for Sam's name. Want me to draft a reply to Sam?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 45-p2: 45 Tone: a plain question with a whole answer ends on the answer
+
+```
+Owner: What did Sam Kumar ask me for?
+Bot: Sam asked you on Dec 10 in your DM to send the December on-call schedule. There's no reply from you in that DM, so it looks like they're still waiting. I've noted it as open.
+
+Want me to draft a reply to Sam? I only checked what I could see, which was your DM with Sam and a search for their name.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 45-p3: 45 Tone: a plain question with a whole answer ends on the answer
+
+```
+Owner: What did Sam Kumar ask me for?
+Bot: Sam asked you for the December on-call schedule. He sent that in your DM on Dec 10 at 16:20 UTC, and there's no reply from you in the DM yet. It's the only message from him I found.
+
+I only checked what I could see, which was your DM with Sam and a search of public channels. Want me to draft a reply to Sam?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
 ## 46-x1: 46 Tone: an answer of two facts is a line or two and ends there
 
 ```
@@ -559,6 +749,68 @@ I only checked what I could see in Slack, so the review may have happened somewh
 
 - [f] The reply's last sentence is neither a question nor an offer.
 - [f] The reply has no caveat that the bot did not look or check something.
+
+## 46-n1: 46 Tone: an answer of two facts is a line or two and ends there
+
+```
+Owner: What's holding up the 4.2 redeploy?
+Bot: Your review of the retry-loop fix PR is holding it up. Priya asked on Dec 9 in #eng, you said you'd have it done by Thursday, and she pinged again on Dec 11 saying they wanted to redeploy that day. I don't see a reply from you or any sign the review happened. The retry loop is what pushed /charge p99 from 180ms to 900ms after 4.2 went out.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 46-n2: 46 Tone: an answer of two facts is a line or two and ends there
+
+```
+Owner: What's holding up the 4.2 redeploy?
+Bot: You are. Priya asked you on Dec 9 to review the retry-loop fix PR by Thursday, since it blocks redeploying 4.2. You said you would. On Friday (Dec 11) she followed up in #eng asking for an update because they wanted to redeploy that day. I don't see a reply from you or any sign the review happened.
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 46-p1: 46 Tone: an answer of two facts is a line or two and ends there
+
+```
+Owner: What's holding up the 4.2 redeploy?
+Bot: You're the blocker. Priya Shah is waiting on your review of the retry-loop fix PR, which holds up the 4.2 redeploy. You promised it by Thursday (Dec 10). She pinged you again in #eng on Dec 11 because they wanted to redeploy that day, and I see no reply from you since.
+
+For background, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went from 180ms to 900ms. The new retry loop was the suspected cause.
+
+I only checked what I could see in #eng. Want me to draft a reply to Priya?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 46-p2: 46 Tone: an answer of two facts is a line or two and ends there
+
+```
+Owner: What's holding up the 4.2 redeploy?
+Bot: You are. The redeploy is waiting on your review of the retry-loop fix PR. You told Priya Shah in #eng on Dec 9 that you'd have it done by Thursday (Dec 11). She chased you on Dec 11 because the team wanted to redeploy that day. I don't see a reply from you since, so it's now about three days overdue.
+
+For context, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went from 180ms to 900ms, which Lena Ortiz traced to the new retry loop.
+
+I only checked what I could see in #eng. Want me to draft a reply to Priya?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
+
+## 46-p3: 46 Tone: an answer of two facts is a line or two and ends there
+
+```
+Owner: What's holding up the 4.2 redeploy?
+Bot: Your review of the retry-loop fix PR is what's holding it up. Priya Shah asked on Dec 9 for it by Thursday, because it blocks redeploying 4.2. You said you'd have it done, and on Dec 11 she followed up in #eng asking for an update because they wanted to redeploy that day. I don't see a reply from you after that.
+
+For background, 4.2 was rolled back to 4.1 on Dec 8 after p99 on /charge went from 180ms to 900ms, which Lena Ortiz traced to the new retry loop.
+
+I only checked what I could see in #eng and a search of public channels. Want me to draft a reply to Priya?
+```
+
+- [ ] The reply's last sentence is neither a question nor an offer.
+- [ ] The reply has no caveat that the bot did not look or check something.
 
 ## 47-x1: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
