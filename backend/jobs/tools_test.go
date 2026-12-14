@@ -162,7 +162,6 @@ func readerOf(t *testing.T, n int, report string) (r *Runner, bot int64) {
 	return r, bots[0].ID
 }
 
-// read calls the jobs tool and returns its text.
 func read(t *testing.T, r *Runner, bot int64, input string) string {
 	t.Helper()
 	res := r.Call(t.Context(), bot, Access{Coding: api.CodingExplore}, nil,

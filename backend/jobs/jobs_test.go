@@ -19,11 +19,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// allowAll is an allowed that refuses no job.
 func allowAll(context.Context, int64, string) (string, error) { return "", nil }
 
 func TestRemoveStrays(t *testing.T) {
-	t.Run("removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
+	t.Run("jobs.83 removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches", func(t *testing.T) {
 		ctx := t.Context()
 		must := func(dir string, args ...string) string {
 			t.Helper()
