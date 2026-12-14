@@ -10,7 +10,8 @@
 #           evals/baseline.json, each stamped with the hash `make eval` saved: a case run now replaces
 #           its entry, the others and the exceptions stay. Refuses when the inputs changed since that
 #           run, and when the run used REEF_EVAL_PERSONA, whose scores are not the bot's.
-# evals/baseline.json: {"cases": {"TestEval/<scenario>": {"inputs": hash, "passed", "runs", "failed"}},
+# evals/baseline.json: {"cases": {"TestEval/<scenario>": {"inputs": hash, "passed", "runs", "failed", the
+# metrics (turns_per_run ... usd_per_run), "model", "grader_model", "claude_version"}},
 # "exceptions": {"<case>": "why, with its tracking issue"}}. A branch that changes an eval input or the
 # baseline needs a case at the current hash; one that changes backend/prompt/core.md, which is in every
 # prompt, needs every case at it. A case on origin/main's baseline that is gone from the branch's, or
@@ -49,8 +50,10 @@ record() {
 	}
 	mkdir -p "$(dirname "$baseline")"
 	for f in "$results"/*.json; do
-		jq --arg inputs "$now" --arg t "$(basename "$f" .json)" '.cases | map({key: ($t + "/" + .name),
-			value: ({inputs: $inputs, passed, runs} + (if (.failed | length) > 0 then {failed} else {} end))}) | from_entries' "$f"
+		jq --arg inputs "$now" --arg t "$(basename "$f" .json)" '. as $r | .cases | map({key: ($t + "/" + .name),
+			value: ({inputs: $inputs, passed, runs} + (if (.failed | length) > 0 then {failed} else {} end) +
+				{turns_per_run, tool_calls_per_run, toolsearch_calls_per_run, tokens_per_run, latency_ms_p50, latency_ms_max,
+				usd_per_run, model: $r.model, grader_model: $r.grader_model, claude_version: $r.claude_version})}) | from_entries' "$f"
 	done | jq -s 'add' >"$results/cases.tmp"
 	{ if [ -f "$baseline" ]; then cat "$baseline"; else echo '{}'; fi; } |
 		jq -S --slurpfile new "$results/cases.tmp" \

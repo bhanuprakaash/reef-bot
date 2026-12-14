@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -145,6 +147,8 @@ type turn struct {
 	session string
 	tokens  int
 	usd     float64
+	took    time.Duration // from sending it to its reply
+	turns   int           // model calls its run made
 	persona string        // the bot's persona after it
 	asked   *api.Question // the setup question its run asked with ask, nil when none
 
@@ -187,6 +191,21 @@ type result struct {
 	ok     bool
 	failed []string
 	usd    float64
+	turns  int
+	tools  int
+	search int // of those tools, the ToolSearch calls
+	tokens int
+	took   []time.Duration // of each turn
+}
+
+// add counts a turn of the run.
+func (r *result) add(tn turn) {
+	r.usd += tn.usd
+	r.turns += tn.turns
+	r.tools += len(tn.tools)
+	r.search += len(toolInputs(tn, "ToolSearch"))
+	r.tokens += tn.tokens
+	r.took = append(r.took, tn.took)
 }
 
 // end sets ok from t and names a run that failed with no failed check.
@@ -198,14 +217,21 @@ func (r *result) end(t *testing.T) {
 }
 
 // tally is one scenario's or tidy case's runs: its row of the logged summary and of the JSON
-// results.
+// results. Turns, tool calls, ToolSearch calls, tokens and cost are means over the runs, tokens being
+// each turn's last model call input summed; the latencies are of every turn of every run.
 type tally struct {
-	Name   string        `json:"name"`
-	Area   string        `json:"area"`
-	Passed int           `json:"passed"`
-	Runs   int           `json:"runs"`
-	Failed []failedCheck `json:"failed,omitempty"`
-	USD    float64       `json:"usd_per_run,omitempty"`
+	Name       string        `json:"name"`
+	Area       string        `json:"area"`
+	Passed     int           `json:"passed"`
+	Runs       int           `json:"runs"`
+	Failed     []failedCheck `json:"failed,omitempty"`
+	Turns      float64       `json:"turns_per_run"`
+	Tools      float64       `json:"tool_calls_per_run"`
+	ToolSearch float64       `json:"toolsearch_calls_per_run"`
+	Tokens     int           `json:"tokens_per_run"`
+	P50MS      int64         `json:"latency_ms_p50"`
+	MaxMS      int64         `json:"latency_ms_max"`
+	USD        float64       `json:"usd_per_run"`
 }
 
 type failedCheck struct {
@@ -215,7 +241,8 @@ type failedCheck struct {
 
 func tallyOf(name, area string, rs []result) tally {
 	ta := tally{Name: name, Area: area, Runs: len(rs)}
-	counts, usd := map[string]int{}, 0.0
+	counts, usd, tokens := map[string]int{}, 0.0, 0
+	var took []time.Duration
 	for _, r := range rs {
 		if r.ok {
 			ta.Passed++
@@ -224,27 +251,54 @@ func tallyOf(name, area string, rs []result) tally {
 			counts[f]++
 		}
 		usd += r.usd
+		tokens += r.tokens
+		ta.Turns += float64(r.turns)
+		ta.Tools += float64(r.tools)
+		ta.ToolSearch += float64(r.search)
+		took = append(took, r.took...)
 	}
 	for _, f := range slices.Sorted(maps.Keys(counts)) {
 		ta.Failed = append(ta.Failed, failedCheck{f, counts[f]})
 	}
-	ta.USD = usd / float64(len(rs))
+	n := float64(len(rs))
+	ta.Turns, ta.Tools, ta.ToolSearch, ta.Tokens, ta.USD = ta.Turns/n, ta.Tools/n, ta.ToolSearch/n, tokens/len(rs), usd/n
+	if len(took) > 0 {
+		slices.Sort(took)
+		ta.P50MS, ta.MaxMS = took[len(took)/2].Milliseconds(), took[len(took)-1].Milliseconds()
+	}
 	return ta
 }
 
+// _used are the models claude resolved the aliases to: the bot's from its log, the grader's from its
+// answer. The grader's is empty when no run was graded.
+var _used struct {
+	sync.Mutex
+	bot, grader string
+}
+
 // writeResults writes the tallies as JSON to REEF_EVAL_OUT/<test>.json, when it is set, with the -run
-// filter of this go test so a partial run can't pass as a full one.
+// filter of this go test so a partial run can't pass as a full one, and the models and claude version
+// they ran with.
 func writeResults(t *testing.T, tallies []tally) {
 	t.Helper()
 	dir := os.Getenv("REEF_EVAL_OUT")
 	if dir == "" {
 		return
 	}
+	version, err := exec.Command("claude", "--version").Output()
+	if err != nil {
+		t.Fatalf("claude --version: %v", err)
+	}
+	_used.Lock()
+	defer _used.Unlock()
 	out, err := json.MarshalIndent(struct {
-		Run   string  `json:"run"`
-		Runs  int     `json:"runs"`
-		Cases []tally `json:"cases"`
-	}{flag.Lookup("test.run").Value.String(), _runs, tallies}, "", "  ")
+		Run           string  `json:"run"`
+		Runs          int     `json:"runs"`
+		Model         string  `json:"model"`
+		GraderModel   string  `json:"grader_model"`
+		ClaudeVersion string  `json:"claude_version"`
+		Cases         []tally `json:"cases"`
+	}{flag.Lookup("test.run").Value.String(), _runs, _used.bot, _used.grader, strings.TrimSpace(string(version)), tallies}, "", "  ")
 	if err == nil {
 		err = os.MkdirAll(dir, 0o755)
 	}
@@ -403,7 +457,7 @@ func TestEval(t *testing.T) {
 						}()
 						ts := play(t, sc)
 						for _, tn := range ts {
-							res.usd += tn.usd
+							res.add(tn)
 						}
 						cs := sc.checks(ts)
 						if len(sc.rubric) > 0 {
@@ -620,8 +674,13 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.woke = s.Messages[k-1].Text
 			}
 		}
+		tn.took = time.Since(from)
 		tn.slack = slack.Calls()[calls:]
-		tn.tools = toolCalls(t, config, from)
+		log := readClaudeLog(t, config, from)
+		tn.tools, tn.turns = log.tools, log.turns
+		_used.Lock()
+		_used.bot = cmp.Or(_used.bot, log.model)
+		_used.Unlock()
 		if st.fire != "" {
 			tn.ledger, tn.marks = ledgerOf(t, db, r.bot), marksOf(t, db, r.bot, st.fire)
 			t.Logf("ledger after %s: %+v\nbookmarks: %v", st.fire, tn.ledger, tn.marks)
@@ -892,8 +951,17 @@ func (r *reefd) answer(t *testing.T, id int64, c click) api.Card {
 	return card
 }
 
-// toolCalls is every tool call claude logged in its config dir since from, in order.
-func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
+// claudeLog is what claude logged in its config dir since from: every tool call in order, the model
+// calls made (a message streamed as several blocks is one), the input of each session's last call and the
+// model of the first.
+type claudeLog struct {
+	tools  []toolCall
+	turns  int
+	tokens int
+	model  string
+}
+
+func readClaudeLog(t *testing.T, config string, from time.Time) claudeLog {
 	t.Helper()
 	type entry struct {
 		at   time.Time
@@ -901,6 +969,9 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 		call toolCall
 	}
 	var found []entry
+	var log claudeLog
+	var firstAt time.Time
+	calls := map[string]bool{}
 	err := filepath.WalkDir(filepath.Join(config, "projects"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
@@ -909,15 +980,30 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 		if err != nil {
 			return err
 		}
+		last := 0
 		for l := range strings.Lines(string(b)) {
 			var e struct {
 				Timestamp time.Time `json:"timestamp"`
 				Message   struct {
+					ID      string          `json:"id"`
+					Model   string          `json:"model"`
 					Content json.RawMessage `json:"content"`
+					Usage   struct {
+						Input         int `json:"input_tokens"`
+						CacheRead     int `json:"cache_read_input_tokens"`
+						CacheCreation int `json:"cache_creation_input_tokens"`
+					} `json:"usage"`
 				} `json:"message"`
 			}
 			if json.Unmarshal([]byte(l), &e) != nil || e.Timestamp.Before(from) {
 				continue
+			}
+			if m := e.Message; m.ID != "" && m.Model != "" && m.Model != "<synthetic>" {
+				calls[m.ID] = true
+				last = m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreation
+				if log.model == "" || e.Timestamp.Before(firstAt) {
+					log.model, firstAt = m.Model, e.Timestamp
+				}
 			}
 			var blocks []struct {
 				Type  string          `json:"type"`
@@ -934,21 +1020,22 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 				}
 			}
 		}
+		log.tokens += last
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slices.SortStableFunc(found, func(a, b entry) int { return a.at.Compare(b.at) })
-	var out []toolCall
 	seen := map[string]bool{} // claude logs a message once for each block it streamed
 	for _, e := range found {
 		if !seen[e.id] {
 			seen[e.id] = true
-			out = append(out, e.call)
+			log.tools = append(log.tools, e.call)
 		}
 	}
-	return out
+	log.turns = len(calls)
+	return log
 }
 
 func toolLabels(cs []toolCall) []string {

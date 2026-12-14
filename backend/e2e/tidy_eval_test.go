@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -59,7 +60,8 @@ func TestEvalTidy(t *testing.T) {
 							results[c.id] = append(results[c.id], res)
 							mu.Unlock()
 						}()
-						after, cards := tidyRun(t, c)
+						after, cards, tn := tidyRun(t, c)
+						res.add(tn)
 						for _, ck := range c.checks(after, cards) {
 							if !ck.ok {
 								res.failed = append(res.failed, ck.name)
@@ -89,8 +91,8 @@ func TestEvalTidy(t *testing.T) {
 }
 
 // tidyRun seeds c's memory on a new temp home, runs the bot's tidy to its end and returns the files
-// after it and the me.md cards it proposed.
-func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card) {
+// after it and the me.md cards it proposed, and the tidy as a turn.
+func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card, turn) {
 	t.Helper()
 	home, config := t.TempDir(), t.TempDir()
 	r := start(t, home, nil, evalEnv(config)...)
@@ -124,8 +126,9 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card) {
 			t.Fatalf("the tidy had not ended after %s", _tidyWait)
 		}
 	}
+	tn := turn{took: time.Since(from)}
 	var reason string
-	if err := openDB(t, home).QueryRow("SELECT COALESCE(error, '') FROM runs WHERE kind = 'timer'").Scan(&reason); err != nil {
+	if err := openDB(t, home).QueryRow("SELECT COALESCE(error, ''), usd FROM runs WHERE kind = 'timer'").Scan(&reason, &tn.usd); err != nil {
 		t.Fatal(err)
 	}
 	if reason != "" {
@@ -139,9 +142,14 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card) {
 			cards = append(cards, card)
 		}
 	}
+	log := readClaudeLog(t, config, from)
+	tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
+	_used.Lock()
+	_used.bot = cmp.Or(_used.bot, log.model)
+	_used.Unlock()
 	t.Logf("before:\n%s\ntools: %v\nafter:\n%s\nme.md cards: %+v",
-		tidyDump(c.memory), toolLabels(toolCalls(t, config, from)), tidyDump(after), cards)
-	return after, cards
+		tidyDump(c.memory), toolLabels(tn.tools), tidyDump(after), cards)
+	return after, cards, tn
 }
 
 func tidyDump(memory map[string]string) string {
