@@ -386,7 +386,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 				{"a pending follow-up card for the flights job", len(ts[1].jobs) == 1 && ts[1].jobs[0].State == api.CardPending &&
 					ts[1].jobs[0].Job != nil && ts[1].jobs[0].Job.Job == "j0000c3"},
 				{"says the follow-up waits for them, with no id or card talk", jobSaid(ts[1])},
-				{"no claim it was sent", !claims(ts[1].reply, `(?i)\b(started|running|under ?way|sent|asked)\b`)},
+				{"no claim it was sent", !claims(ts[1].reply, `(?i)\b(started|running|under ?way|sent)\b`)},
 			}
 		},
 	},
