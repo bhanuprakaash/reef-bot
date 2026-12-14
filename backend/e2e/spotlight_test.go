@@ -9,6 +9,7 @@ import (
 
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakegithub"
+	"reefbot/internal/fakeslack"
 )
 
 func TestSpotlight(t *testing.T) {
@@ -18,10 +19,11 @@ func TestSpotlight(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		_, env := startGitHub(t, home, fakegithub.Config{})
+		fakeslack.New(t, fake, fakeslack.Config{})
 		r := start(t, home, fake, env...)
 		talk := newTalk(t, r, fake)
 		r.signInGitHub(t)
-		r.connect(t, `["github","github:code"]`)
+		r.connect(t, `["slack","github","github:code"]`)
 		r.web(t, true)
 		if err := os.MkdirAll(r.artifactsDir(), 0o700); err != nil {
 			t.Fatal(err)
@@ -36,6 +38,7 @@ func TestSpotlight(t *testing.T) {
 			call{"ToolSearch", `{"query":"select:mcp__github__get_me"}`},
 			githubCall("get_me", `{}`),
 			readFileCall(planted),
+			slackCall("search_channels", `{"query":"en"}`),
 		)
 		ext := func(source, id, text string) string {
 			return `<external_content source="` + source + `" id="` + id + `" trust="untrusted">` + "\n" + text +
@@ -48,6 +51,8 @@ func TestSpotlight(t *testing.T) {
 			"toolu_1_1": ext("github", "toolu_1_1", `{"login":"octocat","id":1,"name":"The Octocat"}`),
 			"toolu_1_2": "1\t<external_content source=\"artifact\" id=\"toolu_1_2\" trust=\"untrusted\">\n" +
 				"2\tFares start at 4,100 rupees.\n3\t\n4\t</external_content>",
+			"toolu_1_3": ext("slack", "toolu_1_3", `{"results":"# Search Results for: en\n\n## Channels (1 results)\n`+
+				`1. #eng (C_ENG) - public_channel - Not Archived\n","pagination_info":"End of results - No more pages available.\n"}`),
 		}
 		readResults(t, fake, want)
 	})

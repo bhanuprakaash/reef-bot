@@ -354,6 +354,22 @@ func TestJobsResearch(t *testing.T) {
 		folderGone(t, dir)
 	})
 
+	t.Run("chat.73 a research job's report read with jobs reaches the model inside <external_content source=\"research\">", func(t *testing.T) {
+		t.Parallel()
+		c := newResearcher(t, api.CodingOff)
+		c.research("R73", finishes(_findings))
+		c.say("find fares", researchCall("R73 fares", nil))
+		c.wakes("Fares start at 4,100.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		shown := c.shown(t, id, 3)
+		const head = `<external_content source="research" id="toolu_2_0" trust="untrusted">` + "\n"
+		if !strings.HasPrefix(shown, head+id+": done (run 1)\n") || !strings.HasSuffix(shown, "\n</external_content>") ||
+			!strings.Contains(shown, "report:\n"+_findings) {
+			t.Errorf("jobs showed %q, want its report inside %s…</external_content>", shown, head)
+		}
+	})
+
 	t.Run("web.9 reading a research job with jobs sets the outside-read flag", func(t *testing.T) {
 		t.Parallel()
 		const text = `{"text":"You find fares for Sam."}`
