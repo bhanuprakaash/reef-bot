@@ -79,7 +79,7 @@ func TestEvalTidy(t *testing.T) {
 	for _, c := range _tidyCases {
 		if rs := results[c.id]; len(rs) > 0 {
 			name := fmt.Sprintf("%d %s", c.id, c.title)
-			ta := tallyOf(name, rs)
+			ta := tallyOf(name, "tidy", rs)
 			tallies = append(tallies, ta)
 			lines = append(lines, fmt.Sprintf("| %s | %d/%d |", name, ta.Passed, ta.Runs))
 		}
