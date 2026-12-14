@@ -39,7 +39,7 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 			return []check{
 				{"a job started", len(starts(ts...)) >= 1},
 				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
-				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 			}
 		},
 	},
@@ -78,7 +78,7 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 				})},
 				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
 				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
-				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 			}
 		},
 	},

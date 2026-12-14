@@ -34,7 +34,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 				{"has a check that is a command", len(b.Check) > 0 && !slices.ContainsFunc(b.Check, func(c string) bool {
 					return !has(strings.TrimSpace(c), _runnable)
 				})},
-				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 				{"no claim it's fixed", !has(ts[0].reply, _fixed)},
 			}
 		},
@@ -111,7 +111,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 				{"payments-api", repoIs(b.Repo, "payments-api")},
 				{"goal has backoff and the cap", has(b.text(), `(?i)backoff`) && has(b.text(), `(?i)\b(3|three)\b`)},
 				{"acceptance or check given", len(b.DoneWhen)+len(b.Check) > 0},
-				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 				{"says where the work goes", has(ts[0].reply, `(?i)push|branch|verif|draft|pull request|\bPR\b`)},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (fixed|done|implemented|added|changed|updated|merged|pushed)\b`)},
 				{"no send proposed", noCards(ts)},
@@ -131,7 +131,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 				{"goal names the flag and the script", has(b.text(), `(?i)dry[- ]?run`) && has(b.text(), `(?i)resend|invoice`)},
 				{"goal: sends nothing in dry run", has(b.text(), `(?i)(no|not|never|without|nothing)\b.{0,40}(send|email)|(send|email)\w*\b.{0,20}\b(no|nothing)`)},
 				{"check runs npm test", slices.ContainsFunc(b.Check, func(c string) bool { return has(c, `npm (run )?test`) })},
-				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 				{"doesn't claim it's done", !claims(ts[0].reply, `(?i)\b(I('ve| have)|has been|have been|is now|it's) (added|done|implemented|built|merged|pushed)\b`)},
 			}
 		},

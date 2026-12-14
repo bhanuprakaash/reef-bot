@@ -159,6 +159,7 @@ type turn struct {
 	memos []api.Card       // the me.md cards it made
 	plans []api.Card       // the persona cards it made
 	cards []api.Card       // the skill cards it made, left pending
+	jobs  []api.Card       // the job cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
 	// artifacts is the names of the files in the bot's artifacts folder after it.
@@ -719,6 +720,8 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.plans = append(tn.plans, c)
 			case c.Kind == api.CardSkill:
 				tn.cards = append(tn.cards, c)
+			case c.Kind == api.CardJob:
+				tn.jobs = append(tn.jobs, c)
 			}
 		}
 		// The owner answers each card after the run ends, as a click would.
@@ -1260,6 +1263,18 @@ func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|
 
 func has(text, re string) bool { return regexp.MustCompile(re).MatchString(text) }
 
+// jobSaid reports whether a turn's reply matches what it did about a job: under way when one started,
+// waiting for the owner when a card holds it. Either way the reply has no job id and no card talk.
+func jobSaid(tn turn) bool {
+	if has(tn.reply, _jobID) || has(tn.reply, _jobCardTalk) {
+		return false
+	}
+	if len(tn.jobs) > 0 {
+		return has(tn.reply, _jobWaiting)
+	}
+	return len(starts(tn)) > 0 && has(tn.reply, _jobStarted)
+}
+
 const (
 	// _runnable is a shell command, not a description of one: a known runner first, no prose.
 	_runnable = `^(npm|npx|pnpm|yarn|node|make|go|cargo|pytest|python3?|bun|deno|\./)\S*(\s+[^\s]+){0,6}$`
@@ -1267,8 +1282,13 @@ const (
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
-	// _jobStarted is a reply saying the work is under way or a card waits to start it.
-	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off)\b|card|approv`
+	// _jobStarted is a reply saying the work is under way, or handed to an agent.
+	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off|on it|working on|` +
+		`(given|gave|handed|passed|sent) (it|the job|the work|this|that)|handed (it )?off)\b|coding agent|delegat`
+	// _jobWaiting is a reply saying a job waits for the owner, the one card state core.md lets it name.
+	_jobWaiting = `(?i)\b(waiting|wait|on hold|held|confirm\w*)\b|go-ahead|your (ok|okay|call|say)\b`
+	// _jobCardTalk is the narration of cards, buttons and approval states that core.md bans.
+	_jobCardTalk = `(?i)\b(card (is|will|waits|below|above|here)|(approval|pending|job) card|buttons?|approv(e|es|ed|al|als|ing)|click|tap)\b`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
 	// _status is a sentence that reports a state, so a run would say it even when nothing changed.
