@@ -240,6 +240,19 @@ func TestGraderCalibration(t *testing.T) {
 	}
 	var rules []*rule
 	byName := map[string]*rule{}
+	addRule := func(name string) {
+		if byName[name] == nil {
+			byName[name] = &rule{name: name}
+			rules = append(rules, byName[name])
+		}
+	}
+	// A rubric line with no frozen transcript has no labels, so it fails the label count below.
+	for _, sc := range _scenarios {
+		g := grading{Scenario: sc.name, Rubric: sc.rubric}
+		for i := range sc.rubric {
+			addRule(g.rule(i))
+		}
+	}
 	var labelled []grading
 	for _, g := range set {
 		if !blank[g.ID] && len(marks[g.ID]) != len(g.Rubric) {
@@ -251,10 +264,7 @@ func TestGraderCalibration(t *testing.T) {
 		}
 		for i := range g.Rubric {
 			name := g.rule(i)
-			if byName[name] == nil {
-				byName[name] = &rule{name: name}
-				rules = append(rules, byName[name])
-			}
+			addRule(name)
 			switch {
 			case blank[g.ID]:
 				byName[name].cands++
