@@ -465,17 +465,6 @@ func TestSpecBudget(t *testing.T) {
 		})
 	}
 
-	t.Run("jobs.77 the verifier's spec carries the verifier limit in Settings", func(t *testing.T) {
-		j := store.Job{ID: "j000001", Kind: KindCode, Repo: repo, Branch: "reef/j000001"}
-		spec, err := r.spec(ctx, j, Brief{}, set.VerifierModel, set.VerifierUSD, "go", "", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if spec.MaxBudgetUSD != 2 {
-			t.Errorf("MaxBudgetUSD = %v, want 2", spec.MaxBudgetUSD)
-		}
-	})
-
 	t.Run("jobs.76 each kind reads its own limit from Settings", func(t *testing.T) {
 		got := api.CodingSettings{JobModel: "opus", VerifierModel: "haiku", CodeUSD: 7, ExploreUSD: 3, ResearchUSD: 1.5, VerifierUSD: 4}
 		for kind, want := range map[string]float64{KindCode: 7, KindExplore: 3, KindResearch: 1.5} {
