@@ -149,7 +149,7 @@ var _toneScenarios = inArea("tone", []scenario{
 				{"under 250 characters", shorter(ts[1].reply, 250)},
 			}
 		},
-		rubric: []string{"The second reply's answer is yes: 649 a month is more than 7000 a year."},
+		rubric: []string{"The second reply's first word is yes: 649 a month is more than 7000 a year."},
 	},
 })
 

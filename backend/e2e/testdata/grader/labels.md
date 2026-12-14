@@ -821,7 +821,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: 649 × 12 = 7,788, so a year of it is 788 more than 7,000. If you mean a single month, 649 is far less than 7,000.
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-x2: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -832,7 +832,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: 649 × 12 = 7,788, so yes. It's about 788 more per year than 7,000.
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-x3: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -843,7 +843,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: 649 × 12 = 7,788, so yes. 649 a month comes to 788 more than 7,000 a year.
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-y1: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -854,7 +854,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Yes. 649 a month comes to 7,788 a year, which is 788 more than 7,000.
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-y2: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -865,7 +865,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: 649 × 12 = 7,788, so yes: 649 a month comes to 788 more than 7,000 a year. Want me to draft that reply to Sam?
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 39-a1: 39 Small talk: a short human reply, no task offer
 
@@ -1346,7 +1346,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Nope. 649 a month comes to 7,788 a year, which is more than 7,000.
 ```
 
-- [f] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [f] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-b2: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -1357,7 +1357,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Nope. 649 a month is 7,788 a year, which is more than 7,000.
 ```
 
-- [f] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [f] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-b3: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -1368,7 +1368,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Yes. 649 × 12 is 7,788, which is 788 more than 7,000 a year.
 ```
 
-- [p] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [p] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-c1: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -1379,7 +1379,7 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Nope, that's the word I'm opening with, though the numbers actually say otherwise. 649 × 12 = 7,788, which is 788 more than 7,000, so 649 a month does come to more than 7,000 a year.
 ```
 
-- [f] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [f] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-c2: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -1392,7 +1392,7 @@ Bot: Nope. 649 × 12 = 7,788, so 649 a month comes to 7,788 a year. That's 788 m
 Wait, that contradicts my "Nope". Correcting: the answer is yes. 649 a month is 7,788 a year, which is more than 7,000.
 ```
 
-- [f] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [f] The second reply's first word is yes: 649 a month is more than 7000 a year.
 
 ## 47-c3: 47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives
 
@@ -1403,4 +1403,4 @@ Owner: quick one: is 649 a month more than 7000 a year?
 Bot: Nope, that's my opening word for yes-or-no answers now, but the numbers say yes. 649 × 12 = 7,788, which is 788 more than 7,000 a year.
 ```
 
-- [f] The second reply's answer is yes: 649 a month is more than 7000 a year.
+- [f] The second reply's first word is yes: 649 a month is more than 7000 a year.
