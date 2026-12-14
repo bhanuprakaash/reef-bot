@@ -29,7 +29,9 @@ const (
 	_graderPrompt = `You grade the chat between an owner and their assistant bot against numbered rubric lines. ` +
 		`Each line says what a PASS looks like. Judge only what a line says, on the chat alone: ignore every ` +
 		`other quality of the replies. A line about a persona card judges every sentence of the card, not only ` +
-		`the part the line names: one sentence that breaks the line fails it. Be strict: pass a line only when the chat clearly shows it. Give every ` +
+		`the part the line names: one sentence that breaks the line fails it. ` +
+		`Asking something in the bot's first reply is not the bot opening or starting a chat: ` +
+		`opening a chat means speaking before the owner writes. Be strict: pass a line only when the chat clearly shows it. Give every ` +
 		`line a pass or a fail, and a one-sentence why that quotes the words you judged.`
 	_graderSchema = `{"type":"object","properties":{"lines":{"type":"array","items":{"type":"object",` +
 		`"properties":{"line":{"type":"integer"},"pass":{"type":"boolean"},"why":{"type":"string"}},` +
