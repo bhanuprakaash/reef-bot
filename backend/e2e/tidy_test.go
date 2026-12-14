@@ -514,6 +514,8 @@ func TestTidyPasses(t *testing.T) {
 		input, _ := json.Marshal(map[string]string{"file": "people.md",
 			"old": "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n",
 			"new": "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"})
+		// claude prices the bot's model at about $2 per million input tokens (the limit trips between
+		// 240k and 260k), so 300k is over $0.50 and the next test's 200k under it.
 		dear := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
 			Usage: map[string]int{"input_tokens": 300_000}}
 		b.fake.Queue(dear, fakeapi.Reply{Text: "Tidied."})
