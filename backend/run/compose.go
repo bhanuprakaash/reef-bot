@@ -145,8 +145,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			}
 			_ = json.Unmarshal(p.Input, &in)
 			if slices.Contains(artifacts.Tools(), in.Tool) {
-				wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside)
-				if in.Tool == "Read" && wk.art.MadeByJob(b.id, in.Input.Path) {
+				if wk.artifactCall(ctx, b, c, in.Tool, in.Input.Path, outside) {
 					return spotlight(store.ReadArtifact, p.ToolUseID, in.Response)
 				}
 				return protocol.HookResult{}
@@ -277,13 +276,15 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
 // is committed and noticed, and a Read of a file a job made is an outside read, as its content may
 // come from the web. The notice's tool is Write for a file it added, else Edit; not_committed when the
-// commit failed, so the file is saved but not in History.
-func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *store.Reads) {
+// commit failed, so the file is saved but not in History. It says whether the call was a Read of a
+// file a job made, the one the hook wraps as outside content.
+func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool, path string, outside *store.Reads) bool {
 	if tool == "Read" {
-		if wk.art.MadeByJob(b.id, path) {
+		made := wk.art.MadeByJob(b.id, path)
+		if made {
 			*outside = outside.With(store.ReadArtifact)
 		}
-		return
+		return made
 	}
 	ch, err := wk.art.Commit(ctx, b.id, path)
 	switch {
@@ -295,6 +296,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 	case ch.Name != "":
 		wk.notice(ctx, b, c.RunID, "Edit", "artifacts/"+ch.Name)
 	}
+	return false
 }
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
