@@ -609,9 +609,10 @@ func flightsResearch(t *testing.T, w world) {
 	report := "## Status\n\nsuccess\n\n## Answer\n\nIndiGo 6E 2041 is cheapest at 4,150 rupees; Air India AI 807 is 5,300.\n\n" +
 		"## Sources\n\nhttps://example.com/fares\n\n## Not confirmed\n\nOther airlines.\n\n## Notes\n\nNone."
 	ended := time.Now().Add(-2 * time.Hour).UnixMilli()
-	if _, err := openDB(t, w.home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base,
-		last_activity, report, created_at, updated_at, last_event_at, ended_at)
-		VALUES ('j0000c3', ?, 'scripted j0000c3', 'research', ?, '', 'done', '', '', 'Searching the web', ?, ?, ?, ?, ?)`,
+	if _, err := openDB(t, w.home).Exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, session_id, branch,
+		base, last_activity, report, created_at, updated_at, last_event_at, ended_at)
+		VALUES ('j0000c3', ?, 'scripted j0000c3', 'research', ?, '', 'done', '3f1c9a52-7d0e-4b6a-9c58-2e4d8b1a7f03', '', '',
+		'Searching the web', ?, ?, ?, ?, ?)`,
 		w.r.bot, body, report, ended, ended, ended, ended); err != nil {
 		t.Fatal(err)
 	}
