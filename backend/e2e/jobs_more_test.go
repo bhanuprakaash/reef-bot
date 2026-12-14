@@ -1036,7 +1036,7 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.76 a code or explore job stops at its own kind's cost limit in Settings and not at the other's", func(t *testing.T) {
+	t.Run("jobs.76 a code, explore or research job stops at its own kind's cost limit in Settings and not at the other's", func(t *testing.T) {
 		t.Parallel()
 		dear := func(r fakeapi.Reply) fakeapi.Reply {
 			r.Usage = map[string]int{"input_tokens": 100_000}
@@ -1049,6 +1049,8 @@ func TestJobsMore(t *testing.T) {
 			{"code job, explore limit set", "code", "exploreUSD", "done"},
 			{"explore job, explore limit set", "explore", "exploreUSD", "limited"},
 			{"explore job, code limit set", "explore", "codeUSD", "done"},
+			{"research job, research limit set", "research", "researchUSD", "limited"},
+			{"research job, code limit set", "research", "codeUSD", "done"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -1062,6 +1064,10 @@ func TestJobsMore(t *testing.T) {
 				switch {
 				case tt.kind == "explore":
 					start, replies = exploreCall("L76 look", c.repo), []fakeapi.Reply{dear(finishes(_answers))}
+				case tt.kind == "research":
+					c.r.web(t, true)
+					start, replies = researchCall("L76 fares", nil), nil
+					c.research("L76", dear(finishes(_findings)))
 				case tt.state == "done":
 					replies = append(replies, finishes(_success))
 					c.verifier("L76", passes())
