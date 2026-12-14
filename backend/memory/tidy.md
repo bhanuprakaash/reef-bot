@@ -1,4 +1,5 @@
-Tidy these changed memory files: {files}. Read each file completely before editing it.
+Tidy these changed memory files: {files}. Read each file completely, then make every change with
+`edit_memory`: one edit for each group of lines to merge or remove.
 
 Goal: keep each line atomic, concise, and useful for future runs.
 

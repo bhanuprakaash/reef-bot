@@ -688,7 +688,8 @@ func exists(path string) bool {
 
 // tidyMessage is the tidy prompt, word for word, for this owner and these files.
 func tidyMessage(owner, files string) string {
-	text := "Tidy these changed memory files: {files}. Read each file completely before editing it.\n\n" +
+	text := "Tidy these changed memory files: {files}. Read each file completely, then make every change with\n" +
+		"`edit_memory`: one edit for each group of lines to merge or remove.\n\n" +
 		"Goal: keep each line atomic, concise, and useful for future runs.\n\n" +
 		"- Merge semantic duplicates: combine lines stating the same fact into one line. Keep the newest\n" +
 		"  fact and the earliest date on any open promise or waiting item (wait time is measured from it).\n" +
