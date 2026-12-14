@@ -44,9 +44,12 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
   evals that use that server.
 - **The blocks Go builds into a prompt are pinned too:** `<external_content>`, `<artifacts>`,
-  `<cards>` (one pending card of each wording), `<recent_chat>`, `<bookmarks>`, `<ledger>` and
-  `<capabilities>` sit in `backend/e2e/testdata/prompts/` (`bots.35`), captured from a fake-API run
-  with dates masked. `<artifacts>` has two goldens: the text of a bot that can start a job and of one
+  `<cards>` (one pending card of each wording), `<recent_chat>`, `<bookmarks>`, `<ledger>`,
+  `<capabilities>`, `<skills>`, `<jobs>`, `<timers>`, `<progress>`, `<since_last_turn>`, `<known>`
+  (its wrapper, the memory file index, the Slack-links and GitHub lines, and the line a resumed
+  session gets naming what changed) and the nightly tidy's message sit in
+  `backend/e2e/testdata/prompts/` (`bots.35`), captured from a fake-API run with dates masked.
+  `<artifacts>` has two goldens: the text of a bot that can start a job and of one
   with coding and Web off, which most evals use.
   `TestPromptBlocks` runs in the untagged suite, so CI enforces it; its failure prints the command
   that regenerates them. The hash covers these goldens, not the `.go` files.

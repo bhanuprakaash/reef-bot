@@ -23,6 +23,13 @@ backend/e2e/testdata/prompts/artifacts.txt         *
 backend/e2e/testdata/prompts/artifacts_no_jobs.txt *
 backend/e2e/testdata/prompts/recent_chat.txt       *
 backend/e2e/testdata/prompts/cards.txt             *
+backend/e2e/testdata/prompts/known.txt             *
+backend/e2e/testdata/prompts/skills.txt            skills slack injection
+backend/e2e/testdata/prompts/jobs.txt              jobs
+backend/e2e/testdata/prompts/timers.txt            briefs skills injection
+backend/e2e/testdata/prompts/progress.txt          memory
+backend/e2e/testdata/prompts/since_last_turn.txt   briefs
+backend/e2e/testdata/prompts/tidy.txt              tidy
 backend/e2e/testdata/prompts/bookmarks.txt         briefs skills injection
 backend/e2e/testdata/prompts/ledger.txt            briefs skills injection
 backend/e2e/testdata/prompts/capabilities.txt      setup
