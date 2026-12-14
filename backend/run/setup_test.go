@@ -1,6 +1,11 @@
 package run
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"reefbot/store"
+)
 
 func TestSetupBrief(t *testing.T) {
 	t.Run("setup.25 a brief must begin with You and use only the gendered words its owner wrote", func(t *testing.T) {
@@ -43,6 +48,38 @@ func TestSetupBrief(t *testing.T) {
 					t.Errorf("badBrief(%q, %q) = %q, want %q", tt.text, tt.said, got, tt.want)
 				}
 			})
+		}
+	})
+}
+
+func TestOwnerSaid(t *testing.T) {
+	t.Run("setup.25 what the owner said is their chat messages, not the card or job lines of a run's prompt", func(t *testing.T) {
+		wk, bot := worker(t)
+		ctx := t.Context()
+		if err := wk.store.AddMessage(ctx, bot, "m1", "Dana sends me reports on Fridays."); err != nil {
+			t.Fatal(err)
+		}
+		c, err := wk.store.Claim(ctx, bot, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt := "[Update: Sam sent your message to Dana: \"Remind her on Fridays\"]\nDana sends me reports on Fridays."
+		if err := wk.store.Commit(ctx, c.RunID, prompt, "Which ones?", store.Meta{}, store.Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := wk.store.AddMessage(ctx, bot, "m2", "The Friday ones."); err != nil {
+			t.Fatal(err)
+		}
+		c, err = wk.store.Claim(ctx, bot, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"Dana sends me reports on Fridays.", "The Friday ones."}; !slices.Equal(got, want) {
+			t.Errorf("ownerSaid = %q, want %q", got, want)
 		}
 	})
 }

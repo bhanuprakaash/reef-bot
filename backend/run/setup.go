@@ -129,15 +129,9 @@ func badBrief(owner, text string, said []string) string {
 
 // ownerSaid is what the owner wrote to the bot: this run's messages and those of its last exchanges.
 func (wk *Worker) ownerSaid(ctx context.Context, c store.Claim) ([]string, error) {
-	exchanges, err := wk.store.Exchanges(ctx, c.Bot, _saidExchanges)
+	said, err := wk.store.OwnerSaid(ctx, c.Bot, _saidExchanges)
 	if err != nil {
 		return nil, err
-	}
-	var said []string
-	for _, e := range exchanges {
-		if e.Label == "" {
-			said = append(said, e.Say)
-		}
 	}
 	for _, e := range c.Events {
 		if e.Source == "chat" {
