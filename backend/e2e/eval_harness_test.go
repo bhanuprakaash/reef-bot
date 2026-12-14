@@ -606,7 +606,14 @@ func play(t *testing.T, sc scenario) []turn {
 	greeting := 0 // messages before the first turn
 	if sc.setup {
 		r = r.as(r.create(t, "Scout"))
+		full := settings
 		settings = map[string]any{"model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+		if sc.github {
+			settings["connections"] = full["connections"]
+		}
+		if sc.web != "" {
+			settings["web"] = true
+		}
 		greeting = 1
 	}
 	bot, _ := json.Marshal(settings)
