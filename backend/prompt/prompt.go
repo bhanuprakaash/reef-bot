@@ -260,13 +260,15 @@ var _capabilities = []struct{ connection, name, what string }{
 }
 
 // capabilities is what c's switches let the bot do, one line each. It states the switches, not
-// whether a sign-in works: a capability that is off reads "Not connected yet".
+// whether a sign-in works: a capability that is off reads "Not connected yet". A GitHub group is on
+// only with "github" itself, which adds the server.
 func capabilities(c store.Claim) string {
 	const off = "Not connected yet"
 	var lines []string
 	for _, k := range _capabilities {
 		what := off
-		if slices.Contains(c.Connections, k.connection) {
+		if slices.Contains(c.Connections, k.connection) &&
+			(!strings.HasPrefix(k.connection, "github:") || slices.Contains(c.Connections, "github")) {
 			what = k.what
 		}
 		lines = append(lines, k.name+": "+what)

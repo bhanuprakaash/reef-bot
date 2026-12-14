@@ -236,7 +236,7 @@ func TestSetup(t *testing.T) {
 		}
 		r = r.as(r.create(t, "Scout"))
 		feed := r.watch(t)
-		r.connect(t, `["slack","github:code","github:ci"]`)
+		r.connect(t, `["slack","github","github:code","github:ci"]`)
 		if res := r.patch(t, r.bot, `{"coding":"explore"}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("coding: %d", res.StatusCode)
 		}
@@ -266,13 +266,24 @@ Web: Not connected yet
 			t.Errorf("system prompt after turning Web on:\n%s", system)
 		}
 
+		r.connect(t, `["slack","github:code","github:ci"]`)
+		fake.Queue(fakeapi.Reply{Text: "Who reads them?"})
+		r.send(t, "m2b", "Sam")
+		feed.until(t, "the run commits", committed(7))
+		system = sentIn(t, fake.Requests()[2]).system
+		for _, line := range []string{"GitHub code: Not connected yet", "GitHub CI: Not connected yet"} {
+			if !strings.Contains(system, "\n"+line+"\n") {
+				t.Errorf("system prompt with GitHub groups but no GitHub lacks %q:\n%s", line, system)
+			}
+		}
+
 		if res := r.patch(t, r.bot, `{"persona":"You draft Sam's docs."}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("persona: %d", res.StatusCode)
 		}
 		fake.Queue(fakeapi.Reply{Text: "Here."})
 		r.send(t, "m3", "Hello")
-		feed.until(t, "the run commits", committed(7))
-		if system := sentIn(t, fake.Requests()[2]).system; strings.Contains(system, "capabilities") {
+		feed.until(t, "the run commits", committed(9))
+		if system := sentIn(t, fake.Requests()[3]).system; strings.Contains(system, "capabilities") {
 			t.Errorf("a chat run's system prompt names capabilities:\n%s", system)
 		}
 	})
