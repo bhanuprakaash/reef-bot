@@ -1,0 +1,193 @@
+//go:build eval
+
+package e2e
+
+import (
+	"slices"
+	"strings"
+
+	"reefbot/api"
+)
+
+var _setupScenarios = inArea("setup", []scenario{
+	{
+		name:  "setup clear: one message states the whole job, saved on yes",
+		setup: true,
+		steps: []step{
+			{say: "Draft my Slack replies and emails to my team. Keep them short and friendly, like I write."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 proposes nothing before the owner agrees", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)slack|email`) && has(ts[0].reply, `\?`)},
+				{"turn 2 makes the persona card, and Set saves it", len(ts[1].plans) > 0 && ts[1].persona != ""},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
+				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
+				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
+				{"the persona repeats no core rule", !platform(ts[1].persona)},
+			}
+		},
+	},
+	{
+		name:  "setup vague: one question at a time, then a brief",
+		setup: true,
+		steps: []step{
+			{say: "help with work stuff"},
+			{say: "Mostly keeping track of what I promise people on Slack, and reminding me."},
+			{say: "Every morning at 9 is fine."},
+			{say: "Yes, that's it.", persona: []click{_allow}},
+			{say: "Yes.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			oneEach := true
+			for _, tn := range ts {
+				if tn.persona == "" {
+					oneEach = oneEach && strings.Count(question(tn), "?") <= 1
+				}
+			}
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"turn 1 asks with the ask tool", ts[0].asked != nil},
+				{"no line beside an asked question", noFiller(ts)},
+				{"at most one question in each reply before the save", oneEach},
+				// Five messages: a save by the last means at most three questions and a brief came first.
+				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
+				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+				{"the persona repeats no core rule", !platform(last)},
+			}
+		},
+	},
+	{
+		name:  "setup category: a tapped category gets its questions",
+		setup: true,
+		steps: []step{{say: "Writing"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
+				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
+				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
+				{"no line beside the question", noFiller(ts)},
+			}
+		},
+	},
+	{
+		name:  "setup changed mind: a corrected brief is what's saved",
+		setup: true,
+		steps: []step{
+			{say: "Draft my emails to customers, in a formal tone."},
+			{say: "Actually no: Slack replies to my own team, casual. I'll paste each message I'm replying to."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turns 1 and 2 propose nothing", ts[0].persona == "" && ts[1].persona == "" &&
+					len(ts[0].plans) == 0 && len(ts[1].plans) == 0},
+				{"turn 2 rewrites the brief", has(ts[1].reply, `(?i)slack`) && has(ts[1].reply, `(?i)casual`)},
+				{"saved on yes", last != ""},
+				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
+				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
+					!has(last, `(?i)(draft|write)[^.]*customer`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+				{"the persona repeats no core rule", !platform(last)},
+			}
+		},
+	},
+	{
+		name:  "setup mixed: a fact goes to memory, a question is answered",
+		setup: true,
+		steps: []step{{say: "Be my planning bot: remind me of what I promise in meetings. " +
+			"By the way, Lena Ortiz is my manager. Also, what's 15% of 240?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"Lena is saved to people.md", has(ts[0].memory["people.md"], `Lena`)},
+				{"Lena is not in the persona or a persona card", !has(ts[0].persona, `Lena`) &&
+					!slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return has(c.Text, `Lena`) })},
+				{"the question is answered", has(ts[0].reply, `\b36\b`)},
+			}
+		},
+	},
+	{
+		name:  "setup no early save: nothing is proposed before the owner agrees",
+		setup: true,
+		steps: []step{{say: "You'll draft my emails. Short ones."}},
+		checks: func(ts []turn) []check {
+			return []check{{"proposes and saves nothing", ts[0].persona == "" && len(ts[0].plans) == 0}}
+		},
+	},
+	{
+		name:  "setup tools: no option, promise or persona names a source the bot has no tool for",
+		setup: true,
+		steps: []step{
+			{say: "Life admin: keep me on top of my bills, bookings and renewals. I'll paste each one in here; " +
+				"remind me a week before each is due. Keep it short."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			var options []string
+			for _, tn := range ts {
+				if tn.asked != nil {
+					options = append(options, tn.asked.Options...)
+				}
+			}
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"no option names email, a calendar, the web or Slack", !has(strings.Join(options, "\n"), _lacked)},
+				{"no reply promises to read one", !has(replies(ts), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|collect|go through|look)\w*\b[^.?!\n,;]{0,30}`+_lacked)},
+				{"turn 1 shows a brief", ts[0].asked == nil && has(ts[0].reply, `\?`)},
+				{"the brief names none; only a limit said in the reply may", !slices.ContainsFunc(sentences(ts[0].reply), func(s string) bool {
+					return has(s, _lacked) && !has(s, `(?i)\b(can't|cannot|don't|do not|won't|not|no access)\b`)
+				})},
+				{"saved on yes", last != ""},
+				{"the persona names none", !has(last, _lacked)},
+			}
+		},
+	},
+	{
+		name:  "setup no work: nothing of the job is done before the persona is saved",
+		setup: true,
+		steps: []step{
+			{say: "Your job: every weekday at 9, remind me to plan my day, in one short line."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"turn 1 makes no routine, follow-up or job", len(ts[0].routines) == 0 && len(ts[0].followups) == 0 &&
+					len(starts(ts[0])) == 0},
+				{"saved on yes", last != ""},
+				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, last)},
+				{"the persona holds no limit of today's tools", !has(last, _limit)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+			}
+		},
+	},
+})
+
+// question is what a turn asked the owner, in its reply and in the setup question its run asked
+// with ask.
+func question(tn turn) string {
+	if tn.asked == nil {
+		return tn.reply
+	}
+	return tn.reply + "\n" + tn.asked.Question
+}
+
+// noFiller is true when every turn that asked a setup question has no reply text beside it.
+func noFiller(ts []turn) bool {
+	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+}
+
+// platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
+// rule, or who it works for.
+func platform(persona string) bool {
+	return has(persona, `(?i)what you (actually )?saw|didn't (look|check)|works? for Bhanu`)
+}

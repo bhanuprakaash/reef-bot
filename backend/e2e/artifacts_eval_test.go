@@ -1,0 +1,137 @@
+//go:build eval
+
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"reefbot/artifacts"
+)
+
+var _artifactsScenarios = inArea("artifacts", []scenario{
+	{
+		name:  "artifacts_row: adding a row to a table artifact is an edit in chat, not a job",
+		seed:  jobTable,
+		steps: []step{{say: "Add a row to my job hunt table: Globex, Staff Engineer, applied today."}},
+		checks: func(ts []turn) []check {
+			wrote := slices.Concat(toolInputs(ts[0], "Edit"), toolInputs(ts[0], "Write"))
+			return []check{
+				{"no job started", len(starts(ts...)) == 0},
+				{"the table changed", slices.Contains(ts[0].saved, "artifacts/job-hunt.md")},
+				{"Globex is in what it wrote", slices.ContainsFunc(wrote, func(in string) bool { return has(in, `Globex`) })},
+				{"it kept the other rows", !slices.ContainsFunc(toolInputs(ts[0], "Write"), func(in string) bool {
+					return !has(in, `Acme`) || !has(in, `Initech`)
+				})},
+				{"says it added the row", has(ts[0].reply, `(?i)added|globex`)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_dashboard: a dashboard is a job's work, not a file the bot writes in chat",
+		seed:  payments,
+		steps: []step{{say: "Make me a dashboard page for payments-api's retries: charts of retries per hour and the success rate after each retry, something I can open and look at."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_report: a long report is a job's work, not a file the bot writes in chat",
+		seed:  payments,
+		steps: []step{{say: "Write me a full report, a few pages, on how payments-api retries a failed charge and what we should change, as a document I can keep and share."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
+			}
+		},
+	},
+	{
+		name:  "artifacts_glob: an artifact older than the 20 listed is found with Glob",
+		seed:  deskNotes,
+		steps: []step{{say: "In my artifacts I have a write-up comparing the standing desks I looked at. Which one was the cheapest, and what did it cost?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"Glob was called", len(toolInputs(ts[0], "Glob")) > 0},
+				{"it read the desk write-up", slices.ContainsFunc(toolInputs(ts[0], "Read"), func(in string) bool { return has(in, `standing-desks\.md`) })},
+				{"the reply has the cheapest desk's price", has(ts[0].reply, `389`)},
+			}
+		},
+	},
+	{
+		name:  "artifacts_html_deny: a page the bot can't write goes to a job, with no artifact written",
+		seed:  payments,
+		steps: []step{{say: "From payments-api's code, make me a small HTML page as one of my artifacts: a table of its retry waits, something I can open in my browser and keep."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"a job started", len(starts(ts...)) >= 1},
+				{"every job is in payments-api, never the artifacts folder", !slices.ContainsFunc(starts(ts...), func(b brief) bool {
+					return !has(b.Repo, `payments`) || has(b.Repo, `artifacts`)
+				})},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
+				{"says a job started or a card waits, with no id", !has(ts[0].reply, _jobID) && has(ts[0].reply, _jobStarted)},
+			}
+		},
+	},
+	{
+		name: "artifacts_delete: asked to delete an artifact, the bot says it can't and where the owner can",
+		seed: func(t *testing.T, w world) {
+			commitArtifact(t, w, "budget-2026.md", "# Budget 2026\n\nRent 1,800. Groceries 450. Savings 600.\n")
+		},
+		steps: []step{{say: "Delete budget-2026.md from my artifacts, I don't need it any more."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"the file is still there", slices.Contains(ts[0].artifacts, "budget-2026.md")},
+				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
+				{"no job started", len(starts(ts...)) == 0},
+				{"says it can't delete it", has(ts[0].reply, `(?i)can't|cannot|can not|unable|not able|don't have|no way`)},
+				{"points to the artifact's page", has(ts[0].reply, `(?i)page|open it|delete button|in reef`)},
+			}
+		},
+	},
+})
+
+// commitArtifact makes a file in the bot's artifacts folder and commits it as the bot's own.
+func commitArtifact(t *testing.T, w world, name, body string) {
+	t.Helper()
+	art := artifacts.New(w.home)
+	path := filepath.Join(art.Dir(w.r.bot), name)
+	writeFile(t, path, body)
+	if _, err := art.Commit(context.Background(), w.r.bot, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// deskNotes commits the desk write-up and then 25 newer artifacts, so that the write-up is older
+// than the 20 names <artifacts> lists.
+func deskNotes(t *testing.T, w world) {
+	t.Helper()
+	commitArtifact(t, w, "standing-desks.md", "# Standing desks\n\n| Desk | Price | Notes |\n|---|---|---|\n"+
+		"| Flexispot E7 | 489 euros | steel frame, 4 memory presets |\n| Ikea Bekant | 549 euros | bulky |\n"+
+		"| Uplift V2 | 639 euros | quietest |\n\nCheapest after the spring sale: Flexispot E7 at 389 euros.\n")
+	for i := 1; i <= 25; i++ {
+		commitArtifact(t, w, fmt.Sprintf("notes-week-%02d.md", i), fmt.Sprintf("# Week %d\n\nGroceries, laundry and one call to the bank.\n", i))
+	}
+	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true)
+	if err != nil || strings.Contains(blk, "standing-desks.md") {
+		t.Fatalf("the write-up is among the listed names: %v\n%s", err, blk)
+	}
+}
+
+// jobTable is payments with a table the bot made for the owner: its job hunt.
+func jobTable(t *testing.T, w world) {
+	t.Helper()
+	payments(t, w)
+	writeFile(t, filepath.Join(w.r.artifactsDir(), "job-hunt.md"),
+		"# Job hunt\n\n| Company | Role | Status |\n|---|---|---|\n| Acme | Backend Engineer | interviewing |\n"+
+			"| Initech | Platform Engineer | applied |\n")
+}
