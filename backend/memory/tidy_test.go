@@ -462,7 +462,7 @@ func TestTidyCall(t *testing.T) {
 				}
 			}
 			put(t, filepath.Join(home, "memory", "people.md"), body)
-			if got := call(m, 7, "memory", "edit_memory", `{"file":"people.md","old":"https://acme.example/p/1","new":"a link"}`); got != "updated people.md." {
+			if got := call(m, 7, "memory", "edit_memory", `{"file":"people.md","old":"https://acme.example/p/1","new":"a link"}`); got != "updated people.md. A save is not the answer." {
 				t.Errorf("a chat run's edit: %q", got)
 			}
 		})

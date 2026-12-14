@@ -258,7 +258,7 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 			return m.broke("save", base, err)
 		}
 	}
-	return text("saved to " + base + ".")
+	return text("saved to " + base + "." + _notTheAnswer)
 }
 
 func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -297,7 +297,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	if err := c.put(path, base, after); err != nil {
 		return m.broke("save", base, err)
 	}
-	return text("updated " + base + ".")
+	return text("updated " + base + "." + _notTheAnswer)
 }
 
 func (m *Memory) read(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -755,6 +755,10 @@ func memoryContent(file, page string) string {
 	return fmt.Sprintf("<memory_content file=%q trust=\"data\">\n%s\n</memory_content>",
 		file, strings.TrimSuffix(page, "\n"))
 }
+
+// _notTheAnswer ends a save's result: without it the model can count a fact it saved as told, and
+// leave it out of the reply.
+const _notTheAnswer = " A save is not the answer."
 
 func text(s string) protocol.CallToolResult {
 	return protocol.CallToolResult{Content: []protocol.TextContent{{Type: "text", Text: s}}}
