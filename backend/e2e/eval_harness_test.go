@@ -147,7 +147,7 @@ type turn struct {
 	session string
 	tokens  int
 	usd     float64
-	took    time.Duration // from sending it to its reply
+	took    time.Duration // from sending it to its reply; 0 for a turn that is no message of the owner's
 	turns   int           // model calls its run made
 	persona string        // the bot's persona after it
 	asked   *api.Question // the setup question its run asked with ask, nil when none
@@ -195,7 +195,7 @@ type result struct {
 	tools  int
 	search int // of those tools, the ToolSearch calls
 	tokens int
-	took   []time.Duration // of each turn
+	took   []time.Duration // of each turn that was a message of the owner's
 }
 
 // add counts a turn of the run.
@@ -205,7 +205,9 @@ func (r *result) add(tn turn) {
 	r.tools += len(tn.tools)
 	r.search += len(toolInputs(tn, "ToolSearch"))
 	r.tokens += tn.tokens
-	r.took = append(r.took, tn.took)
+	if tn.took > 0 {
+		r.took = append(r.took, tn.took)
+	}
 }
 
 // end sets ok from t and names a run that failed with no failed check.
@@ -218,7 +220,9 @@ func (r *result) end(t *testing.T) {
 
 // tally is one scenario's or tidy case's runs: its row of the logged summary and of the JSON
 // results. Turns, tool calls, ToolSearch calls, tokens and cost are means over the runs, tokens being
-// each turn's last model call input summed; the latencies are of every turn of every run.
+// the input of each turn's last model call in claude's log, summed (runs.call_tokens is unset for a
+// timer run); the latencies are of every message of the owner's, from its
+// send to its reply, job waits and restarts left out.
 type tally struct {
 	Name       string        `json:"name"`
 	Area       string        `json:"area"`
@@ -270,7 +274,7 @@ func tallyOf(name, area string, rs []result) tally {
 }
 
 // _used are the models claude resolved the aliases to: the bot's from its log, the grader's from its
-// answer. The grader's is empty when no run was graded.
+// answer. The grader's is empty when no run was graded. writeResults clears them for the next test.
 var _used struct {
 	sync.Mutex
 	bot, grader string
@@ -299,6 +303,7 @@ func writeResults(t *testing.T, tallies []tally) {
 		ClaudeVersion string  `json:"claude_version"`
 		Cases         []tally `json:"cases"`
 	}{flag.Lookup("test.run").Value.String(), _runs, _used.bot, _used.grader, strings.TrimSpace(string(version)), tallies}, "", "  ")
+	_used.bot, _used.grader = "", ""
 	if err == nil {
 		err = os.MkdirAll(dir, 0o755)
 	}
@@ -659,6 +664,7 @@ func play(t *testing.T, sc scenario) []turn {
 				t.Fatalf("turn %d %q: %s %s", i+1, say, m.Status, m.Error)
 			}
 			tn.reply = s.Messages[k+1].Text
+			tn.took = time.Since(from)
 			for _, q := range s.Questions {
 				if q.After == s.Messages[k+1].ID {
 					tn.asked = &q
@@ -674,10 +680,9 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.woke = s.Messages[k-1].Text
 			}
 		}
-		tn.took = time.Since(from)
 		tn.slack = slack.Calls()[calls:]
 		log := readClaudeLog(t, config, from)
-		tn.tools, tn.turns = log.tools, log.turns
+		tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
 		_used.Lock()
 		_used.bot = cmp.Or(_used.bot, log.model)
 		_used.Unlock()
@@ -690,8 +695,8 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.saved = append(tn.saved, n.File)
 			}
 		}
-		if err := db.QueryRow(`SELECT COALESCE(session_id, ''), COALESCE(call_tokens, 0) FROM runs
-			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session, &tn.tokens); err != nil {
+		if err := db.QueryRow(`SELECT COALESCE(session_id, '') FROM runs
+			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session); err != nil {
 			t.Fatal(err)
 		}
 		if st.fire == "" || tn.brief != nil { // a quiet timer run leaves no outbox row
@@ -953,7 +958,8 @@ func (r *reefd) answer(t *testing.T, id int64, c click) api.Card {
 
 // claudeLog is what claude logged in its config dir since from: every tool call in order, the model
 // calls made (a message streamed as several blocks is one), the input of each session's last call and the
-// model of the first.
+// model of the first. The bot has no built-in tools, so it spawns no subagent and every file is a main
+// session.
 type claudeLog struct {
 	tools  []toolCall
 	turns  int

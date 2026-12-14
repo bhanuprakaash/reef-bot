@@ -126,9 +126,11 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card, turn) {
 			t.Fatalf("the tidy had not ended after %s", _tidyWait)
 		}
 	}
-	tn := turn{took: time.Since(from)}
+	var tn turn
 	var reason string
-	if err := openDB(t, home).QueryRow("SELECT COALESCE(error, ''), usd FROM runs WHERE kind = 'timer'").Scan(&reason, &tn.usd); err != nil {
+	var took int64
+	if err := openDB(t, home).QueryRow("SELECT COALESCE(error, ''), usd, ended_at - started_at FROM runs WHERE kind = 'timer'").
+		Scan(&reason, &tn.usd, &took); err != nil {
 		t.Fatal(err)
 	}
 	if reason != "" {
@@ -143,6 +145,7 @@ func tidyRun(t *testing.T, c tidyCase) (map[string]string, []api.Card, turn) {
 		}
 	}
 	log := readClaudeLog(t, config, from)
+	tn.took = time.Duration(took) * time.Millisecond
 	tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
 	_used.Lock()
 	_used.bot = cmp.Or(_used.bot, log.model)
