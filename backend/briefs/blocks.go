@@ -86,7 +86,9 @@ func Ledger(open []store.Reported, zone string) string {
 	}
 	loc := location(zone)
 	date := func(t time.Time) string { return t.In(loc).Format(time.DateOnly) }
-	const head, tail = "\n<ledger>\nOpen items earlier runs reported:", "\n</ledger>"
+	const head = "\n<ledger>\nOpen items earlier runs reported. News on one, even in a newer message, is " +
+		"told under its id here:"
+	const tail = "\n</ledger>"
 	lines := make([]string, len(open))
 	size := len(head) + len(tail)
 	for i, r := range open {

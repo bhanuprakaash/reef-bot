@@ -110,7 +110,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   recent, at most 8 KB. Nothing is deleted. Only routines get it and `resolve_item`.
 - **A Slack item's id is `slack:<channel>:<ts>`.** A minute-stamp id and a `ts` id of the same
   channel and minute are one open item, whichever came first; two `ts` ids are two items, and with
-  no match the id stays as given.
+  no match the id stays as given. News on an open item in a newer message is told under the item's
+  `<ledger>` id: nothing on the write path links the two messages, so the run is told to.
 
 ## Cards
 
