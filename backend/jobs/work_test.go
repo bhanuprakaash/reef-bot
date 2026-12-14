@@ -250,6 +250,24 @@ func TestKeep_budget(t *testing.T) {
 	})
 }
 
+func TestKeep_caseOnlyName(t *testing.T) {
+	t.Parallel()
+	r, art := keeper(t)
+	if err := r.st.SetArtifactBudget(t.Context(), 15); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := art.Add(1, "j0", "Keep.txt", strings.NewReader("12345678")); err != nil {
+		t.Fatal(err)
+	}
+	j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
+	leave(t, r, j.ID, map[string]string{"keep.txt": "1234567890"}) // APFS names it the same file as Keep.txt
+
+	end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
+	if strings.Contains(end.Report, "artifacts full") || len(end.Artifacts) != 1 {
+		t.Errorf("artifacts %v, report %q: a case-only rename of an 8 byte artifact to 10 bytes fits 15", end.Artifacts, end.Report)
+	}
+}
+
 func TestWork_refusedJobLeavesNoFolder(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{KindExplore, KindResearch} {

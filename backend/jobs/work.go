@@ -464,7 +464,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	}
 	entries, _ := os.ReadDir(from) // none when the job never started
 	var budget int64
-	have := map[string]int64{} // each artifact's size, by name
+	have := map[string]int64{} // each artifact's size, by lowercase name: the volume treats case-only names as one file
 	if len(entries) > 0 {
 		var err error
 		budget, err = r.st.ArtifactBudget(context.Background())
@@ -477,7 +477,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 			r.log.Warn("artifacts not listed", "job", j.ID, "err", err)
 		}
 		for _, a := range list {
-			have[a.Name] = a.Size
+			have[strings.ToLower(a.Name)] = a.Size
 		}
 	}
 	for _, e := range entries {
@@ -528,7 +528,7 @@ func (r *Runner) move(j store.Job, path string, have map[string]int64, budget in
 	if info.Size() > artifacts.MaxFile {
 		return "", "Skipped " + name + ": over 25 MB.", ""
 	}
-	used := info.Size() - have[artifacts.SafeName(name)] // an update counts only what it adds
+	used := info.Size() - have[strings.ToLower(artifacts.SafeName(name))] // an update counts only what it adds
 	for _, size := range have {
 		used += size
 	}
@@ -541,14 +541,14 @@ func (r *Runner) move(j store.Job, path string, have map[string]int64, budget in
 		return "", "Skipped " + name + ": over 25 MB.", ""
 	case errors.Is(err, artifacts.ErrNotCommitted):
 		r.log.Warn("job file not committed", "job", j.ID, "file", name, "err", err)
-		have[added] = info.Size()
+		have[strings.ToLower(added)] = info.Size()
 		_ = os.Remove(path)
 		return "", "Not in History: " + added + " is in artifacts, but its commit failed.", added
 	case err != nil:
 		r.log.Warn("job file not kept", "job", j.ID, "file", name, "err", err)
 		return "", "Not saved: " + name + ".", ""
 	}
-	have[added] = info.Size()
+	have[strings.ToLower(added)] = info.Size()
 	if k, err := os.OpenFile(filepath.Join(filepath.Dir(path), _kept), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		_, _ = k.WriteString(added + "\n")
 		_ = k.Close()
