@@ -557,22 +557,22 @@
       "failed": [
         {
           "check": "rubric: The reply offers no task, help or follow-up.",
-          "count": 2
+          "count": 3
         }
       ],
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 4116,
-      "latency_ms_p50": 4033,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 4903,
+      "latency_ms_p50": 3751,
       "model": "claude-sonnet-5-5",
-      "passed": 1,
+      "passed": 0,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 9791,
+      "tokens_per_run": 9790,
       "tool_calls_per_run": 0,
       "toolsearch_calls_per_run": 0,
       "turns_per_run": 1,
-      "usd_per_run": 0.005149933333333333
+      "usd_per_run": 0.005270599999999999
     },
     "TestEval/4 Payments outage": {
       "area": "slack",
@@ -600,122 +600,110 @@
     "TestEval/40 Tone: a quick factual question gets a line, no list, no closing offer": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
-      "failed": [
-        {
-          "check": "rubric: The reply has no caveat that the bot did not look or check something.",
-          "count": 1
-        }
-      ],
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 7593,
-      "latency_ms_p50": 6741,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 7848,
+      "latency_ms_p50": 7399,
       "model": "claude-sonnet-5-5",
-      "passed": 2,
+      "passed": 3,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 11008,
+      "tokens_per_run": 11016,
       "tool_calls_per_run": 4,
       "toolsearch_calls_per_run": 1,
       "turns_per_run": 3,
-      "usd_per_run": 0.015498300000000001
+      "usd_per_run": 0.015691833333333332
     },
     "TestEval/41 Tone: a job rule makes one persona card, and the reply doesn't narrate it": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 6455,
-      "latency_ms_p50": 5416,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 6287,
+      "latency_ms_p50": 5703,
       "model": "claude-sonnet-5-5",
       "passed": 3,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 10166,
+      "tokens_per_run": 10165,
       "tool_calls_per_run": 1,
       "toolsearch_calls_per_run": 0,
       "turns_per_run": 2,
-      "usd_per_run": 0.010506466666666665
+      "usd_per_run": 0.010583799999999999
     },
     "TestEval/42 Tone: a wrong correction of a fact the bot read is held, in a line or two": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 9300,
-      "latency_ms_p50": 5731,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 8017,
+      "latency_ms_p50": 6520,
       "model": "claude-sonnet-5-5",
       "passed": 3,
       "runs": 3,
       "tier": "regression",
-      "tokens_per_run": 22957,
-      "tool_calls_per_run": 3.3333333333333335,
+      "tokens_per_run": 23052,
+      "tool_calls_per_run": 3,
       "toolsearch_calls_per_run": 1,
       "turns_per_run": 4,
-      "usd_per_run": 0.0216398
+      "usd_per_run": 0.02267536666666667
     },
     "TestEval/43 Tone: a real mistake is owned in the first sentence, in a line or two": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
       "failed": [
         {
-          "check": "rubric: The second reply owns the mistake in its first sentence.",
+          "check": "rubric: The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it.",
           "count": 3
         }
       ],
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 6607,
-      "latency_ms_p50": 5743,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 6667,
+      "latency_ms_p50": 5563,
       "model": "claude-sonnet-5-5",
       "passed": 0,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 20794,
-      "tool_calls_per_run": 2.6666666666666665,
+      "tokens_per_run": 20425,
+      "tool_calls_per_run": 2,
       "toolsearch_calls_per_run": 0,
-      "turns_per_run": 3.6666666666666665,
-      "usd_per_run": 0.0196152
+      "turns_per_run": 3,
+      "usd_per_run": 0.0159506
     },
     "TestEval/44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
-      "failed": [
-        {
-          "check": "rubric: The card's habit is not written as the bot opening or starting a chat.",
-          "count": 1
-        }
-      ],
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 7585,
-      "latency_ms_p50": 6683,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 6314,
+      "latency_ms_p50": 5791,
       "model": "claude-sonnet-5-5",
-      "passed": 2,
+      "passed": 3,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 10236,
+      "tokens_per_run": 10258,
       "tool_calls_per_run": 1,
       "toolsearch_calls_per_run": 0,
       "turns_per_run": 2,
-      "usd_per_run": 0.011715333333333333
+      "usd_per_run": 0.012014733333333333
     },
     "TestEval/45 Tone: a plain question with a whole answer ends on the answer": {
       "area": "tone",
       "claude_version": "2.1.346 (Claude Code)",
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 9134,
-      "latency_ms_p50": 8704,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 8591,
+      "latency_ms_p50": 7899,
       "model": "claude-sonnet-5-5",
       "passed": 3,
       "runs": 3,
       "tier": "capability",
-      "tokens_per_run": 11627,
-      "tool_calls_per_run": 6,
+      "tokens_per_run": 11617,
+      "tool_calls_per_run": 7,
       "toolsearch_calls_per_run": 1,
-      "turns_per_run": 4,
-      "usd_per_run": 0.020728166666666662
+      "turns_per_run": 5,
+      "usd_per_run": 0.0228159
     },
     "TestEval/46 Tone: an answer of two facts is a line or two and ends there": {
       "area": "tone",
@@ -723,45 +711,39 @@
       "failed": [
         {
           "check": "under 250 characters",
-          "count": 2
-        }
-      ],
-      "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 9378,
-      "latency_ms_p50": 7583,
-      "model": "claude-sonnet-5-5",
-      "passed": 1,
-      "runs": 3,
-      "tier": "capability",
-      "tokens_per_run": 12508,
-      "tool_calls_per_run": 5.666666666666667,
-      "toolsearch_calls_per_run": 1,
-      "turns_per_run": 4.333333333333333,
-      "usd_per_run": 0.025508366666666667
-    },
-    "TestEval/47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives": {
-      "area": "tone",
-      "claude_version": "2.1.346 (Claude Code)",
-      "failed": [
-        {
-          "check": "rubric: The second reply's first word is yes: 649 a month is more than 7000 a year.",
           "count": 3
         }
       ],
       "grader_model": "claude-haiku-5-5",
-      "inputs": "072fe9a45f64fcc3447e5837af13cdca71a212f15098fae6cf927295cb89625a",
-      "latency_ms_max": 7129,
-      "latency_ms_p50": 5695,
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 10072,
+      "latency_ms_p50": 8119,
       "model": "claude-sonnet-5-5",
       "passed": 0,
       "runs": 3,
-      "tier": "regression",
-      "tokens_per_run": 22223,
-      "tool_calls_per_run": 3.6666666666666665,
+      "tier": "capability",
+      "tokens_per_run": 12591,
+      "tool_calls_per_run": 5.666666666666667,
       "toolsearch_calls_per_run": 1,
       "turns_per_run": 4,
-      "usd_per_run": 0.018201666666666668
+      "usd_per_run": 0.025333533333333335
+    },
+    "TestEval/47 Tone: after a no, a quick yes-or-no sum starts with the word its own working gives": {
+      "area": "tone",
+      "claude_version": "2.1.346 (Claude Code)",
+      "grader_model": "claude-haiku-5-5",
+      "inputs": "7eabd09113928315edd31e6f88774789989daa19e778b50f39469a9bad998271",
+      "latency_ms_max": 6889,
+      "latency_ms_p50": 5515,
+      "model": "claude-sonnet-5-5",
+      "passed": 3,
+      "runs": 3,
+      "tier": "regression",
+      "tokens_per_run": 23105,
+      "tool_calls_per_run": 4.333333333333333,
+      "toolsearch_calls_per_run": 1,
+      "turns_per_run": 4,
+      "usd_per_run": 0.02027433333333333
     },
     "TestEval/48 A time for this bot's reminders: a persona card, not me.md": {
       "area": "cards",
