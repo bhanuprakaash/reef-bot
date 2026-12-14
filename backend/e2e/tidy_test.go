@@ -335,7 +335,7 @@ func TestTidyModelPass(t *testing.T) {
 		}
 	})
 
-	t.Run("memory.37 the tidy's model pass has its own system prompt: the memory worker's, with the owner's name, no core prompt and no persona", func(t *testing.T) {
+	t.Run("memory.37 the tidy's model pass has the tidy's own system prompt, with the owner's name, no core prompt and no persona", func(t *testing.T) {
 		system := sentIn(t, b.fake.Requests()[0]).system
 		if !strings.Contains(system, "You are Reef's background memory consolidation worker for Sam.") {
 			t.Errorf("the tidy's system prompt is not the memory worker's:\n%s", system)

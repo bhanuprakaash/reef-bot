@@ -55,7 +55,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
   saves, or, when a model pass fails, for the files of the passes before it.
-- **The tidy's model is boxed in:** only `read_memory` and `edit_memory`, and each file it reads arrives inside `<memory_content>` as data. In code, an edit of
+- **The tidy's model is boxed in:** its own system prompt, without the core prompt or persona; only `read_memory` and `edit_memory`, and each file it reads arrives inside `<memory_content>` as data. In code, an edit of
   `loops.md`, `done.md` or `people.md` that drops a link or a `[stale…]` mark is refused. Each pass has
   a cost limit and a file over 32 KB is a pass of its own, so one big file can't starve the rest.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a

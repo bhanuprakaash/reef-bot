@@ -39,7 +39,7 @@ lives with the evals, not here.
 - `memory.34` A tidy edit of `loops.md`, `done.md` or `people.md` is refused, and writes nothing, when a link (`http://` or `https://`) or a `[stale…]` mark the file had is not in it after the edit; the refusal names each one it would drop. Merging lines that keep the link passes, and `me.md` and a chat run's edits are not checked.
 - `memory.35` Each pass of the tidy's model costs at most $0.50; a pass that reaches it keeps the edits it made, the tidy goes on with the next pass, and nothing shows in the chat. The files of a capped pass count as tidied.
 - `memory.36` Each file over 32 KB is tidied in a pass of its own, a new session whose message names it alone, after one pass for the other files; a pass that fails leaves the files of the passes before it tidied, so the next night tidies only the rest.
-- `memory.37` The tidy's model pass has its own system prompt: Reef's background memory worker's, with the owner's name, no core prompt and no persona.
+- `memory.37` The tidy's model pass has the tidy's own system prompt, with the owner's name, no core prompt and no persona.
 
 ## Memory tab
 
