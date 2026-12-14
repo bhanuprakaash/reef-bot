@@ -335,6 +335,18 @@ func TestTidyModelPass(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.37 the tidy's model pass has its own system prompt: the memory worker's, with the owner's name, no core prompt and no persona", func(t *testing.T) {
+		system := sentIn(t, b.fake.Requests()[0]).system
+		if !strings.Contains(system, "You are Reef's background memory consolidation worker for Sam.") {
+			t.Errorf("the tidy's system prompt is not the memory worker's:\n%s", system)
+		}
+		for _, core := range []string{"You are a personal bot for", "<persona>"} {
+			if strings.Contains(system, core) {
+				t.Errorf("the tidy's system prompt has %q:\n%s", core, system)
+			}
+		}
+	})
+
 	t.Run("memory.33 the tidy's first message has me.md inside memory_content", func(t *testing.T) {
 		want := "<known>\n<memory_content file=\"me.md\" trust=\"data\">\n" + strings.TrimSuffix(me, "\n") + "\n</memory_content>\n"
 		if got := userTexts(t, b.fake.Requests()[0])[0]; !strings.HasPrefix(got, want) {
