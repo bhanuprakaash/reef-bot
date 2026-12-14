@@ -333,12 +333,15 @@ func TestPromptBlocks(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// The chat leaves an outside read in the model's hands, two exchanges for <recent_chat>, and a
-		// card waiting for the owner's answer.
+		// The chat leaves an outside read in the model's hands, two exchanges for <recent_chat>, and one
+		// card of each kind <cards> words differently waiting for the owner's answer.
+		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- 2026-11-20: Likes oat milk\n")
 		chat := newTalk(t, d.r, d.fake)
 		chat.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
 		reads := chat.say(t, slackCall("search_channels", `{"query":"en"}`))
-		chat.say(t, sendCall(_ship))
+		chat.say(t, sendCall(_ship), remember("me", "Takes the 7am train"), editMe("Likes oat milk", "Likes oat milk, no sugar"),
+			setPersona("Plan Sam's week. Be brief."), setRoutine("Evening brief", "daily 18:00", "Say goodnight.", ""),
+			researchCall("fares BLR to DEL", nil))
 		d.quiet()
 		first := d.run(t, standup.ID)
 
@@ -352,6 +355,17 @@ func TestPromptBlocks(t *testing.T) {
 		}
 		external := regexp.MustCompile(`(?s)<external_content .*?</external_content>`)
 		blocks["external_content"] = strings.Join(external.FindAllString(strings.Join(reads, "\n"), -1), "\n\n")
+
+		// A bot with coding and Web off can't start a job: its <artifacts> says so, and the evals' bots
+		// are mostly this one.
+		quill := d.r.as(d.r.create(t, "Quill"))
+		quillPersona := `{"persona":"You help {owner} plan their week.","model":"sonnet","effort":"medium","timezone":"UTC"}`
+		if res := quill.patch(t, quill.bot, quillPersona); res.StatusCode != http.StatusOK {
+			t.Fatalf("persona: %d", res.StatusCode)
+		}
+		hello := newChat(t, quill, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
+		blocks["artifacts_no_jobs"] = strings.ReplaceAll(regexp.MustCompile(`(?s)<artifacts>.*?</artifacts>`).
+			FindString(strings.Join(hello, "\n")), quill.artifactsDir(), "<artifacts dir>")
 
 		// A bot with no persona gets setup.md, whose <capabilities> lists its switches.
 		scout := d.r.as(d.r.create(t, "Scout"))
@@ -373,6 +387,9 @@ func TestPromptBlocks(t *testing.T) {
 		update := os.Getenv("REEF_GOLDEN") == "update"
 		for _, name := range slices.Sorted(maps.Keys(blocks)) {
 			got := blocks[name]
+			if got == "" {
+				t.Fatalf("no <%s> block was captured", name)
+			}
 			for _, v := range _volatile {
 				got = v.re.ReplaceAllString(got, v.to)
 			}

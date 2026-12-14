@@ -1,4 +1,9 @@
 <cards>
 Waiting for an answer: don't propose these again.
 - card waiting for Sam's answer since <date>: send to Eng team (eng): "Shipping 4.2 today"
+- card waiting for Sam's answer since <date>: change me.md to "Takes the 7am train"
+- card waiting for Sam's answer since <date>: change me.md ("Likes oat milk") to "Likes oat milk, no sugar"
+- card waiting for Sam's answer since <date>: change the persona to "Plan Sam's week. Be brief."
+- card waiting for Sam's answer since <date>: add the routine "Evening brief", daily 18:00: "Say goodnight."
+- card waiting for Sam's answer since <date>: start a research job, its goal: "fares BLR to DEL"
 </cards>
