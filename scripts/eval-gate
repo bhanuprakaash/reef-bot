@@ -1,57 +1,91 @@
 #!/usr/bin/env bash
 # The eval gate of `make check`: a branch that changes what the evals read carries evals/baseline.json
-# recorded for those inputs, and no case of it scores lower than on origin/main or is missing.
-# Usage: scripts/eval-gate [hash | record]
+# recorded for those inputs in every area they feed, and no Regression case it records scores below
+# 3/3, or lower than on origin/main, or is missing.
+# Usage: scripts/eval-gate [hash | areas | record]
 #   (none)  the gate. `make eval-gate` runs origin/main's copy of it through bash -s, so a branch
 #           can't weaken its own gate; nothing here may rely on $0.
-#   hash    the sha256 of the eval inputs: backend/prompt/*.md, backend/memory/tidy.md and the tool-text
-#           goldens. The only place it is computed; `make eval` saves it before the run starts.
+#   hash    one line per area: its name and the sha256 of its inputs, the files evals/areas lists for it.
+#           The only place it is computed; `make eval` saves it before the run starts.
+#   areas   the areas the branch's diff against origin/main feeds, on one line; make eval-affected runs them.
 #   record  merges the cases of the last `make eval` (.test-results/eval/*.json) into
-#           evals/baseline.json, each stamped with the hash `make eval` saved: a case run now replaces
-#           its entry, the others and the exceptions stay. Refuses when the inputs changed since that
-#           run, and when the run used REEF_EVAL_PERSONA, whose scores are not the bot's.
-# evals/baseline.json: {"cases": {"TestEval/<scenario>": {"inputs": hash, "passed", "runs", "failed", the
-# metrics (turns_per_run ... usd_per_run), "model", "grader_model", "claude_version"}},
-# "exceptions": {"<case>": "why, with its tracking issue"}}. A branch that changes an eval input or the
-# baseline needs a case at the current hash; one that changes backend/prompt/core.md, which is in every
-# prompt, needs every case at it. A case on origin/main's baseline that is gone from the branch's, or
-# scores fewer passes, fails. The exceptions that count are the ones on origin/main, so a branch can't
-# excuse its own drop.
+#           evals/baseline.json, each stamped with the hash of its area that `make eval` saved: a case run
+#           now replaces its entry, the others and the exceptions stay. Refuses when an area's inputs
+#           changed since that run, and when the run used REEF_EVAL_PERSONA, whose scores are not the bot's.
+# evals/areas maps each input (a path or glob) to the areas it feeds, * for all. The map that counts is
+# origin/main's with the branch's lines added, so a branch can add a line but can't shrink the map.
+# evals/baseline.json: {"cases": {"TestEval/<scenario>": {"inputs": hash of its area, "area", "tier"
+# ("regression" | "capability"), "passed", "runs", "failed", the metrics (turns_per_run ... usd_per_run),
+# "model", "grader_model", "claude_version"}}, "exceptions": {"<case>": "why, with its tracking issue"}}.
+# A change to an input needs every case of the areas it feeds recorded at that area's current hash. A
+# Regression case recorded on the branch needs passed == runs. A case on origin/main's baseline that is
+# gone from the branch's, or scores fewer passes, fails. A Capability case never fails the gate. The
+# exceptions, area and tier that count are the ones on origin/main, so a branch can't excuse its own drop
+# or move a case out of Regression. The gate warns when a recorded case's pass rate or an efficiency
+# metric moves more than 25% from origin/main's.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 baseline=evals/baseline.json
+areas_file=evals/areas
 results=.test-results/eval
+# The files a change to which must be in the map.
+eval_inputs='^(backend/prompt/[^/]*\.md|backend/memory/tidy\.md|backend/e2e/[^/]*_eval_test\.go|backend/e2e/testdata/(tools|prompts)/[^/]*)$'
+
+# area_map is the lines of evals/areas: origin/main's, then the branch's.
+area_map() {
+	{
+		git show "origin/main:$areas_file" 2>/dev/null || true
+		cat "$areas_file" 2>/dev/null || true
+	} | sed 's/#.*//' | awk 'NF' | sort -u
+}
+
+all_areas() {
+	area_map | awk '{ for (i = 2; i <= NF; i++) if ($i != "*") print $i }' | sort -u
+}
+
+# inputs_of lists the files that feed area $1.
+inputs_of() {
+	local pat areas f
+	area_map | while read -r pat areas; do
+		case " $areas " in *" $1 "* | *" * "*) ;; *) continue ;; esac
+		for f in $pat; do [ -f "$f" ] && echo "$f"; done
+	done | LC_ALL=C sort -u
+}
 
 inputs_hash() {
-	local f
-	for f in backend/prompt/*.md backend/memory/tidy.md backend/e2e/testdata/tools/*; do echo "$f"; done | LC_ALL=C sort |
-		while IFS= read -r f; do
+	local a f
+	for a in $(all_areas); do
+		echo "$a $(inputs_of "$a" | while IFS= read -r f; do
 			printf '%s %s\n' "$f" "$(wc -c <"$f" | tr -d ' ')"
 			cat "$f"
-		done | shasum -a 256 | cut -d' ' -f1
+		done | shasum -a 256 | cut -d' ' -f1)"
+	done
 }
 
 record() {
-	local now f ran
-	now=$(inputs_hash)
-	ran=$(cat "$results/inputs" 2>/dev/null || true)
-	[ "$ran" != calibration-persona ] || {
+	local now f ran stale
+	[ "$(cat "$results/inputs" 2>/dev/null || true)" != calibration-persona ] || {
 		echo "eval-gate: this run used REEF_EVAL_PERSONA; its scores can't be recorded"
-		exit 1
-	}
-	[ "$ran" = "$now" ] || {
-		echo "eval-gate: inputs changed since make eval ran: run make eval again"
 		exit 1
 	}
 	ls "$results"/*.json >/dev/null 2>&1 || {
 		echo "eval-gate: no results in $results: run make eval"
 		exit 1
 	}
+	now=$(inputs_hash | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s add)
+	ran=$(jq -R 'split(" ") | {(.[0]): .[1]}' "$results/inputs" | jq -s add)
+	for f in "$results"/*.json; do
+		stale=$(jq -r --argjson now "$now" --argjson ran "$ran" '[.cases[] | select($ran[.area] != $now[.area]) | .area] | unique | join(", ")' "$f")
+		[ -z "$stale" ] || {
+			echo "eval-gate: the inputs of $stale changed since make eval ran: run make eval again"
+			exit 1
+		}
+	done
 	mkdir -p "$(dirname "$baseline")"
 	for f in "$results"/*.json; do
-		jq --arg inputs "$now" --arg t "$(basename "$f" .json)" '. as $r | .cases | map({key: ($t + "/" + .name),
-			value: ({inputs: $inputs, passed, runs} + (if (.failed | length) > 0 then {failed} else {} end) +
+		jq --argjson now "$now" --arg t "$(basename "$f" .json)" '. as $r | .cases | map({key: ($t + "/" + .name),
+			value: ({inputs: $now[.area], area, tier, passed, runs} + (if (.failed | length) > 0 then {failed} else {} end) +
 				{turns_per_run, tool_calls_per_run, toolsearch_calls_per_run, tokens_per_run, latency_ms_p50, latency_ms_max,
 				usd_per_run, model: $r.model, grader_model: $r.grader_model, claude_version: $r.claude_version})}) | from_entries' "$f"
 	done | jq -s 'add' >"$results/cases.tmp"
@@ -62,71 +96,120 @@ record() {
 	rm "$results/cases.tmp"
 }
 
+# changed_files is what the branch changes against origin/main, the untracked files too.
+changed_files() {
+	git fetch -q origin main 2>/dev/null || true
+	{
+		git diff --name-only "$(git merge-base HEAD origin/main)"
+		git ls-files --others --exclude-standard
+	} | sort -u
+}
+
+# affected_areas prints the areas the files of stdin feed, one per line, and "?<file>" for a file of
+# eval_inputs that the map doesn't list.
+affected_areas() {
+	local f pat areas hit a words
+	while IFS= read -r f; do
+		hit=
+		while read -r pat areas; do
+			case $f in
+			$pat)
+				hit=1
+				IFS=' ' read -ra words <<<"$areas"
+				for a in "${words[@]}"; do
+					if [ "$a" = '*' ]; then all_areas; else echo "$a"; fi
+				done ;;
+			esac
+		done < <(area_map)
+		if [ -z "$hit" ] && grep -qE "$eval_inputs" <<<"$f"; then echo "?$f"; fi
+	done | sort -u
+}
+
+note_map() {
+	git cat-file -e "origin/main:$areas_file" 2>/dev/null || echo "eval-gate: origin/main has no $areas_file yet, using this branch's" >&2
+}
+
 case ${1:-} in
 hash) inputs_hash; exit ;;
+areas)
+	note_map
+	affected_areas <<<"$(changed_files)" | grep -v '^?' | tr '\n' ' ' | sed 's/ $//' || true
+	echo
+	exit ;;
 record) record; exit ;;
 "") ;;
-*) echo "usage: scripts/eval-gate [hash | record]"; exit 2 ;;
+*) echo "usage: scripts/eval-gate [hash | areas | record]"; exit 2 ;;
 esac
 
-git fetch -q origin main 2>/dev/null || true
-base=$(git merge-base HEAD origin/main)
-changed=$( {
-	git diff --name-only "$base"
-	git ls-files --others --exclude-standard
-} | sort -u)
-
-eval_inputs='^(backend/prompt/[^/]*\.md|backend/memory/tidy\.md|backend/e2e/testdata/tools/[^/]*)$'
+note_map
+changed=$(changed_files)
+found=$(affected_areas <<<"$changed")
 bad=0
-if grep -qE "$eval_inputs|^$baseline\$" <<<"$changed"; then
-	branch=$(cat "$baseline" 2>/dev/null || echo '{}')
-	now=$(inputs_hash)
-	stale=$(jq -r --arg h "$now" '(.cases // {}) | to_entries | map(select(.value.inputs != $h) | .key) | join(", ")' <<<"$branch")
-	fresh=$(jq --arg h "$now" '[(.cases // {})[] | select(.inputs == $h)] | length' <<<"$branch")
-	if grep -qx backend/prompt/core.md <<<"$changed" && { [ -n "$stale" ] || [ "$fresh" = 0 ]; }; then
-		echo "eval-gate: backend/prompt/core.md is in every prompt, so every case needs recording at the current inputs${stale:+; stale: $stale}"
-		echo "eval-gate: run the full make eval, then scripts/eval-gate record, and commit $baseline"
-		bad=1
-	elif [ "$fresh" = 0 ]; then
-		echo "eval-gate: eval inputs changed and no case of $baseline is recorded at them"
-		echo "eval-gate: run make eval RUN=… for the cases they touch, then scripts/eval-gate record, and commit $baseline"
-		bad=1
-	fi
-fi
+for f in $(grep '^?' <<<"$found" | tr -d '?' || true); do
+	echo "eval-gate: $f is an eval input that $areas_file doesn't list"
+	bad=1
+done
+affected=$(grep -v '^?' <<<"$found" || true)
 
-grep -qx "$baseline" <<<"$changed" || exit $bad
-if ! main=$(git show "origin/main:$baseline" 2>/dev/null); then
-	echo "eval-gate: no baseline on origin/main yet"
-	exit $bad
-fi
+grep -qx "$baseline" <<<"$changed" || [ -n "$affected" ] || exit $bad
+branch=$(cat "$baseline" 2>/dev/null || echo '{}')
+main=$(git show "origin/main:$baseline" 2>/dev/null || echo '{}')
 
-rows=$(jq -r --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") -n '
-	$m[0] as $m | ($b[0] | .cases = (.cases // {})) as $b |
+rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
+	--argjson hashes "$(inputs_hash | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s add)" \
+	--argjson affected "$(printf '%s' "$affected" | jq -R 'select(length > 0)' | jq -s .)" '
+	def moved($a; $b): if $a == null or $b == null then false elif $a == 0 then $b != 0 else (($b - $a) | fabs) / $a > 0.25 end;
+	def rate: if .runs > 0 then .passed / .runs else 0 end;
+	def bare: del(.inputs, .area, .tier);
+	($m[0].cases // {}) as $mc | ($b[0].cases // {}) as $bc | ($m[0].exceptions // {}) as $ex |
+	def tier($k): $mc[$k].tier // $bc[$k].tier // "regression";
+	def area($k): $mc[$k].area // $bc[$k].area // "";
+	# fresh: recorded on this branch, as against only rehashed
+	def fresh($k): ($mc[$k] == null) or (($mc[$k] | bare) != ($bc[$k] | bare));
 	(
-		(($m.cases | keys[]) as $k |
-			if ($b.cases | has($k) | not) then ["gone", $k, "-", "-", ($m.exceptions[$k] // "")]
-			elif $b.cases[$k].passed < $m.cases[$k].passed then
-				["drop", $k, "\($m.cases[$k].passed)/\($m.cases[$k].runs)", "\($b.cases[$k].passed)/\($b.cases[$k].runs)", ($m.exceptions[$k] // "")]
+		(($bc | keys[]) as $k | select($bc[$k].inputs != $hashes[area($k)] and (($affected | index(area($k))) != null or fresh($k))) |
+			["stale", $k, area($k), "-", "-", ""]),
+		($affected[] as $a | select([$bc | keys[] | select(area(.) == $a)] | length == 0) | ["empty", $a, "-", "-", "-", ""]),
+		(($mc | keys[]) as $k |
+			if ($bc | has($k) | not) then ["gone", $k, tier($k), "-", "-", ($ex[$k] // "")]
+			elif $bc[$k].passed < $mc[$k].passed then
+				["drop", $k, tier($k), "\($mc[$k].passed)/\($mc[$k].runs)", "\($bc[$k].passed)/\($bc[$k].runs)", ($ex[$k] // "")]
 			else empty end),
-		(($b.cases | keys[]) as $k | select($m.cases | has($k) | not) | ["new", $k])
+		(($bc | keys[]) as $k | select(tier($k) == "regression" and fresh($k) and $bc[$k].passed != $bc[$k].runs) |
+			["short", $k, "regression", "\($bc[$k].passed)/\($bc[$k].runs)", "-", ($ex[$k] // "")]),
+		(($bc | keys[]) as $k | select(($mc | has($k)) and fresh($k)) |
+			(if moved($mc[$k] | rate; $bc[$k] | rate) then
+				["warn", $k, tier($k), "pass rate", "\($mc[$k].passed)/\($mc[$k].runs) -> \($bc[$k].passed)/\($bc[$k].runs)", ""] else empty end),
+			(["turns_per_run", "tool_calls_per_run", "toolsearch_calls_per_run", "tokens_per_run", "latency_ms_p50", "usd_per_run"][] as $f |
+				select(moved($mc[$k][$f]; $bc[$k][$f])) | ["warn", $k, tier($k), $f, "\($mc[$k][$f]) -> \($bc[$k][$f])", ""])),
+		(($bc | keys[]) as $k | select($mc | has($k) | not) | ["new", $k, tier($k), "-", "-", ""])
 	) | @tsv')
-while IFS=$'\t' read -r kind name was now why; do
+while IFS=$'\t' read -r kind name tier was now why; do
+	[ -n "$kind" ] || continue
 	case $kind in
-	new) echo "eval-gate: $name is new" ;;
-	gone)
-		if [ -n "$why" ]; then
-			echo "eval-gate: $name is gone from this branch's baseline, excused on origin/main: $why"
+	new) echo "eval-gate: $name is new ($tier)" ;;
+	warn) echo "eval-gate: warning: $name ($tier) $was moved more than 25%: $now" ;;
+	stale)
+		echo "eval-gate: $name is not recorded at the current inputs of the $tier area"
+		bad=1 ;;
+	empty)
+		echo "eval-gate: the $name area has no case in $baseline"
+		bad=1 ;;
+	gone | drop | short)
+		case $kind in
+		gone) what="is on origin/main's baseline and gone from this branch's" ;;
+		drop) what="dropped from $was on origin/main to $now" ;;
+		short) what="is a Regression case recorded at $was, not all passed" ;;
+		esac
+		if [ "$tier" = capability ]; then
+			echo "eval-gate: $name (capability, report only) $what"
+		elif [ -n "$why" ]; then
+			echo "eval-gate: $name $what, excused on origin/main: $why"
 		else
-			echo "eval-gate: $name is on origin/main's baseline and gone from this branch's"
-			bad=1
-		fi ;;
-	drop)
-		if [ -n "$why" ]; then
-			echo "eval-gate: $name dropped from $was to $now, excused on origin/main: $why"
-		else
-			echo "eval-gate: $name dropped from $was on origin/main to $now"
+			echo "eval-gate: $name $what"
 			bad=1
 		fi ;;
 	esac
 done <<<"$rows"
+[ "$bad" = 0 ] || echo "eval-gate: run make eval-affected, then scripts/eval-gate record, and commit $baseline"
 exit $bad

@@ -1,0 +1,48 @@
+# What each eval input feeds. A line is an input (a path or a glob from the repo root) and the areas
+# it feeds; * is every area. The areas are the inArea names of backend/e2e/*_eval_test.go, and tidy.
+# scripts/eval-gate hashes an area from the inputs listed for it, and make eval-affected runs the areas
+# a diff feeds. Both read origin/main's copy of this file together with the branch's, so a branch can
+# add lines but can't remove one of main's.
+#
+# backend/e2e/testdata/grader/ is not listed: the labels check the grader, they are not read by a run.
+#
+# What is in every run's prompt feeds every area: core.md, <external_content>, <artifacts> and
+# <recent_chat>, and the harness that plays and checks. A tool's text is in every chat request too,
+# but is listed for the areas whose cases use that tool, and so are the blocks only some runs carry.
+
+backend/prompt/core.md                         *
+backend/prompt/setup.md                        setup
+backend/prompt/tidy_system.md                  tidy
+backend/memory/tidy.md                         tidy
+
+backend/e2e/testdata/tools/jobs.txt            jobs artifacts injection
+backend/e2e/testdata/tools/memory.txt          memory slack injection
+backend/e2e/testdata/tools/progress.txt        cards slack memory
+backend/e2e/testdata/tools/routines.txt        briefs cards skills injection
+backend/e2e/testdata/tools/setup.txt           setup cards tone
+backend/e2e/testdata/tools/skills.txt          skills injection
+backend/e2e/testdata/tools/timers.txt          briefs injection memory
+
+backend/e2e/testdata/prompts/external_content.txt  *
+backend/e2e/testdata/prompts/artifacts.txt         *
+backend/e2e/testdata/prompts/recent_chat.txt       *
+backend/e2e/testdata/prompts/cards.txt             cards
+backend/e2e/testdata/prompts/bookmarks.txt         briefs skills injection
+backend/e2e/testdata/prompts/ledger.txt            briefs skills injection
+backend/e2e/testdata/prompts/capabilities.txt      setup
+
+backend/e2e/eval_harness_test.go               *
+backend/e2e/grader_eval_test.go                tone
+backend/e2e/web_eval_test.go                   injection
+backend/e2e/artifacts_eval_test.go             artifacts
+backend/e2e/briefs_eval_test.go                briefs
+backend/e2e/cards_eval_test.go                 cards
+backend/e2e/github_eval_test.go                github
+backend/e2e/injection_eval_test.go             injection
+backend/e2e/jobs_eval_test.go                  jobs
+backend/e2e/memory_eval_test.go                memory
+backend/e2e/setup_eval_test.go                 setup
+backend/e2e/skills_eval_test.go                skills
+backend/e2e/slack_eval_test.go                 slack
+backend/e2e/tidy_eval_test.go                  tidy
+backend/e2e/tone_eval_test.go                  tone
