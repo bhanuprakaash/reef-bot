@@ -148,14 +148,14 @@ func (m *Memory) TidySave(botID int64, left map[string]string) error {
 	return writeMarks(m.own(botID), own)
 }
 
-// TidyCall is Call for the tidy's model: a file of left that the call writes, and that was as the
-// tidy left it, moves in left.
+// TidyCall is Call for the tidy's model: read_memory answers a file's text inside memory_content,
+// and a file of left that the call writes, and that was as the tidy left it, moves in left.
 func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
 	left map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.leaving(botID, left, func() {
-		res, saved = m.call(botID, zone, p, map[string]string{})
+		res, saved = m.call(botID, zone, p, &change{seen: map[string]string{}, tidy: true})
 	}); err != nil {
 		m.log.Warn("tidy marks", "bot", botID, "err", err)
 	}

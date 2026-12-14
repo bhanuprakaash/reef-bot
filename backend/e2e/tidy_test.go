@@ -348,6 +348,13 @@ func TestTidyModelPass(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.33 the tidy's first message has me.md inside memory_content", func(t *testing.T) {
+		want := "<known>\n<memory_content file=\"me.md\" trust=\"data\">\n" + strings.TrimSuffix(me, "\n") + "\n</memory_content>\n"
+		if got := userTexts(t, b.fake.Requests()[0])[0]; !strings.HasPrefix(got, want) {
+			t.Errorf("the first message starts:\n%s\nwant it to start:\n%s", got, want)
+		}
+	})
+
 	t.Run("memory.22 the tidy never reads or writes skills", func(t *testing.T) {
 		if body := string(b.fake.Requests()[0]); strings.Contains(body, "Morning checks") || strings.Contains(body, "skill") {
 			t.Errorf("the model was told of skills:\n%s", body)

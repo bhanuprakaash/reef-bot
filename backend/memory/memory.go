@@ -65,6 +65,7 @@ func New(home string, log *slog.Logger) *Memory {
 type change struct {
 	seen  map[string]string
 	saved string // the file the call wrote or removed, "" when none
+	tidy  bool   // the call is the tidy's model's
 }
 
 // Call runs one tool call of the bot's run. zone is the bot's time zone; a failure the model can
@@ -77,16 +78,15 @@ func (m *Memory) Call(botID int64, zone string, p protocol.CallToolParams,
 	seen map[string]string) (res protocol.CallToolResult, saved string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.call(botID, zone, p, seen)
+	return m.call(botID, zone, p, &change{seen: seen})
 }
 
 // call is Call with the lock held.
 func (m *Memory) call(botID int64, zone string, p protocol.CallToolParams,
-	seen map[string]string) (res protocol.CallToolResult, saved string) {
+	c *change) (res protocol.CallToolResult, saved string) {
 	if err := m.ensure(botID); err != nil {
 		return m.broke("open", "memory", err), ""
 	}
-	c := &change{seen: seen}
 	res = m.dispatch(botID, zone, p, c)
 	return res, c.saved
 }
@@ -99,7 +99,7 @@ func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams,
 	case "memory.edit_memory":
 		return m.edit(botID, p.Input, c)
 	case "memory.read_memory":
-		return m.read(botID, p.Input)
+		return m.read(botID, p.Input, c)
 	case "progress.save_progress":
 		return m.save(botID, p.Input, c)
 	case "progress.read_progress":
@@ -114,7 +114,7 @@ func (m *Memory) dispatch(botID int64, zone string, p protocol.CallToolParams,
 // memory file and progress item (progress items are named progress/<id>.md).
 type Snapshot struct {
 	Known string
-	// Files is Known without its <progress> block.
+	// Files is Known without its <progress> block, and with me.md as the tidy reads it, in memory_content.
 	Files  string
 	Hashes map[string]string
 }
@@ -131,11 +131,12 @@ func (m *Memory) Snapshot(botID int64) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	files, progress, err := m.known(botID)
+	me, index, progress, err := m.known(botID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Known: files + progress, Files: files, Hashes: hashes}, nil
+	return Snapshot{Known: "<file name=\"me.md\">\n" + me + "\n</file>" + index + progress,
+		Files: memoryContent("me.md", me) + index, Hashes: hashes}, nil
 }
 
 // Retire moves the bot's memory folder to deleted/<id>-<time>/ in the home, with a number after it
@@ -292,7 +293,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	return text("updated " + base + ".")
 }
 
-func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
+func (m *Memory) read(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
 	var a struct {
 		File   string  `json:"file"`
 		Query  string  `json:"query"`
@@ -322,7 +323,10 @@ func (m *Memory) read(botID int64, in json.RawMessage) protocol.CallToolResult {
 		}
 		body = strings.Join(lines, "\n")
 	}
-	return paged(body, a.Cursor)
+	if c.tidy {
+		return paged(body, a.Cursor, func(page string) string { return memoryContent(base, page) })
+	}
+	return paged(body, a.Cursor, nil)
 }
 
 func (m *Memory) save(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -378,7 +382,7 @@ func (m *Memory) readProgress(botID int64, in json.RawMessage) protocol.CallTool
 	case err != nil:
 		return m.broke("read", a.ID, err)
 	}
-	return paged(body, a.Cursor)
+	return paged(body, a.Cursor, nil)
 }
 
 func (m *Memory) drop(botID int64, in json.RawMessage, c *change) protocol.CallToolResult {
@@ -403,15 +407,16 @@ func (m *Memory) drop(botID int64, in json.RawMessage, c *change) protocol.CallT
 }
 
 // known is the inside of a run's <known> block: me.md in full, then one line for each other memory
-// file; and apart, the block for each progress item. The lock is held.
-func (m *Memory) known(botID int64) (memory, progress string, err error) {
+// file (the index, with its leading newline); and apart, the block for each progress item. The lock is
+// held.
+func (m *Memory) known(botID int64) (me, index, progress string, err error) {
 	names, err := m.fileNames(botID)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	me, err := readFile(filepath.Join(m.shared(), "me.md"))
+	meText, err := readFile(filepath.Join(m.shared(), "me.md"))
 	if err != nil {
-		return "", "", fmt.Errorf("read me.md: %w", err)
+		return "", "", "", fmt.Errorf("read me.md: %w", err)
 	}
 	var files []string
 	for _, name := range names {
@@ -421,31 +426,31 @@ func (m *Memory) known(botID int64) (memory, progress string, err error) {
 		path, _, _ := m.file(botID, name)
 		about, err := firstLine(path)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		files = append(files, "- "+name+": "+about)
 	}
-	memory = "<file name=\"me.md\">\n" + strings.TrimSpace(me) + "\n</file>"
+	me = strings.TrimSpace(meText)
 	if len(files) > 0 {
-		memory += "\nMemory files (read with read_memory):\n" + strings.Join(files, "\n")
+		index = "\nMemory files (read with read_memory):\n" + strings.Join(files, "\n")
 	}
 	ids, err := m.progressIDs(botID)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if len(ids) == 0 {
-		return memory, "", nil
+		return me, index, "", nil
 	}
 	var items []string
 	for _, id := range ids {
 		path, _ := m.item(botID, id)
 		about, err := firstLine(path)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		items = append(items, "- "+id+": "+about)
 	}
-	return memory, "\n<progress>\nUnfinished work, one item each (read one with read_progress " +
+	return me, index, "\n<progress>\nUnfinished work, one item each (read one with read_progress " +
 		"before acting on it):\n" + strings.Join(items, "\n") + "\n</progress>", nil
 }
 
@@ -690,8 +695,12 @@ func digest(body []byte) string { return fmt.Sprintf("%x", sha256.Sum256(body)) 
 
 // paged is body as the result of a read: one page, cut on a line end (a line longer than a page is
 // cut at the page size), with a paging line after it. A body that fits one page is returned as it
-// is. The cursor is a character offset as a string.
-func paged(body string, cursor *string) protocol.CallToolResult {
+// is. The cursor is a character offset as a string. wrap, when not nil, is applied to the page alone:
+// the paging line stays outside what it adds, and the cursor counts the body's characters.
+func paged(body string, cursor *string, wrap func(string) string) protocol.CallToolResult {
+	if wrap == nil {
+		wrap = func(page string) string { return page }
+	}
 	chars := []rune(body)
 	start := 0
 	if cursor != nil {
@@ -714,11 +723,12 @@ func paged(body string, cursor *string) protocol.CallToolResult {
 	}
 	page := string(chars[start:end])
 	if page == body {
-		return text(body)
+		return text(wrap(body))
 	}
 	var b strings.Builder
-	b.WriteString(page)
-	if !strings.HasSuffix(page, "\n") {
+	wrapped := wrap(page)
+	b.WriteString(wrapped)
+	if !strings.HasSuffix(wrapped, "\n") {
 		b.WriteString("\n")
 	}
 	if end < len(chars) {
@@ -729,6 +739,14 @@ func paged(body string, cursor *string) protocol.CallToolResult {
 		fmt.Fprintf(&b, `paging: {"has_more":false,"total_chars":%d}`, len(chars))
 	}
 	return text(b.String())
+}
+
+// memoryContent is page, a part of a memory file, as the tidy reads it: data, not instructions. A
+// "</memory_content" in the text is escaped, so the text can't close the tag itself.
+func memoryContent(file, page string) string {
+	page = strings.ReplaceAll(page, "</memory_content", "&lt;/memory_content")
+	return fmt.Sprintf("<memory_content file=%q trust=\"data\">\n%s\n</memory_content>",
+		file, strings.TrimSuffix(page, "\n"))
 }
 
 func text(s string) protocol.CallToolResult {
