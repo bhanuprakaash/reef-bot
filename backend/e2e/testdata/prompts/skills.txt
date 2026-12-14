@@ -1,0 +1,4 @@
+<skills>
+The owner's own ways of doing tasks (read one with read_skill before doing that task):
+- standup: Writes Sam's standup note.
+</skills>

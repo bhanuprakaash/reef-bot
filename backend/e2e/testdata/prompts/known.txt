@@ -1,0 +1,37 @@
+<known>
+<file name="me.md">
+# Me: who the owner is and how they like things
+- <date>: Likes oat milk
+</file>
+Memory files (read with read_memory):
+- done.md: Done: closed loops and how they closed
+- loops.md: Loops: open promises and people waiting
+- people.md: People: who's who and how to reach them
+Slack links: none known yet; give the channel and the time instead of a link.
+</known>
+
+<known>
+Changed since you last saw them: skills, routines, cards, Slack links and GitHub settings. This copy replaces the earlier one; read a changed file again before relying on what you read before:
+<file name="me.md">
+# Me: who the owner is and how they like things
+- <date>: Likes oat milk
+</file>
+Memory files (read with read_memory):
+- done.md: Done: closed loops and how they closed
+- loops.md: Loops: open promises and people waiting
+- people.md: People: who's who and how to reach them
+Slack links: none known yet; give the channel and the time instead of a link.
+</known>
+
+<known>
+<file name="me.md">
+# Me: who the owner is and how they like things
+- <date>: Likes oat milk
+</file>
+Memory files (read with read_memory):
+- done.md: Done: closed loops and how they closed
+- loops.md: Loops: open promises and people waiting
+- people.md: People: who's who and how to reach them
+Slack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>
+GitHub: Code, Issues, CI off for you; the owner turns them on in your Profile.
+</known>

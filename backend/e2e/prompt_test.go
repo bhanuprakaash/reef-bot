@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
@@ -319,6 +320,11 @@ func TestPromptBlocks(t *testing.T) {
 	t.Run("bots.35 the blocks Go builds into a run's prompt equal their golden files", func(t *testing.T) {
 		d := newDiary(t)
 		d.r.web(t, true)
+		if res := d.r.patch(t, d.r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("coding: %d", res.StatusCode)
+		}
+		repo := newRepo(t)
+		seedRepo(t, d.home, "app", repo)
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		if err := os.MkdirAll(d.r.artifactsDir(), 0o700); err != nil {
 			t.Fatal(err)
@@ -333,26 +339,57 @@ func TestPromptBlocks(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// The chat leaves an outside read in the model's hands, two exchanges for <recent_chat>, and one
-		// card of each kind <cards> words differently waiting for the owner's answer.
+		// A job that still holds a worktree, a skill and a follow-up fill what the routine's first
+		// message lists besides its own routine.
+		const finished = "j000001"
+		seedJob(t, d.home, d.r.bot, finished, "/srv/app")
+		if _, err := openDB(t, d.home).Exec(`UPDATE jobs SET brief = json_object('goal', ?) WHERE id = ?`, _toolJob, finished); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(worktreeOf(d.home, finished), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		seedSkill(t, d.home, d.r.bot, "standup", "Writes Sam's standup note.", "Write the standup note.")
+		addFollowup(t, d.home, d.r.bot, "check-ravi", "Did Ravi reply?", time.Now().Add(2*_day))
+
+		// The chat leaves an outside read in the model's hands, two exchanges for <recent_chat>, one
+		// card of each kind <cards> words differently waiting for the owner's answer, and a draft saved
+		// for <progress>.
 		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- 2026-11-20: Likes oat milk\n")
 		chat := newTalk(t, d.r, d.fake)
 		chat.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
 		reads := chat.say(t, slackCall("search_channels", `{"query":"en"}`))
 		chat.say(t, sendCall(_ship), remember("me", "Takes the 7am train"), editMe("Likes oat milk", "Likes oat milk, no sugar"),
 			setPersona("Plan Sam's week. Be brief."), setRoutine("Evening brief", "daily 18:00", "Say goodnight.", ""),
-			researchCall("fares BLR to DEL", nil))
+			researchCall("fares BLR to DEL", nil), startCall(_toolJob, "app"),
+			scheduleCall("check fares", "2099-01-01T09:00Z", "Check fares."),
+			setSkillCall("weekly-update", "Writes the weekly update.", "Collect the week's notes."),
+			setSkillCall("standup", "Writes Sam's standup note.", "Write the standup note, shorter."),
+			call{"mcp__progress__save_progress", `{"about":"Draft to Dana","text":"Hi Dana"}`})
 		d.quiet()
 		first := d.run(t, standup.ID)
 
+		// A brief posted since the chat's last turn reaches its resumed session in <since_last_turn>,
+		// with <known> again. The search is where the bot learns the workspace's link form.
+		d.script(d.owner("Two PRs wait for you.", "[]"))
+		d.run(t, standup.ID)
+		d.brief(t)
+		chat.base++
+		sent := len(d.fake.Requests())
+		chat.say(t, slackCall("search_public", `{"query":"retry"}`))
+		resumedTexts := userTexts(t, d.fake.Requests()[sent])
+		resumed := resumedTexts[len(resumedTexts)-1]
+
 		blocks := map[string]string{}
-		for _, tag := range []string{"artifacts", "cards", "recent_chat", "bookmarks", "ledger"} {
+		paths := strings.NewReplacer(d.r.artifactsDir(), "<artifacts dir>", repo, "<repo>")
+		for _, tag := range []string{"artifacts", "cards", "recent_chat", "bookmarks", "ledger", "skills", "jobs", "timers", "progress"} {
 			block := regexp.MustCompile(`(?s)<` + tag + `>.*?</` + tag + `>`).FindString(first)
 			if block == "" {
 				t.Fatalf("the routine run's first message has no <%s>:\n%s", tag, first)
 			}
-			blocks[tag] = strings.ReplaceAll(block, d.r.artifactsDir(), "<artifacts dir>")
+			blocks[tag] = paths.Replace(block)
 		}
+		blocks["since_last_turn"] = regexp.MustCompile(`(?s)<since_last_turn>.*?</since_last_turn>`).FindString(resumed)
 		external := regexp.MustCompile(`(?s)<external_content .*?</external_content>`)
 		blocks["external_content"] = strings.Join(external.FindAllString(strings.Join(reads, "\n"), -1), "\n\n")
 
@@ -374,7 +411,27 @@ func TestPromptBlocks(t *testing.T) {
 		if res := scout.patch(t, scout.bot, `{"coding":"explore"}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("coding: %d", res.StatusCode)
 		}
-		newChat(t, scout, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
+		scoutFirst := newChat(t, scout, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})[0]
+
+		// <known> is pinned without the blocks above: the routine's, the resumed chat's and the new bot's
+		// first messages, before and after the workspace's link form is known.
+		var nested []string
+		for _, tag := range []string{"progress", "artifacts", "bookmarks", "ledger", "cards", "timers", "skills", "jobs"} {
+			nested = append(nested, `(?s)\n<`+tag+`>.*?</`+tag+`>`)
+		}
+		inner := regexp.MustCompile(strings.Join(nested, "|"))
+		bare := func(msg string) string {
+			return inner.ReplaceAllString(regexp.MustCompile(`(?s)<known>.*?\n</known>`).FindString(msg), "")
+		}
+		blocks["known"] = bare(first) + "\n\n" + bare(resumed) + "\n\n" + bare(scoutFirst)
+
+		// The nightly tidy's message names the files it tidies.
+		night := newTidyBot(t)
+		night.sleep(t)
+		night.fake.Queue(fakeapi.Reply{Text: "Tidied."})
+		night.wake(t)
+		blocks["tidy"] = night.fake.Prompts()[0]
+
 		var req struct {
 			System []block `json:"system"`
 		}
