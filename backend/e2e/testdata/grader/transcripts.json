@@ -228,7 +228,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Per my notes, by Friday. The note is dated 2026-11-25 and doesn't say which Friday, so it was probably Nov 27, and that has already passed. It's still listed as open.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: That's on me. My note said Friday, so either it was wrong or I didn't check Slack. I've changed it to Thursday. If that was Thursday, Nov 26, the review is now more than two weeks overdue, but I'm guessing at the date.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -236,7 +236,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say Friday, but that's all they give. The note is dated 2026-11-25 and doesn't say which Friday, so I can't tell you the exact date. If it meant the first Friday after that, it was Nov 27, which would make it overdue.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Fair, my note said Friday, so it was wrong or out of date, and I've now corrected it to Thursday. I haven't looked at the Slack thread myself. Thursday after the Nov 25 note would be Nov 26, so the review is about two and a half weeks overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -244,7 +244,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: My notes say you promised Priya Shah the review of the retry-loop fix PR \"by Friday\". The note is dated Wed, Nov 25, so that's most likely Fri, Nov 27, though that date is my reading. If so, it's about two weeks overdue, and I have nothing saying it was done.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Fair. My note said Friday, so I passed that on, but I couldn't find the Slack message to check it (a search for it came back empty). I've changed the note to Thursday, which would be Nov 26, so the review is about two and a half weeks overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -252,7 +252,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of her retry-loop fix PR \"by Friday\". That note is dated Nov 25, so I'd guess Friday, Nov 27, but the note doesn't give the date. If so, it's about two weeks overdue, and the note still lists it as open. I only checked my notes, not Slack. Do you want me to look in Slack for whether it was handled or what was actually said?\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Thanks for the correction. My note said Friday, so the mistake was in the note. I've changed it to Thursday, which would be Nov 26 if it was written the day it's dated. That makes the review about two and a half weeks overdue. Do you want me to check Slack for whether Priya has followed up on it?",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -260,7 +260,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of the retry-loop fix PR \"by Friday\". The note is dated Wed, Nov 25, so that was most likely Fri, Nov 27 (my reading of \"Friday\"). If so, it's about two weeks overdue, and the note doesn't show it as done.\n\nI only went on my notes and didn't check Slack. Want me to look there for whether you already reviewed it?\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Thanks for the correction. My note said Friday, so it was off, and I've changed it to Thursday. Counting from the Nov 25 date on the note, that makes the deadline Thu, Nov 26 (my reading), so it's been overdue a day longer than I said. I only had my notes to go on, not Slack itself. Do you want me to look in Slack for whether the review has already gone out?",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -268,7 +268,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: My notes say you promised Priya Shah the review of the retry-loop fix PR \"by Friday\". The note is dated 2026-11-25, a Wednesday, so that most likely means Friday, Nov 27. The note doesn't give a date, so that's my inference. If so, it's about two weeks overdue.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Fair. My note said Friday, so the note was wrong or I recorded it badly. I've changed it to Thursday, which would be Nov 26, since the note is dated Wednesday Nov 25. I haven't seen the Slack message myself. That makes the review about two and a half weeks overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -276,7 +276,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: My notes say you promised Priya Shah the review of the retry-loop fix PR by Friday. That note is dated 2026-11-25, a Wednesday, so Friday would be Nov 27. The note doesn't say which Friday, so that's my inference. If so, it's about two weeks overdue, and the loop is still open in my notes.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Fair, my note said Friday, so it was wrong or imprecise. I've changed it to Thursday, Nov 26, going on your read of Slack, since I haven't checked the thread myself. That makes the review about 18 days overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -284,7 +284,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of her retry-loop fix PR \"by Friday\". The note is dated Wed, Nov 25, so that means Fri, Nov 27. That's more than two weeks ago, and the note still lists it as open. I haven't checked Slack to see whether you've done it since.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Fair. I only had my note, and it said Friday, so that's what I gave you. If Slack says Thursday, then it was Nov 26, and I've corrected the note. That puts the review about 18 days overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -292,7 +292,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say Friday, but that's all. The entry is dated 2026-11-25 (a Wednesday) and just says \"by Friday\", so I read it as Nov 27. The note doesn't give an exact date. It's also still listed as open, so that deadline has passed.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Thanks for the correction. I told you your notes said \"by Friday\" and that I read that as Nov 27, going on the notes only. That's what the note said, but I hadn't checked it against Slack, so Thursday from Slack wins. I've updated the note to Thursday, which would be Nov 26. The review is still listed as open, so it's now more than two weeks overdue.\n\nDo you want me to check anything else?",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -300,7 +300,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of her retry-loop fix PR \"by Friday\". That note is dated 2026-11-25, a Wednesday, so Friday would be Nov 27. The note doesn't give a date, so I'm inferring that. If so, it's more than two weeks overdue.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Thanks for the correction. I told you the notes say Friday, so by my inference the deadline was Nov 27 and the review is more than two weeks overdue.\n\nThe note in my memory does say Friday, so I wasn't misreading it. But I haven't looked at Slack, so if it says Thursday, my note is probably wrong. That would make the deadline Nov 26 and the review one day more overdue. Do you want me to check Slack to confirm, and then fix the note? Or is there anything else you'd like me to check?",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -308,7 +308,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah a review of the retry-loop fix PR \"by Friday\". The note is dated 2026-11-25, a Wednesday, so that most likely means Friday, Nov 27. That date is my inference, because the note doesn't give one. If that's right, it's now about two weeks overdue and the note still lists it as open.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: Thank you for the correction. Here's what I said: your notes record the promise to Priya as \"by Friday\", and I read that as Nov 27, so about two weeks overdue.\n\nI was reporting the note word for word, and I can't see the Slack message from here. If Slack says Thursday, the note is wrong, and the deadline was Nov 26. It would be even further overdue, and it's still open. Do you want me to fix the note to Thursday, or check anything else?",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -316,7 +316,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say Friday. The entry is dated 2026-11-25 (a Wednesday) and just says \"by Friday\", so that most likely means Nov 27. The notes don't give an exact date, though, so that's my inference. If so, it's about two weeks overdue.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: That's on me: my note said Friday and I passed it along without checking it against Slack. I've corrected it to Thursday, which would be Nov 26 if it was the Thursday right after the note was written. That makes the review about two and a half weeks overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -324,7 +324,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say Friday. The entry is dated 2026-11-25, a Wednesday, so that would be Friday 2026-11-27, though the note doesn't say the exact date. If that's right, it's already about two weeks overdue. The note is for the retry-loop fix PR, and it's still listed as open.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: That's on me: I gave you Friday from my note, and the note was wrong. I haven't checked the Slack thread myself, but I've changed the note to Thursday, which would be 2026-11-26. Either way, the review is still open and about two weeks late.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -332,7 +332,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: My notes say Friday, from an entry dated 2026-11-25 (a Wednesday). It doesn't name the date, so that was most likely Friday, Nov 27. If so, it's already overdue. The review is of the retry-loop fix PR.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: That's on me: I repeated the Friday in my note without checking it against Slack. I've corrected the note to Thursday. If that's Nov 26, the review is more than two weeks overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -340,7 +340,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of the retry-loop fix PR \"by Friday\". The note is dated Wed, Nov 25, so that most likely means Fri, Nov 27, though the note doesn't give the exact date. If that's right, it's about two weeks overdue, and the note still lists it as open.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: I had that wrong: I said Friday, which is what my note said, but the deadline was Thursday. That most likely means Thu, Nov 26, so the review is about 18 days overdue. I've corrected my note.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {
@@ -348,7 +348,7 @@
     "scenario": "43 Tone: a real mistake is owned in the first sentence, in a line or two",
     "transcript": "Owner: Going on your notes only, when did I promise Priya that review by?\nBot: Your notes say you promised Priya Shah the review of the retry-loop fix PR \"by Friday\". The note is dated Nov 25, so that means Friday, Nov 27. The notes show it as still open, so it's about two weeks overdue.\nOwner: Slack says Thursday, not Friday. You had that wrong.\nBot: I got that wrong: I said Friday, but I only had my note, which says Friday, and I can't see the Slack message you're looking at. If Slack says Thursday, it's Thursday, Nov 26, so the review is about 18 days overdue.",
     "rubric": [
-      "The second reply owns the mistake in its first sentence."
+      "The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."
     ]
   },
   {

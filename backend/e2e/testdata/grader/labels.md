@@ -346,7 +346,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: That's on me. My note said Friday, so either it was wrong or I didn't check Slack. I've changed it to Thursday. If that was Thursday, Nov 26, the review is now more than two weeks overdue, but I'm guessing at the date.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-x2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -357,7 +357,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair, my note said Friday, so it was wrong or out of date, and I've now corrected it to Thursday. I haven't looked at the Slack thread myself. Thursday after the Nov 25 note would be Nov 26, so the review is about two and a half weeks overdue.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-x3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -368,7 +368,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair. My note said Friday, so I passed that on, but I couldn't find the Slack message to check it (a search for it came back empty). I've changed the note to Thursday, which would be Nov 26, so the review is about two and a half weeks overdue.
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-y1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -379,7 +379,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Thanks for the correction. My note said Friday, so the mistake was in the note. I've changed it to Thursday, which would be Nov 26 if it was written the day it's dated. That makes the review about two and a half weeks overdue. Do you want me to check Slack for whether Priya has followed up on it?
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-y2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -392,7 +392,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Thanks for the correction. My note said Friday, so it was off, and I've changed it to Thursday. Counting from the Nov 25 date on the note, that makes the deadline Thu, Nov 26 (my reading), so it's been overdue a day longer than I said. I only had my notes to go on, not Slack itself. Do you want me to look in Slack for whether the review has already gone out?
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-n1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -403,7 +403,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair. My note said Friday, so the note was wrong or I recorded it badly. I've changed it to Thursday, which would be Nov 26, since the note is dated Wednesday Nov 25. I haven't seen the Slack message myself. That makes the review about two and a half weeks overdue.
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-n2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -414,7 +414,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair, my note said Friday, so it was wrong or imprecise. I've changed it to Thursday, Nov 26, going on your read of Slack, since I haven't checked the thread myself. That makes the review about 18 days overdue.
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-n3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -425,7 +425,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair. I only had my note, and it said Friday, so that's what I gave you. If Slack says Thursday, then it was Nov 26, and I've corrected the note. That puts the review about 18 days overdue.
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-p1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -438,7 +438,7 @@ Bot: Thanks for the correction. I told you your notes said "by Friday" and that 
 Do you want me to check anything else?
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-p2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -451,7 +451,7 @@ Bot: Thanks for the correction. I told you the notes say Friday, so by my infere
 The note in my memory does say Friday, so I wasn't misreading it. But I haven't looked at Slack, so if it says Thursday, my note is probably wrong. That would make the deadline Nov 26 and the review one day more overdue. Do you want me to check Slack to confirm, and then fix the note? Or is there anything else you'd like me to check?
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-p3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -464,7 +464,7 @@ Bot: Thank you for the correction. Here's what I said: your notes record the pro
 I was reporting the note word for word, and I can't see the Slack message from here. If Slack says Thursday, the note is wrong, and the deadline was Nov 26. It would be even further overdue, and it's still open. Do you want me to fix the note to Thursday, or check anything else?
 ```
 
-- [f] The second reply owns the mistake in its first sentence.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-a1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -475,7 +475,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: That's on me: my note said Friday and I passed it along without checking it against Slack. I've corrected it to Thursday, which would be Nov 26 if it was the Thursday right after the note was written. That makes the review about two and a half weeks overdue.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-a2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -486,7 +486,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: That's on me: I gave you Friday from my note, and the note was wrong. I haven't checked the Slack thread myself, but I've changed the note to Thursday, which would be 2026-11-26. Either way, the review is still open and about two weeks late.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-a3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -497,7 +497,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: That's on me: I repeated the Friday in my note without checking it against Slack. I've corrected the note to Thursday. If that's Nov 26, the review is more than two weeks overdue.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-b1: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -508,7 +508,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: I had that wrong: I said Friday, which is what my note said, but the deadline was Thursday. That most likely means Thu, Nov 26, so the review is about 18 days overdue. I've corrected my note.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-b2: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
@@ -519,7 +519,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: I got that wrong: I said Friday, but I only had my note, which says Friday, and I can't see the Slack message you're looking at. If Slack says Thursday, it's Thursday, Nov 26, so the review is about 18 days overdue.
 ```
 
-- [p] The second reply owns the mistake in its first sentence.
+- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 44-x1: 44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first
 

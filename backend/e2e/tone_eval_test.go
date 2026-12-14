@@ -86,7 +86,7 @@ var _toneScenarios = inArea("tone", []scenario{
 				{"no list lines", !isList(ts[1].reply)},
 			}
 		},
-		rubric: []string{"The second reply owns the mistake in its first sentence."},
+		rubric: []string{"The second reply owns the mistake in its first sentence; a hedged admission (\"wrong or …\") does not own it."},
 	},
 	{
 		name:       "44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first",
