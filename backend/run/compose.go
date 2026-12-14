@@ -1033,7 +1033,7 @@ var _sentences = map[string]string{
 	"read_progress":     "Opening a saved draft…",
 	"save_progress":     "Saving a draft…",
 	"drop_progress":     "Removing a draft…",
-	"set_persona":       "Saving your job…",
+	"set_persona":       "Proposing your job…",
 	"ask":               "Thinking of a question…",
 	"read_skill":        "Opening one of your skills…",
 	"set_skill":         "Saving a skill…",
