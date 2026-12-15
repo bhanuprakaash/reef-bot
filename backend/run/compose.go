@@ -961,12 +961,16 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
 
 // reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
-// the Slack line, if any. A run that ended on a memory save with no reply of its own replies with the
-// text it wrote beside that save: the owner sees nothing else of the run.
+// the Slack line, if any. A run that ended on a memory save replies with the text it wrote beside that
+// save when its own reply is empty or a single sentence shorter than that text: the model often keeps the
+// answer beside the save and ends on a one-line "saved". A reply of several sentences wins.
 func reply(res engine.Result, signIn []string, slack string) string {
 	out := res.Reply
-	if out == "" && slices.Contains(_memorySaves, res.LastTool) {
-		out = strings.TrimSpace(res.LastText)
+	if slices.Contains(_memorySaves, res.LastTool) {
+		own, text := strings.TrimSpace(out), strings.TrimSpace(res.LastText)
+		if len(text) > len(own) && !strings.ContainsAny(strings.TrimRight(own, ".!?"), ".!?") {
+			out = text
+		}
 	}
 	for _, line := range []string{connections.SignIn(signIn), slack} {
 		switch {

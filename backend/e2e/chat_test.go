@@ -307,7 +307,7 @@ func TestMessage(t *testing.T) {
 		})
 	})
 
-	t.Run("chat.74 a run that ends on a memory save with no reply of its own replies with the text it wrote beside that save", func(t *testing.T) {
+	t.Run("chat.77 a run that ends on a memory save replies with the text it wrote beside that save unless its own reply is longer", func(t *testing.T) {
 		t.Parallel()
 		saved := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
 			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
@@ -319,6 +319,8 @@ func TestMessage(t *testing.T) {
 			Input: `{"file":"notes.md"}`}}
 		// claude asks once more after a reply with no visible output, so a run ends empty on the second.
 		none := fakeapi.Reply{}
+		sentSaved := fakeapi.Reply{Text: "I've sent it.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
 		for _, c := range []struct {
 			name    string
 			replies []fakeapi.Reply
@@ -326,7 +328,8 @@ func TestMessage(t *testing.T) {
 		}{
 			{"remember", []fakeapi.Reply{saved, none, none}, "Booked for 5."},
 			{"edit_memory", []fakeapi.Reply{first, edited, none, none}, "Booked for 5."},
-			{"a reply of its own wins", []fakeapi.Reply{saved, {Text: "Done."}}, "Done."},
+			{"a one-sentence reply of its own gives way to longer text beside the save", []fakeapi.Reply{saved, {Text: "Done."}}, "Booked for 5."},
+			{"a reply of several sentences wins", []fakeapi.Reply{sentSaved, {Text: "It hasn't gone out yet. I'll keep tracking it."}}, "It hasn't gone out yet. I'll keep tracking it."},
 			{"another tool is not a save", []fakeapi.Reply{read, none, none}, ""},
 		} {
 			t.Run(c.name, func(t *testing.T) {
