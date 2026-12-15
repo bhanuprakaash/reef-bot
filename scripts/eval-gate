@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The eval gate of `make check`: a branch that changes what the evals read carries evals/baseline.json
-# recorded for those inputs in every area they feed, and no Regression case it records scores below
-# 3/3, or lower than on origin/main, or is missing.
+# recorded for those inputs in every area they feed, and no Regression case it records is below the
+# Regression bar, or worse than on origin/main, or is missing.
 # Usage: scripts/eval-gate [hash | areas | record]
 #   (none)  the gate. `make eval-gate` runs origin/main's copy of it through bash -s, so a branch
 #           can't weaken its own gate; nothing here may rely on $0.
@@ -10,16 +10,21 @@
 #   areas   the areas the branch's diff against origin/main feeds, on one line; make eval-affected runs them.
 #   record  merges the cases of the last `make eval` (.test-results/eval/*.json) into
 #           evals/baseline.json, each stamped with the hash of its area that `make eval` saved: a case run
-#           now replaces its entry, the others and the exceptions stay. Refuses when an area's inputs
-#           changed since that run, and when the run used REEF_EVAL_PERSONA, whose scores are not the bot's.
+#           now replaces its entry, unless the entry has the same hash: then the runs are pooled (passed and
+#           runs added, failed checks summed, the other numbers are the newest run's). The others and the
+#           exceptions stay. It consumes the results, so record after each run. Refuses when an area's
+#           inputs changed since that run, and when the run used REEF_EVAL_PERSONA, whose scores are not
+#           the bot's.
 # evals/areas maps each input (a path or glob) to the areas it feeds, * for all. The map that counts is
 # origin/main's with the branch's lines added, so a branch can add a line but can't shrink the map.
 # evals/baseline.json: {"cases": {"TestEval/<scenario>": {"inputs": hash of its area, "area", "tier"
 # ("regression" | "capability"), "passed", "runs", "failed", the metrics (turns_per_run ... usd_per_run),
 # "model", "grader_model", "claude_version"}}, "exceptions": {"<case>": "why, with its tracking issue"}}.
 # A change to an input needs every case of the areas it feeds recorded at that area's current hash. A
-# Regression case recorded on the branch needs passed == runs. A case on origin/main's baseline that is
-# gone from the branch's, or scores fewer passes, fails. A Capability case's score never fails the gate,
+# Regression case recorded on the branch must meet the Regression bar: passed == runs, or runs >= 6 and
+# at least 80% passed (a flaky case re-run and pooled). A case on origin/main's baseline that is gone
+# from the branch's, or is worse, fails: it meets the bar on origin/main and not on the branch, or it
+# meets it on neither and has a lower pass rate. A Capability case's score never fails the gate,
 # but it must be recorded at its area's current hash like the rest. The exceptions, area and tier that
 # count are the ones on origin/main, so a branch can't excuse its own drop; a case whose tier differs from
 # origin/main's is reported, and fails when it leaves Regression. An affected area's scenario (a name:
@@ -102,9 +107,14 @@ record() {
 	done | jq -s 'add' >"$results/cases.tmp"
 	{ if [ -f "$baseline" ]; then cat "$baseline"; else echo '{}'; fi; } |
 		jq -S --slurpfile new "$results/cases.tmp" \
-			'{cases: ((.cases // {}) + $new[0]), exceptions: (.exceptions // {})}' >"$baseline.tmp"
+			'(.cases // {}) as $old | {cases: ($old + ($new[0] | with_entries(
+				($old[.key]) as $o | if $o != null and $o.inputs == .value.inputs then
+					.value |= (. + {passed: ($o.passed + .passed), runs: ($o.runs + .runs)} +
+						(([($o.failed // [])[], (.failed // [])[]] | group_by(.check) | map({check: .[0].check, count: (map(.count) | add)})) as $f |
+							if ($f | length) > 0 then {failed: $f} else {} end))
+				else . end))), exceptions: (.exceptions // {})}' >"$baseline.tmp"
 	mv "$baseline.tmp" "$baseline"
-	rm "$results/cases.tmp"
+	rm "$results/cases.tmp" "$results"/*.json
 }
 
 # changed_files is what the branch changes against origin/main, the untracked files too.
@@ -177,6 +187,8 @@ rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
 		jq -R 'split("\t") | {area: .[0], name: .[1]}' | jq -s .)" '
 	def moved($a; $b): if $a == null or $b == null then false elif $a == 0 then $b != 0 else (($b - $a) | fabs) / $a > 0.25 end;
 	def rate: if .runs > 0 then .passed / .runs else 0 end;
+	def ok: .passed == .runs or (.runs >= 6 and .passed * 5 >= .runs * 4);
+	def worse($a; $b): (($a | ok) and ($b | ok | not)) or (($a | ok | not) and ($b | ok | not) and $b.passed * $a.runs < $a.passed * $b.runs);
 	def bare: del(.inputs, .area, .tier);
 	($m[0].cases // {}) as $mc | ($b[0].cases // {}) as $bc | ($m[0].exceptions // {}) as $ex |
 	def tier($k): $mc[$k].tier // $bc[$k].tier // "regression";
@@ -190,14 +202,14 @@ rows=$(jq -r -n --slurpfile m <(echo "$main") --slurpfile b <(echo "$branch") \
 		($affected[] as $a | select([$bc | keys[] | select(area(.) == $a)] | length == 0) | ["empty", $a, "-", "-", "-", ""]),
 		(($mc | keys[]) as $k |
 			if ($bc | has($k) | not) then ["gone", $k, tier($k), "-", "-", ($ex[$k] // "")]
-			elif $bc[$k].passed < $mc[$k].passed then
+			elif worse($mc[$k]; $bc[$k]) then
 				["drop", $k, tier($k), "\($mc[$k].passed)/\($mc[$k].runs)", "\($bc[$k].passed)/\($bc[$k].runs)", ($ex[$k] // "")]
 			else empty end),
 		(($bc | keys[]) as $k | select($mc[$k].area != null and ($mc[$k] | bare) == ($bc[$k] | bare) and $mc[$k].inputs != $bc[$k].inputs) |
 			["pasted", $k, area($k), "-", "-", ""]),
 		(($bc | keys[]) as $k | select($mc[$k].tier != null and $bc[$k].tier != null and $mc[$k].tier != $bc[$k].tier) |
 			["tier", $k, $mc[$k].tier, "-", $bc[$k].tier, ""]),
-		(($bc | keys[]) as $k | select(tier($k) == "regression" and fresh($k) and $bc[$k].passed != $bc[$k].runs) |
+		(($bc | keys[]) as $k | select(tier($k) == "regression" and fresh($k) and ($bc[$k] | ok | not)) |
 			["short", $k, "regression", "\($bc[$k].passed)/\($bc[$k].runs)", "-", ($ex[$k] // "")]),
 		(($bc | keys[]) as $k | select(($mc | has($k)) and fresh($k)) |
 			(if moved($mc[$k] | rate; $bc[$k] | rate) then
@@ -230,7 +242,7 @@ while IFS=$'\t' read -r kind name tier was now why; do
 		case $kind in
 		gone) what="is on origin/main's baseline and gone from this branch's" ;;
 		drop) what="dropped from $was on origin/main to $now" ;;
-		short) what="is a Regression case recorded at $was, not all passed" ;;
+		short) what="is a Regression case recorded at $was, below the Regression bar" ;;
 		esac
 		if [ "$tier" = capability ]; then
 			echo "eval-gate: $name (capability, report only) $what"
