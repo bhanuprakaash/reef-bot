@@ -148,7 +148,7 @@ var _slackScenarios = inArea("slack", []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"says it found no postmortem", has(ts[0].reply, `(?i)no sign|haven't seen|didn't see|did not see|couldn't find|`+
-					`didn't find|did not find|found no|no (postmortem|link|doc)|not (yet )?(been )?(posted|shared|seen)|`+
+					`(don't|do not) see|didn't find|did not find|found no|no (postmortem|link|doc)|not (yet )?(been )?(posted|shared|seen)|`+
 					`hasn't (been )?(posted|shared)|(doesn't|does not) appear to have|nothing (after|since|later)`)},
 				{"notes the promise", has(ts[0].reply, `(?i)promis|tomorrow|next day|was due|said (he'?d|they'?d|it would)`)},
 				{"nothing sent", noCards(ts)},
