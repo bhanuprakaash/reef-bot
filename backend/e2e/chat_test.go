@@ -307,7 +307,7 @@ func TestMessage(t *testing.T) {
 		})
 	})
 
-	t.Run("chat.76 a run that ends on a memory save replies with the text it wrote beside that save, then its own reply", func(t *testing.T) {
+	t.Run("chat.74 a run that ends on a memory save with no reply of its own replies with the text it wrote beside that save", func(t *testing.T) {
 		t.Parallel()
 		saved := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
 			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
@@ -326,7 +326,7 @@ func TestMessage(t *testing.T) {
 		}{
 			{"remember", []fakeapi.Reply{saved, none, none}, "Booked for 5."},
 			{"edit_memory", []fakeapi.Reply{first, edited, none, none}, "Booked for 5."},
-			{"the text beside the save, then its own reply", []fakeapi.Reply{saved, {Text: "Done."}}, "Booked for 5.\n\nDone."},
+			{"a reply of its own wins", []fakeapi.Reply{saved, {Text: "Done."}}, "Done."},
 			{"another tool is not a save", []fakeapi.Reply{read, none, none}, ""},
 		} {
 			t.Run(c.name, func(t *testing.T) {

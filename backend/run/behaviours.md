@@ -20,9 +20,8 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.10` Messages sent during a chat run wait, then go together in the next chat run.
 - `chat.28` While a run works the chat shows only its status line, never text the model writes before or between tool calls; the reply shows once, whole, as the bot's message when the run ends.
 - `chat.73` What a run reads from Slack, GitHub, a web search, a research job's report or a job's file reaches the model inside `<external_content source="…">`, in the tool's own shape; a `</external_content` in that text is escaped, and a result of a shape the wrap doesn't know is left as it is.
-- `chat.74` ~~A run that ends on `remember` or `edit_memory` with no reply of its own replies with the text the model wrote in the message of that call, trimmed; a reply of its own wins, and a run that ends on any other tool replies as it did.~~ Retired: a reply of its own no longer replaces the text beside the save; replaced by `chat.76`.
+- `chat.74` A run that ends on `remember` or `edit_memory` with no reply of its own replies with the text the model wrote in the message of that call, trimmed; a reply of its own wins, and a run that ends on any other tool replies as it did.
 - `chat.75` A chat request to the model asks for adaptive thinking.
-- `chat.76` A run that ends on `remember` or `edit_memory` replies with the text the model wrote in the message of that call, then its own reply after it, trimmed; a run that ends on any other tool replies as it did.
 
 ## History
 
