@@ -22,7 +22,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.73` What a run reads from Slack, GitHub, a web search, a research job's report or a job's file reaches the model inside `<external_content source="…">`, in the tool's own shape; a `</external_content` in that text is escaped, and a result of a shape the wrap doesn't know is left as it is.
 - `chat.74` ~~A run that ends on `remember` or `edit_memory` with no reply of its own replies with the text the model wrote in the message of that call, trimmed; a reply of its own wins, and a run that ends on any other tool replies as it did.~~ Retired: a one-line reply of its own hid the answer written beside the save; replaced by `chat.77`.
 - `chat.75` A chat request to the model asks for adaptive thinking.
-- `chat.77` A run that ends on `remember` or `edit_memory` replies with the text the model wrote in the message of that call, trimmed, when its own reply is empty or a single sentence (at most one `.`, `!` or `?`, at the end) and that text is longer; a reply of more than one sentence wins, and a run that ends on any other tool replies as it did.
+- `chat.77` A run that ends on `remember` or `edit_memory` replies with the text the model wrote in the message of that call, trimmed, when its own reply is empty or only a short save acknowledgement ("I've noted it."); any other reply of its own wins, and a run that ends on any other tool replies as it did.
 
 ## History
 

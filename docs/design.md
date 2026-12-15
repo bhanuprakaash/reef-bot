@@ -96,8 +96,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run
-  that ends on `remember` or `edit_memory` replies with the text it wrote beside that call when its
-  own reply is empty or a single sentence and shorter; a reply of several sentences wins.
+  that ends on `remember` or `edit_memory` can reply with the text it wrote beside that call
+  (`chat.77`).
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
