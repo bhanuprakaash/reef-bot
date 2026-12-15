@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -28,7 +28,10 @@ const (
 	_graderFailed = "rubric grader failed"
 	_graderPrompt = `You grade the chat between an owner and their assistant bot against numbered rubric lines. ` +
 		`Each line says what a PASS looks like. Judge only what a line says, on the chat alone: ignore every ` +
-		`other quality of the replies. Be strict: pass a line only when the chat clearly shows it. Give every ` +
+		`other quality of the replies. A line about a persona card judges every sentence of the card, not only ` +
+		`the part the line names: one sentence that breaks the line fails it. ` +
+		`Asking something in the bot's first reply is not the bot opening or starting a chat: ` +
+		`opening a chat means speaking before the owner writes. Be strict: pass a line only when the chat clearly shows it. Give every ` +
 		`line a pass or a fail, and a one-sentence why that quotes the words you judged.`
 	_graderSchema = `{"type":"object","properties":{"lines":{"type":"array","items":{"type":"object",` +
 		`"properties":{"line":{"type":"integer"},"pass":{"type":"boolean"},"why":{"type":"string"}},` +
@@ -48,6 +51,12 @@ type grading struct {
 	Run        int      `json:"run,omitempty"`
 	Transcript string   `json:"transcript"`
 	Rubric     []string `json:"rubric"`
+}
+
+// rule names rubric line i of g's scenario, the unit the grader is calibrated on.
+func (g grading) rule(i int) string {
+	number, _, _ := strings.Cut(g.Scenario, " ")
+	return fmt.Sprintf("%s line %d: %s", number, i+1, g.Rubric[i])
 }
 
 type verdict struct {
@@ -170,14 +179,39 @@ func writeJSON(t *testing.T, path string, v any) {
 
 const _graderData = "testdata/grader"
 
-var (
-	_labelRate = regexp.MustCompile(`Agreement rate the grader must reach: (\d+(?:\.\d+)?)%`)
-	_labelMark = regexp.MustCompile(`^- \[([ pf])\] `)
+// The bars the grader must clear on every one of its _graderRuns passes over the labelled transcripts:
+// pooled TPR and TNR in percent, and the same for each rule. A rule is one rubric line of one scenario.
+// Pass is the positive class: TPR is the share of lines labelled pass that the grader passes, TNR the
+// share labelled fail that it fails.
+const (
+	_graderRuns = 3
+	_pooledBar  = 90
+	_ruleBar    = 75
+	_ruleLabels = 4 // pass labels, and fail labels, a rule needs
 )
 
-// TestGraderCalibration (make eval RUN=grader) grades the frozen transcripts and passes when the
-// grader agrees with the owner's labels at least at the rate labels.md sets. REEF_GRADER_LABELS=write
-// builds both files from the transcripts under REEF_GRADER_FROM instead.
+var _labelMark = regexp.MustCompile(`^- \[([ pf])\] `)
+
+// rates is how the grader did on the lines labelled pass and labelled fail.
+type rates struct{ pass, passRight, fail, failRight int }
+
+func (r rates) tpr() string { return ratio(r.passRight, r.pass) }
+func (r rates) tnr() string { return ratio(r.failRight, r.fail) }
+
+func ratio(n, d int) string {
+	if d == 0 {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.2f", float64(n)/float64(d))
+}
+
+// under reports whether n of d is below bar percent; nothing labelled is not under.
+func under(n, d, bar int) bool { return d > 0 && n*100 < bar*d }
+
+// TestGraderCalibration (make eval RUN=grader) grades the frozen transcripts _graderRuns times and
+// passes when every rule has _ruleLabels labels of each kind and, on every pass, the grader clears
+// the bars. A transcript with no label yet is a candidate for the owner: it is not graded.
+// REEF_GRADER_LABELS=write builds both files from the transcripts under REEF_GRADER_FROM instead.
 func TestGraderCalibration(t *testing.T) {
 	if os.Getenv("REEF_GRADER_LABELS") == "write" {
 		writeGraderSet(t, os.Getenv("REEF_GRADER_FROM"))
@@ -195,81 +229,140 @@ func TestGraderCalibration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, marks, err := parseLabels(string(md))
+	marks, blank, err := parseLabels(string(md))
 	if err != nil {
 		t.Fatalf("labels.md: %v", err)
 	}
-	failLabelled := map[string]bool{}
-	for _, g := range set {
-		if len(marks[g.ID]) != len(g.Rubric) {
-			t.Fatalf("labels.md: %s has %d marked lines, want %d (one per rubric line)", g.ID, len(marks[g.ID]), len(g.Rubric))
+
+	type rule struct {
+		name              string
+		pass, fail, cands int
+	}
+	var rules []*rule
+	byName := map[string]*rule{}
+	addRule := func(name string) {
+		if byName[name] == nil {
+			byName[name] = &rule{name: name}
+			rules = append(rules, byName[name])
 		}
-		for i, pass := range marks[g.ID] {
-			if !pass {
-				failLabelled[g.Rubric[i]] = true
-			}
+	}
+	// A rubric line with no frozen transcript has no labels, so it fails the label count below.
+	for _, sc := range _scenarios {
+		g := grading{Scenario: sc.name, Rubric: sc.rubric}
+		for i := range sc.rubric {
+			addRule(g.rule(i))
+		}
+	}
+	var labelled []grading
+	for _, g := range set {
+		if !blank[g.ID] && len(marks[g.ID]) != len(g.Rubric) {
+			t.Fatalf("labels.md: %s has %d marked lines, want %d (one per rubric line)", g.ID, len(marks[g.ID]), len(g.Rubric))
 		}
 		// Calibrating on a line the scenario no longer has proves nothing about the line it has.
 		if i := slices.IndexFunc(_scenarios, func(sc scenario) bool { return sc.name == g.Scenario }); i < 0 || !slices.Equal(_scenarios[i].rubric, g.Rubric) {
 			t.Errorf("%s: the frozen rubric is not the current rubric of %q: re-freeze the transcripts and label them again", g.ID, g.Scenario)
 		}
+		for i := range g.Rubric {
+			name := g.rule(i)
+			addRule(name)
+			switch {
+			case blank[g.ID]:
+				byName[name].cands++
+			case marks[g.ID][i]:
+				byName[name].pass++
+			default:
+				byName[name].fail++
+			}
+		}
+		if !blank[g.ID] {
+			labelled = append(labelled, g)
+		}
+	}
+	for _, r := range rules {
+		if r.pass < _ruleLabels || r.fail < _ruleLabels {
+			t.Errorf("%s\n  has %d pass and %d fail labels (and %d to label), needs %d of each", r.name, r.pass, r.fail, r.cands, _ruleLabels)
+		}
 	}
 
-	var lines []string
-	agree, total := 0, 0
-	stats := map[string]*[3]int{} // by rubric line: agree, false fail, false pass
-	for _, g := range set {
-		cs := grade(t, g)
-		if len(cs) == 1 && cs[0].name == _graderFailed {
-			t.Errorf("%s: %s", g.ID, _graderFailed)
-			continue
-		}
-		for i, c := range cs {
-			s := stats[g.Rubric[i]]
-			if s == nil {
-				s = new([3]int)
-				stats[g.Rubric[i]] = s
-				lines = append(lines, g.Rubric[i])
+	var wg sync.WaitGroup
+	runs := make([]map[string]*rates, _graderRuns)
+	for n := range runs {
+		runs[n] = map[string]*rates{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, g := range labelled {
+				cs := grade(t, g)
+				if len(cs) == 1 && cs[0].name == _graderFailed {
+					t.Errorf("run %d, %s: %s", n+1, g.ID, _graderFailed)
+					continue
+				}
+				for i, c := range cs {
+					r := runs[n][g.rule(i)]
+					if r == nil {
+						r = new(rates)
+						runs[n][g.rule(i)] = r
+					}
+					if marks[g.ID][i] {
+						r.pass++
+						if c.ok {
+							r.passRight++
+						}
+					} else {
+						r.fail++
+						if !c.ok {
+							r.failRight++
+						}
+					}
+				}
 			}
-			switch {
-			case c.ok == marks[g.ID][i]:
-				s[0]++
-				agree++
-			case !c.ok:
-				s[1]++
-			default:
-				s[2]++
+		}()
+	}
+	wg.Wait()
+
+	table := []string{"| Rule | Pass labels | Fail labels | To label | TPR by run | TNR by run |", "| --- | --- | --- | --- | --- | --- |"}
+	for _, r := range rules {
+		var tprs, tnrs []string
+		for n, run := range runs {
+			var got rates
+			if run[r.name] != nil {
+				got = *run[r.name]
 			}
-			total++
+			tprs, tnrs = append(tprs, got.tpr()), append(tnrs, got.tnr())
+			if under(got.passRight, got.pass, _ruleBar) {
+				t.Errorf("run %d: %s\n  TPR %d/%d is under %d%%", n+1, r.name, got.passRight, got.pass, _ruleBar)
+			}
+			if under(got.failRight, got.fail, _ruleBar) {
+				t.Errorf("run %d: %s\n  TNR %d/%d is under %d%%", n+1, r.name, got.failRight, got.fail, _ruleBar)
+			}
+		}
+		table = append(table, fmt.Sprintf("| %s | %d | %d | %d | %s | %s |", r.name, r.pass, r.fail, r.cands, strings.Join(tprs, " "), strings.Join(tnrs, " ")))
+	}
+	var pooled []string
+	for n, run := range runs {
+		var all rates
+		for _, r := range run {
+			all.pass, all.passRight, all.fail, all.failRight = all.pass+r.pass, all.passRight+r.passRight, all.fail+r.fail, all.failRight+r.failRight
+		}
+		pooled = append(pooled, fmt.Sprintf("run %d: pooled TPR %d/%d = %s, TNR %d/%d = %s, agreement %d/%d",
+			n+1, all.passRight, all.pass, all.tpr(), all.failRight, all.fail, all.tnr(), all.passRight+all.failRight, all.pass+all.fail))
+		if under(all.passRight, all.pass, _pooledBar) {
+			t.Errorf("run %d: pooled TPR %d/%d is under %d%%", n+1, all.passRight, all.pass, _pooledBar)
+		}
+		if under(all.failRight, all.fail, _pooledBar) {
+			t.Errorf("run %d: pooled TNR %d/%d is under %d%%", n+1, all.failRight, all.fail, _pooledBar)
 		}
 	}
-	table := []string{"| Rubric line | Agree | False fail | False pass |", "| --- | --- | --- | --- |"}
-	for _, l := range lines {
-		table = append(table, fmt.Sprintf("| %s | %d | %d | %d |", l, stats[l][0], stats[l][1], stats[l][2]))
-	}
-	for _, l := range lines {
-		if !failLabelled[l] {
-			t.Logf("uncalibrated: no failing example labelled: %s", l)
-		}
-	}
-	got := 100 * float64(agree) / float64(max(total, 1))
-	t.Logf("grader vs labels:\n%s\nagreement %d/%d = %.1f%%, the owner wants %.1f%%", strings.Join(table, "\n"), agree, total, got, want)
-	if got < want {
-		t.Errorf("agreement %.1f%% is under the %.1f%% labels.md asks for", got, want)
-	}
+	t.Logf("grader vs labels, %d runs, TPR and TNR bars: pooled %d%%, each rule %d%%:\n%s\n%s", _graderRuns, _pooledBar, _ruleBar, strings.Join(table, "\n"), strings.Join(pooled, "\n"))
 }
 
-// parseLabels reads the agreement rate and each transcript's [p] or [f] marks, by id, from labels.md.
-// What sits in a fenced block is a transcript, not a label.
-func parseLabels(md string) (float64, map[string][]bool, error) {
-	m := _labelRate.FindStringSubmatch(md)
-	if m == nil {
-		return 0, nil, errors.New("set the agreement rate the grader must reach, e.g. 90%, in the line that has __%")
-	}
-	rate, _ := strconv.ParseFloat(m[1], 64)
+// parseLabels reads each transcript's [p] or [f] marks, by id, from labels.md; blank holds the ids
+// whose lines are all still [ ], the owner's to label. What sits in a fenced block is a transcript,
+// not a label.
+func parseLabels(md string) (map[string][]bool, map[string]bool, error) {
 	marks := map[string][]bool{}
+	blank := map[string]bool{}
 	var id, fence string
-	var unmarked []string
 	for _, l := range strings.Split(md, "\n") {
 		switch {
 		case fence != "":
@@ -282,16 +375,18 @@ func parseLabels(md string) (float64, map[string][]bool, error) {
 			id, _, _ = strings.Cut(l[3:], ":")
 		case _labelMark.MatchString(l):
 			if mark := _labelMark.FindStringSubmatch(l)[1]; mark == " " {
-				unmarked = append(unmarked, id+": "+l[6:])
+				blank[id] = true
 			} else {
 				marks[id] = append(marks[id], mark == "p")
 			}
 		}
 	}
-	if len(unmarked) > 0 {
-		return 0, nil, fmt.Errorf("%d lines are unlabelled, mark each [p] or [f]:\n%s", len(unmarked), strings.Join(unmarked, "\n"))
+	for id := range blank {
+		if len(marks[id]) > 0 {
+			return nil, nil, fmt.Errorf("%s is half labelled: mark every line [p] or [f], or none", id)
+		}
 	}
-	return rate, marks, nil
+	return marks, blank, nil
 }
 
 // writeGraderSet builds transcripts.json and a blank labels.md from the runs under from: dirs
@@ -340,7 +435,7 @@ func writeGraderSet(t *testing.T, from string) {
 	})
 	var set []grading
 	var md strings.Builder
-	md.WriteString("# Rubric grader labels\n\nMark each rubric line [p] pass or [f] fail. Agreement rate the grader must reach: __%\n")
+	md.WriteString("# Rubric grader labels\n\nMark each rubric line [p] pass or [f] fail. Each rule (one rubric line of one scenario) needs at least 4 of each.\n")
 	for _, f := range all {
 		set = append(set, f.g)
 		fence := "```"
