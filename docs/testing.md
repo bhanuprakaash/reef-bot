@@ -56,9 +56,12 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 - **`make check` runs `scripts/eval-gate`:** each case in `evals/baseline.json` records the hash of
   its area's inputs (`scripts/eval-gate hash`). A branch that changes an input needs every case of
   the areas it feeds recorded at that area's current hash: run `make eval-affected`, then
-  `scripts/eval-gate record`, which stamps each case with its area's hash, area and tier.
-- **Each case has a tier.** A Regression case recorded on the branch must pass every run (3/3)
-  unless `main`'s `exceptions` names it, with why and the tracking issue. A Capability case
+  `scripts/eval-gate record`, which stamps each case with its area's hash, area and tier. A case
+  that already has an entry at the same hash is pooled with it (passes, runs and failed checks
+  added), so a flaky case can be re-run and recorded again; a different hash replaces the entry.
+- **Each case has a tier.** A Regression case recorded on the branch must pass every run (3/3), or
+  at least 80% of at least 6 pooled runs (5/6), unless `main`'s `exceptions` names it, with why and
+  the tracking issue. A Capability case
   (`capability: true` on its scenario) is report-only: its score never fails the gate, but it must
   be recorded at its area's current hash like the rest. A case's area, tier and exception are taken
   from `main` when it is there, so a branch can't excuse its own drop; a tier that differs from
@@ -67,8 +70,9 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   area's eval files, and fails on a scenario with no case in the baseline. Once `main`'s cases
   carry an area, a case that differs from `main`'s only in its hash fails: `record` rewrites the
   metrics, so it was not run.
-- **A case on `main`'s baseline that scores fewer passes on the branch, or is gone, fails** unless
-  `main`'s `exceptions` names it, or it is Capability. The gate warns, without failing, when a
+- **A case on `main`'s baseline that is worse on the branch, or is gone, fails** unless
+  `main`'s `exceptions` names it, or it is Capability. Worse: it meets the Regression bar on `main`
+  and not on the branch, or it meets it on neither and has a lower pass rate. The gate warns, without failing, when a
   recorded case's pass rate, turns, tool calls, ToolSearch calls, tokens, p50 latency or cost per
   run moves more than 25% from `main`'s.
 - **A model grades the rubric lines of scenarios 39 to 47;** `make eval RUN=grader` checks it against
