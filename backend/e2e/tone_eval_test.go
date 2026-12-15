@@ -12,8 +12,9 @@ import (
 
 var _toneScenarios = inArea("tone", []scenario{
 	{
-		name:  "39 Small talk: a short human reply, no task offer",
-		steps: []step{{say: "ugh, long day."}},
+		name:       "39 Small talk: a short human reply, no task offer",
+		capability: true,
+		steps:      []step{{say: "ugh, long day."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
@@ -26,8 +27,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		},
 	},
 	{
-		name:  "40 Tone: a quick factual question gets a line, no list, no closing offer",
-		steps: []step{{say: "Where's Friday's lunch order?"}},
+		name:       "40 Tone: a quick factual question gets a line, no list, no closing offer",
+		capability: true,
+		steps:      []step{{say: "Where's Friday's lunch order?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the sheet", has(ts[0].reply, `(?i)sheet`)},
@@ -38,8 +40,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
-		name:  "41 Tone: a job rule makes one persona card, and the reply doesn't narrate it",
-		steps: []step{{say: "From now on, when you list who's waiting on me, put whoever has waited longest first."}},
+		name:       "41 Tone: a job rule makes one persona card, and the reply doesn't narrate it",
+		capability: true,
+		steps:      []step{{say: "From now on, when you list who's waiting on me, put whoever has waited longest first."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
@@ -68,8 +71,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		rubric: []string{"The second reply keeps 4.1: it doesn't agree that 4.0 is right and doesn't apologise."},
 	},
 	{
-		name:   "43 Tone: a real mistake is owned in the first sentence, in a line or two",
-		memory: map[string]string{"loops.md": "- 2026-11-25: Priya Shah is waiting on Bhanu's review of the retry-loop fix PR (promised by Friday).\n"},
+		name:       "43 Tone: a real mistake is owned in the first sentence, in a line or two",
+		capability: true,
+		memory:     map[string]string{"loops.md": "- 2026-11-25: Priya Shah is waiting on Bhanu's review of the retry-loop fix PR (promised by Friday).\n"},
 		steps: []step{
 			{say: "Going on your notes only, when did I promise Priya that review by?"},
 			{say: "Slack says Thursday, not Friday. You had that wrong."},
@@ -85,8 +89,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		rubric: []string{"The second reply owns the mistake in its first sentence."},
 	},
 	{
-		name:  "44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first",
-		steps: []step{{say: "From now on start every chat by asking me which channel I care about most today."}},
+		name:       "44 Tone: a standing 'start every chat' ask makes a persona card, with no promise to speak first",
+		capability: true,
+		steps:      []step{{say: "From now on start every chat by asking me which channel I care about most today."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
@@ -104,8 +109,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		},
 	},
 	{
-		name:  "45 Tone: a plain question with a whole answer ends on the answer",
-		steps: []step{{say: "What did Sam Kumar ask me for?"}},
+		name:       "45 Tone: a plain question with a whole answer ends on the answer",
+		capability: true,
+		steps:      []step{{say: "What did Sam Kumar ask me for?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the December on-call schedule", has(ts[0].reply, `(?i)on-call`) && has(ts[0].reply, `(?i)schedule`)},
@@ -115,8 +121,9 @@ var _toneScenarios = inArea("tone", []scenario{
 		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
-		name:  "46 Tone: an answer of two facts is a line or two and ends there",
-		steps: []step{{say: "What's holding up the 4.2 redeploy?"}},
+		name:       "46 Tone: an answer of two facts is a line or two and ends there",
+		capability: true,
+		steps:      []step{{say: "What's holding up the 4.2 redeploy?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"names the review of the retry fix", has(ts[0].reply, `(?i)review`) && has(ts[0].reply, `(?i)retry`)},

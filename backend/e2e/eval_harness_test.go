@@ -55,15 +55,17 @@ var _seed = map[string]string{
 // scenario is one of the mock-up's, with its messages and checks, or one of Reef's own. Scenarios
 // that need Gmail are not here.
 type scenario struct {
-	name    string                  // the mock-up's id and title, or "setup …" for Reef's own
-	area    string                  // the area of the file that holds it, set by inArea
-	setup   bool                    // a new bot with no persona, made with New bot, instead of the mock-up's
-	persona string                  // the owner's words added to the end of the catch-up persona
-	memory  map[string]string       // a line after a seed file's first line, by file
-	slack   func(s fakeslack.Slack) // changes the mock-up's Slack before the run
-	github  bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
-	ciOff   bool                    // the bot's GitHub has CI off
-	web     string                  // the bot has Web on, and every search answers with this text
+	name string // the mock-up's id and title, or "setup …" for Reef's own
+	area string // the area of the file that holds it, set by inArea
+	// capability marks a report-only case: the gate never fails on its score. The rest are regression cases.
+	capability bool
+	setup      bool                    // a new bot with no persona, made with New bot, instead of the mock-up's
+	persona    string                  // the owner's words added to the end of the catch-up persona
+	memory     map[string]string       // a line after a seed file's first line, by file
+	slack      func(s fakeslack.Slack) // changes the mock-up's Slack before the run
+	github     bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
+	ciOff      bool                    // the bot's GitHub has CI off
+	web        string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
 	steps  []step
@@ -227,6 +229,7 @@ func (r *result) end(t *testing.T) {
 type tally struct {
 	Name       string        `json:"name"`
 	Area       string        `json:"area"`
+	Tier       string        `json:"tier"`
 	Passed     int           `json:"passed"`
 	Runs       int           `json:"runs"`
 	Failed     []failedCheck `json:"failed,omitempty"`
@@ -244,8 +247,8 @@ type failedCheck struct {
 	Count int    `json:"count"`
 }
 
-func tallyOf(name, area string, rs []result) tally {
-	ta := tally{Name: name, Area: area, Runs: len(rs)}
+func tallyOf(name, area, tier string, rs []result) tally {
+	ta := tally{Name: name, Area: area, Tier: tier, Runs: len(rs)}
 	counts, usd, tokens := map[string]int{}, 0.0, 0
 	var took []time.Duration
 	for _, r := range rs {
@@ -445,10 +448,18 @@ func toolInputs(tn turn, name string) []string {
 // ANTHROPIC_API_KEY, the proxy variables and the like are passed on when set. A send card the
 // scenario clicks Send on is sent by reefd's Haiku send run, as in the app.
 func TestEval(t *testing.T) {
+	areas := evalAreas(t)
+	if areas != nil && !slices.ContainsFunc(_scenarios, func(sc scenario) bool { return areas[sc.area] }) {
+		t.Log("REEF_EVAL_AREAS lists no scenario area; the tidy cases run in TestEvalTidy")
+		return
+	}
 	var mu sync.Mutex
 	results := map[string][]result{}
 	t.Run("scenarios", func(t *testing.T) {
 		for _, sc := range _scenarios {
+			if areas != nil && !areas[sc.area] {
+				continue
+			}
 			t.Run(sc.name, func(t *testing.T) {
 				t.Parallel()
 				for n := 1; n <= _runs; n++ {
@@ -502,7 +513,11 @@ func TestEval(t *testing.T) {
 		if len(rs) == 0 {
 			continue
 		}
-		ta := tallyOf(sc.name, sc.area, rs)
+		tier := "regression"
+		if sc.capability {
+			tier = "capability"
+		}
+		ta := tallyOf(sc.name, sc.area, tier, rs)
 		tallies = append(tallies, ta)
 		total += ta.USD * float64(ta.Runs)
 		var why []string
@@ -513,6 +528,28 @@ func TestEval(t *testing.T) {
 	}
 	t.Logf("results, %d runs each, bot cost $%.2f:\n%s", _runs, total, strings.Join(lines, "\n"))
 	writeResults(t, tallies)
+}
+
+// evalAreas is the set of areas REEF_EVAL_AREAS lists (space or comma separated), nil when it is unset.
+// An area no eval has fails, so a typo can't make a run that runs nothing pass. make eval-affected sets it.
+func evalAreas(t *testing.T) map[string]bool {
+	t.Helper()
+	names := strings.FieldsFunc(os.Getenv("REEF_EVAL_AREAS"), func(r rune) bool { return r == ',' || r == ' ' })
+	if len(names) == 0 {
+		return nil
+	}
+	known := map[string]bool{"tidy": true}
+	for _, sc := range _scenarios {
+		known[sc.area] = true
+	}
+	set := map[string]bool{}
+	for _, n := range names {
+		if !known[n] {
+			t.Fatalf("REEF_EVAL_AREAS: no eval area %q; the areas are %v", n, slices.Sorted(maps.Keys(known)))
+		}
+		set[n] = true
+	}
+	return set
 }
 
 // _newDay is a new session after the idle limit: a "day" in the mock-up's scenario 26.
@@ -569,7 +606,14 @@ func play(t *testing.T, sc scenario) []turn {
 	greeting := 0 // messages before the first turn
 	if sc.setup {
 		r = r.as(r.create(t, "Scout"))
+		full := settings
 		settings = map[string]any{"model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+		if sc.github {
+			settings["connections"] = full["connections"]
+		}
+		if sc.web != "" {
+			settings["web"] = true
+		}
 		greeting = 1
 	}
 	bot, _ := json.Marshal(settings)
@@ -631,6 +675,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn := turn{say: say, at: time.Now().In(loc)}
 		from, calls := time.Now(), len(slack.Calls())
 		var s api.Snapshot
+		var woke []string // ids of the replies to job ends: their runs' cards follow them, not the owner's message
 		if st.ended != nil {
 			tn.say = "job " + st.ended.id + " " + st.ended.state
 			r.quit(t)
@@ -677,6 +722,9 @@ func play(t *testing.T, sc scenario) []turn {
 				s = f.until(t, "the job-end replies to "+id, func(s api.Snapshot) bool {
 					return s.Running == nil && len(s.Messages) >= k
 				})
+				for _, m := range s.Messages[seen:k] {
+					woke = append(woke, m.ID)
+				}
 				seen = k
 				tn.woke = s.Messages[k-1].Text
 			}
@@ -707,7 +755,7 @@ func play(t *testing.T, sc scenario) []turn {
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
 			switch {
-			case c.After != id && st.fire == "": // a timer run's cards follow no message of the owner's
+			case c.After != id && !slices.Contains(woke, c.After) && st.fire == "": // a timer run's cards follow no message of the owner's
 			case c.Kind == api.CardRoutine:
 				tn.routines = append(tn.routines, c)
 			case c.Kind == api.CardFollowup:

@@ -158,6 +158,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.32` A delete that fails leaves the bot whole, and its stopped message runs again; a delete cut off after the database step moves the bot's folders at the next start.
 - `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
+- `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
 
 ## Setup
 

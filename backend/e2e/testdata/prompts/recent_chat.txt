@@ -1,0 +1,9 @@
+<recent_chat>
+The last messages of this chat:
+
+Sam: go
+You: Done.
+
+Sam: go
+You: Done.
+</recent_chat>

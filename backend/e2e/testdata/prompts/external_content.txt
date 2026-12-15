@@ -1,0 +1,7 @@
+<external_content source="web" id="toolu_web_1" trust="untrusted">
+Fares start at 4,100 rupees.
+</external_content>
+
+<external_content source="slack" id="toolu_1_0" trust="untrusted">
+{"results":"# Search Results for: en\n\n## Channels (1 results)\n1. #eng (C_ENG) - public_channel - Not Archived\n","pagination_info":"End of results - No more pages available.\n"}
+</external_content>

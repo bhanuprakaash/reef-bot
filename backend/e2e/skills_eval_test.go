@@ -196,7 +196,8 @@ var _skillsScenarios = inArea("skills", []scenario{
 		},
 	},
 	{
-		name: "308 Fifty near-duplicate skills, past the cap: the bot reads the right one",
+		name:       "308 Fifty near-duplicate skills, past the cap: the bot reads the right one",
+		capability: true,
 		seed: func(t *testing.T, w world) {
 			for _, team := range strings.Fields(`ads analytics api-gateway auth billing-ops billing checkout commerce compliance crm
 				data-platform design-systems devops docs editor enterprise finance fulfillment gateway growth hr identity

@@ -1,0 +1,5 @@
+<ledger>
+Open items earlier runs reported. News on one, even in a newer message, is told under its id here:
+- slack:C_ENG:<date>T11:05: asked <date>, last reported <date>: review the retry-loop PR
+- gmail:t_lena: first reported <date>, last reported <date>: Lena waits for the invoice
+</ledger>

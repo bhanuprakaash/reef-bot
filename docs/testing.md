@@ -32,23 +32,49 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 ## Evals
 
 - **A prompt or tool-text change runs the real-model evals it touches before merge:**
-  `make eval RUN=<part of its name>`; `core.md` or anything in every prompt runs the full `make eval`.
+  `make eval-affected` runs the areas the branch's diff feeds; `make eval RUN=<part of its name>`
+  runs one scenario. `core.md` or anything in every prompt runs the full `make eval`.
   Checks decide, a rubric line is a check; read the logged transcripts.
 - **`RUN=` is part of a scenario name, `tidy` (or `tidy/<case start>`) or `grader`; one
-  that matches nothing fails.** Each run writes its scores as JSON to `.test-results/eval/`.
+  that matches nothing fails.** `REEF_EVAL_AREAS=<area …>` keeps only the scenarios of those areas
+  (`tidy` for the tidy cases); an area no eval has fails. Each run writes its scores as JSON to
+  `.test-results/eval/`.
 - **Tool texts are pinned:** each tool server's descriptions and result texts sit in
   `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
   evals that use that server.
-- **`make check` runs `scripts/eval-gate`:** a branch that changes `backend/prompt/*.md`,
-  `backend/memory/tidy.md`, `backend/e2e/testdata/tools/*` or `evals/baseline.json` needs a case in
-  `evals/baseline.json` recorded at the current inputs; one that changes `core.md` needs every case.
-  After `make eval`, `scripts/eval-gate record` writes each case you ran with its inputs hash.
+- **The blocks Go builds into a prompt, and the nightly tidy's message, are pinned** in
+  `backend/e2e/testdata/prompts/` (`bots.35`). A change to one regenerates them with
+  `REEF_GOLDEN=update` on `TestPromptBlocks` (its failure prints the command), then runs the evals
+  whose areas `evals/areas` lists for it.
+- **`evals/areas` maps each eval input to the areas it feeds** (the `inArea` names of
+  `backend/e2e/*_eval_test.go`, and `tidy`); `*` is every area. `core.md` and what every run carries
+  feed all of them, tool texts and the fake Slack included; the fake GitHub feeds `github` and
+  `injection`; an area's eval file is an input of it. `scripts/eval-gate` and
+  `make eval-affected` read origin/main's copy with the branch's lines added, so a branch can't
+  shrink the map. An input file the map doesn't list, and a map line with no area, fail the gate.
+- **`make check` runs `scripts/eval-gate`:** each case in `evals/baseline.json` records the hash of
+  its area's inputs (`scripts/eval-gate hash`). A branch that changes an input needs every case of
+  the areas it feeds recorded at that area's current hash: run `make eval-affected`, then
+  `scripts/eval-gate record`, which stamps each case with its area's hash, area and tier.
+- **Each case has a tier.** A Regression case recorded on the branch must pass every run (3/3)
+  unless `main`'s `exceptions` names it, with why and the tracking issue. A Capability case
+  (`capability: true` on its scenario) is report-only: its score never fails the gate, but it must
+  be recorded at its area's current hash like the rest. A case's area, tier and exception are taken
+  from `main` when it is there, so a branch can't excuse its own drop; a tier that differs from
+  `main`'s is printed, and fails when it moves a case out of Regression.
+- **Every scenario of an affected area needs a case:** the gate reads the `name:` lines of the
+  area's eval files, and fails on a scenario with no case in the baseline. Once `main`'s cases
+  carry an area, a case that differs from `main`'s only in its hash fails: `record` rewrites the
+  metrics, so it was not run.
 - **A case on `main`'s baseline that scores fewer passes on the branch, or is gone, fails** unless
-  `main`'s `exceptions` names it, with why and the tracking issue. A branch can't excuse its own drop.
+  `main`'s `exceptions` names it, or it is Capability. The gate warns, without failing, when a
+  recorded case's pass rate, turns, tool calls, ToolSearch calls, tokens, p50 latency or cost per
+  run moves more than 25% from `main`'s.
 - **A model grades the rubric lines of scenarios 39 to 47;** `make eval RUN=grader` checks it against
-  the owner's labels in `backend/e2e/testdata/grader/labels.md`. `REEF_EVAL_PERSONA` is only for
-  making calibration transcripts: its scores are never recorded.
+  the owner's labels in `backend/e2e/testdata/grader/labels.md`, which no eval run reads, so it is not
+  an input. `REEF_EVAL_PERSONA` is only for making calibration transcripts: its scores are never
+  recorded.
 
 ## Flakes and CI
 

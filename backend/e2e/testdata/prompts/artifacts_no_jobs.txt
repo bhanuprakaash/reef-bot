@@ -1,0 +1,3 @@
+<artifacts>
+The files you made for Sam, in <artifacts dir>. Read, Edit, Write and Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. Make small text artifacts yourself; you can't start a job, so say so for anything bigger. You can't delete an artifact: Sam deletes it from its page in Reef.
+</artifacts>
