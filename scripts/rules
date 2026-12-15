@@ -2,8 +2,10 @@
 # Fails when a repo rule is broken: a Go package imports what its layer may not (the lists below
 # are the rule), a top-level Go package is in no list, product code imports a test fake, a web
 # module has no noRestrictedImports override in biome.json, package.json depends on a banned form,
-# schema or global-store library, a commit on this branch has a subject that is not conventional,
-# carries a ticket number or an AI attribution, or the PR's branch name is not <type>/<slug>.
+# schema or global-store library, backend Go code starts a process with exec.Command (no context, so
+# nothing can end it), a web useMutation never reads its error, a commit on this branch has a subject
+# that is not conventional, carries a ticket number or an AI attribution, or the PR's branch name is
+# not <type>/<slug>.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,12 +50,30 @@ while read -r path deps; do
 	done
 done <<<"$imports"
 
+# Allowed: engine/engine.go ends its engine with its own stop sequence on the process group (a context
+# kill would SIGKILL only the leader); internal/fakeslack is test-only.
+exec_allowed="backend/engine/engine.go backend/internal/fakeslack/fakeslack.go"
+while IFS=: read -r file line _; do
+	in_list "$file" "$exec_allowed" || fail "$file:$line: exec.Command has no context: use exec.CommandContext"
+done < <(grep -rn --include='*.go' --exclude='*_test.go' 'exec\.Command(' backend)
+
 for dir in web/src/modules/*/; do
 	name=$(basename "$dir")
 	n=$(jq --arg inc "web/src/modules/$name/**" \
 		'[.overrides[]? | select(.includes == [$inc]) | select(.linter.rules.style.noRestrictedImports != null)] | length' biome.json)
 	[ "$n" -gt 0 ] || fail "web/src/modules/$name has no noRestrictedImports override in biome.json (a new module adds its own)"
 done
+
+# A useMutation whose error nobody reads fails with no sign to the owner: read .error or isError in
+# the file, or give the mutation an onError.
+while IFS=$'\t' read -r file name; do
+	fail "$file: useMutation $name never reads $name.error or $name.isError and has no onError (a failed request must show the owner its sentence)"
+done < <(find web/src \( -name '*.ts' -o -name '*.tsx' \) -print0 | xargs -0 perl -0777 -ne '
+	while (/const (\w+) = useMutation(?:<[^>]*>)?(\((?:[^()]++|(?-1))*+\))/g) {
+		my ($name, $call) = ($1, $2);
+		next if $call =~ /\bonError\b/ || /\b$name\.(?:error|isError)\b/;
+		print "$ARGV\t$name\n";
+	}')
 
 for f in package.json web/package.json; do
 	for dep in zod react-hook-form formik zustand redux @reduxjs/toolkit jotai mobx; do
