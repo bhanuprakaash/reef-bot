@@ -123,7 +123,7 @@ Hand a coding task to a coding agent that works in its own git branch and never 
 -- call
 {"goal":"Fix the typo.","kind":"code","repo":"app"}
 -- result
-Job j000000 is running in app (<repo>). It works in its own branch reef/j000000 and never pushes: Reef pushes the branch and opens a draft pull request once the verifier passes it. Read its progress with jobs.
+Job j000000 is running in app (<repo>). It works in its own branch and never pushes: Reef pushes the branch and opens a draft pull request once the verifier passes it. Read its progress with jobs.
 
 == mcp__jobs__stop ==
 -- description

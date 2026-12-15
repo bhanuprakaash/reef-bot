@@ -126,9 +126,9 @@ func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []in
 			"When it ends you are woken: read its report with jobs and answer the owner from it.",
 			j.ID, j.State, repo.Name, repo.Path, waiting))
 	}
-	return text(fmt.Sprintf("Job %s is %s in %s (%s)%s. It works in its own branch %s and never pushes: "+
+	return text(fmt.Sprintf("Job %s is %s in %s (%s)%s. It works in its own branch and never pushes: "+
 		"Reef pushes the branch and opens a draft pull request once the verifier passes it. "+
-		"Read its progress with jobs.", j.ID, j.State, repo.Name, repo.Path, waiting, j.Branch))
+		"Read its progress with jobs.", j.ID, j.State, repo.Name, repo.Path, waiting))
 }
 
 // Click is the owner's click on a job card: it starts the job the bot proposed, from the owner's

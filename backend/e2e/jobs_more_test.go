@@ -53,7 +53,7 @@ func TestJobsMore(t *testing.T) {
 		c.ended(t, 3)
 		id := c.soleJob(t)
 		equal(t, "start's result", c.results(t)[0], fmt.Sprintf("Job %s is running in %s (%s). It works in its own "+
-			"branch reef/%[1]s and never pushes: Reef pushes the branch and opens a draft pull request once the "+
+			"branch and never pushes: Reef pushes the branch and opens a draft pull request once the "+
 			"verifier passes it. Read its progress with jobs.", id, filepath.Base(c.repo), c.repo))
 	})
 
