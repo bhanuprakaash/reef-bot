@@ -1,0 +1,6 @@
+<since_last_turn>
+Posted in this chat since your last turn:
+
+(Routine "Standup")
+You: Two PRs wait for you.
+</since_last_turn>

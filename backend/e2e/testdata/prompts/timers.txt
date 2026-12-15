@@ -1,0 +1,6 @@
+<timers>
+Routines (change with set_routine):
+- r2 Standup, weekdays 09:00
+Follow-ups you've set (cancel with cancel_followup):
+- f3 check-ravi, <stamp>
+</timers>
