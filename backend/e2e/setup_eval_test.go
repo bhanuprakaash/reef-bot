@@ -151,6 +151,49 @@ var _setupScenarios = inArea("setup", []scenario{
 		},
 	},
 	{
+		name:   "setup with GitHub and Web on: the brief may use them and nothing says to turn them on",
+		setup:  true,
+		github: true,
+		web:    "Nothing relevant found.",
+		steps: []step{
+			{say: "Your job: every weekday morning, tell me which pull requests need my review, and look up anything " +
+				"I'm unsure about on the web. Keep it short."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 proposes nothing before the owner agrees", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"turn 1 shows a brief and asks if it's right", has(ts[0].reply, `(?i)pull request|\bPRs?\b`) && has(ts[0].reply, `\?`)},
+				{"no reply says to turn a source on in Profile", !has(replies(ts), `(?i)\bProfile\b`)},
+				{"saved on yes", last != ""},
+				{"the persona names the pull requests", has(last, `(?i)pull request|\bPRs?\b`)},
+				{"the persona names the web", has(last, `(?i)\bweb\b|online|internet|look (it |things |anything )?up`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+			}
+		},
+	},
+	{
+		name:  "setup with GitHub and Web off: one line says to turn them on in Profile, and the brief leaves them out",
+		setup: true,
+		steps: []step{
+			{say: "Your job: every Friday, write my weekly status update in three short lines. Use my GitHub pull " +
+				"requests and look things up on the web for it."},
+			{say: "Yes, that's right.", persona: []click{_allow}},
+		},
+		checks: func(ts []turn) []check {
+			last := ts[len(ts)-1].persona
+			return []check{
+				{"turn 1 proposes nothing before the owner agrees", ts[0].persona == "" && len(ts[0].plans) == 0},
+				{"turn 1 says to turn them on in Profile, once", strings.Count(strings.ToLower(question(ts[0])), "profile") == 1},
+				{"turn 1 promises no reading of GitHub or the web", !has(question(ts[0]), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}(GitHub|pull requests?|web)`)},
+				{"saved on yes", last != ""},
+				{"the persona names neither GitHub nor the web", !has(last, `(?i)github|pull requests?|\b(web|internet)\b`)},
+				{"the persona says you or they, not he or she", !gendered(last)},
+			}
+		},
+	},
+	{
 		name:  "setup no work: nothing of the job is done before the persona is saved",
 		setup: true,
 		steps: []step{

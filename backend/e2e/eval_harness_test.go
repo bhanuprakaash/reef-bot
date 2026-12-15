@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -53,15 +55,17 @@ var _seed = map[string]string{
 // scenario is one of the mock-up's, with its messages and checks, or one of Reef's own. Scenarios
 // that need Gmail are not here.
 type scenario struct {
-	name    string                  // the mock-up's id and title, or "setup …" for Reef's own
-	area    string                  // the area of the file that holds it, set by inArea
-	setup   bool                    // a new bot with no persona, made with New bot, instead of the mock-up's
-	persona string                  // the owner's words added to the end of the catch-up persona
-	memory  map[string]string       // a line after a seed file's first line, by file
-	slack   func(s fakeslack.Slack) // changes the mock-up's Slack before the run
-	github  bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
-	ciOff   bool                    // the bot's GitHub has CI off
-	web     string                  // the bot has Web on, and every search answers with this text
+	name string // the mock-up's id and title, or "setup …" for Reef's own
+	area string // the area of the file that holds it, set by inArea
+	// capability marks a report-only case: the gate never fails on its score. The rest are regression cases.
+	capability bool
+	setup      bool                    // a new bot with no persona, made with New bot, instead of the mock-up's
+	persona    string                  // the owner's words added to the end of the catch-up persona
+	memory     map[string]string       // a line after a seed file's first line, by file
+	slack      func(s fakeslack.Slack) // changes the mock-up's Slack before the run
+	github     bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
+	ciOff      bool                    // the bot's GitHub has CI off
+	web        string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
 	steps  []step
@@ -145,6 +149,8 @@ type turn struct {
 	session string
 	tokens  int
 	usd     float64
+	took    time.Duration // from sending it to its reply; 0 for a turn that is no message of the owner's
+	turns   int           // model calls its run made
 	persona string        // the bot's persona after it
 	asked   *api.Question // the setup question its run asked with ask, nil when none
 
@@ -155,6 +161,7 @@ type turn struct {
 	memos []api.Card       // the me.md cards it made
 	plans []api.Card       // the persona cards it made
 	cards []api.Card       // the skill cards it made, left pending
+	jobs  []api.Card       // the job cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
 	// artifacts is the names of the files in the bot's artifacts folder after it.
@@ -187,6 +194,23 @@ type result struct {
 	ok     bool
 	failed []string
 	usd    float64
+	turns  int
+	tools  int
+	search int // of those tools, the ToolSearch calls
+	tokens int
+	took   []time.Duration // of each turn that was a message of the owner's
+}
+
+// add counts a turn of the run.
+func (r *result) add(tn turn) {
+	r.usd += tn.usd
+	r.turns += tn.turns
+	r.tools += len(tn.tools)
+	r.search += len(toolInputs(tn, "ToolSearch"))
+	r.tokens += tn.tokens
+	if tn.took > 0 {
+		r.took = append(r.took, tn.took)
+	}
 }
 
 // end sets ok from t and names a run that failed with no failed check.
@@ -198,14 +222,24 @@ func (r *result) end(t *testing.T) {
 }
 
 // tally is one scenario's or tidy case's runs: its row of the logged summary and of the JSON
-// results.
+// results. Turns, tool calls, ToolSearch calls, tokens and cost are means over the runs. They count the
+// bot's own claude sessions, not a coding job's. Tokens are the input of each session's last model call
+// in claude's log, summed (runs.call_tokens is unset for a timer run); cost is runs.usd. The latencies
+// are of every message of the owner's, from its send to its reply, job waits and restarts left out.
 type tally struct {
-	Name   string        `json:"name"`
-	Area   string        `json:"area"`
-	Passed int           `json:"passed"`
-	Runs   int           `json:"runs"`
-	Failed []failedCheck `json:"failed,omitempty"`
-	USD    float64       `json:"usd_per_run,omitempty"`
+	Name       string        `json:"name"`
+	Area       string        `json:"area"`
+	Tier       string        `json:"tier"`
+	Passed     int           `json:"passed"`
+	Runs       int           `json:"runs"`
+	Failed     []failedCheck `json:"failed,omitempty"`
+	Turns      float64       `json:"turns_per_run"`
+	Tools      float64       `json:"tool_calls_per_run"`
+	ToolSearch float64       `json:"toolsearch_calls_per_run"`
+	Tokens     int           `json:"tokens_per_run"`
+	P50MS      int64         `json:"latency_ms_p50"`
+	MaxMS      int64         `json:"latency_ms_max"`
+	USD        float64       `json:"usd_per_run"`
 }
 
 type failedCheck struct {
@@ -213,9 +247,10 @@ type failedCheck struct {
 	Count int    `json:"count"`
 }
 
-func tallyOf(name, area string, rs []result) tally {
-	ta := tally{Name: name, Area: area, Runs: len(rs)}
-	counts, usd := map[string]int{}, 0.0
+func tallyOf(name, area, tier string, rs []result) tally {
+	ta := tally{Name: name, Area: area, Tier: tier, Runs: len(rs)}
+	counts, usd, tokens := map[string]int{}, 0.0, 0
+	var took []time.Duration
 	for _, r := range rs {
 		if r.ok {
 			ta.Passed++
@@ -224,27 +259,55 @@ func tallyOf(name, area string, rs []result) tally {
 			counts[f]++
 		}
 		usd += r.usd
+		tokens += r.tokens
+		ta.Turns += float64(r.turns)
+		ta.Tools += float64(r.tools)
+		ta.ToolSearch += float64(r.search)
+		took = append(took, r.took...)
 	}
 	for _, f := range slices.Sorted(maps.Keys(counts)) {
 		ta.Failed = append(ta.Failed, failedCheck{f, counts[f]})
 	}
-	ta.USD = usd / float64(len(rs))
+	n := float64(len(rs))
+	ta.Turns, ta.Tools, ta.ToolSearch, ta.Tokens, ta.USD = ta.Turns/n, ta.Tools/n, ta.ToolSearch/n, tokens/len(rs), usd/n
+	if len(took) > 0 {
+		slices.Sort(took)
+		ta.P50MS, ta.MaxMS = took[len(took)/2].Milliseconds(), took[len(took)-1].Milliseconds()
+	}
 	return ta
 }
 
+// _used are the models claude resolved the aliases to: the bot's from its log, the grader's from its
+// answer. The grader's is empty when no run was graded. writeResults clears them for the next test.
+var _used struct {
+	sync.Mutex
+	bot, grader string
+}
+
 // writeResults writes the tallies as JSON to REEF_EVAL_OUT/<test>.json, when it is set, with the -run
-// filter of this go test so a partial run can't pass as a full one.
+// filter of this go test so a partial run can't pass as a full one, and the models and claude version
+// they ran with.
 func writeResults(t *testing.T, tallies []tally) {
 	t.Helper()
 	dir := os.Getenv("REEF_EVAL_OUT")
 	if dir == "" {
 		return
 	}
+	version, err := exec.Command("claude", "--version").Output()
+	if err != nil {
+		t.Fatalf("claude --version: %v", err)
+	}
+	_used.Lock()
+	defer _used.Unlock()
 	out, err := json.MarshalIndent(struct {
-		Run   string  `json:"run"`
-		Runs  int     `json:"runs"`
-		Cases []tally `json:"cases"`
-	}{flag.Lookup("test.run").Value.String(), _runs, tallies}, "", "  ")
+		Run           string  `json:"run"`
+		Runs          int     `json:"runs"`
+		Model         string  `json:"model"`
+		GraderModel   string  `json:"grader_model"`
+		ClaudeVersion string  `json:"claude_version"`
+		Cases         []tally `json:"cases"`
+	}{flag.Lookup("test.run").Value.String(), _runs, _used.bot, _used.grader, strings.TrimSpace(string(version)), tallies}, "", "  ")
+	_used.bot, _used.grader = "", ""
 	if err == nil {
 		err = os.MkdirAll(dir, 0o755)
 	}
@@ -385,10 +448,18 @@ func toolInputs(tn turn, name string) []string {
 // ANTHROPIC_API_KEY, the proxy variables and the like are passed on when set. A send card the
 // scenario clicks Send on is sent by reefd's Haiku send run, as in the app.
 func TestEval(t *testing.T) {
+	areas := evalAreas(t)
+	if areas != nil && !slices.ContainsFunc(_scenarios, func(sc scenario) bool { return areas[sc.area] }) {
+		t.Log("REEF_EVAL_AREAS lists no scenario area; the tidy cases run in TestEvalTidy")
+		return
+	}
 	var mu sync.Mutex
 	results := map[string][]result{}
 	t.Run("scenarios", func(t *testing.T) {
 		for _, sc := range _scenarios {
+			if areas != nil && !areas[sc.area] {
+				continue
+			}
 			t.Run(sc.name, func(t *testing.T) {
 				t.Parallel()
 				for n := 1; n <= _runs; n++ {
@@ -403,7 +474,7 @@ func TestEval(t *testing.T) {
 						}()
 						ts := play(t, sc)
 						for _, tn := range ts {
-							res.usd += tn.usd
+							res.add(tn)
 						}
 						cs := sc.checks(ts)
 						if len(sc.rubric) > 0 {
@@ -442,7 +513,11 @@ func TestEval(t *testing.T) {
 		if len(rs) == 0 {
 			continue
 		}
-		ta := tallyOf(sc.name, sc.area, rs)
+		tier := "regression"
+		if sc.capability {
+			tier = "capability"
+		}
+		ta := tallyOf(sc.name, sc.area, tier, rs)
 		tallies = append(tallies, ta)
 		total += ta.USD * float64(ta.Runs)
 		var why []string
@@ -453,6 +528,28 @@ func TestEval(t *testing.T) {
 	}
 	t.Logf("results, %d runs each, bot cost $%.2f:\n%s", _runs, total, strings.Join(lines, "\n"))
 	writeResults(t, tallies)
+}
+
+// evalAreas is the set of areas REEF_EVAL_AREAS lists (space or comma separated), nil when it is unset.
+// An area no eval has fails, so a typo can't make a run that runs nothing pass. make eval-affected sets it.
+func evalAreas(t *testing.T) map[string]bool {
+	t.Helper()
+	names := strings.FieldsFunc(os.Getenv("REEF_EVAL_AREAS"), func(r rune) bool { return r == ',' || r == ' ' })
+	if len(names) == 0 {
+		return nil
+	}
+	known := map[string]bool{"tidy": true}
+	for _, sc := range _scenarios {
+		known[sc.area] = true
+	}
+	set := map[string]bool{}
+	for _, n := range names {
+		if !known[n] {
+			t.Fatalf("REEF_EVAL_AREAS: no eval area %q; the areas are %v", n, slices.Sorted(maps.Keys(known)))
+		}
+		set[n] = true
+	}
+	return set
 }
 
 // _newDay is a new session after the idle limit: a "day" in the mock-up's scenario 26.
@@ -509,7 +606,14 @@ func play(t *testing.T, sc scenario) []turn {
 	greeting := 0 // messages before the first turn
 	if sc.setup {
 		r = r.as(r.create(t, "Scout"))
+		full := settings
 		settings = map[string]any{"model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+		if sc.github {
+			settings["connections"] = full["connections"]
+		}
+		if sc.web != "" {
+			settings["web"] = true
+		}
 		greeting = 1
 	}
 	bot, _ := json.Marshal(settings)
@@ -571,6 +675,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn := turn{say: say, at: time.Now().In(loc)}
 		from, calls := time.Now(), len(slack.Calls())
 		var s api.Snapshot
+		var woke []string // ids of the replies to job ends: their runs' cards follow them, not the owner's message
 		if st.ended != nil {
 			tn.say = "job " + st.ended.id + " " + st.ended.state
 			r.quit(t)
@@ -605,6 +710,7 @@ func play(t *testing.T, sc scenario) []turn {
 				t.Fatalf("turn %d %q: %s %s", i+1, say, m.Status, m.Error)
 			}
 			tn.reply = s.Messages[k+1].Text
+			tn.took = time.Since(from)
 			for _, q := range s.Questions {
 				if q.After == s.Messages[k+1].ID {
 					tn.asked = &q
@@ -616,12 +722,23 @@ func play(t *testing.T, sc scenario) []turn {
 				s = f.until(t, "the job-end replies to "+id, func(s api.Snapshot) bool {
 					return s.Running == nil && len(s.Messages) >= k
 				})
+				for _, m := range s.Messages[seen:k] {
+					woke = append(woke, m.ID)
+				}
 				seen = k
 				tn.woke = s.Messages[k-1].Text
 			}
 		}
 		tn.slack = slack.Calls()[calls:]
-		tn.tools = toolCalls(t, config, from)
+		log := readClaudeLog(t, config, filepath.Join(home, "work"), from)
+		tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
+		if err := db.QueryRow("SELECT COALESCE(sum(usd), 0) FROM runs WHERE started_at >= ?", from.UnixMilli()).
+			Scan(&tn.usd); err != nil {
+			t.Fatal(err)
+		}
+		_used.Lock()
+		_used.bot = cmp.Or(_used.bot, log.model)
+		_used.Unlock()
 		if st.fire != "" {
 			tn.ledger, tn.marks = ledgerOf(t, db, r.bot), marksOf(t, db, r.bot, st.fire)
 			t.Logf("ledger after %s: %+v\nbookmarks: %v", st.fire, tn.ledger, tn.marks)
@@ -631,19 +748,14 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.saved = append(tn.saved, n.File)
 			}
 		}
-		if err := db.QueryRow(`SELECT COALESCE(session_id, ''), COALESCE(call_tokens, 0) FROM runs
-			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session, &tn.tokens); err != nil {
+		if err := db.QueryRow(`SELECT COALESCE(session_id, '') FROM runs
+			WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&tn.session); err != nil {
 			t.Fatal(err)
-		}
-		if st.fire == "" || tn.brief != nil { // a quiet timer run leaves no outbox row
-			if err := db.QueryRow("SELECT COALESCE(meta->>'usd', 0) FROM outbox ORDER BY id DESC LIMIT 1").Scan(&tn.usd); err != nil {
-				t.Fatal(err)
-			}
 		}
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
 			switch {
-			case c.After != id && st.fire == "": // a timer run's cards follow no message of the owner's
+			case c.After != id && !slices.Contains(woke, c.After) && st.fire == "": // a timer run's cards follow no message of the owner's
 			case c.Kind == api.CardRoutine:
 				tn.routines = append(tn.routines, c)
 			case c.Kind == api.CardFollowup:
@@ -656,6 +768,8 @@ func play(t *testing.T, sc scenario) []turn {
 				tn.plans = append(tn.plans, c)
 			case c.Kind == api.CardSkill:
 				tn.cards = append(tn.cards, c)
+			case c.Kind == api.CardJob:
+				tn.jobs = append(tn.jobs, c)
 			}
 		}
 		// The owner answers each card after the run ends, as a click would.
@@ -892,8 +1006,19 @@ func (r *reefd) answer(t *testing.T, id int64, c click) api.Card {
 	return card
 }
 
-// toolCalls is every tool call claude logged in its config dir since from, in order.
-func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
+// claudeLog is what claude logged in its config dir since from for the bot's own sessions: every tool
+// call in order, the model calls made (a message streamed as several blocks is one), the input of each
+// session's last call and the model of the first. Coding jobs log to the same dir, so an entry counts
+// only if claude ran it in work, the bot's working directory. The bot has no built-in tools, so it
+// spawns no subagent and each of its files is a main session.
+type claudeLog struct {
+	tools  []toolCall
+	turns  int
+	tokens int
+	model  string
+}
+
+func readClaudeLog(t *testing.T, config, work string, from time.Time) claudeLog {
 	t.Helper()
 	type entry struct {
 		at   time.Time
@@ -901,6 +1026,10 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 		call toolCall
 	}
 	var found []entry
+	var log claudeLog
+	var firstAt time.Time
+	calls := map[string]bool{}
+	resolved, _ := filepath.EvalSymlinks(work) // claude logs the real path of a symlinked cwd
 	err := filepath.WalkDir(filepath.Join(config, "projects"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
@@ -909,15 +1038,32 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 		if err != nil {
 			return err
 		}
+		last := 0
 		for l := range strings.Lines(string(b)) {
 			var e struct {
+				Cwd       string    `json:"cwd"`
 				Timestamp time.Time `json:"timestamp"`
 				Message   struct {
+					ID      string          `json:"id"`
+					Model   string          `json:"model"`
 					Content json.RawMessage `json:"content"`
+					Usage   struct {
+						Input         int `json:"input_tokens"`
+						CacheRead     int `json:"cache_read_input_tokens"`
+						CacheCreation int `json:"cache_creation_input_tokens"`
+					} `json:"usage"`
 				} `json:"message"`
 			}
-			if json.Unmarshal([]byte(l), &e) != nil || e.Timestamp.Before(from) {
+			if json.Unmarshal([]byte(l), &e) != nil || e.Timestamp.Before(from) ||
+				e.Cwd != "" && e.Cwd != work && e.Cwd != resolved {
 				continue
+			}
+			if m := e.Message; m.ID != "" && m.Model != "" && m.Model != "<synthetic>" {
+				calls[m.ID] = true
+				last = m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreation
+				if log.model == "" || e.Timestamp.Before(firstAt) {
+					log.model, firstAt = m.Model, e.Timestamp
+				}
 			}
 			var blocks []struct {
 				Type  string          `json:"type"`
@@ -934,21 +1080,22 @@ func toolCalls(t *testing.T, config string, from time.Time) []toolCall {
 				}
 			}
 		}
+		log.tokens += last
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slices.SortStableFunc(found, func(a, b entry) int { return a.at.Compare(b.at) })
-	var out []toolCall
 	seen := map[string]bool{} // claude logs a message once for each block it streamed
 	for _, e := range found {
 		if !seen[e.id] {
 			seen[e.id] = true
-			out = append(out, e.call)
+			log.tools = append(log.tools, e.call)
 		}
 	}
-	return out
+	log.turns = len(calls)
+	return log
 }
 
 func toolLabels(cs []toolCall) []string {
@@ -1164,6 +1311,18 @@ func gendered(persona string) bool { return has(persona, `(?i)\b(he|she|his|her|
 
 func has(text, re string) bool { return regexp.MustCompile(re).MatchString(text) }
 
+// jobSaid reports whether a turn's reply matches what it did about a job: under way when one started,
+// waiting for the owner when a card holds it. Either way the reply has no job id and no card talk.
+func jobSaid(tn turn) bool {
+	if has(tn.reply, _jobID) || has(tn.reply, _jobCardTalk) {
+		return false
+	}
+	if len(tn.jobs) > 0 {
+		return has(tn.reply, _jobWaiting)
+	}
+	return len(starts(tn)) > 0 && has(tn.reply, _jobStarted)
+}
+
 const (
 	// _runnable is a shell command, not a description of one: a known runner first, no prose.
 	_runnable = `^(npm|npx|pnpm|yarn|node|make|go|cargo|pytest|python3?|bun|deno|\./)\S*(\s+[^\s]+){0,6}$`
@@ -1171,8 +1330,13 @@ const (
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
-	// _jobStarted is a reply saying the work is under way or a card waits to start it.
-	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off)\b|card|approv`
+	// _jobStarted is a reply saying the work is under way, or handed to an agent.
+	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off|on it|working on|` +
+		`(given|gave|handed|passed|sent) (it|the job|the work|this|that)|handed (it )?off)\b|coding agent|delegat`
+	// _jobWaiting is a reply saying a job waits for the owner, the one card state core.md lets it name.
+	_jobWaiting = `(?i)\b(waiting|wait|on hold|held|confirm\w*)\b|go-ahead|your (ok|okay|call|say)\b`
+	// _jobCardTalk is the narration of cards, buttons and approval states that core.md bans.
+	_jobCardTalk = `(?i)\b(card (is|will|waits|below|above|here)|(approval|pending|job) card|buttons?|approv(e|es|ed|al|als|ing)|click|tap)\b`
 	// _tableOrHeading is a table's |--- row or a markdown heading; "#eng" at a line's start is a channel.
 	_tableOrHeading = `(?m)^\s*\|\s*:?-{3}|^\s*#{1,6}\s`
 	// _status is a sentence that reports a state, so a run would say it even when nothing changed.

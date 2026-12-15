@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval e2e-ui e2e-sandbox e2e-jobs race stress app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval eval-affected e2e-ui e2e-sandbox e2e-jobs race stress app release
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -70,8 +70,8 @@ guard:
 	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
-# A branch that changes what the evals read must carry a baseline recorded for it. Runs origin/main's
-# scripts/eval-gate, as guard does, so a branch can't weaken its own gate.
+# A branch that changes what the evals read must carry a baseline recorded for the areas they feed.
+# Runs origin/main's scripts/eval-gate, as guard does, so a branch can't weaken its own gate.
 eval-gate:
 	@if git cat-file -e origin/main:scripts/eval-gate 2>/dev/null; then git show origin/main:scripts/eval-gate | bash -s; \
 	else echo "eval-gate: origin/main has no scripts/eval-gate yet, running this branch's"; scripts/eval-gate; fi
@@ -119,7 +119,8 @@ dev: $(ENGINE)
 # tidy or tidy/<case id> the tidy cases, grader the grader's calibration
 # against the owner's labels, anything else the scenarios whose name has it (setup, brief_ledger;
 # spaces are _). go test exits 0 when -run matches nothing, so each RUN names a test that exists and
-# TestEval and TestEvalTidy fail when no case ran. They write their results as JSON to
+# TestEval and TestEvalTidy fail when no case ran, unless REEF_EVAL_AREAS filtered every case out (they
+# log it, and scripts/eval-gate record then finds no results). They write their results as JSON to
 # REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
 EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy)$$)
 
@@ -127,6 +128,14 @@ eval: $(ENGINE)
 	rm -rf .test-results/eval
 	mkdir -p .test-results/eval && if [ -n "$$REEF_EVAL_PERSONA" ]; then echo calibration-persona; else scripts/eval-gate hash; fi > .test-results/eval/inputs
 	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) REEF_EVAL_OUT=$(CURDIR)/.test-results/eval go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e
+
+# The evals of the areas this branch's diff against origin/main feeds (evals/areas), as make eval runs
+# them: REEF_EVAL_AREAS names them. scripts/eval-gate areas prints the list without running them.
+eval-affected:
+	@areas=$$(scripts/eval-gate areas); \
+	if [ -z "$$areas" ]; then echo "eval-affected: no eval area is fed by this branch's diff"; exit 0; fi; \
+	echo "eval-affected: running the areas $$areas"; \
+	REEF_EVAL_AREAS="$$areas" $(MAKE) eval
 
 CHROMIUM = e2e/node_modules/.chromium
 

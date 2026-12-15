@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,8 +118,11 @@ func judge(t *testing.T, g grading) ([]verdict, error) {
 		return nil, fmt.Errorf("claude: %w: %s", err, stderr.String())
 	}
 	var res struct {
-		IsError          bool   `json:"is_error"`
-		Result           string `json:"result"`
+		IsError    bool   `json:"is_error"`
+		Result     string `json:"result"`
+		ModelUsage map[string]struct {
+			OutputTokens int `json:"outputTokens"`
+		} `json:"modelUsage"`
 		StructuredOutput struct {
 			Lines []verdict `json:"lines"`
 		} `json:"structured_output"`
@@ -128,6 +132,13 @@ func judge(t *testing.T, g grading) ([]verdict, error) {
 	}
 	if res.IsError {
 		return nil, fmt.Errorf("claude: %s", res.Result)
+	}
+	if models := slices.Sorted(maps.Keys(res.ModelUsage)); len(models) > 0 {
+		_used.Lock()
+		_used.grader = slices.MaxFunc(models, func(a, b string) int {
+			return cmp.Compare(res.ModelUsage[a].OutputTokens, res.ModelUsage[b].OutputTokens)
+		})
+		_used.Unlock()
 	}
 	vs := make([]verdict, len(g.Rubric))
 	seen := make([]bool, len(g.Rubric))
