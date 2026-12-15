@@ -7,9 +7,9 @@
 # backend/e2e/testdata/grader/ is not listed: the labels check the grader, they are not read by a run.
 #
 # What is in every run's prompt feeds every area: core.md, every tool's text, <external_content>,
-# <artifacts> (both its variants), <recent_chat> and <cards>, the harness that plays and checks, and the fake
-# Slack the runs read. The blocks only some runs carry, and the fake GitHub, are listed for the areas
-# that use them.
+# <artifacts> (both its variants), <recent_chat>, <cards> and <known>, the harness that plays and
+# checks, and the fake Slack the runs read. The blocks only some runs carry, and the fake GitHub, are
+# listed for the areas that use them.
 
 backend/prompt/core.md                         *
 backend/prompt/setup.md                        setup
@@ -23,6 +23,13 @@ backend/e2e/testdata/prompts/artifacts.txt         *
 backend/e2e/testdata/prompts/artifacts_no_jobs.txt *
 backend/e2e/testdata/prompts/recent_chat.txt       *
 backend/e2e/testdata/prompts/cards.txt             *
+backend/e2e/testdata/prompts/known.txt             *
+backend/e2e/testdata/prompts/skills.txt            skills slack injection
+backend/e2e/testdata/prompts/jobs.txt              jobs
+backend/e2e/testdata/prompts/timers.txt            briefs skills injection
+backend/e2e/testdata/prompts/progress.txt          memory
+backend/e2e/testdata/prompts/since_last_turn.txt   briefs
+backend/e2e/testdata/prompts/tidy.txt              tidy
 backend/e2e/testdata/prompts/bookmarks.txt         briefs skills injection
 backend/e2e/testdata/prompts/ledger.txt            briefs skills injection
 backend/e2e/testdata/prompts/capabilities.txt      setup

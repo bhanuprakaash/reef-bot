@@ -606,7 +606,14 @@ func play(t *testing.T, sc scenario) []turn {
 	greeting := 0 // messages before the first turn
 	if sc.setup {
 		r = r.as(r.create(t, "Scout"))
+		full := settings
 		settings = map[string]any{"model": "sonnet", "effort": "medium", "timezone": "Asia/Kolkata"}
+		if sc.github {
+			settings["connections"] = full["connections"]
+		}
+		if sc.web != "" {
+			settings["web"] = true
+		}
 		greeting = 1
 	}
 	bot, _ := json.Marshal(settings)
@@ -668,6 +675,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn := turn{say: say, at: time.Now().In(loc)}
 		from, calls := time.Now(), len(slack.Calls())
 		var s api.Snapshot
+		var woke []string // ids of the replies to job ends: their runs' cards follow them, not the owner's message
 		if st.ended != nil {
 			tn.say = "job " + st.ended.id + " " + st.ended.state
 			r.quit(t)
@@ -714,6 +722,9 @@ func play(t *testing.T, sc scenario) []turn {
 				s = f.until(t, "the job-end replies to "+id, func(s api.Snapshot) bool {
 					return s.Running == nil && len(s.Messages) >= k
 				})
+				for _, m := range s.Messages[seen:k] {
+					woke = append(woke, m.ID)
+				}
 				seen = k
 				tn.woke = s.Messages[k-1].Text
 			}
@@ -744,7 +755,7 @@ func play(t *testing.T, sc scenario) []turn {
 		var sends, memos []api.Card
 		for _, c := range s.Cards {
 			switch {
-			case c.After != id && st.fire == "": // a timer run's cards follow no message of the owner's
+			case c.After != id && !slices.Contains(woke, c.After) && st.fire == "": // a timer run's cards follow no message of the owner's
 			case c.Kind == api.CardRoutine:
 				tn.routines = append(tn.routines, c)
 			case c.Kind == api.CardFollowup:
