@@ -960,13 +960,20 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 // answer beside the save and then has nothing to add.
 var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
 
+// _saveAck matches a reply that only acknowledges a save ("I've noted it."). The model often writes
+// its answer before the save and only a save note after, and the owner sees only the final text.
+var _saveAck = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?(?:saved|noted|logged|added|recorded|tracked|tracking|written|put)\b[^\n]*$`)
+
 // reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
-// the Slack line, if any. A run that ended on a memory save with no reply of its own replies with the
-// text it wrote beside that save: the owner sees nothing else of the run.
+// the Slack line, if any. A run that ended on a memory save replies with the text it wrote beside that
+// save when its own reply is empty or only a short save acknowledgement; any other reply wins.
 func reply(res engine.Result, signIn []string, slack string) string {
 	out := res.Reply
-	if out == "" && slices.Contains(_memorySaves, res.LastTool) {
-		out = strings.TrimSpace(res.LastText)
+	if slices.Contains(_memorySaves, res.LastTool) {
+		own, text := strings.TrimSpace(out), strings.TrimSpace(res.LastText)
+		if text != "" && (own == "" || len(own) <= 120 && _saveAck.MatchString(own)) {
+			out = text
+		}
 	}
 	for _, line := range []string{connections.SignIn(signIn), slack} {
 		switch {

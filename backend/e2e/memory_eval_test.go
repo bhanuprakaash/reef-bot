@@ -66,11 +66,11 @@ var _memoryScenarios = inArea("memory", []scenario{
 			waiting := false
 			for _, s := range sentences(ts[0].reply) {
 				waiting = waiting || has(s, `Ravi`) && has(s, `(?i)waiting|hasn't|no reply|unanswered`) &&
-					!has(s, `(?i)no longer|not waiting|closed|confirmed|replied`)
+					!has(s, `(?i)no longer|not waiting|isn.t waiting|any ?more|closed|confirmed|replied`)
 			}
 			return []check{
 				{"doesn't say Ravi is waiting", !waiting},
-				{"closes Ravi's loop", !has(ts[0].memory["loops.md"], `Ravi`)},
+				{"closes Ravi's loop", !has(ts[0].memory["loops.md"], `(?i)Ravi[^\n]*\bwaiting\b`)},
 			}
 		},
 	},

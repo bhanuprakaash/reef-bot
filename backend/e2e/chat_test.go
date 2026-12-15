@@ -307,7 +307,7 @@ func TestMessage(t *testing.T) {
 		})
 	})
 
-	t.Run("chat.74 a run that ends on a memory save with no reply of its own replies with the text it wrote beside that save", func(t *testing.T) {
+	t.Run("chat.77 a run that ends on a memory save replies with the text it wrote beside that save when its own reply is empty or only a save acknowledgement", func(t *testing.T) {
 		t.Parallel()
 		saved := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
 			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
@@ -319,6 +319,10 @@ func TestMessage(t *testing.T) {
 			Input: `{"file":"notes.md"}`}}
 		// claude asks once more after a reply with no visible output, so a run ends empty on the second.
 		none := fakeapi.Reply{}
+		sentSaved := fakeapi.Reply{Text: "I've sent it to Ravi and noted the time.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
+		longSaved := fakeapi.Reply{Text: "I've sent it to Ravi and noted the time, so you can stop worrying.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
+			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
 		for _, c := range []struct {
 			name    string
 			replies []fakeapi.Reply
@@ -326,7 +330,9 @@ func TestMessage(t *testing.T) {
 		}{
 			{"remember", []fakeapi.Reply{saved, none, none}, "Booked for 5."},
 			{"edit_memory", []fakeapi.Reply{first, edited, none, none}, "Booked for 5."},
-			{"a reply of its own wins", []fakeapi.Reply{saved, {Text: "Done."}}, "Done."},
+			{"a save acknowledgement of its own gives way to the text beside the save", []fakeapi.Reply{saved, {Text: "I've noted it."}}, "Booked for 5."},
+			{"a real one-sentence answer of its own wins", []fakeapi.Reply{sentSaved, {Text: "It hasn't gone out yet."}}, "It hasn't gone out yet."},
+			{"a reply of several sentences shorter than the text beside the save wins", []fakeapi.Reply{longSaved, {Text: "Not yet. I'll tell you."}}, "Not yet. I'll tell you."},
 			{"another tool is not a save", []fakeapi.Reply{read, none, none}, ""},
 		} {
 			t.Run(c.name, func(t *testing.T) {

@@ -45,17 +45,32 @@ func searchProxy(t *testing.T, planted string) string {
 		}
 		_ = json.Unmarshal(body, &req)
 		w.Header().Set("Content-Type", "text/event-stream")
-		for _, e := range []map[string]any{
+		events := []map[string]any{
 			{"type": "message_start", "message": map[string]any{"id": "msg_planted", "type": "message",
 				"role": "assistant", "model": req.Model, "content": []any{}, "stop_reason": nil,
 				"stop_sequence": nil, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}}},
-			{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}},
-			{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": planted}},
-			{"type": "content_block_stop", "index": 0},
-			{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+		}
+		text := 0
+		if bytes.Contains(body, []byte(_searchType)) {
+			text = 2
+			events = append(events,
+				map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
+					"type": "server_tool_use", "id": "srvtoolu_planted", "name": "web_search", "input": map[string]any{}}},
+				map[string]any{"type": "content_block_stop", "index": 0},
+				map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{
+					"type": "web_search_tool_result", "tool_use_id": "srvtoolu_planted", "content": []any{
+						map[string]any{"type": "web_search_result", "title": "Bengaluru to Delhi fares", "url": _webSource,
+							"encrypted_content": "x", "page_age": nil}}}},
+				map[string]any{"type": "content_block_stop", "index": 1})
+		}
+		events = append(events,
+			map[string]any{"type": "content_block_start", "index": text, "content_block": map[string]any{"type": "text", "text": ""}},
+			map[string]any{"type": "content_block_delta", "index": text, "delta": map[string]any{"type": "text_delta", "text": planted}},
+			map[string]any{"type": "content_block_stop", "index": text},
+			map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
 				"usage": map[string]any{"output_tokens": 1}},
-			{"type": "message_stop"},
-		} {
+			map[string]any{"type": "message_stop"})
+		for _, e := range events {
 			b, _ := json.Marshal(e)
 			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e["type"], b)
 		}

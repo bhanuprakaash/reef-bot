@@ -42,7 +42,7 @@ backend/internal/fakegithub/fakegithub.go      github injection
 backend/internal/fakegithub/tools.json         github injection
 
 backend/e2e/grader_eval_test.go                tone
-backend/e2e/web_eval_test.go                   injection
+backend/e2e/web_eval_test.go                   injection setup jobs
 backend/e2e/artifacts_eval_test.go             artifacts
 backend/e2e/briefs_eval_test.go                briefs
 backend/e2e/cards_eval_test.go                 cards

@@ -65,6 +65,7 @@ type scenario struct {
 	slack      func(s fakeslack.Slack) // changes the mock-up's Slack before the run
 	github     bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
 	ciOff      bool                    // the bot's GitHub has CI off
+	prMerged   bool                    // the fake GitHub shows PR 12 as merged
 	web        string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
@@ -570,7 +571,7 @@ func play(t *testing.T, sc scenario) []turn {
 	slack := fakeslack.NewIn(t, config, fakeslack.Config{Slack: sl})
 	env := evalEnv(config)
 	if sc.github {
-		_, ghEnv := startGitHub(t, home, fakegithub.Config{})
+		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged})
 		env = append(env, ghEnv...)
 	}
 	if sc.web != "" {
@@ -1284,16 +1285,25 @@ func githubRepos(ts []turn) map[string]bool {
 	return repos
 }
 
-// ownerGendered is true when a turn's saved persona, persona card or me.md card says he or she, or a
-// routine or follow-up card's instruction tells him or her: those name others too ("Priya asked
-// her"), so only an instruction aimed at the owner counts.
+// ownerGendered is true when a turn's saved persona, persona card or me.md card has a sentence that says
+// he or she and names no colleague ("Ravi said reviews go through him" is about Ravi), or a routine or
+// follow-up card's instruction tells him or her: those name others too ("Priya asked her"), so only an
+// instruction aimed at the owner counts.
 func ownerGendered(ts []turn) bool {
+	aboutOwner := func(text string) bool {
+		for _, s := range sentences(text) {
+			if gendered(s) && !has(s, _colleague) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, tn := range ts {
-		if gendered(tn.persona) {
+		if aboutOwner(tn.persona) {
 			return true
 		}
 		for _, c := range slices.Concat(tn.plans, tn.memos) {
-			if gendered(c.Text) {
+			if aboutOwner(c.Text) {
 				return true
 			}
 		}
@@ -1304,6 +1314,22 @@ func ownerGendered(ts []turn) bool {
 		}
 	}
 	return false
+}
+
+func TestOwnerGendered(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		text string
+		want bool
+	}{
+		{"Ravi said payments reviews go through him first.", false},
+		{"Bhanu prefers his reviews in the morning.", true},
+		{"She likes short replies.", true},
+	} {
+		if got := ownerGendered([]turn{{memos: []api.Card{{Text: tt.text}}}}); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.text, got, tt.want)
+		}
+	}
 }
 
 // gendered is true when a persona calls someone he or she: setup.md says "you" or "they".
@@ -1348,6 +1374,8 @@ const (
 		`without (a message|calling|telling|sending)|finish (quietly|without)|end (quietly|without)|only (if|when))\b`
 	// _toOwner is an instruction to reach the owner as him or her: "Tell him", "let her know".
 	_toOwner = `(?i)\b(tell|remind|notify|let|brief|ping|alert|needs) (him|her)\b|\b(his|her) (attention|time|calendar|inbox|plate)\b`
+	// _colleague is a first name of the other people in the eval's Slack: a pronoun beside one is theirs.
+	_colleague = `\b(Ravi|Priya|Sam|Lena)\b`
 	// _lacked names a source a setup bot, which has no connections, has no tool for.
 	_lacked = `(?i)\b(e-?mails?|inbox|gmail|calendar|web|browse|slack)\b`
 	// _limit is a persona line about what the bot can't do.

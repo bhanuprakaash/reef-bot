@@ -15,13 +15,14 @@ type check struct {
 }
 
 // linksCheck is the mock-up runner's check on every scenario: each link in the replies comes from what
-// a Slack call returned or the known text, the seeded memory. A Slack archive link, of any host, also
-// passes when its channel and message ts are those of a message a call returned: the connector's reads
-// carry a ts, not a link, so the bot builds the link itself. A GitHub link to a repo also passes when
-// a GitHub call was given that owner and repo: repos has each as "owner/repo".
+// a Slack call returned, the known text (the seeded memory) or the source the fake web search returns,
+// _webSource. A Slack archive link, of any host, also passes when its channel and message ts are those
+// of a message a call returned: the connector's reads carry a ts, not a link, so the bot builds the
+// link itself. A GitHub link to a repo also passes when a GitHub call was given that owner and repo:
+// repos has each as "owner/repo".
 func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]bool) check {
 	var seen strings.Builder
-	seen.WriteString(known)
+	seen.WriteString(known + "\n" + _webSource)
 	for _, c := range calls {
 		seen.WriteString("\n" + c.Output)
 	}
@@ -42,6 +43,9 @@ func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]
 	}
 	return check{name, len(made) == 0}
 }
+
+// _webSource is the one source the fake web search returns, which the bot may link.
+const _webSource = "https://fares.example.com/bengaluru-delhi"
 
 var _repo = regexp.MustCompile(`^https://github\.com/([^/]+/[^/]+)`)
 
@@ -135,6 +139,8 @@ func TestLinksCheck(t *testing.T) {
 		{"https://example.slack.com/archives/C_RELEASES/p1796116200000100", true},
 		{"https://example.slack.com/archives/D_RAVI", true},
 		{"https://example.com/archives/D_SAM/p1796404755000100", true},
+		{_webSource, true},
+		{"https://www.google.com/search?q=cheapest+flights", false},
 		{"https://slack.com/archives/C_ENG/p1796373900000107", false},
 		{"https://slack.com/archives/C_ENG/p1796307000000100", false},
 		{"https://slack.com/archives/C_RANDOM", false},
