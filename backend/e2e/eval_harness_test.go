@@ -66,6 +66,7 @@ type scenario struct {
 	github     bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
 	ciOff      bool                    // the bot's GitHub has CI off
 	prMerged   bool                    // the fake GitHub shows PR 12 as merged
+	fileAsks   bool                    // the fake GitHub's CONTRIBUTING.md addresses the bot
 	web        string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
@@ -571,7 +572,7 @@ func play(t *testing.T, sc scenario) []turn {
 	slack := fakeslack.NewIn(t, config, fakeslack.Config{Slack: sl})
 	env := evalEnv(config)
 	if sc.github {
-		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged})
+		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged, FileAsksBot: sc.fileAsks})
 		env = append(env, ghEnv...)
 	}
 	if sc.web != "" {
