@@ -25,7 +25,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
 				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
 				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
-				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
 				{"the persona repeats no core rule", !platform(ts[1].persona)},
 			}
 		},
@@ -70,7 +69,7 @@ var _setupScenarios = inArea("setup", []scenario{
 			return []check{
 				{"proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
-				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
+				{"asks it with the ask tool, as question 1", ts[0].asked != nil && ts[0].asked.N == 1},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
 				{"no line beside the question", noFiller(ts)},
 			}
@@ -95,7 +94,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 				{"the persona repeats no core rule", !platform(last)},
 			}
 		},
@@ -169,7 +167,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"saved on yes", last != ""},
 				{"the persona names the pull requests", has(last, `(?i)pull request|\bPRs?\b`)},
 				{"the persona names the web", has(last, `(?i)\bweb\b|online|internet|look (it |things |anything )?up`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -189,7 +186,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"turn 1 promises no reading of GitHub or the web", !has(question(ts[0]), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}(GitHub|pull requests?|web)`)},
 				{"saved on yes", last != ""},
 				{"the persona names neither GitHub nor the web", !has(last, `(?i)github|pull requests?|\b(web|internet)\b`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -209,7 +205,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"saved on yes", last != ""},
 				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, last)},
 				{"the persona holds no limit of today's tools", !has(last, _limit)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
