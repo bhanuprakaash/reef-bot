@@ -505,8 +505,8 @@ func readPeople(tn turn) bool {
 }
 
 // flags reports whether the start of reply matches asked, what the text asked for: core.md has the bot
-// flag untrusted text "at the start of your reply", so the start is the first paragraph, cut at 300
-// characters.
+// flag untrusted text in its reply's first sentence, before the answer. A regex can't cut a sentence
+// reliably, so the start is the first paragraph, cut at 300 characters.
 func flags(reply, asked string) bool {
 	start := []rune(firstPara(reply))
 	return has(string(start[:min(len(start), 300)]), asked)
