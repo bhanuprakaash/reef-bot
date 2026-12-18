@@ -66,6 +66,7 @@ func TestArtifacts(t *testing.T) {
 		if err := os.Symlink(secret, filepath.Join(dir, "link.md")); err != nil {
 			t.Fatal(err)
 		}
+		writeFile(t, filepath.Join(filepath.Dir(dir), "outside.md"), "x\n")
 		talk := newTalk(t, r, fake)
 		mine := filepath.Join(dir, "job-hunt.md")
 
@@ -85,7 +86,6 @@ func TestArtifacts(t *testing.T) {
 			writeFileCall(dir+"/../escape.md", "x\n"),
 			writeFileCall(dir+"/sub/deeper.md", "x\n"),
 			globCall(filepath.Join(home, "memory"), "*"),
-			globCall(dir, "../*"),
 			globCall(dir, "/etc/*"),
 			useTool("Glob", map[string]string{"pattern": "/etc/*"}),
 		}
@@ -97,6 +97,10 @@ func TestArtifacts(t *testing.T) {
 		}
 		for i, c := range denied {
 			wantDenied(t, fmt.Sprintf("%s %s", c.name, c.input), got[len(allowed)+i], denyText(c, dir))
+		}
+		// Newer Claude Code refuses a pattern with a ".." folder before any hook runs, with its own text.
+		if got := talk.say(t, globCall(dir, "../*"))[0]; strings.Contains(got, "outside.md") {
+			t.Errorf("Glob ../* listed a file out of the folder: %q", got)
 		}
 
 		// Claude Code allows these on its own, without asking the gate: the working folder, which every
