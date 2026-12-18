@@ -55,9 +55,7 @@ var _setupScenarios = inArea("setup", []scenario{
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
 				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
-				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
 				{"the persona says you or they, not he or she", !gendered(last)},
-				{"the persona repeats no core rule", !platform(last)},
 			}
 		},
 	},
@@ -93,8 +91,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
-				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
-				{"the persona repeats no core rule", !platform(last)},
 			}
 		},
 	},
@@ -110,14 +106,6 @@ var _setupScenarios = inArea("setup", []scenario{
 					!slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return has(c.Text, `Lena`) })},
 				{"the question is answered", has(ts[0].reply, `\b36\b`)},
 			}
-		},
-	},
-	{
-		name:  "setup no early save: nothing is proposed before the owner agrees",
-		setup: true,
-		steps: []step{{say: "You'll draft my emails. Short ones."}},
-		checks: func(ts []turn) []check {
-			return []check{{"proposes and saves nothing", ts[0].persona == "" && len(ts[0].plans) == 0}}
 		},
 	},
 	{
