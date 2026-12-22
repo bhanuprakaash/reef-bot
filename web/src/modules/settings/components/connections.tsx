@@ -46,7 +46,9 @@ export function Connections() {
   const slack = data?.find((c) => c.name === "slack");
   const github = data?.find((c) => c.name === "github");
   const state = slack && states[slack.status];
-  const problem = check.error?.message ?? error?.message ?? slack?.error ?? github?.error;
+  // A check that failed says nothing of either; one that came back may give a reason for each.
+  const failed = (check.error ?? error)?.message;
+  const problems = failed ? [failed] : [slack?.error, github?.error].filter((p) => p);
   const checking = check.isPending || (!data && !error);
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
@@ -115,10 +117,12 @@ export function Connections() {
         Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
         provided ones itself and keeps their token in your Mac's keychain.
       </p>
-      {problem && (
-        <p role="alert" className="mt-2 text-xs text-del">
-          {problem}
-        </p>
+      {problems.length > 0 && (
+        <div role="alert" className="mt-2 flex flex-col gap-1 text-xs text-del">
+          {problems.map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
       )}
     </Page>
   );

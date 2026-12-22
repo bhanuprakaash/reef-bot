@@ -99,6 +99,11 @@ func TestBots(t *testing.T) {
 			t.Errorf("a bot's own name in another case: %d", res.StatusCode)
 		}
 
+		if res := r.patch(t, scout, `{"name":"Zoë"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("rename to Zoë: %d", res.StatusCode)
+		}
+		refused(t, request(t, r.client, http.MethodPost, r.url+"/api/bots", `{"name":"ZOË"}`), taken)
+
 		if _, err := openDB(t, home).ExecContext(t.Context(), "UPDATE bots SET name = 'Twin'"); err != nil {
 			t.Fatal(err)
 		}

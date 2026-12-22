@@ -82,9 +82,12 @@ fn main() {
             // A link in a chat asks for a new window: it opens in the owner's browser or mail app.
             let builder = builder.on_new_window(|url, _| {
                 if matches!(url.scheme(), "http" | "https" | "mailto") {
-                    if let Err(err) = Command::new("open").arg(url.as_str()).spawn() {
-                        eprintln!("open a link: {err}");
-                    }
+                    // Waited for, on its own thread, or each one stays a dead process until Reef quits.
+                    thread::spawn(move || {
+                        if let Err(err) = Command::new("open").arg(url.as_str()).status() {
+                            eprintln!("open a link: {err}");
+                        }
+                    });
                 }
                 NewWindowResponse::Deny
             });

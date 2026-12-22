@@ -956,3 +956,18 @@ test("settings.35 a blank name for the owner stays in its field with what to do,
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect.poll(() => sent.at(-1)).toEqual({ name: "Kim", from: "Sam" });
 });
+
+test("settings.36 Connections shows Slack's error and GitHub's", async ({ page, reef }) => {
+  await page.route("**/api/connections", (route) =>
+    route.fulfill({
+      json: [
+        { name: "slack", status: "failed", error: "Claude Code did not answer." },
+        { name: "github", status: "missing", error: "GitHub's code ran out." },
+      ],
+    }),
+  );
+  const dialog = await settings(page, reef, "Connections");
+  const problem = dialog.getByRole("alert");
+  await expect(problem).toContainText("Claude Code did not answer.");
+  await expect(problem).toContainText("GitHub's code ran out.");
+});

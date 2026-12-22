@@ -26,3 +26,4 @@ lives with the evals, not here.
 - `profile.11` Rename beside the name turns it into a field that saves 500 ms after typing stops and on blur, and the sidebar and island show the new name with no reload; Enter or Escape ends it, staying on the profile; a blank name is never sent and keeps the field open, saying the bot needs a name.
 - `profile.12` The header is one row: the creature at 40 px, the name with Rename, and Change look. There is no cover.
 - `profile.13` Left, Right, Home and End move between the profile's tabs and open the one they reach; Tab stops only at the open one.
+- `profile.14` When the connections can't be checked, or Reef's connection is lost before the bot's lists arrive, the profile's tab says it couldn't load, why, and has Try again.

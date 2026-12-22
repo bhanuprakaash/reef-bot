@@ -3,7 +3,9 @@ import { Link, useMatch, useNavigate, useSearchParams } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ghostButton } from "@/components/button";
 import { Preview } from "@/modules/artifacts/components/preview";
+import { NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
+import { lostConnection } from "@/lib/api-client";
 import { ProfileArtifacts } from "@/modules/bots/components/profile-artifacts";
 import { ProfileConnections } from "@/modules/bots/components/profile-connections";
 import { ProfileGeneral } from "@/modules/bots/components/profile-general";
@@ -14,6 +16,9 @@ import { ProfileTabs, type Tab, tabs } from "@/modules/bots/components/profile-t
 import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { useChat } from "@/modules/chat/hooks/use-chat";
+
+// What a tab that needs the chat's snapshot lists, in the words of its failure.
+const lists = { Memory: "the memory", Skills: "the skills", Artifacts: "the artifacts" };
 
 // ProfilePage is a bot's profile beside the sidebar. Back and Escape return to its chat; the
 // chat's snapshot gives the skills, files and routines, and says when the artifacts changed.
@@ -61,6 +66,16 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
         <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} className="px-5">
           {tab === "General" && <ProfileGeneral bot={bot} />}
           {tab === "Connections" && <ProfileConnections bot={bot} onSettings={onSettings} />}
+          {(tab === "Memory" || tab === "Skills" || tab === "Artifacts") &&
+            !chat.loaded &&
+            chat.lost && (
+              <NotLoaded
+                what={lists[tab]}
+                error={lostConnection}
+                busy={false}
+                onRetry={chat.reconnect}
+              />
+            )}
           {tab === "Memory" && chat.loaded && <ProfileMemory bot={bot} files={chat.files} />}
           {tab === "Skills" && chat.loaded && (
             <ProfileSkills

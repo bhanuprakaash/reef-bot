@@ -167,7 +167,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you", and its name in medium weight: while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload and when Reef restarts on another port.
 - `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
-- `bots.39` Two bots can't have the same name, in any case: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
+- `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
 
 ## Setup
 

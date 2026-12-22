@@ -648,15 +648,28 @@ func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, 
 // checkBotName is ErrBotName when a bot other than id has the name. A bot that shares its name since
 // before this rule keeps it: saving the name it has is no change.
 func checkBotName(ctx context.Context, tx *sql.Tx, id int64, name string) error {
-	var taken bool
-	err := tx.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM bots WHERE trim(name) = trim(?1) COLLATE NOCASE AND id <> ?2)
-		AND NOT EXISTS (SELECT 1 FROM bots WHERE trim(name) = trim(?1) COLLATE NOCASE AND id = ?2)`,
-		name, id).Scan(&taken)
-	switch {
-	case err != nil:
+	rows, err := tx.QueryContext(ctx, "SELECT id, name FROM bots")
+	if err != nil {
 		return fmt.Errorf("find bot name: %w", err)
-	case taken:
+	}
+	defer func() { _ = rows.Close() }()
+	var taken, own bool
+	for rows.Next() {
+		var other int64
+		var used string
+		if err := rows.Scan(&other, &used); err != nil {
+			return fmt.Errorf("find bot name: %w", err)
+		}
+		// Compared here: SQLite folds the case of ASCII letters alone.
+		if strings.EqualFold(strings.TrimSpace(used), strings.TrimSpace(name)) {
+			own = own || other == id
+			taken = taken || other != id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("find bot name: %w", err)
+	}
+	if taken && !own {
 		return ErrBotName
 	}
 	return nil
