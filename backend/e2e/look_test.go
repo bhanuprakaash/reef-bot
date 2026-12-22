@@ -54,18 +54,17 @@ func TestLook(t *testing.T) {
 		// pills. A new one fails here until it is reviewed and listed.
 		want := map[string]int{
 			"components/avatar.tsx":                       2, // the avatar and its picker ring
-			"components/button.tsx":                       1, // roundButton
+			"components/button.tsx":                       1, // the round buttons
 			"components/claude-state.tsx":                 2, // state pill and its dot
-			"components/settings-ui.tsx":                  2, // Tag, UsedBy avatars
 			"components/skill-chips.tsx":                  1, // skill chip
 			"components/switch.tsx":                       2, // track and knob
+			"components/tag.tsx":                          1, // the tag
 			"components/wave.tsx":                         1, // thinking dots
 			"modules/bots/components/bot-header.tsx":      1, // the island pill
 			"modules/bots/components/creature-picker.tsx": 3, // look dots, colour dots
-			"modules/bots/components/job-state.tsx":       1, // state dot
 			"modules/bots/components/routine-dialog.tsx":  1, // minute and skill chips
-			"modules/bots/components/side-panel.tsx":      2, // Profile/Routine pills, Now dot
-			"modules/bots/components/sidebar.tsx":         1, // unread dot
+			"modules/bots/components/side-panel.tsx":      1, // a loading job's creature
+			"modules/bots/components/sidebar.tsx":         3, // unread dot, needs-you dot, a loading row's creature
 			"modules/bots/components/skill-dialog.tsx":    1, // routine chip
 			"modules/chat/components/bubble.ts":           1, // brief badge chip
 			"modules/chat/components/card.tsx":            1, // the card's state tag

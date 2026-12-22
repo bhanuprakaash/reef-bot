@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { pressButton, pressPrimary } from "@/components/button";
+import { pressPrimary } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { TextArea } from "@/components/text-field";
 import { said, sendMessage, stopRun } from "@/lib/api-client";
@@ -122,7 +122,7 @@ export function Composer({
       )}
       <form
         onSubmit={submit}
-        className="motion-state flex min-h-10 items-end gap-2 rounded-2xl border border-line-3 bg-s2 p-0.75 pl-3 focus-within:border-ink hover:not-focus-within:border-ink-3"
+        className="motion-state flex min-h-12 items-end gap-2 rounded-2xl border border-line-3 bg-s2 py-1.75 pr-1.75 pl-4 focus-within:border-s5"
       >
         <div className="min-w-0 flex-1 self-center">
           <TextArea
@@ -158,7 +158,7 @@ export function Composer({
             type="button"
             aria-label="Stop"
             onClick={() => stop(runId)}
-            className={`${pressButton} motion-pop`}
+            className={`${pressPrimary} motion-pop`}
           >
             <Icon name="stop" size={24} />
           </button>

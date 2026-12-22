@@ -100,7 +100,7 @@ export function Usage() {
                     <span
                       aria-hidden="true"
                       style={{ height: dayMax > 0 ? (d.usd / dayMax) * barRoom : 0 }}
-                      className={`w-7 rounded-md ${today ? "bg-ink" : "bg-line-3"}`}
+                      className={`w-7 rounded-md ${today ? "bg-ink" : "bg-ink-off"}`}
                     />
                     <span
                       aria-hidden="true"

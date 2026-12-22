@@ -152,7 +152,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
 - `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
-- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 40 px high, with radius 16, on `#161616`.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 48 px high, with radius 16, on `#161616`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
@@ -161,6 +161,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
 - `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you": while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
+- `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload.
 
 ## Setup
 

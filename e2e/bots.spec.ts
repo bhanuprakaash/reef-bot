@@ -249,7 +249,7 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
   await page.screenshot({ path: "test-results/bots-focus.png" });
 });
 
-test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 40 px high with radius 16 on #161616", async ({
+test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 48 px high with radius 16 on #161616", async ({
   page,
   reef,
 }) => {
@@ -263,10 +263,48 @@ test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at
     .boundingBox();
   expect(column?.width).toBe(760);
   const composer = page.getByRole("textbox", { name: "Message" }).locator("xpath=ancestor::form");
-  expect((await composer.boundingBox())?.height).toBe(40);
+  expect((await composer.boundingBox())?.height).toBe(48);
   await expect(composer).toHaveCSS("border-radius", "16px");
   await expect(composer).toHaveCSS("background-color", "rgb(22, 22, 22)");
   await page.screenshot({ path: "test-results/bots-layout.png" });
+});
+
+test("bots.37 the sidebar's edge drags between 220 and 420 px, moves by arrow keys, resets on a double-click, and keeps its width after a reload", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, reef);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const edge = nav.getByRole("separator", { name: "Resize sidebar" });
+  const width = async () => (await nav.boundingBox())?.width;
+  const drag = async (to: number) => {
+    await edge.hover();
+    await page.mouse.down();
+    await page.mouse.move(to, 300, { steps: 4 });
+    await page.mouse.up();
+  };
+  await drag(350);
+  expect(await width()).toBe(350);
+  await page.screenshot({ path: "test-results/bots-wide.png" });
+  await page.reload();
+  await expect(edge).toHaveAttribute("aria-valuenow", "350");
+  expect(await width()).toBe(350);
+
+  await edge.focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await width()).toBe(366);
+  await page.keyboard.press("ArrowLeft");
+  expect(await width()).toBe(350);
+
+  await drag(900);
+  expect(await width()).toBe(420);
+  await drag(20);
+  expect(await width()).toBe(220);
+  await edge.dblclick();
+  expect(await width()).toBe(272);
+  await page.reload();
+  await expect(edge).toHaveAttribute("aria-valuenow", "272");
 });
 
 test("bots.30 with no bots the whole window, sidebar too, says No bots yet with New bot", async ({

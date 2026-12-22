@@ -229,6 +229,7 @@ func TestUI(t *testing.T) {
 		{"bots.26", nil},
 		{"bots.27", nil},
 		{"bots.28", nil},
+		{"bots.37", nil},
 		{"bots.30", nil},
 		{"bots.31", nil},
 		{"chat.31", proposal()},
