@@ -231,11 +231,11 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 // _peek is how many of a file's first bytes Peek reads: more than its card has room for.
 const _peek = 2 << 10
 
-// Peek is the start of a markdown or CSV artifact as it is now, in whole lines unless its first is
+// Peek is the start of a markdown, CSV or plain text artifact as it is now, in whole lines unless its first is
 // longer than _peek; "" for any other kind, and when it is no text or can't be read, for a card
 // without one beats a list that fails.
 func (a *Artifacts) Peek(botID int64, name string) string {
-	if k := Kind(name); k != "markdown" && k != "csv" {
+	if k := Kind(name); k != "markdown" && k != "csv" && !plain(name) {
 		return ""
 	}
 	dir := a.Dir(botID)
@@ -549,6 +549,15 @@ func Kind(name string) string {
 		return "html"
 	}
 	return "file"
+}
+
+// plain is a file whose extension says it is words alone, which a card can draw as they are.
+func plain(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".txt", ".text", ".log":
+		return true
+	}
+	return false
 }
 
 // ContentType is the Content-Type an artifact of this kind is served with, by its extension for an

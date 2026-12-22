@@ -17,8 +17,8 @@ const mostImage = 5 * 1024 * 1024;
 const rowsShown = 5;
 const columnsShown = 4;
 
-// Preview is an artifact on its card, drawn small as its dialog draws it. Markdown and CSV come from
-// the list's own peek; a page or a picture is loaded once its card is on screen. A page's scripts
+// Preview is an artifact on its card, drawn small as its dialog draws it. Markdown, CSV and
+// plain text come from the list's own peek; a page or a picture is loaded once its card is on screen. A page's scripts
 // never run here, since the owner hasn't opened it. What can't be drawn shows its type. It takes no clicks and no focus: the card
 // around it is the link.
 export function Preview({ botId, artifact }: { botId: number; artifact: Artifact }) {
@@ -80,6 +80,11 @@ function Drawn({
       </div>
     );
   if (kind === "csv" && peek) return <Table text={peek} />;
+  // Only a plain text file has a peek among the other files.
+  if (kind === "file" && peek)
+    return (
+      <pre className="px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap">{peek}</pre>
+    );
   const drawing = kind === "svg" && size <= mostPage;
   if ((drawing || (kind === "image" && size <= mostImage)) && !broken)
     return (

@@ -330,6 +330,10 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await expect(previewOf(page, /huge\.md/).locator("h1")).toHaveText("Huge");
   await page.screenshot({ path: "test-results/artifact-cards.png" });
 
+  // Its own words, never read as a page.
+  const words = previewOf(page, /notes\.txt/).locator("pre");
+  expect(await words.textContent()).toBe("plain words\n  <b>as they are</b>");
+
   const svg = previewOf(page, /logo\.svg/);
   await svg.scrollIntoViewIfNeeded();
   await expect
@@ -341,7 +345,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
     [/blank\.html/, "HTML"],
     [/deep\.md/, "MD"],
     [/broken\.png/, "PNG"],
-    [/notes\.txt/, "TXT"],
+    [/empty\.txt/, "TXT"],
     [/offers\.xlsx/, "XLSX"],
   ] as const) {
     await previewOf(page, name).scrollIntoViewIfNeeded();
@@ -349,7 +353,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   }
   await page.screenshot({ path: "test-results/artifact-cards-tiles.png" });
   const tiles = await page.getByRole("tabpanel").getByRole("link").all();
-  expect(tiles).toHaveLength(13);
+  expect(tiles).toHaveLength(14);
   const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
   expect(new Set(heights).size).toBe(1);
 
