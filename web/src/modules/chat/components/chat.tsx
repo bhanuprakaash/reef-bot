@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import {
+  type Card,
   CardAnswered,
   CardPending,
   FromOwner,
@@ -32,6 +33,7 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
+import { lostConnection } from "@/lib/api-client";
 import { artifactPath, fromChat } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -156,6 +158,8 @@ export function Chat({
     older,
     loadingOlder,
     olderError,
+    lost,
+    reconnect,
   },
   botId,
   botName,
@@ -190,10 +194,7 @@ export function Chat({
     const key = itemKey(kind, id);
     return seen.current !== undefined && !seen.current.has(key) && !old.has(key);
   };
-  // The notices and cards that follow the messages whose ids match; those of a message that is not
-  // loaded go at the end, and there `waiting` drops an ended card that follows a message: it shows
-  // once that message loads. A card that follows no message ("") has only the end.
-  const following = (match: (id: string) => boolean, waiting = false) => (
+  const noticesOf = (match: (id: string) => boolean) => (
     <>
       {grouped(
         notices.filter((n) => match(n.after)),
@@ -238,19 +239,39 @@ export function Chat({
           </Live>
         );
       })}
-      <Cards
-        botId={botId}
-        botName={botName}
-        zone={zone}
-        cards={cards.filter(
-          (c) =>
-            match(c.after) &&
-            (!waiting || c.after === "" || c.state === CardPending || c.state === CardAnswered),
-        )}
-        live={(id) => live("card", id)}
-      />
     </>
   );
+  const cardsOf = (list: Card[], key?: string) => (
+    <Cards
+      key={key}
+      botId={botId}
+      botName={botName}
+      zone={zone}
+      cards={list}
+      live={(id) => live("card", id)}
+    />
+  );
+  // A card is stored after the owner's message its run answered, and shows after that run's reply,
+  // which introduces it. While the run works there is no reply yet, so it shows after the message. A
+  // brief is no run's answer to a message.
+  const cardsAfter = (i: number) => {
+    const m = messages[i];
+    const next = messages[i + 1];
+    if (m.from === FromOwner && next && next.from !== FromOwner && !next.brief) return null;
+    const before = messages[i - 1];
+    const answered = m.from !== FromOwner && !m.brief && before?.from === FromOwner;
+    const ids = answered ? [before.id, m.id] : [m.id];
+    // Keyed by the message the card is stored after, so a card being edited when the reply lands stays.
+    return ids.map((id) =>
+      cardsOf(
+        cards.filter((c) => c.after === id),
+        `cards:${id}`,
+      ),
+    );
+  };
+  // Those of a message that is not loaded go at the end. An ended card that follows a message shows
+  // once that message loads; one that follows no message ("") has only the end.
+  const unplaced = (id: string) => !messages.some((m) => m.id === id);
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
   // away says the owner has scrolled up from the bottom, which shows the button that goes back.
@@ -311,6 +332,11 @@ export function Chat({
       : [];
   return (
     <>
+      {loaded && lost && (
+        <div className={`${column} flex flex-none flex-col pb-2`}>
+          <ErrorFallback inline error={lostConnection} onRetry={reconnect} />
+        </div>
+      )}
       <div
         ref={log}
         role="log"
@@ -328,7 +354,8 @@ export function Chat({
           style={{ "--bot": colour } as CSSProperties}
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
-          {!loaded && (
+          {!loaded && lost && <ErrorFallback error={lostConnection} onRetry={reconnect} />}
+          {!loaded && !lost && (
             <Placeholder label="Loading messages" className="flex flex-col gap-3">
               <Block className="h-14 w-[62%] rounded-2xl" />
               <Block className="h-10 w-[32%] self-end rounded-2xl" />
@@ -344,7 +371,7 @@ export function Chat({
               onRetry={loadOlder}
             />
           )}
-          {messages.map((m) => (
+          {messages.flatMap((m, i) => [
             <Fragment key={m.id}>
               <MessageItem
                 m={m}
@@ -368,10 +395,18 @@ export function Chat({
                     />
                   </Live>
                 ))}
-              {following((id) => id === m.id)}
-            </Fragment>
-          ))}
-          {following((id) => !messages.some((m) => m.id === id), true)}
+              {noticesOf((id) => id === m.id)}
+            </Fragment>,
+            ...(cardsAfter(i) ?? []),
+          ])}
+          {noticesOf(unplaced)}
+          {cardsOf(
+            cards.filter(
+              (c) =>
+                unplaced(c.after) &&
+                (c.after === "" || c.state === CardPending || c.state === CardAnswered),
+            ),
+          )}
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
               <div role="status" className="flex items-center gap-2 text-13">

@@ -75,3 +75,4 @@ lives with the evals, not here.
 - `timers.56` A follow-up card clicked after its time fails "Not done — its time has passed" and stores no follow-up.
 - `timers.57` A routine is `running` from Run now or its slot until that run ends, and not while a rate limit holds its fire back.
 - `timers.58` After Run now the dialog says the routine is running and how it ended (told, nothing to tell, failed or waiting for the limit), and the side panel's row says Running meanwhile.
+- `timers.59` In the routine dialog a minute or an interval that is not one of the choices (18:07, every 45 min) leaves them all off; picking one sets it.

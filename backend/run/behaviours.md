@@ -50,7 +50,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.46` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
 - `chat.47` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
 - `chat.48` A `---` line in a bot's message is a horizontal rule, also right under a text line: no "---" text is left, and the line above stays text, not a heading.
-- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under it: the end of the chat shows only pending and answered cards, and the cards that follow no message, such as a tidy's `me.md` change, also once ended.
+- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under its reply: the end of the chat shows only pending and answered cards, and the cards that follow no message, such as a tidy's `me.md` change, also once ended.
 - `chat.62` After an older page loads, the cards after one message show in id order, also an ended card from the page and a pending card held before it.
 - `chat.63` An answered card whose message is loaded stays after a reconnect with 40 or more new messages, in the state it last had until the chat reloads: no snapshot carries a card that ended before its window.
 - `chat.64` A chat with exactly 40 older messages makes no empty request for more: the snapshot and each older page say whether anything is older.
@@ -81,6 +81,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.50` A request that fails shows the owner a plain sentence, never a method, path or status code: on a 401 "Reef restarted. Reopen it from the app.", on a 5xx "Something went wrong in Reef. Try again.", on any other 4xx "Reef couldn't do that. Try again." (a form the owner can fix says what to change), and with Reef unreachable "Reef lost its connection. Try again."
 - `chat.70` A control whose request fails shows its chat.50 sentence beside it, not nothing: Check again in the Claude banner, Stop job in the side panel, Pin to the top under the bot's row, Redraft under the stale card, the avatar picker, the check before Install and Open at login in Settings.
 - `chat.71` When the owner's request fails the app shows its chat.50 sentence and a Try again button in place of the page, not a blank screen; Try again asks again and, once it works, the app opens. A render crash shows the same.
+- `chat.78` While the live connection is down the chat says "Reef lost its connection. Try again." with a Try again button: in place of the messages when none had loaded, above them otherwise, and in place of the chat when the bot list never came. It goes once the connection is back, with no reload. While the owner's request is slow the window shows a shape, not a blank page.
 - `chat.51` A page opened with no Reef session (no session cookie) says "Open Reef from the app" and how, not a blank page.
 
 ## Waiting
@@ -162,6 +163,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
 - `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you": while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload.
+- `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view and the window doesn't scroll sideways.
 
 ## Setup
 

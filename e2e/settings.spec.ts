@@ -787,3 +787,49 @@ test("chat.70 a failed Open at login shows its sentence in its row", async ({ pa
     "false",
   );
 });
+
+test("settings.29 Reef agent and Shared memory say why they couldn't load, with a Try again that loads them", async ({
+  page,
+  reef,
+}) => {
+  const urls = ["**/api/coding", "**/api/repos", "**/api/shared-memory"];
+  for (const url of urls)
+    await page.route(url, (route) => route.fulfill({ status: 500, json: { error: "locked" } }));
+  const dialog = await settings(page, reef, "Reef agent");
+  for (const what of ["the models and budgets", "the repos"])
+    await expect(dialog.getByText(`Couldn't load ${what}`)).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: "test-results/settings-not-loaded.png" });
+  await dialog.getByRole("button", { name: "Shared memory" }).click();
+  await expect(dialog.getByText("Couldn't load shared memory")).toBeVisible({ timeout: 20_000 });
+  for (const url of urls) await page.unroute(url);
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByRole("button", { name: "Edit me.md" })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and when another opens", async ({
+  page,
+  reef,
+}) => {
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({
+      json: [
+        { id: 1, name: "reef-app", path: "/tmp/reef-app" },
+        { id: 2, name: "payments", path: "/tmp/payments" },
+      ],
+    }),
+  );
+  const dialog = await settings(page, reef, "Reef agent");
+  const menus = dialog.getByRole("menu");
+  await dialog.getByRole("button", { name: "More for payments" }).click();
+  await expect(menus).toHaveCount(1);
+  await dialog.getByRole("button", { name: "More for reef-app" }).click();
+  await expect(menus).toHaveCount(1);
+  await expect(dialog.getByRole("menu", { name: "More for reef-app" })).toBeVisible();
+  await dialog.getByRole("heading", { name: "Reef agent" }).click();
+  await expect(menus).toHaveCount(0);
+  await dialog.getByRole("button", { name: "More for payments" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menus).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+});

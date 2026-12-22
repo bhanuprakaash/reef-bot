@@ -43,3 +43,4 @@ lives with the evals, not here.
 - `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.
 - `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job; a card already waiting, one declined and one already proposed keep their sentences.
 - `cards.44` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.
+- `cards.45` A card shows under the reply of the run that made it, not above it; while that run works it shows under the owner's message, and a card being edited when the reply arrives stays open with its text.

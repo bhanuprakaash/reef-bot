@@ -7,7 +7,8 @@ import { Button } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { ErrorFallback } from "@/components/error-fallback";
 import { Icon } from "@/components/icons";
-import { getOwner, RequestError } from "@/lib/api-client";
+import { Placeholder } from "@/components/placeholder";
+import { getOwner, lostConnection, RequestError } from "@/lib/api-client";
 import { useUpdate } from "@/lib/updater";
 import { ArtifactDialog } from "@/modules/artifacts/components/artifact-dialog";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
@@ -18,7 +19,7 @@ import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
 import type { ArtifactFrom } from "@/utils/artifact";
 
 export function Layout() {
-  const bots = useBots();
+  const { bots, lost, reconnect } = useBots();
   const {
     data: owner,
     error,
@@ -42,7 +43,14 @@ export function Layout() {
         <div data-tauri-drag-region className="h-14 flex-none" />
         <ErrorFallback error={error} onRetry={() => refetch()} busy={isFetching} />
       </div>
-    ) : null;
+    ) : (
+      <div className="flex h-screen flex-col">
+        <div data-tauri-drag-region className="h-14 flex-none" />
+        <Placeholder label="Opening Reef" className="flex flex-1 items-center justify-center pb-14">
+          <Creature size={72} still />
+        </Placeholder>
+      </div>
+    );
   }
   if (!owner.name) return <FirstRun bots={bots} />;
   const bot = bots?.find((b) => String(b.id) === botId);
@@ -86,6 +94,7 @@ export function Layout() {
             onSettings={() => setSettings("General")}
           />
           <main className="flex min-w-0 flex-1">
+            {!bots && lost && <ErrorFallback error={lostConnection} onRetry={reconnect} />}
             {bot &&
               (onProfile ? (
                 <ProfilePage key={bot.id} bot={bot} onSettings={setSettings} />

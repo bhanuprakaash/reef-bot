@@ -8,6 +8,8 @@ export const track =
 export const choice = (on: boolean) =>
   `motion-state h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap disabled:text-ink-off ${on ? "bg-s4 text-ink hover:bg-s5" : "text-ink-2 not-disabled:hover:bg-s3 not-disabled:hover:text-ink not-disabled:active:bg-s4"}`;
 
+// A value that is none of the choices, as a bot can set a routine to every 45 minutes, leaves them
+// all off; the first still takes the Tab key.
 export function Segmented({
   label,
   value,
@@ -23,15 +25,13 @@ export function Segmented({
   className?: string;
   choiceClass?: (on: boolean) => string;
 }) {
-  const current = Math.max(
-    0,
-    choices.findIndex((c) => c.value === value),
-  );
+  const current = choices.findIndex((c) => c.value === value);
   function move(e: KeyboardEvent<HTMLDivElement>) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    const next = choices[(current + step + choices.length) % choices.length];
+    const from = current < 0 && step < 0 ? 0 : current;
+    const next = choices[(from + step + choices.length) % choices.length];
     onChange(next.value);
     e.currentTarget.querySelector<HTMLElement>(`[data-value="${next.value}"]`)?.focus();
   }
@@ -46,7 +46,7 @@ export function Segmented({
           aria-checked={i === current}
           aria-label={c.content ? c.label : undefined}
           data-value={c.value}
-          tabIndex={i === current ? 0 : -1}
+          tabIndex={i === Math.max(current, 0) ? 0 : -1}
           className={choiceClass(i === current)}
           onClick={() => onChange(c.value)}
         >

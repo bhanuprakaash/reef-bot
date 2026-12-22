@@ -559,3 +559,34 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await expect(log(page)).toContainText("Couldn't run");
   await expect(unread(page, "Reef")).toHaveCount(0);
 });
+
+test("timers.59 a time or interval that isn't one of the choices leaves them all off", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef, "Reef");
+  for (const [name, schedule] of [
+    ["Evening wrap-up", "daily 18:07"],
+    ["Release watch", "every 45m"],
+  ]) {
+    const res = await page.request.post(reef.api(`/api/bots/${bot}/timers`), {
+      data: { name, schedule, prompt: "Look.", paused: false, skills: [] },
+    });
+    expect(res.ok()).toBe(true);
+  }
+  await openPanel(page);
+  for (const [name, group, choice, runs] of [
+    [/Evening wrap-up/, "Minute", ":15", "Runs every day at 18:07"],
+    [/Release watch/, "Every", "30m", "Runs every 45 min"],
+  ] as const) {
+    await row(page, name).click();
+    const choices = editor(page).getByRole("radiogroup", { name: group });
+    await expect(editor(page).getByText(runs)).toBeVisible();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveCount(0);
+    await choices.getByRole("radio", { name: choice, exact: true }).click();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveText(choice);
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toHaveCount(0);
+  }
+});

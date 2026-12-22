@@ -374,3 +374,25 @@ test("cards.25 pending me.md cards after different messages stack apart", async 
   await expect(stack(page).nth(0)).toContainText("1 of 2");
   await expect(stack(page).nth(1)).toContainText("1 of 2");
 });
+
+test("cards.45 a card shows under the reply that introduces it, and an edit begun before the reply stays open", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  await card(page).getByRole("button", { name: "Edit" }).click();
+  const text = card(page).getByRole("textbox", { name: "Card text" });
+  await text.fill("Shipping 4.2 at noon");
+  await reef.release();
+  const reply = page.locator('[data-from="bot"]').filter({ hasText: "Card's up." });
+  await expect(reply).toBeVisible();
+  await expect(text).toHaveValue("Shipping 4.2 at noon");
+  await expect(text).toBeFocused();
+  const under = async () =>
+    ((await card(page).boundingBox())?.y ?? 0) - ((await reply.boundingBox())?.y ?? 0);
+  expect(await under()).toBeGreaterThan(0);
+  await page.reload();
+  await expect(card(page)).toBeVisible();
+  expect(await under()).toBeGreaterThan(0);
+});
