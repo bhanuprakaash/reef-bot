@@ -105,7 +105,7 @@ export function CodingAgent() {
                 <span className={sub}>{about}</span>
               </span>
               {coding && (
-                <span className="flex items-center gap-1.5 text-label">
+                <span className="flex items-center gap-1.5 text-ink-2">
                   $
                   <TextField
                     key={coding[key]}
@@ -136,9 +136,9 @@ export function CodingAgent() {
           <ul className={rows}>
             {repos.map((r) => (
               <li key={r.id} className="flex min-h-11 items-center gap-2.5 py-1">
-                <Icon name="folder" className="text-label" />
+                <Icon name="folder" className="text-ink-2" />
                 <span className="flex-none">{r.name}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-label">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2">
                   {r.path}
                 </span>
                 <MoreMenu
@@ -155,7 +155,7 @@ export function CodingAgent() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 border-t border-line py-3.5 text-[13.5px] text-label">None yet</p>
+          <p className="mt-2 border-t border-line py-3.5 text-[13.5px] text-ink-2">None yet</p>
         )}
         {remove.error && (
           <p role="alert" className="mt-0.5 text-[12.5px] text-del">

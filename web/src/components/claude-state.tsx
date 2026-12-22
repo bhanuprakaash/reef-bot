@@ -29,7 +29,7 @@ export function ClaudeRow({ claude }: { claude: Claude }) {
   const look = states[claude.problem];
   return (
     <div role={why ? "alert" : undefined} className="flex flex-col gap-3 text-left">
-      <div className="flex items-center gap-3 rounded-xl bg-card px-3 py-2.5">
+      <div className="flex items-center gap-3 rounded-xl border border-line-2 bg-s1 px-3 py-2.5">
         <ClaudeLogo size={40} />
         <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
           <span>Claude Code</span>
@@ -46,7 +46,7 @@ export function ClaudeRow({ claude }: { claude: Claude }) {
         </span>
       </div>
       {why && (
-        <p className="text-[12.5px] text-muted">
+        <p className="text-[12.5px] text-ink-2">
           Run <code className="font-mono text-ink">{claude.fix}</code> in Terminal, then Check
           again.
         </p>

@@ -13,7 +13,7 @@ export function SkillChips({
   if (names.length === 0 && removed.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs text-label">{label}</span>
+      <span className="text-xs text-ink-2">{label}</span>
       {removed.map((name) => (
         <s key={name} className={`${skillChip} opacity-60`}>
           {name}

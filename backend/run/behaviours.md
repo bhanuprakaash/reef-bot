@@ -152,7 +152,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
 - `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
-- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 46 px high, with radius 16, on `#1c1c1c`.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 46 px high, with radius 16, on `#161616`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.

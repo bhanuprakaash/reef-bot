@@ -6,7 +6,7 @@ import { said, sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 import { setHeldDraft, useHeldDraft } from "@/utils/held-draft";
 
-const accent = "bg-accent text-accent-ink hover:bg-white";
+const accent = "bg-ink text-on-light hover:bg-white";
 
 const listItem = /^(\s*)(?:[-*+]|(\d+)([.)]))( \[[ xX]\])? /;
 
@@ -115,7 +115,7 @@ export function Composer({
               type="button"
               disabled={sending}
               onClick={() => send(c)}
-              className="motion-state h-7 flex-none rounded-full bg-selected px-2.75 text-[12.5px] text-muted hover:text-ink disabled:opacity-50"
+              className="motion-state h-7 flex-none rounded-full bg-s3 px-2.75 text-[12.5px] text-ink-2 hover:text-ink disabled:opacity-50"
             >
               {c}
             </button>
@@ -124,7 +124,7 @@ export function Composer({
       )}
       <form
         onSubmit={submit}
-        className="flex min-h-11.5 items-end gap-2 rounded-2xl border border-composer-line bg-composer py-1.75 pr-1.75 pl-4"
+        className="flex min-h-11.5 items-end gap-2 rounded-2xl border border-line-3 bg-s2 py-1.75 pr-1.75 pl-4"
       >
         <div className="min-w-0 flex-1 self-center">
           <TextArea
@@ -152,7 +152,7 @@ export function Composer({
                 void submit();
               } else if (continueList(el)) e.preventDefault();
             }}
-            className="block max-h-[194px] overflow-y-auto py-1 text-[14.5px] leading-[22px] placeholder:text-hint"
+            className="block max-h-[194px] overflow-y-auto py-1 text-[14.5px] leading-[22px] placeholder:text-ink-3"
           />
         </div>
         {runId !== undefined && (

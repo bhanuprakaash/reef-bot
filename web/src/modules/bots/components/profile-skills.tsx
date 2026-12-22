@@ -18,7 +18,7 @@ function BrokenRow({ botId, broken }: { botId: number; broken: BrokenSkill }) {
   const remove = useMutation({ mutationFn: () => deleteSkill(botId, broken.name) });
   return (
     <fieldset aria-label={broken.name} className="flex min-h-14 min-w-0 items-center gap-3 py-2">
-      <span className="flex w-5 flex-none justify-center text-muted">
+      <span className="flex w-5 flex-none justify-center text-ink-2">
         <Icon name="book" size={17} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">

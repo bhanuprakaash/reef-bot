@@ -26,7 +26,7 @@ export function Page({
             <h2 className="text-xl font-medium">{title}</h2>
             {pill}
           </div>
-          <p className="text-[13px] text-label">{lead}</p>
+          <p className="text-[13px] text-ink-2">{lead}</p>
         </div>
         <span className="flex-1" />
         {action}
@@ -38,7 +38,7 @@ export function Page({
 
 // PageTile is the 52px tile before a page's title.
 export function PageTile({
-  className = "bg-box",
+  className = "bg-s3",
   children,
 }: {
   className?: string;
@@ -62,9 +62,9 @@ export function Section({
 }) {
   return (
     <section>
-      <h3 className="mt-7 mb-0.5 flex h-7.5 items-center text-[12.5px] font-medium text-label">
+      <h3 className="mt-7 mb-0.5 flex h-7.5 items-center text-[12.5px] font-medium text-ink-2">
         {label}
-        {count !== undefined && <span className="ml-1.5 font-normal text-hint">{count}</span>}
+        {count !== undefined && <span className="ml-1.5 font-normal text-ink-3">{count}</span>}
       </h3>
       {children}
     </section>
@@ -86,7 +86,7 @@ export function Row({
 }) {
   return (
     <div className="flex min-h-13 items-center gap-3 py-1.5">
-      <span className="w-37.5 flex-none text-[13.5px] text-muted">{label}</span>
+      <span className="w-37.5 flex-none text-[13.5px] text-ink-2">{label}</span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">{children}</span>
       {action}
     </div>
@@ -106,4 +106,4 @@ export function Pill({ tone, children }: { tone: "ok" | "warn"; children: ReactN
 }
 
 export const mono = "font-mono text-[13px]";
-export const sub = "text-[12.5px] text-label";
+export const sub = "text-[12.5px] text-ink-2";

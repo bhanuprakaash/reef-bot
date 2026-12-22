@@ -204,8 +204,8 @@ export function Creature({
           cx="54"
           cy="9"
           r="5.5"
-          fill="var(--color-accent)"
-          stroke="var(--color-bg)"
+          fill="var(--color-ink)"
+          stroke="var(--color-s0)"
           strokeWidth="2.5"
         />
       )}
@@ -215,7 +215,7 @@ export function Creature({
           cy="9"
           r="5.5"
           fill="var(--color-danger)"
-          stroke="var(--color-bg)"
+          stroke="var(--color-s0)"
           strokeWidth="2.5"
         />
       )}

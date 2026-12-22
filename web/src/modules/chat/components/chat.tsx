@@ -38,7 +38,7 @@ const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
 const notice =
-  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
+  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-ink-2";
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
 // for the persona, the file for a memory file, the page of an artifact; a progress item and a
@@ -96,7 +96,7 @@ function Unsent({ m }: { m: Message }) {
   const line = [failed && `Not sent: ${failed}`, wait].filter(Boolean).join(" · ");
   if (!line) return null;
   return (
-    <small className={`px-0.5 text-xs ${failed ? "text-del" : "text-label"}`}>
+    <small className={`px-0.5 text-xs ${failed ? "text-del" : "text-ink-2"}`}>
       {line[0].toUpperCase() + line.slice(1)}
     </small>
   );
@@ -209,7 +209,7 @@ export function Chat({
               <Link
                 data-notice
                 to={artifactPath(botId, n.file.slice("artifacts/".length))}
-                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                className={`${notice} hover:bg-s3 hover:text-ink`}
               >
                 <Icon name={said.icon} size={13} />
                 {words}
@@ -218,7 +218,7 @@ export function Chat({
               <button
                 type="button"
                 data-notice
-                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                className={`${notice} hover:bg-s3 hover:text-ink`}
                 onClick={() =>
                   said.open === "skill"
                     ? onSkill(n.file.slice("skill ".length))
@@ -385,7 +385,7 @@ export function Chat({
               const el = log.current;
               if (el) el.scrollTop = el.scrollHeight;
             }}
-            className={`${roundButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-composer-line bg-button text-ink shadow-lg hover:bg-segment`}
+            className={`${roundButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2 bg-s3 text-ink shadow-lg hover:bg-s4`}
           >
             <Icon name="arrowDown" size={15} />
           </button>

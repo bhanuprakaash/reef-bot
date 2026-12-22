@@ -65,7 +65,7 @@ export function Layout() {
               ))}
             </div>
             <h1 className="text-base font-medium">No bots yet</h1>
-            <p className="text-[13px] text-label">A bot does one job for you, in its own chat.</p>
+            <p className="text-[13px] text-ink-2">A bot does one job for you, in its own chat.</p>
             <Button onClick={onNew} className="mt-1 h-8 px-3.5 font-medium">
               <Icon name="plus" size={14} />
               New bot
@@ -109,7 +109,7 @@ function NoSession() {
   return (
     <main className="flex h-screen flex-col items-center justify-center gap-2 px-4 pb-14 text-center">
       <h1 className="text-base font-medium">Open Reef from the app</h1>
-      <p className="max-w-90 text-[13px] text-label">
+      <p className="max-w-90 text-[13px] text-ink-2">
         This page has no Reef session. Open the Reef app on this Mac, then open the page from there.
       </p>
     </main>

@@ -41,7 +41,7 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
         className="relative -mt-14 size-23"
         style={{ marginLeft: INSET - creatureInset(bot.look, MASCOT) }}
       >
-        <Creature look={bot.look} colour={bot.colour} size={MASCOT} outline="var(--color-bg)" />
+        <Creature look={bot.look} colour={bot.colour} size={MASCOT} outline="var(--color-s0)" />
       </div>
       <div className="mx-5 mt-1 flex items-center gap-3.5">
         {renaming ? (

@@ -32,11 +32,11 @@ export function Usage() {
           <dl className="mt-6 grid grid-cols-3 gap-6">
             {totals.map(({ label, total, note }) => (
               <div key={label} className="flex flex-col gap-0.5">
-                <dt className="text-[12.5px] text-label">{label}</dt>
+                <dt className="text-[12.5px] text-ink-2">{label}</dt>
                 <dd className="text-[26px] font-medium tracking-tight tabular-nums">
                   {usd(total)}
                 </dd>
-                <dd className="text-[12.5px] text-hint">{note}</dd>
+                <dd className="text-[12.5px] text-ink-3">{note}</dd>
               </div>
             ))}
           </dl>
@@ -63,11 +63,11 @@ export function Usage() {
                     <span
                       aria-hidden="true"
                       style={{ height: dayMax > 0 ? (d.usd / dayMax) * barRoom : 0 }}
-                      className={`w-7 rounded-md ${today ? "bg-ink" : "bg-segment"}`}
+                      className={`w-7 rounded-md ${today ? "bg-ink" : "bg-s4"}`}
                     />
                     <span
                       aria-hidden="true"
-                      className={`text-xs ${today ? "text-ink" : "text-label"}`}
+                      className={`text-xs ${today ? "text-ink" : "text-ink-2"}`}
                     >
                       {today ? "Today" : weekday(d.date)}
                     </span>
@@ -88,15 +88,15 @@ export function Usage() {
                     <Creature look={b.look} colour={b.colour} size={28} still />
                     <span className="flex w-32.5 flex-none flex-col leading-snug">
                       <span className="truncate">{b.name}</span>
-                      {b.jobs > 0 && <span className="text-xs text-label">Jobs {usd(b.jobs)}</span>}
+                      {b.jobs > 0 && <span className="text-xs text-ink-2">Jobs {usd(b.jobs)}</span>}
                     </span>
                     <span
                       aria-hidden="true"
-                      className="h-1.5 flex-1 overflow-hidden rounded-sm bg-line"
+                      className="h-1.5 flex-1 overflow-hidden rounded-sm bg-s3"
                     >
                       <span
                         style={{ width: `${(b.usd / botMax) * 100}%` }}
-                        className="block h-full rounded-sm bg-label"
+                        className="block h-full rounded-sm bg-ink-2"
                       />
                     </span>
                     <span className="w-14 text-right tabular-nums">{usd(b.usd)}</span>
@@ -104,7 +104,7 @@ export function Usage() {
                 ))}
               </ul>
             ) : (
-              <p className="py-3.5 text-[13.5px] text-label">Nothing yet</p>
+              <p className="py-3.5 text-[13.5px] text-ink-2">Nothing yet</p>
             )}
           </Section>
         </>

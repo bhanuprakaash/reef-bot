@@ -35,7 +35,7 @@ export function ProfileTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => voi
           aria-selected={t === tab}
           aria-controls="tab-panel"
           onClick={() => onTab(t)}
-          className={`motion-state h-9.5 px-3 text-[13.5px] ${t === tab ? "text-ink" : "text-label hover:text-ink"}`}
+          className={`motion-state h-9.5 px-3 text-[13.5px] ${t === tab ? "text-ink" : "text-ink-2 hover:text-ink"}`}
         >
           {t}
         </button>

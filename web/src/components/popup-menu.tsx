@@ -44,7 +44,7 @@ export function PopupMenu({
       ref={menu}
       role="menu"
       aria-label={label}
-      className={`absolute z-20 rounded-xl border border-tile bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${className}`}
+      className={`absolute z-20 rounded-xl border border-line-2 bg-s2 p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${className}`}
     >
       {items.map((item) => (
         <button
@@ -55,7 +55,7 @@ export function PopupMenu({
             onClose();
             item.onSelect();
           }}
-          className={`motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] hover:bg-button ${item.danger ? "text-del" : ""}`}
+          className={`motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] hover:bg-s3 ${item.danger ? "text-del" : ""}`}
         >
           <Icon name={item.icon} size={14} />
           {item.label}

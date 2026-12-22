@@ -37,7 +37,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await expect(settings).toBeVisible();
   expect(await css(page, "dialog[open]", "border-radius", "background-color")).toEqual([
     "16px",
-    "rgb(22, 22, 22)",
+    "rgb(13, 13, 13)",
   ]);
   const finder = settings.getByRole("button", { name: "Show in Finder" });
   expect(
@@ -45,7 +45,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
       const s = getComputedStyle(el);
       return [s.backgroundColor, s.borderRadius, s.borderTopWidth, s.height, s.fontSize];
     }),
-  ).toEqual(["rgb(38, 38, 38)", "8px", "0px", "30px", "13px"]);
+  ).toEqual(["rgb(33, 33, 33)", "8px", "0px", "30px", "13px"]);
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "New bot" }).click();

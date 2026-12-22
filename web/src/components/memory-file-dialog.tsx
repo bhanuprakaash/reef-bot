@@ -7,7 +7,7 @@ import { Modal } from "@/components/modal";
 import { said } from "@/lib/api-client";
 
 const mono = "font-mono text-[13px] leading-[1.7] whitespace-pre-wrap";
-const hint = "min-w-0 truncate text-[12.5px] text-label";
+const hint = "min-w-0 truncate text-[12.5px] text-ink-2";
 
 // A memory file in a dialog. With onSave it is the owner's to edit: Save writes the text as it is
 // in the box. Without, it is read-only and says whose bot keeps it (owner). onReload, set once a
@@ -114,7 +114,7 @@ function Editor({
           aria-label={file.name}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className={`motion-state w-full resize-none rounded-lg border border-segment bg-field p-3 text-ink outline-none ${mono}`}
+          className={`motion-state w-full resize-none rounded-lg border border-line-3 bg-s2 p-3 text-ink outline-none ${mono}`}
         />
       </div>
       <DialogFooter>

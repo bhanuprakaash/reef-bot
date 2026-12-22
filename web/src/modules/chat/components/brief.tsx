@@ -66,9 +66,9 @@ export function Brief({
       ) : (
         <div className={`${botBubble} flex flex-col gap-2`}>
           {brief.lines.length > 0 && (
-            <div className="flex flex-col gap-0.5 border-b border-tile pb-2">
+            <div className="flex flex-col gap-0.5 border-b border-line pb-2">
               {brief.lines.map((line) => (
-                <span key={line} className="flex items-center gap-1.5 text-[12.5px] text-label">
+                <span key={line} className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
                   <Icon name={line.startsWith("Late") ? "clock" : "hash"} size={12} />
                   {line}
                 </span>

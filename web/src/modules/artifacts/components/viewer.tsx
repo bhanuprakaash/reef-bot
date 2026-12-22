@@ -36,7 +36,7 @@ export function Viewer({
       <div className="flex max-w-80 flex-col gap-3 rounded-xl border border-line p-4">
         <span className="flex min-w-0 flex-col leading-snug">
           <span className="truncate font-mono text-[13.5px]">{name}</span>
-          <span className="text-[12.5px] text-label">
+          <span className="text-[12.5px] text-ink-2">
             {kindLabel(kind)} · {sizeLabel(artifact.size)}
           </span>
         </span>

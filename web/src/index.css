@@ -1,5 +1,5 @@
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/figtree";
+@import "@fontsource/ibm-plex-mono/400.css";
 @import "tailwindcss";
 
 /* Motion tokens: state for colours, enter for something arriving, layout for widths and positions. */
@@ -11,25 +11,24 @@
 }
 
 @theme {
-  --color-bg: #131313;
-  --color-card: #1a1a1a;
-  --color-dialog: #161616;
-  --color-nav: #141414;
-  --color-button: #262626;
-  --color-tilebg: #242424;
-  --color-composer: #1c1c1c;
-  --color-composer-line: #2a2a2a;
-  --color-popover: #1c1c1c;
-  --color-line: #222222;
-  --color-selected: #222222;
-  --color-ink: #ececec;
-  --color-muted: #9b9b9b;
-  --color-label: #8e8e93;
+  /* The design's "Tokens and states" board. Surfaces rise from the black window: s1 dialogs, cards and
+     groups; s2 fields, menus and hovered rows; s3 buttons and the selected row; s4 a button's
+     hover and the selected segment. line divides, line-2 edges a card or dialog, line-3 a field. */
+  --color-s0: #000000;
+  --color-s1: #0d0d0d;
+  --color-s2: #161616;
+  --color-s3: #212121;
+  --color-s4: #2c2c2c;
+  --color-line: #242424;
+  --color-line-2: #333333;
+  --color-line-3: #6b6b70;
+  --color-ink: #ededed;
+  --color-ink-2: #a3a3a8;
+  --color-ink-3: #8b8b91;
+  --color-on-light: #161616;
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-kind: #a9cbff;
   --color-kind-bg: #1e3a5f;
-  --color-accent: #ececec;
-  --color-accent-ink: #161616;
   --color-danger: #e5484d;
   --color-blocked: #f5a524;
   --color-eye: #1c1c1e;
@@ -45,17 +44,9 @@
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
   --font-sans:
-    "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
-    sans-serif;
-  --font-mono: "Geist Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
-  --color-box: #1a1a1a;
-  --color-well: #151515;
-  --color-field: #1c1c1c;
-  --color-tile: #2a2a2a;
-  --color-outline: #333333;
-  --color-segment: #333333;
-  --color-chip: #2f2f2f;
-  --color-hint: #6e6e73;
+    "Figtree Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, monospace;
   --color-ok: #7ee0a4;
   --color-ok-soft: #b7efcd;
   --color-ok-bg: #16321f;
@@ -79,8 +70,6 @@
   --color-syn-string: #a5d6a7;
   --color-syn-number: #f5c76a;
   --color-syn-keyword: #a9cbff;
-  --color-sidebar-line: #2a2a2a;
-  --color-sidebar: #131313;
   --color-brand-claude: #d97757;
   --color-brand-slack-red: #e3066a;
   --color-brand-slack-blue: #00b3ff;
@@ -183,7 +172,7 @@ label[for] {
   cursor: pointer;
 }
 body {
-  @apply bg-bg font-sans text-ink;
+  @apply bg-s0 font-sans text-ink;
   -webkit-user-select: none;
   user-select: none;
   font-size: 14px;
@@ -317,7 +306,7 @@ body {
 }
 
 .tide {
-  color: var(--color-muted);
+  color: var(--color-ink-2);
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes tide {
@@ -331,9 +320,9 @@ body {
   .tide {
     background: linear-gradient(
       100deg,
-      var(--color-muted) 30%,
+      var(--color-ink-2) 30%,
       var(--color-ink) 50%,
-      var(--color-muted) 70%
+      var(--color-ink-2) 70%
     );
     background-size: 250% 100%;
     -webkit-background-clip: text;

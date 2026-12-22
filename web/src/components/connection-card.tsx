@@ -19,11 +19,14 @@ export function ConnectionCard({
   children?: ReactNode;
 }) {
   return (
-    <section aria-label={name} className="flex flex-col gap-3 rounded-xl bg-card p-4">
+    <section
+      aria-label={name}
+      className="flex flex-col gap-3 rounded-xl border border-line-2 bg-s1 p-4"
+    >
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="flex size-11 flex-none items-center justify-center rounded-xl bg-tilebg text-white"
+          className="flex size-11 flex-none items-center justify-center rounded-xl bg-s3 text-white"
         >
           {logo}
         </span>
@@ -32,7 +35,7 @@ export function ConnectionCard({
             <span className="text-[15px]">{name}</span>
             {status}
           </span>
-          <span className="text-[12.5px] text-label">{detail}</span>
+          <span className="text-[12.5px] text-ink-2">{detail}</span>
         </span>
         {aside}
       </div>

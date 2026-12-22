@@ -113,7 +113,7 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
   const dropped = card(page).last();
   await dropped.getByRole("button", { name: "Discard" }).click();
   await expect(dropped).toHaveText("Discarded");
-  await expect(dropped).toHaveCSS("color", "rgb(155, 155, 155)");
+  await expect(dropped).toHaveCSS("color", "rgb(163, 163, 168)");
 
   // The click's run sends other words than the card's, so nothing goes out and the card ends red.
   await ask(page);

@@ -34,7 +34,7 @@ function Folded({ text }: { text: string }) {
     measure();
     return () => seen.disconnect();
   }, [text]);
-  if (!text) return <p className="text-[15px] leading-[1.65] text-label">Not set yet.</p>;
+  if (!text) return <p className="text-[15px] leading-[1.65] text-ink-2">Not set yet.</p>;
   const folded = !open && long;
   return (
     <>
@@ -56,7 +56,7 @@ function Folded({ text }: { text: string }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="motion-state mt-1 text-[13px] text-muted hover:text-ink"
+          className="motion-state mt-1 text-[13px] text-ink-2 hover:text-ink"
         >
           {open ? "Show less" : "Show more"}
         </button>
@@ -65,7 +65,7 @@ function Folded({ text }: { text: string }) {
   );
 }
 
-const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
+const group = "inline-flex gap-0.5 rounded-lg bg-s2 p-0.5";
 const zones = Intl.supportedValuesOf("timeZone");
 
 const codings = [
@@ -90,7 +90,7 @@ function Row({
   htmlFor?: string;
   children: ReactNode;
 }) {
-  const style = "w-30 flex-none text-[13.5px] text-muted";
+  const style = "w-30 flex-none text-[13.5px] text-ink-2";
   return (
     <div className="flex min-h-11 items-center">
       {htmlFor ? (
@@ -114,13 +114,13 @@ function TimeZone({ bot, onChange }: { bot: Bot; onChange: (zone: string) => voi
           id={id}
           value={bot.timezone}
           onChange={(e) => onChange(e.target.value)}
-          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-button pr-7 pl-2.5 text-[13px] text-ink outline-none hover:bg-segment focus-visible:outline-2 focus-visible:outline-muted"
+          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-s3 pr-7 pl-2.5 text-[13px] text-ink outline-none hover:bg-s4 focus-visible:outline-2 focus-visible:outline-ink-2"
         >
           {(zones.includes(bot.timezone) ? zones : [bot.timezone, ...zones]).map((zone) => (
             <option key={zone}>{zone}</option>
           ))}
         </select>
-        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-label">
+        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-ink-2">
           <Icon name="chevronDown" size={13} />
         </span>
       </span>
@@ -167,7 +167,7 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
       ) : (
         <Folded text={persona.value} />
       )}
-      <p className="mt-2.5 text-[12.5px] text-hint">
+      <p className="mt-2.5 text-[12.5px] text-ink-3">
         The bot's job and voice. How the platform works is Reef's part.
       </p>
     </>
@@ -244,14 +244,14 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
           className={group}
         />
       </Row>
-      <p className="-mt-1 ml-30 text-[12.5px] text-hint">{allows[bot.coding]}</p>
-      <p className="mt-1 ml-30 text-[12.5px] text-hint">
+      <p className="-mt-1 ml-30 text-[12.5px] text-ink-3">{allows[bot.coding]}</p>
+      <p className="mt-1 ml-30 text-[12.5px] text-ink-3">
         Models and repos are in Settings › Reef agent.
       </p>
       <Row label="Web">
         <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />
       </Row>
-      <p className="-mt-1 ml-30 text-[12.5px] text-hint">
+      <p className="-mt-1 ml-30 text-[12.5px] text-ink-3">
         Search the web in its runs and start research jobs. Results count as outside reads.
       </p>
       <Delete bot={bot} pending={remove.isPending} onDelete={() => remove.mutate()} />

@@ -48,17 +48,17 @@ export function MarkdownView({ text }: { text: string }) {
           ul: ({ node: _, ...props }) => <ul className="list-disc pl-5" {...props} />,
           ol: ({ node: _, ...props }) => <ol className="list-decimal pl-5" {...props} />,
           blockquote: ({ node: _, ...props }) => (
-            <blockquote className="border-l-2 border-outline pl-3 text-muted" {...props} />
+            <blockquote className="border-l-2 border-line-2 pl-3 text-ink-2" {...props} />
           ),
-          hr: ({ node: _, ...props }) => <hr className="my-1 border-outline" {...props} />,
+          hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-well px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
+              className="overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
           code: ({ node: _, ...props }) => (
-            <code className="rounded bg-tile px-1 py-px font-mono text-[13px]" {...props} />
+            <code className="rounded bg-s3 px-1 py-px font-mono text-[13px]" {...props} />
           ),
           table: ({ node: _, ...props }) => (
             <div className="overflow-x-auto">
@@ -66,7 +66,7 @@ export function MarkdownView({ text }: { text: string }) {
             </div>
           ),
           th: ({ node: _, ...props }) => (
-            <th className={`${cell} font-medium text-label`} {...props} />
+            <th className={`${cell} font-medium text-ink-2`} {...props} />
           ),
           td: ({ node: _, ...props }) => <td className={cell} {...props} />,
           a: ({ node: _, ...props }) =>
@@ -76,7 +76,7 @@ export function MarkdownView({ text }: { text: string }) {
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="underline underline-offset-3 hover:text-muted"
+                className="underline underline-offset-3 hover:text-ink-2"
                 {...props}
               />
             ),

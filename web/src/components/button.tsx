@@ -2,13 +2,13 @@ import type { ButtonHTMLAttributes } from "react";
 
 const base =
   "motion-state inline-flex h-7.5 flex-none items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] disabled:opacity-50";
-export const primaryButton = `${base} bg-accent text-accent-ink hover:bg-white`;
-export const secondaryButton = `${base} bg-button text-ink hover:bg-segment`;
-export const ghostButton = `${base} px-2 text-muted hover:bg-button hover:text-ink`;
+export const primaryButton = `${base} bg-ink text-on-light hover:bg-white`;
+export const secondaryButton = `${base} bg-s3 text-ink hover:bg-s4`;
+export const ghostButton = `${base} px-2 text-ink-2 hover:bg-s3 hover:text-ink`;
 export const dangerButton = `${base} px-2 text-del hover:bg-del-bg`;
 
 // dangerSolidButton confirms a deletion: filled in the delete red.
-export const dangerSolidButton = `${base} bg-del px-3.5 font-medium text-bg hover:bg-del/85`;
+export const dangerSolidButton = `${base} bg-del px-3.5 font-medium text-on-light hover:bg-del/85`;
 
 const variants = {
   primary: primaryButton,
@@ -33,4 +33,4 @@ export const roundButton =
 export const refuse = "hover:text-danger focus-visible:text-danger";
 
 // quiet is the one style of a message's inline actions: Undo, Open, Retire, Details.
-export const quiet = "motion-state text-[13px] text-muted hover:text-ink disabled:opacity-50";
+export const quiet = "motion-state text-[13px] text-ink-2 hover:text-ink disabled:opacity-50";

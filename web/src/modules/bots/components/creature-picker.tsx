@@ -23,7 +23,7 @@ function Arrow({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="motion-state flex size-7.5 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
+      className="motion-state flex size-7.5 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
     >
       <Icon name={icon} size={15} />
     </button>
@@ -55,7 +55,7 @@ export function CreatureCarousel({
     onChange(creatureLooks[(i + by + creatureLooks.length) % creatureLooks.length].look);
   return (
     <div
-      className={`flex flex-col items-center gap-3.5 py-3.5 ${boxed ? "rounded-xl bg-box" : ""}`}
+      className={`flex flex-col items-center gap-3.5 py-3.5 ${boxed ? "rounded-xl border border-line-2 bg-s1" : ""}`}
     >
       <div className="flex items-center gap-6">
         <Arrow label="Previous look" icon="chevronLeft" onClick={() => step(-1)} />
@@ -71,7 +71,7 @@ export function CreatureCarousel({
         onChange={(look) => onChange(look as CreatureLook)}
         className="flex gap-1.5"
         choiceClass={(on) =>
-          `motion-state relative size-2 rounded-full after:absolute after:-inset-1 ${on ? "bg-ink" : "bg-segment hover:bg-muted"}`
+          `motion-state relative size-2 rounded-full after:absolute after:-inset-1 ${on ? "bg-ink" : "bg-s4 hover:bg-ink-2"}`
         }
         choices={creatureLooks.map(({ look, name }) => ({
           value: look,
@@ -85,7 +85,7 @@ export function CreatureCarousel({
         onChange={(c) => onColour(c as BotColour)}
         className="flex gap-2.5"
         choiceClass={(on) =>
-          `size-5.5 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-dialog),0_0_0_4px_var(--color-ink)]" : ""}`
+          `size-5.5 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
         }
         choices={botColours.map((c) => ({
           value: c,

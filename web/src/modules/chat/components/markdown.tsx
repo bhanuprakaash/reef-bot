@@ -29,19 +29,19 @@ export function BotText({ text }: { text: string }) {
           ol: ({ node: _, ...props }) => <ol className="list-decimal pl-5" {...props} />,
           blockquote: ({ node: _, ...props }) => (
             <blockquote
-              className="flex flex-col gap-2 border-l-2 border-outline pl-3 text-muted"
+              className="flex flex-col gap-2 border-l-2 border-line-2 pl-3 text-ink-2"
               {...props}
             />
           ),
-          hr: ({ node: _, ...props }) => <hr className="my-1 border-outline" {...props} />,
+          hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-well px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
+              className="overflow-x-auto rounded-lg bg-s0 px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
           code: ({ node: _, ...props }) => (
-            <code className="rounded bg-tile px-1 py-px font-mono text-[13px]" {...props} />
+            <code className="rounded bg-s3 px-1 py-px font-mono text-[13px]" {...props} />
           ),
           a: ({ node: _, ...props }) =>
             props.href === undefined ? (
@@ -50,7 +50,7 @@ export function BotText({ text }: { text: string }) {
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="underline underline-offset-3 hover:text-muted"
+                className="underline underline-offset-3 hover:text-ink-2"
                 {...props}
               />
             ),

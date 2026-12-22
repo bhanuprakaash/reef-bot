@@ -21,7 +21,7 @@ import { Page } from "@/modules/settings/components/page";
 const states: Record<string, { words: string; tone: string }> = {
   [ConnectionConnected]: { words: "Connected", tone: "text-ok" },
   [ConnectionNeedsAuth]: { words: "Sign in again in Claude Code (/mcp)", tone: "text-warn" },
-  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-muted" },
+  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-ink-2" },
   [ConnectionFailed]: { words: "Couldn't reach Slack", tone: "text-del" },
 };
 
@@ -53,7 +53,7 @@ export function Connections() {
       title="Connections"
       lead="What your bots can read. Anything that reaches other people still asks you first."
     >
-      <div className="mt-5 flex h-9.5 items-center gap-2 rounded-lg bg-field px-3 text-label">
+      <div className="mt-5 flex h-9.5 items-center gap-2 rounded-lg bg-s2 px-3 text-ink-2">
         <Icon name="search" />
         <TextField
           size="bare"
@@ -73,7 +73,7 @@ export function Connections() {
           >
             <CardBody>
               <span className="flex min-h-7 w-full items-center justify-between gap-2">
-                <span className={checking ? "text-label" : state ? state.tone : "text-del"}>
+                <span className={checking ? "text-ink-2" : state ? state.tone : "text-del"}>
                   {checking ? "Checking…" : state ? state.words : "Couldn't check"}
                 </span>
                 {!checking && (
@@ -81,19 +81,19 @@ export function Connections() {
                     type="button"
                     aria-label="Check Slack again"
                     onClick={() => check.mutate()}
-                    className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-label hover:bg-button hover:text-ink"
+                    className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
                   >
                     <Icon name="refresh" size={14} />
                   </button>
                 )}
               </span>
-              <span className="text-hint">Borrowed from Claude</span>
+              <span className="text-ink-3">Borrowed from Claude</span>
             </CardBody>
           </ConnectionCard>
         )}
         {github && "github".includes(wanted) && <GitHubCard github={github} />}
       </div>
-      <p className="mt-3 text-[12.5px] text-hint">
+      <p className="mt-3 text-[12.5px] text-ink-3">
         Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
         provided ones itself and keeps their token in your Mac's keychain.
       </p>
@@ -109,7 +109,7 @@ export function Connections() {
 // GitHub's state as a dot and a word in the card's header.
 const githubDots: Record<string, { words: string; tone: string; dot: string }> = {
   [ConnectionConnected]: { words: "Connected", tone: "text-ok", dot: "bg-ok" },
-  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label", dot: "bg-label" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-ink-2", dot: "bg-ink-2" },
   [ConnectionNeedsAuth]: { words: "Expired", tone: "text-warn", dot: "bg-warn" },
 };
 
@@ -139,7 +139,7 @@ function GitHubCard({ github }: { github: Connection }) {
       </Button>
     </span>
   );
-  const from = <span className="text-hint">Provided by Reef</span>;
+  const from = <span className="text-ink-3">Provided by Reef</span>;
   return (
     <ConnectionCard
       name="GitHub"
@@ -157,7 +157,7 @@ function GitHubCard({ github }: { github: Connection }) {
       <CardBody>
         {github.status === ConnectionSigningIn && (
           <>
-            <span className="text-label">Enter this code on the GitHub page that just opened:</span>
+            <span className="text-ink-2">Enter this code on the GitHub page that just opened:</span>
             <span className="flex items-center gap-2.5">
               <code className="font-mono text-[22px] tracking-wider text-ink">{github.code}</code>
               <Button
@@ -169,7 +169,7 @@ function GitHubCard({ github }: { github: Connection }) {
                 {copied ? "Copied" : "Copy"}
               </Button>
             </span>
-            <span className="text-label">
+            <span className="text-ink-2">
               Page didn't open?{" "}
               <a
                 href={github.url}

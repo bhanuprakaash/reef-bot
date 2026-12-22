@@ -87,7 +87,7 @@ fn main() {
                 .traffic_light_position(tauri::LogicalPosition::new(16.0, 37.0));
             let window = builder
                 .theme(Some(Theme::Dark))
-                .background_color(Color(19, 19, 19, 255))
+                .background_color(Color(0, 0, 0, 255))
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(700.0, 500.0)
                 .build()?;

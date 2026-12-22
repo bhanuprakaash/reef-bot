@@ -265,7 +265,7 @@ test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at
   const composer = page.getByRole("textbox", { name: "Message" }).locator("xpath=ancestor::form");
   expect((await composer.boundingBox())?.height).toBe(46);
   await expect(composer).toHaveCSS("border-radius", "16px");
-  await expect(composer).toHaveCSS("background-color", "rgb(28, 28, 28)");
+  await expect(composer).toHaveCSS("background-color", "rgb(22, 22, 22)");
   await page.screenshot({ path: "test-results/bots-layout.png" });
 });
 

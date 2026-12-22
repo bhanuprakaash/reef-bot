@@ -24,11 +24,11 @@ import { past, stamp, when } from "@/utils/time";
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
 const ghost =
-  "motion-state flex flex-none items-center justify-center rounded-lg text-label hover:bg-tilebg hover:text-ink";
+  "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink";
 const row =
-  "motion-state flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] hover:bg-field";
+  "motion-state flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] hover:bg-s2";
 const pill =
-  "motion-press inline-flex h-7 items-center gap-1.5 rounded-full bg-selected px-3 text-[12.5px] hover:bg-button";
+  "motion-press inline-flex h-7 items-center gap-1.5 rounded-full bg-s3 px-3 text-[12.5px] hover:bg-s4";
 
 function Section({
   title,
@@ -44,10 +44,10 @@ function Section({
   return (
     <section aria-label={title}>
       <div className="mx-0.5 mt-5.5 mb-1.5 flex h-7 items-center">
-        <h2 className="flex-1 text-[12.5px] font-medium text-label">
+        <h2 className="flex-1 text-[12.5px] font-medium text-ink-2">
           {title}
           {count ? (
-            <span className="ml-1.5 font-normal text-hint tabular-nums">{count}</span>
+            <span className="ml-1.5 font-normal text-ink-3 tabular-nums">{count}</span>
           ) : null}
         </h2>
         {action}
@@ -70,14 +70,14 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
   const stop = useMutation({ mutationFn: (id: string) => stopJob(bot.id, id) });
   return (
     <Section title="Now">
-      <div className="divide-y divide-line rounded-xl bg-card">
+      <div className="divide-y divide-line rounded-xl border border-line-2 bg-s1">
         {jobs.map((j) => (
           <div key={j.id} className="group flex items-center gap-1 pr-2.5">
             <button
               type="button"
               aria-label={`Open job ${j.goal}`}
               onClick={() => onJob(j.id)}
-              className={`motion-state flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pr-1 pl-3.5 text-left hover:bg-field ${focus}`}
+              className={`motion-state flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pr-1 pl-3.5 text-left hover:bg-s2 ${focus}`}
             >
               <span
                 aria-hidden="true"
@@ -86,7 +86,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               />
               <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
                 <span className="truncate">{j.goal}</span>
-                {j.step && <span className="truncate font-mono text-xs text-label">{j.step}</span>}
+                {j.step && <span className="truncate font-mono text-xs text-ink-2">{j.step}</span>}
               </span>
             </button>
             <button
@@ -94,7 +94,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               aria-label={`Stop job ${j.goal}`}
               disabled={stop.isPending}
               onClick={() => stop.mutate(j.id)}
-              className={`motion-state flex size-7 flex-none items-center justify-center rounded-lg bg-button text-ink hover:bg-segment ${focus}`}
+              className={`motion-state flex size-7 flex-none items-center justify-center rounded-lg bg-s3 text-ink hover:bg-s4 ${focus}`}
             >
               <Icon name="stop" size={22} />
             </button>
@@ -116,9 +116,9 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
   return (
     <div className="group relative">
       <div className={`${row} cursor-default`}>
-        <RowIcon name="timer" className="text-muted" />
+        <RowIcon name="timer" className="text-ink-2" />
         <span className="min-w-0 flex-1 truncate">{timer.name}</span>
-        <span className="flex-none text-xs text-label group-focus-within:opacity-0 group-hover:opacity-0">
+        <span className="flex-none text-xs text-ink-2 group-focus-within:opacity-0 group-hover:opacity-0">
           {timer.next ? when(timer.next, bot.timezone) : ""}
         </span>
       </div>
@@ -128,7 +128,7 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
         aria-haspopup="menu"
         aria-expanded={menu}
         onClick={() => setMenu(!menu)}
-        className={`${ghost} absolute top-1.5 right-2 size-5.5 text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
+        className={`${ghost} absolute top-1.5 right-2 size-5.5 text-ink-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
       >
         <Icon name="more" />
       </button>
@@ -191,7 +191,7 @@ function JobsList({
         <button
           type="button"
           onClick={onBack}
-          className={`${ghost} h-7 gap-1 pr-2 pl-1 text-[13px] text-muted`}
+          className={`${ghost} h-7 gap-1 pr-2 pl-1 text-[13px] text-ink-2`}
         >
           <Icon name="chevronLeft" size={15} />
           {bot.name}
@@ -215,10 +215,10 @@ function JobsList({
               onClick={() => onJob(j.id)}
               className={`${row} h-auto py-1.5`}
             >
-              <RowIcon name="code" className="text-muted" />
+              <RowIcon name="code" className="text-ink-2" />
               <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
                 <span className="truncate">{j.goal}</span>
-                <span className="truncate text-xs text-label">
+                <span className="truncate text-xs text-ink-2">
                   {[j.repo, j.kind, stamp(j.ended || j.created)].filter(Boolean).join(" · ")}
                 </span>
               </span>
@@ -230,7 +230,7 @@ function JobsList({
               type="button"
               disabled={pages.isFetchingNextPage}
               onClick={() => pages.fetchNextPage()}
-              className={`${row} text-label ${focus}`}
+              className={`${row} text-ink-2 ${focus}`}
             >
               Show more
             </button>
@@ -290,7 +290,7 @@ export function SidePanel({
     <aside
       aria-label={`${bot.name}'s work`}
       style={botVars(bot)}
-      className="motion-slide flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-bg px-4 pt-2.5 pb-5"
+      className="motion-slide flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-s0 px-4 pt-2.5 pb-5"
     >
       {open ? (
         <JobPanel
@@ -344,7 +344,7 @@ export function SidePanel({
             <button
               type="button"
               onClick={() => onAll(true)}
-              className={`motion-state mx-0.5 block self-start rounded text-[12.5px] text-muted hover:text-ink ${running.length === 0 ? "mt-5.5" : "mt-2"} ${focus}`}
+              className={`motion-state mx-0.5 block self-start rounded text-[12.5px] text-ink-2 hover:text-ink ${running.length === 0 ? "mt-5.5" : "mt-2"} ${focus}`}
             >
               View all jobs ({jobCount}) →
             </button>
@@ -372,30 +372,30 @@ export function SidePanel({
                     key={t.id}
                     type="button"
                     onClick={() => onRoutine(t.id)}
-                    className={`${row} ${focus} ${t.paused ? "text-label" : ""}`}
+                    className={`${row} ${focus} ${t.paused ? "text-ink-2" : ""}`}
                   >
                     <RowIcon
                       name={t.paused ? "pause" : "clock"}
-                      className={t.paused ? "text-hint" : "text-(--bot)"}
+                      className={t.paused ? "text-ink-3" : "text-(--bot)"}
                     />
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
                     {t.last_outcome && t.last_outcome_at && (
                       <span
-                        className={`min-w-0 truncate text-xs ${t.last_outcome === "failed" ? "text-danger" : "text-hint"}`}
+                        className={`min-w-0 truncate text-xs ${t.last_outcome === "failed" ? "text-danger" : "text-ink-3"}`}
                       >
                         {t.last_outcome[0].toUpperCase()}
                         {t.last_outcome.slice(1)}{" "}
                         {past(t.last_outcome_at, bot.timezone).replace("today ", "")}
                       </span>
                     )}
-                    <span className="flex-none text-xs text-label">
+                    <span className="flex-none text-xs text-ink-2">
                       {t.paused ? "Paused" : describeSchedule(t.schedule)}
                     </span>
                   </button>
                 ))}
               </div>
             ) : (
-              <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-tile px-2.5 text-[13px] text-label">
+              <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-[13px] text-ink-2">
                 <Icon name="clock" size={15} />
                 <span className="flex-1">No routines yet</span>
                 <button
@@ -418,9 +418,9 @@ export function SidePanel({
                     onClick={() => onJob(j.id)}
                     className={`${row} ${focus}`}
                   >
-                    <RowIcon name="code" className="text-muted" />
+                    <RowIcon name="code" className="text-ink-2" />
                     <span className="min-w-0 flex-1 truncate">{j.goal}</span>
-                    <span className="flex-none text-xs text-label">Queued</span>
+                    <span className="flex-none text-xs text-ink-2">Queued</span>
                   </button>
                 ))}
                 {followups.map((t) => (
@@ -428,7 +428,7 @@ export function SidePanel({
                 ))}
               </div>
             ) : (
-              <p className="px-0.5 text-[12.5px] text-hint">
+              <p className="px-0.5 text-[12.5px] text-ink-3">
                 Nothing scheduled. Ask {bot.name} in the chat to remind you of something.
               </p>
             )}
@@ -439,7 +439,7 @@ export function SidePanel({
               action={
                 <Link
                   to={artifactsTab(bot.id)}
-                  className={`motion-state rounded text-[12.5px] text-muted hover:text-ink ${focus}`}
+                  className={`motion-state rounded text-[12.5px] text-ink-2 hover:text-ink ${focus}`}
                 >
                   View all
                 </Link>
@@ -452,9 +452,9 @@ export function SidePanel({
                     to={artifactPath(bot.id, a.name)}
                     className={`${row} ${focus}`}
                   >
-                    <RowIcon name={kindIcon(a.kind)} className="text-muted" />
+                    <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
                     <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    <span className="flex-none text-xs text-label">
+                    <span className="flex-none text-xs text-ink-2">
                       {past(a.updated, bot.timezone)}
                     </span>
                   </Link>

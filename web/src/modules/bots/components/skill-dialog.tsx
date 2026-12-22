@@ -25,10 +25,10 @@ function Labelled({
   return (
     <div className={className}>
       <div className="mb-1.5 flex items-baseline">
-        <label htmlFor={id} className="flex-1 text-[12.5px] text-muted">
+        <label htmlFor={id} className="flex-1 text-[12.5px] text-ink-2">
           {label}
         </label>
-        <span className="text-xs text-hint">{hint}</span>
+        <span className="text-xs text-ink-3">{hint}</span>
       </div>
       {children(id)}
     </div>
@@ -84,7 +84,7 @@ export function SkillDialog({
         <div className="flex items-center gap-3.5 border-b border-line pt-5.5 pr-16 pb-4.5 pl-7">
           <span
             aria-hidden="true"
-            className="flex size-11 flex-none items-center justify-center rounded-xl bg-line text-ink"
+            className="flex size-11 flex-none items-center justify-center rounded-xl bg-s3 text-ink"
           >
             <Icon name="book" size={20} />
           </span>
@@ -92,7 +92,7 @@ export function SkillDialog({
             <h1 className={`truncate text-lg font-medium ${base ? "font-mono" : ""}`}>
               {base ? base.name : "New skill"}
             </h1>
-            <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-label">
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-2">
               {bot.name}'s skill
               {using.length > 0 && (
                 <>
@@ -120,7 +120,7 @@ export function SkillDialog({
         <button
           type="button"
           aria-label="Close"
-          className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
+          className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
           onClick={onClose}
         >
           <Icon name="x" size={16} />

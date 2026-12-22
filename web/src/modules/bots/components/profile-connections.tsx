@@ -21,12 +21,12 @@ const link = "underline underline-offset-3 hover:text-white";
 // The words of a connection that isn't connected here, in the Settings card's colours; Settings
 // says what to do about it.
 const states: Record<string, { words: string; tone: string }> = {
-  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-muted" },
+  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-ink-2" },
   [ConnectionFailed]: { words: "Couldn't reach Slack", tone: "text-del" },
 };
 const githubStates: Record<string, { words: string; tone: string }> = {
-  [ConnectionMissing]: { words: "Not signed in", tone: "text-muted" },
-  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label" },
+  [ConnectionMissing]: { words: "Not signed in", tone: "text-ink-2" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-ink-2" },
   [ConnectionFailed]: { words: "Couldn't check GitHub", tone: "text-del" },
 };
 
@@ -65,7 +65,7 @@ export function ProfileConnections({
     update.mutate(next ? [...bot.connections, name] : bot.connections.filter((c) => c !== name));
   return (
     <>
-      <p className="mt-4.5 mb-3.5 text-[13px] text-label">
+      <p className="mt-4.5 mb-3.5 text-[13px] text-ink-2">
         What {bot.name} may read. Sign-ins live in{" "}
         <button
           type="button"
@@ -76,7 +76,7 @@ export function ProfileConnections({
         </button>
         . Anything that reaches people still waits for your OK.
       </p>
-      <div className="flex h-9.5 items-center gap-2 rounded-lg bg-card px-3 text-label">
+      <div className="flex h-9.5 items-center gap-2 rounded-lg bg-s2 px-3 text-ink-2">
         <Icon name="search" size={15} />
         <TextField
           size="bare"
@@ -109,7 +109,7 @@ export function ProfileConnections({
             }
           >
             <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
-              <span className="text-label">Channels, DMs, threads</span>
+              <span className="text-ink-2">Channels, DMs, threads</span>
               {status === ConnectionNeedsAuth ? (
                 <button
                   type="button"
@@ -121,7 +121,7 @@ export function ProfileConnections({
               ) : state ? (
                 <span className={state.tone}>{state.words}</span>
               ) : !status ? (
-                <span className="text-label">Checking…</span>
+                <span className="text-ink-2">Checking…</span>
               ) : null}
             </span>
           </ConnectionCard>
@@ -147,7 +147,7 @@ export function ProfileConnections({
             }
           >
             <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
-              <span className="text-label">Repos, PRs, issues, CI</span>
+              <span className="text-ink-2">Repos, PRs, issues, CI</span>
               {github.status === ConnectionNeedsAuth ? (
                 <button
                   type="button"
@@ -161,7 +161,7 @@ export function ProfileConnections({
               ) : null}
             </span>
             {githubOn && (
-              <ul className="flex flex-col rounded-lg bg-well px-3 py-1.5">
+              <ul className="flex flex-col rounded-lg bg-s2 px-3 py-1.5">
                 {githubGroups.map(([id, name]) => (
                   <li key={id} className="flex items-center justify-between py-1.5 text-[13px]">
                     {name}

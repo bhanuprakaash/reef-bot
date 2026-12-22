@@ -31,7 +31,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const pill =
   "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-[12.5px] tabular-nums";
-const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
+const group = "inline-flex gap-0.5 rounded-lg bg-s2 p-0.5";
 
 type Draft = {
   name: string;
@@ -63,7 +63,7 @@ const scheduleOf = (d: Draft) =>
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
   const arrow =
-    "motion-state flex size-7 flex-none items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink";
+    "motion-state flex size-7 flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink";
   return (
     <div className="flex items-center gap-3.5">
       <button type="button" aria-label="Hour earlier" className={arrow} onClick={() => step(-1)}>
@@ -85,7 +85,7 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
         onChange={(m) => set({ minute: Number(m) })}
         className="ml-2 flex gap-1"
         choiceClass={(on) =>
-          `${pill} ${on ? "bg-accent text-accent-ink" : "bg-line text-muted hover:text-ink"}`
+          `${pill} ${on ? "bg-ink text-on-light" : "bg-s3 text-ink-2 hover:text-ink"}`
         }
       />
     </div>
@@ -103,10 +103,10 @@ function Follows({
 }) {
   const [adding, setAdding] = useState(false);
   const rest = available.filter((s) => !skills.includes(s.name));
-  const chip = `${pill} bg-line text-muted hover:text-ink`;
+  const chip = `${pill} bg-s3 text-ink-2 hover:text-ink`;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-16 text-[12.5px] text-muted">Follows</span>
+      <span className="w-16 text-[12.5px] text-ink-2">Follows</span>
       {skills.map((name) => (
         <button
           key={name}
@@ -125,7 +125,7 @@ function Follows({
             key={s.name}
             type="button"
             aria-pressed={false}
-            className={`${chip} border border-dashed border-segment bg-transparent`}
+            className={`${chip} border border-dashed border-line-2 bg-transparent`}
             onClick={() => {
               onChange([...skills, s.name]);
               setAdding(false);
@@ -138,7 +138,7 @@ function Follows({
         <button
           type="button"
           aria-expanded={adding}
-          className="motion-state text-[12.5px] text-hint hover:text-ink"
+          className="motion-state text-[12.5px] text-ink-3 hover:text-ink"
           onClick={() => setAdding(!adding)}
         >
           + skill
@@ -238,7 +238,7 @@ export function RoutineDialog({
             )}
           </Field>
           <div className="flex flex-col gap-2.5">
-            <span className="text-[12.5px] text-muted">When</span>
+            <span className="text-[12.5px] text-ink-2">When</span>
             {draft.repeat !== "every" && <TimePicker draft={draft} set={set} />}
             <div className="flex items-center gap-3">
               <Segmented
@@ -272,12 +272,12 @@ export function RoutineDialog({
                   onChange={(d) => set({ day: Number(d) })}
                   className="flex gap-0.5"
                   choiceClass={(on) =>
-                    `motion-state h-7.5 w-8.5 rounded-lg text-[12.5px] ${on ? "bg-button text-ink" : "text-hint hover:text-ink"}`
+                    `motion-state h-7.5 w-8.5 rounded-lg text-[12.5px] ${on ? "bg-s3 text-ink" : "text-ink-3 hover:text-ink"}`
                   }
                 />
               )}
             </div>
-            <span className="text-[12.5px] text-label">
+            <span className="text-[12.5px] text-ink-2">
               {runs}
               {next}
             </span>
@@ -289,7 +289,7 @@ export function RoutineDialog({
             <div className="flex items-center gap-3 border-t border-line pt-3">
               <span className="flex flex-1 flex-col leading-snug">
                 <span>Active</span>
-                <span className="text-[12.5px] text-label">
+                <span className="text-[12.5px] text-ink-2">
                   Off pauses it; nothing runs until you turn it back on.
                 </span>
               </span>

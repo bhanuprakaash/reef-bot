@@ -207,7 +207,7 @@ const colours = {
   done: "rgb(126, 224, 164)",
   needs: "rgb(245, 199, 106)",
   failed: "rgb(241, 154, 157)",
-  label: "rgb(142, 142, 147)",
+  label: "rgb(163, 163, 168)",
 };
 
 test("jobs.58 a job open in the side panel shows its state: queued with how many ahead, needs your answer, failed, stuck, stopped or done, with the crab still; Stop stops a queued or running job, and there is no push card", async ({

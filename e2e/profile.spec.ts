@@ -210,18 +210,18 @@ test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts,
   const bar = page.getByRole("tablist", { name: "Profile sections" });
   const tabs = bar.getByRole("tab");
   await expect(tabs).toHaveText(["General", "Connections", "Memory", "Skills", "Artifacts"]);
-  await expect(bar).toHaveCSS("border-bottom-color", "rgb(34, 34, 34)");
+  await expect(bar).toHaveCSS("border-bottom-color", "rgb(36, 36, 36)");
   await expect(bar).toHaveCSS("border-bottom-width", "1px");
   const underline = page.locator("[data-underline]");
   await expect(underline).toHaveCount(1);
-  await expect(underline).toHaveCSS("background-color", "rgb(236, 236, 236)");
+  await expect(underline).toHaveCSS("background-color", "rgb(237, 237, 237)");
 
   for (const name of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
     const tab = bar.getByRole("tab", { name });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await expect(tab).toHaveCSS("font-size", "13.5px");
-    await expect(tab).toHaveCSS("color", "rgb(236, 236, 236)");
+    await expect(tab).toHaveCSS("color", "rgb(237, 237, 237)");
     // The underline slides to the tab (#115); measure it once there.
     await underline.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
     const t = await tab.boundingBox();
@@ -284,8 +284,8 @@ test("profile.4 the creature on the cover's edge has its own silhouette behind i
     expect(fills).toHaveLength(2);
     expect(rings.map((r) => r.d).sort()).toEqual(fills.map((f) => f.d).sort());
     for (const r of rings) {
-      expect(r.stroke).toBe("rgb(19, 19, 19)");
-      expect(r.fill).toBe("rgb(19, 19, 19)");
+      expect(r.stroke).toBe("rgb(0, 0, 0)");
+      expect(r.fill).toBe("rgb(0, 0, 0)");
       expect(r.join).toBe("round");
     }
     expect(Math.max(...rings.map((r) => r.at))).toBeLessThan(Math.min(...fills.map((f) => f.at)));
@@ -398,7 +398,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     expect(x - labels[0]).toBeCloseTo(120, 0);
   for (const name of ["Model", "Effort", "Time zone", "Coding", "Web"]) {
     await expect(label(name)).toHaveCSS("font-size", "13.5px");
-    await expect(label(name)).toHaveCSS("color", "rgb(155, 155, 155)");
+    await expect(label(name)).toHaveCSS("color", "rgb(163, 163, 168)");
   }
   await expect(panel.getByText("Models and repos are in Settings › Reef agent.")).toBeVisible();
 
@@ -409,7 +409,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     const bar = el.parentElement;
     return bar ? getComputedStyle(bar).borderTopColor : "";
   });
-  expect(rule).toBe("rgb(34, 34, 34)");
+  expect(rule).toBe("rgb(36, 36, 36)");
   const coding = await controls[4].boundingBox();
   expect((await del.boundingBox())?.y).toBeGreaterThan((coding?.y ?? 0) + (coding?.height ?? 0));
   await page.screenshot({ path: "test-results/profile-general.png" });
@@ -522,7 +522,7 @@ test("profile.6 Skills lists the skills with the routines that use each; + New s
   await expect(panel.getByRole("button", { name: /^delegate-code/ })).toContainText(
     "When to start a job, and the brief.",
   );
-  await expect(panel.locator("svg").first()).toHaveCSS("color", "rgb(155, 155, 155)");
+  await expect(panel.locator("svg").first()).toHaveCSS("color", "rgb(163, 163, 168)");
 
   await panel.getByRole("button", { name: "New skill" }).click();
   const dialog = page.getByRole("dialog", { name: "New skill" });
@@ -576,8 +576,8 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
     .getByRole("button", { name: /^loops.md/ })
     .locator("svg")
     .first();
-  await expect(icon).toHaveCSS("color", "rgb(155, 155, 155)");
-  await expect(icon).toHaveCSS("stroke", "rgb(155, 155, 155)");
+  await expect(icon).toHaveCSS("color", "rgb(163, 163, 168)");
+  await expect(icon).toHaveCSS("stroke", "rgb(163, 163, 168)");
 
   await panel.getByRole("button", { name: /^done.md/ }).click();
   const dialog = page.getByRole("dialog", { name: "done.md" });

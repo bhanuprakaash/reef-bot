@@ -15,7 +15,7 @@ import { stamp } from "@/utils/time";
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
 const iconButton =
-  "motion-state flex flex-none items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink";
+  "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink";
 
 function Row({ bot }: { bot: Bot }) {
   const [menu, setMenu] = useState(false);
@@ -39,7 +39,7 @@ function Row({ bot }: { bot: Bot }) {
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
-          `motion-state flex items-center gap-2.5 rounded-lg p-2 ${focus} ${isActive ? "bg-selected" : "hover:bg-field"}`
+          `motion-state flex items-center gap-2.5 rounded-lg p-2 ${focus} ${isActive ? "bg-s3" : "hover:bg-s2"}`
         }
       >
         {({ isActive }) => {
@@ -52,7 +52,7 @@ function Row({ bot }: { bot: Bot }) {
                   <span className={`min-w-0 flex-1 truncate ${fresh ? "font-medium" : ""}`}>
                     {bot.name}
                   </span>
-                  <span className="flex flex-none items-center text-xs tabular-nums text-hint group-focus-within:opacity-0 group-hover:opacity-0">
+                  <span className="flex flex-none items-center text-xs tabular-nums text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
                     {fresh ? (
                       <span
                         role="img"
@@ -65,12 +65,12 @@ function Row({ bot }: { bot: Bot }) {
                   </span>
                 </span>
                 {bot.running ? (
-                  <span className="flex items-center gap-1.5 text-[13px] text-label">
+                  <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
                     <Wave colour={botColour(bot)} small />
                     Working
                   </span>
                 ) : (
-                  <span className={`truncate text-[13px] ${fresh ? "text-ink" : "text-label"}`}>
+                  <span className={`truncate text-[13px] ${fresh ? "text-ink" : "text-ink-2"}`}>
                     {bot.preview || "No messages yet"}
                   </span>
                 )}
@@ -140,7 +140,7 @@ export function Sidebar({
   return (
     <nav
       aria-label="Bots"
-      className="flex w-68 flex-none flex-col border-r border-line bg-bg px-2.5 pt-3 pb-3"
+      className="flex w-68 flex-none flex-col border-r border-line bg-s0 px-2.5 pt-3 pb-3"
     >
       {/* The window's traffic lights sit in this row, over the space before the button. */}
       <div data-tauri-drag-region className="flex h-8 flex-none items-center px-1.5">
@@ -154,14 +154,14 @@ export function Sidebar({
           <Icon name="plus" />
         </button>
       </div>
-      <label className="motion-state mx-0.5 mt-2.5 mb-2 flex h-8.5 flex-none items-center gap-2 rounded-lg bg-field px-2.5 text-[13.5px] text-label focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-bot-sky">
+      <label className="motion-state mx-0.5 mt-2.5 mb-2 flex h-8.5 flex-none items-center gap-2 rounded-lg bg-s2 px-2.5 text-[13.5px] text-ink-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-bot-sky">
         <Icon name="search" size={14} />
         <input
           aria-label="Search bots"
           placeholder="Search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-label"
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"
         />
       </label>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
@@ -169,7 +169,7 @@ export function Sidebar({
           <Row key={bot.id} bot={bot} />
         ))}
         {rows.length === 0 && (
-          <p className="px-2.5 py-1 text-[13px] text-label">No bot called "{query.trim()}".</p>
+          <p className="px-2.5 py-1 text-[13px] text-ink-2">No bot called "{query.trim()}".</p>
         )}
       </div>
       <div className="flex h-10 flex-none items-center gap-2.5 px-2">

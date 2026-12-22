@@ -29,7 +29,7 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
     >
       <nav
         aria-label="Settings sections"
-        className="flex w-58 flex-none flex-col gap-0.5 border-r border-line bg-nav px-3 py-4"
+        className="flex w-58 flex-none flex-col gap-0.5 border-r border-line bg-s0 px-3 py-4"
       >
         <span className="px-2.5 pt-1.5 pb-3.5 text-[15px] font-medium">Settings</span>
         {pages.map((p) => (
@@ -38,7 +38,7 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
             type="button"
             aria-current={p.name === open ? "page" : undefined}
             onClick={() => setOpen(p.name)}
-            className={`motion-state flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm ${p.name === open ? "bg-selected text-ink" : "text-muted hover:bg-selected/60 hover:text-ink"}`}
+            className={`motion-state flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm ${p.name === open ? "bg-s3 text-ink" : "text-ink-2 hover:bg-s2 hover:text-ink"}`}
           >
             <Icon name={p.icon} />
             {p.name}
@@ -52,7 +52,7 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
         type="button"
         aria-label="Close settings"
         onClick={onClose}
-        className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
+        className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
       >
         <Icon name="x" />
       </button>

@@ -16,12 +16,12 @@ function Header({ bot, artifact }: { bot: Bot; artifact: ArtifactDetail }) {
   const { kind, job, history } = artifact;
   return (
     <header className="flex flex-none items-center gap-3.5 px-6 pb-4">
-      <span className="flex size-11 flex-none items-center justify-center rounded-xl bg-card text-muted">
+      <span className="flex size-11 flex-none items-center justify-center rounded-xl bg-s3 text-ink-2">
         <Icon name={kindIcon(kind)} size={20} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col leading-snug">
         <h1 className="truncate text-xl font-medium">{artifact.name}</h1>
-        <p className="truncate text-[12.5px] text-label">
+        <p className="truncate text-[12.5px] text-ink-2">
           {[
             kindLabel(kind),
             job && `made by job ${job}`,
@@ -55,23 +55,23 @@ function History({
 }) {
   return (
     <aside aria-label="History" className="w-56 flex-none overflow-y-auto">
-      <h2 className="px-2 pb-1.5 text-[12.5px] font-medium text-label">History</h2>
+      <h2 className="px-2 pb-1.5 text-[12.5px] font-medium text-ink-2">History</h2>
       <ul className="flex flex-col">
         {artifact.history.map((h, i) => (
           <li key={h.version}>
             <Link
               to={{ search: i === 0 ? "" : `?version=${h.version}` }}
               aria-current={(version ?? artifact.history[0].version) === h.version}
-              className="motion-state flex flex-col rounded-lg px-2 py-1.5 leading-snug hover:bg-field aria-[current=true]:bg-selected"
+              className="motion-state flex flex-col rounded-lg px-2 py-1.5 leading-snug hover:bg-s2 aria-[current=true]:bg-s3"
             >
               <span className="truncate text-[13px]">{h.change}</span>
-              <span className="text-xs text-label">{past(h.at, timezone)}</span>
+              <span className="text-xs text-ink-2">{past(h.at, timezone)}</span>
             </Link>
           </li>
         ))}
       </ul>
       {artifact.history.length === 0 && (
-        <p className="px-2 text-[12.5px] text-hint">No changes kept yet.</p>
+        <p className="px-2 text-[12.5px] text-ink-3">No changes kept yet.</p>
       )}
     </aside>
   );
@@ -111,7 +111,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
         <>
           <Header bot={bot} artifact={artifact} />
           <div className="flex min-h-0 flex-1 gap-4 px-6">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-card">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-s1">
               {version && (
                 <div
                   role="status"
@@ -119,11 +119,11 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
                 >
                   <Icon name="clock" size={14} />
                   <span className="font-medium">Older version · read only</span>
-                  <span className="min-w-0 flex-1 truncate text-label">
+                  <span className="min-w-0 flex-1 truncate text-ink-2">
                     {artifact.history[older].change} ·{" "}
                     {past(artifact.history[older].at, bot.timezone)}
                   </span>
-                  <Link to={{ search: "" }} className="motion-state text-muted hover:text-ink">
+                  <Link to={{ search: "" }} className="motion-state text-ink-2 hover:text-ink">
                     Back to latest
                   </Link>
                 </div>
@@ -136,7 +136,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
             </div>
             <History artifact={artifact} version={version} timezone={bot.timezone} />
           </div>
-          <p className="flex-none px-6 pt-3 pb-5 text-[12.5px] text-hint">
+          <p className="flex-none px-6 pt-3 pb-5 text-[12.5px] text-ink-3">
             {sealed && "Runs sealed: no network, no Reef, no cookies. "}
             {bot.name} keeps this. Ask it in the chat to change it.
           </p>

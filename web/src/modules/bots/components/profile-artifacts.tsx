@@ -52,15 +52,15 @@ export function ProfileArtifacts({ bot, latest }: { bot: Bot; latest: Artifact[]
           <Link
             key={a.name}
             to={artifactPath(bot.id, a.name)}
-            className="motion-state flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-card p-3.5 hover:border-tile hover:bg-field"
+            className="motion-state flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-s1 p-3.5 hover:border-line-2 hover:bg-s2"
           >
-            <span className="flex items-center gap-2 text-xs text-label">
+            <span className="flex items-center gap-2 text-xs text-ink-2">
               <Icon name={kindIcon(a.kind)} size={15} />
               {kindLabel(a.kind)}
             </span>
             <span className="flex min-w-0 flex-col leading-snug">
               <span className="truncate font-mono text-[13.5px]">{a.name}</span>
-              <span className="truncate text-[12.5px] text-label">
+              <span className="truncate text-[12.5px] text-ink-2">
                 {past(a.updated, bot.timezone)}
               </span>
             </span>

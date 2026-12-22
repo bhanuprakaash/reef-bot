@@ -50,7 +50,7 @@ export function ProfileMemory({ bot, files }: { bot: Bot; files: MemoryFile[] })
               />
             ))}
           </div>
-          <p className="mt-3 text-[12.5px] text-hint">
+          <p className="mt-3 text-[12.5px] text-ink-3">
             me.md and people.md are shared by every bot, in Settings.
           </p>
         </>

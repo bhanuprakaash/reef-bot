@@ -7,9 +7,9 @@ export function Segmented({
   value,
   choices,
   onChange,
-  className = "inline-flex rounded-lg bg-tilebg p-0.5",
+  className = "inline-flex rounded-lg bg-s2 p-0.5",
   choiceClass = (on: boolean) =>
-    `motion-state h-6.5 rounded-md px-2.5 text-[12.5px] whitespace-nowrap ${on ? "bg-segment text-ink" : "text-muted hover:text-ink"}`,
+    `motion-state h-6.5 rounded-md px-2.5 text-[12.5px] whitespace-nowrap ${on ? "bg-s4 text-ink" : "text-ink-2 hover:text-ink"}`,
 }: {
   label: string;
   value: string;

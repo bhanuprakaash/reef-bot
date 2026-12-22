@@ -43,7 +43,7 @@ const accept = {
 type Tone = "ok" | "closed" | "look" | "bad";
 const tones: Record<Tone, { icon: IconName; text: string }> = {
   ok: { icon: "check", text: "text-ok" },
-  closed: { icon: "x", text: "text-muted" },
+  closed: { icon: "x", text: "text-ink-2" },
   look: { icon: "clock", text: "text-warn" },
   bad: { icon: "x", text: "text-del" },
 };
@@ -142,8 +142,8 @@ function oldDescription(file: string): string {
 // A labelled row of a card's field, under a hairline unless it is the first.
 function Line({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
   return (
-    <div className={`flex gap-2.5 px-3 py-2 ${first ? "" : "border-t border-tile"}`}>
-      <span className="w-16 flex-none text-label">{label}</span>
+    <div className={`flex gap-2.5 px-3 py-2 ${first ? "" : "border-t border-line"}`}>
+      <span className="w-16 flex-none text-ink-2">{label}</span>
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
     </div>
   );
@@ -157,14 +157,14 @@ function Proposal({ card, zone }: { card: CardData; zone: string }) {
   const f = card.followup;
   const name = r?.renameTo ? (
     <>
-      <s className="text-hint">{r.name}</s> → {r.renameTo}
+      <s className="text-ink-3">{r.name}</s> → {r.renameTo}
     </>
   ) : (
     r?.name
   );
   const schedule = r?.old && r.old.schedule !== r.schedule && (
     <>
-      <s className="text-hint">{describeSchedule(r.old.schedule)}</s> →{" "}
+      <s className="text-ink-3">{describeSchedule(r.old.schedule)}</s> →{" "}
     </>
   );
   const shown = card.final || card.text;
@@ -193,14 +193,14 @@ function Proposal({ card, zone }: { card: CardData; zone: string }) {
       {!r?.remove && (
         <Line label="Does">
           {r?.old?.prompt === shown ? (
-            <span className="text-label">Instruction unchanged.</span>
+            <span className="text-ink-2">Instruction unchanged.</span>
           ) : (
             `“${shown}”`
           )}
         </Line>
       )}
       {(skills.length > 0 || removed.length > 0) && (
-        <div className="border-t border-tile px-3 py-2">
+        <div className="border-t border-line px-3 py-2">
           <SkillChips label="Follows" names={skills} removed={removed} />
         </div>
       )}
@@ -216,7 +216,7 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
     : shown.split("\n").map((text) => ({ text }));
   const line = "flex gap-2 px-3 py-px font-mono text-[12.5px]";
   return (
-    <div className="flex flex-col border-t border-tile py-2">
+    <div className="flex flex-col border-t border-line py-2">
       {lines.map(({ text, mark }, i) =>
         mark === "del" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
@@ -232,7 +232,7 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
           </div>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
-          <div key={i} className={`${line} text-muted`}>
+          <div key={i} className={`${line} text-ink-2`}>
             <span aria-hidden="true"> </span>
             <span className="whitespace-pre-wrap">{text || " "}</span>
           </div>
@@ -249,7 +249,7 @@ function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand
       <span className="flex flex-none">{icon}</span>
       <span className="min-w-0 flex-1 text-sm">{title}</span>
       {stand && (
-        <span className="flex h-5.5 flex-none items-center rounded-full border border-segment px-2.25 text-xs text-muted">
+        <span className="flex h-5.5 flex-none items-center rounded-full border border-line-2 px-2.25 text-xs text-ink-2">
           {stand}
         </span>
       )}
@@ -313,18 +313,18 @@ function Card({
 
   const icon = job ? (
     <span className="text-brand-claude">
-      <Crab size={16} cut="var(--color-card)" />
+      <Crab size={16} cut="var(--color-s1)" />
     </span>
   ) : timer ? (
     <Icon name={card.followup ? "timer" : "clock"} className="text-(--bot)" />
   ) : sk ? (
-    <Icon name="book" className="text-muted" />
+    <Icon name="book" className="text-ink-2" />
   ) : card.kind === CardSend ? (
     <SlackLogo size={16} />
   ) : card.kind === CardMemory ? (
-    <Icon name="file" className="text-muted" />
+    <Icon name="file" className="text-ink-2" />
   ) : (
-    <Icon name="user" className="text-muted" />
+    <Icon name="user" className="text-ink-2" />
   );
   const title = job ? (
     job.job ? (
@@ -360,11 +360,11 @@ function Card({
   );
 
   const editor = (
-    <div className="border-t border-tile p-2">
+    <div className="border-t border-line p-2">
       <TextArea
         aria-label="Card text"
         rows={4}
-        className="rounded-lg border border-segment bg-field px-2.5 py-2 font-mono text-[12.5px] leading-5"
+        className="rounded-lg border border-line-3 bg-s2 px-2.5 py-2 font-mono text-[12.5px] leading-5"
         value={edit}
         onChange={(e) => setEdit(e.target.value)}
       />
@@ -405,10 +405,10 @@ function Card({
     <article
       data-card
       data-state={card.state}
-      className="flex w-110 max-w-full flex-col gap-2.5 self-start rounded-2xl border border-composer-line bg-card p-3 text-sm"
+      className="flex w-110 max-w-full flex-col gap-2.5 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-sm"
     >
       <Head icon={icon} title={title} stand={stand} />
-      <div className="rounded-lg bg-selected text-[13.5px]">
+      <div className="rounded-lg bg-s2 text-[13.5px]">
         {timer ? (
           <>
             <Proposal card={card} zone={zone} />
@@ -419,7 +419,7 @@ function Card({
             <Line label="When" first>
               {oldDescription(sk.old) && oldDescription(sk.old) !== sk.description && (
                 <>
-                  <s className="text-hint">{oldDescription(sk.old)}</s>{" "}
+                  <s className="text-ink-3">{oldDescription(sk.old)}</s>{" "}
                 </>
               )}
               {sk.description}
@@ -438,7 +438,7 @@ function Card({
               )}
               {card.replyTo && " in a thread"}
             </Line>
-            {editing ? editor : <p className={`${body} border-t border-tile`}>{shown}</p>}
+            {editing ? editor : <p className={`${body} border-t border-line`}>{shown}</p>}
           </>
         ) : (
           <>
@@ -454,11 +454,11 @@ function Card({
                 <Added text={shown} old={card.old ?? ""} />
               </p>
             ) : (
-              <p className={`${body} ${job?.repo ? "border-t border-tile" : ""}`}>{shown}</p>
+              <p className={`${body} ${job?.repo ? "border-t border-line" : ""}`}>{shown}</p>
             )}
             {card.kind === CardMemory && card.old && (
-              <p className="border-t border-tile px-3 py-2 text-[12.5px] text-label">
-                Replaces: <s className="text-hint">{card.old}</s>
+              <p className="border-t border-line px-3 py-2 text-[12.5px] text-ink-2">
+                Replaces: <s className="text-ink-3">{card.old}</s>
               </p>
             )}
           </>
@@ -480,7 +480,7 @@ function Card({
             <Icon name="chevronLeft" size={15} />
             Back
           </button>
-          <span className="text-[13px] text-muted">
+          <span className="text-[13px] text-ink-2">
             {stack.at + 1} of {stack.of}
           </span>
           <button

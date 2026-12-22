@@ -67,7 +67,7 @@ export function Avatar({ name, size }: { name: string; size: number }) {
       style={{
         width: size,
         height: size,
-        background: "color-mix(in srgb, currentColor 22%, var(--color-bg))",
+        background: "color-mix(in srgb, currentColor 22%, var(--color-s0))",
       }}
     >
       <svg
@@ -101,7 +101,7 @@ export function AvatarPicker({ value, onPick }: { value: string; onPick: (name: 
       onChange={onPick}
       className="flex flex-wrap gap-2"
       choiceClass={(on) =>
-        `rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-dialog),0_0_0_4px_var(--color-ink)]" : ""}`
+        `rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
       }
     />
   );

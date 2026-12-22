@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 
-const base = "text-ink outline-none placeholder:text-muted";
-const field = "motion-state rounded-lg border border-button bg-field focus:border-segment";
+const base = "text-ink outline-none placeholder:text-ink-3";
+const field = "motion-state rounded-lg border border-line-3 bg-s2 focus:border-ink";
 const sizes = {
   sm: `h-8.5 px-3 text-[13px] ${field}`,
   md: `h-10 px-3 text-[13.5px] ${field}`,

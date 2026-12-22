@@ -78,13 +78,13 @@ export function FirstRun({ bots }: { bots?: Bot[] }) {
           </span>
         ))}
       </div>
-      <div className="relative flex min-h-130 w-full max-w-96 flex-col items-center gap-3.5 rounded-2xl border border-line bg-bg px-7 py-8">
+      <div className="relative flex min-h-130 w-full max-w-96 flex-col items-center gap-3.5 rounded-2xl border border-line bg-s0 px-7 py-8">
         <ol aria-label="Steps" className="flex justify-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <li
               key={i}
               aria-label={i === step ? `Step ${i + 1}, current` : `Step ${i + 1}`}
-              className={`h-1.5 rounded-full ${i === step ? "w-4.5 bg-accent" : "w-1.5 bg-segment"}`}
+              className={`h-1.5 rounded-full ${i === step ? "w-4.5 bg-ink" : "w-1.5 bg-s4"}`}
             />
           ))}
         </ol>
@@ -106,7 +106,7 @@ function StepHead({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
       <h1 className="mt-4.5 text-xl font-medium">{title}</h1>
-      <p className="text-[13.5px] text-label">{children}</p>
+      <p className="text-[13.5px] text-ink-2">{children}</p>
     </>
   );
 }
@@ -136,7 +136,7 @@ function NameStep({
           ))}
         </div>
         <div className="flex flex-col gap-1.5 text-left">
-          <label htmlFor="owner-name" className="text-[12.5px] text-muted">
+          <label htmlFor="owner-name" className="text-[12.5px] text-ink-2">
             Your name
           </label>
           <TextField
@@ -193,7 +193,7 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
           Continue
         </button>
       </div>
-      <span className={`text-xs text-hint ${claude?.problem ? "" : "invisible"}`}>
+      <span className={`text-xs text-ink-3 ${claude?.problem ? "" : "invisible"}`}>
         Continue turns on when Claude Code works.
       </span>
     </div>

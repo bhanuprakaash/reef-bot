@@ -12,7 +12,7 @@ export const efforts = [
 function Row({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-13 items-center gap-3 py-1.5">
-      <span className="w-22.5 flex-none text-[13.5px] text-muted">{title}</span>
+      <span className="w-22.5 flex-none text-[13.5px] text-ink-2">{title}</span>
       {children}
     </div>
   );
@@ -49,7 +49,7 @@ export function ModelMenu({
         aria-label={`Model: ${current.label}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="motion-state inline-flex h-7 items-center gap-1 rounded-lg bg-button pr-2 pl-2.5 text-[13px] hover:bg-segment"
+        className="motion-state inline-flex h-7 items-center gap-1 rounded-lg bg-s3 pr-2 pl-2.5 text-[13px] hover:bg-s4"
         onClick={() => setOpen(!open)}
       >
         {current.label}
@@ -59,7 +59,7 @@ export function ModelMenu({
         <div
           role="menu"
           aria-label="Model"
-          className={`absolute left-0 z-10 min-w-32 rounded-lg bg-popover p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${below ? "top-full mt-1" : "bottom-full mb-1"}`}
+          className={`absolute left-0 z-10 min-w-32 rounded-lg border border-line-2 bg-s2 p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${below ? "top-full mt-1" : "bottom-full mb-1"}`}
         >
           {models.map((m) => (
             <button
@@ -67,7 +67,7 @@ export function ModelMenu({
               type="button"
               role="menuitemradio"
               aria-checked={m.value === value}
-              className="motion-state flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-button"
+              className="motion-state flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-s3"
               onClick={() => {
                 setOpen(false);
                 onChange(m.value);
@@ -108,7 +108,7 @@ export function BrainCard({
           value={effort}
           choices={efforts}
           onChange={onEffort}
-          className="inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5"
+          className="inline-flex gap-0.5 rounded-lg bg-s2 p-0.5"
         />
       </Row>
     </div>

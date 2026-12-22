@@ -93,8 +93,8 @@ test("setup.11 an ask shows as a setup question under the bot's message, also af
     const pips = q.locator("[aria-hidden='true'] > span");
     await expect(pips).toHaveCount(3);
     await expect(pips.nth(0)).toHaveCSS("background-color", orange);
-    await expect(pips.nth(1)).toHaveCSS("background-color", "rgb(51, 51, 51)");
-    await expect(pips.nth(2)).toHaveCSS("background-color", "rgb(51, 51, 51)");
+    await expect(pips.nth(1)).toHaveCSS("background-color", "rgb(44, 44, 44)");
+    await expect(pips.nth(2)).toHaveCSS("background-color", "rgb(44, 44, 44)");
     const options = q.locator("button[aria-pressed]");
     await expect(options).toHaveCount(3);
     for (const [i, name] of ["Emails", "Slack replies", "Docs"].entries()) {
@@ -155,7 +155,7 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await expect(change).toBeVisible();
   await expect(change).toHaveCSS("height", "26px");
   await expect(change).toHaveCSS("font-size", "12.5px");
-  await expect(change).toHaveCSS("color", "rgb(142, 142, 147)");
+  await expect(change).toHaveCSS("color", "rgb(163, 163, 168)");
 
   const q2 = card(page, 2);
   await expect(q2).toBeVisible();

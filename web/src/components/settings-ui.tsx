@@ -14,7 +14,7 @@ export function SectionHead({
     <div className="flex items-end gap-3">
       <div className="flex-1">
         <h2 className="text-xl font-medium">{title}</h2>
-        <p className="mt-1 text-[13px] text-label">{lead}</p>
+        <p className="mt-1 text-[13px] text-ink-2">{lead}</p>
       </div>
       {children}
     </div>
@@ -22,11 +22,15 @@ export function SectionHead({
 }
 
 export function Box({ children }: { children: ReactNode }) {
-  return <div className="divide-y divide-line overflow-hidden rounded-xl bg-box">{children}</div>;
+  return (
+    <div className="divide-y divide-line overflow-hidden rounded-xl border border-line-2 bg-s1">
+      {children}
+    </div>
+  );
 }
 
 export function Tile({
-  className = "bg-tile",
+  className = "bg-s3",
   children,
 }: {
   className?: string;
@@ -62,7 +66,7 @@ export function RowText({
       </b>
       {detail !== undefined && detail !== "" && (
         <i
-          className={`block truncate text-[12.5px] not-italic text-muted ${mono ? "font-mono" : ""}`}
+          className={`block truncate text-[12.5px] not-italic text-ink-2 ${mono ? "font-mono" : ""}`}
         >
           {detail}
         </i>
@@ -85,7 +89,7 @@ export function Tag({
     ok: "bg-ok-bg text-ok",
     warn: "bg-warn-bg text-warn",
     bad: "bg-del-bg text-del",
-    plain: "bg-button text-muted",
+    plain: "bg-s3 text-ink-2",
   };
   return (
     <span className={`flex-none rounded-full px-[9px] py-0.5 text-xs ${colours[tone]}`}>
@@ -104,7 +108,7 @@ export function UsedBy({ bots }: { bots: Bot[] }) {
       className="mr-1 flex flex-none"
     >
       {bots.map((b) => (
-        <span key={b.id} className="-ml-1.5 rounded-full bg-box">
+        <span key={b.id} className="-ml-1.5 rounded-full bg-s1">
           <Creature look={b.look} colour={b.colour} size={24} />
         </span>
       ))}

@@ -123,7 +123,7 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");
   await expect(row(page, /^Evening wrap-up/).locator("svg")).toHaveCSS(
     "color",
-    "rgb(110, 110, 115)",
+    "rgb(139, 139, 145)",
   );
 
   await row(page, /^Evening wrap-up/).click();
