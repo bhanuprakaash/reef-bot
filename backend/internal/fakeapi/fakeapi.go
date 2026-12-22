@@ -15,9 +15,10 @@
 // queued reply whose Match, when set, is in the request's body. Every request is recorded. Any other request (Env also proxies claude's off-host calls
 // here), or a model call with nothing queued, fails the test and gets a 403 with an Anthropic error
 // body. The 403 is deliberate: claude retries 400, 422, 5xx and 401, which would drain the queue,
-// but not 403, and its message reaches the error text. A reply still queued when the test ends
-// fails it too. Each reply has its own message id: claude merges the assistant messages of a
-// resumed session that share one.
+// but not 403, and its message reaches the error text. Env names the Sonnet model because claude
+// answers a 403 to the "sonnet" alias with a call to each older Sonnet ("opus", not named, does the
+// same). A reply still queued when the test ends fails it too. Each reply has its own message id:
+// claude merges the assistant messages of a resumed session that share one.
 package fakeapi
 
 import (
@@ -120,6 +121,7 @@ func New(t testing.TB) *Server {
 func (s *Server) Env() []string {
 	return []string{
 		"ANTHROPIC_BASE_URL=" + s.srv.URL,
+		"ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-5",
 		"CLAUDE_CONFIG_DIR=" + s.dir,
 		"ANTHROPIC_API_KEY=sk-ant-fake",
 		"HTTPS_PROXY=" + s.srv.URL,
