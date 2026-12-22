@@ -1,3 +1,5 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 
 /* Motion tokens: state for colours, enter for something arriving, layout for widths and positions. */
@@ -61,9 +63,10 @@
   --text-xl--line-height: 1.4;
   --text-2xl: 24px;
   --text-2xl--line-height: 1.35;
-  /* The Mac's own fonts, so the app reads as part of it. Inter is for a browser elsewhere. */
-  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, Inter, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --font-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
+    sans-serif;
+  --font-mono: "Geist Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
   --color-ok: #7ee0a4;
   --color-ok-soft: #b7efcd;
   --color-ok-bg: #16321f;
