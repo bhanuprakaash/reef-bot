@@ -901,6 +901,8 @@ test("settings.33 Connections lists Slack and GitHub from the first check on", a
   const dialog = await settings(page, reef, "Connections");
   for (const name of ["Slack", "GitHub"])
     await expect(dialog.getByRole("region", { name }).getByText("Checking…")).toBeVisible();
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const list = async () => (await dialog.getByRole("region", { name: "GitHub" }).boundingBox())?.y;
   const at = await list();
   go();

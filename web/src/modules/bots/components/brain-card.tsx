@@ -50,7 +50,7 @@ export function ModelMenu({
         aria-label={`Model: ${current.label}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="motion-state inline-flex h-7 items-center gap-1 rounded-lg bg-s3 pr-2 pl-2.5 text-13 hover:bg-s4 active:bg-s5 aria-expanded:bg-s4"
+        className="motion-state inline-flex h-7 items-center gap-1 rounded-lg bg-s3 pr-2 pl-2.5 text-13 font-medium hover:bg-s4 active:bg-s5 aria-expanded:bg-s4"
         onClick={() => setOpen(!open)}
       >
         {current.label}

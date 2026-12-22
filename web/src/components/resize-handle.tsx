@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { SidebarLeast, SidebarMost } from "@/api.gen";
 import { clampWidth, usualSidebarWidth } from "@/utils/sidebar-width";
 
@@ -14,6 +15,7 @@ export function ResizeHandle({
   onWidth: (px: number) => void;
   onDone: (px: number) => void;
 }) {
+  const from = useRef(width);
   const set = (px: number) => {
     onWidth(clampWidth(px));
     onDone(clampWidth(px));
@@ -30,13 +32,17 @@ export function ResizeHandle({
       tabIndex={0}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
+        from.current = width;
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
         // The sidebar starts at the window's left edge, so the pointer's x is its width.
         if (e.currentTarget.hasPointerCapture(e.pointerId)) onWidth(clampWidth(e.clientX));
       }}
-      onLostPointerCapture={() => onDone(width)}
+      onLostPointerCapture={() => {
+        // Saves wait in line, so the two of a double-click would hold up the width it sets.
+        if (width !== from.current) onDone(width);
+      }}
       onDoubleClick={() => set(usualSidebarWidth)}
       onKeyDown={(e) => {
         const step = steps[e.key];
