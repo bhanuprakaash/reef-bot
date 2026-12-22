@@ -15,8 +15,8 @@ export type PopupItem = {
   checked?: boolean;
 };
 
-// The menu of a ⋯ button, a row's right-click or a list of choices: positioned by its parent, closed by a choice, a
-// click elsewhere or Escape.
+// The menu of a ⋯ button, a row's right-click or a list of choices: positioned by its parent, closed
+// by a choice, a click elsewhere, the focus moving elsewhere or Escape.
 export function PopupMenu({
   label,
   items,
@@ -46,7 +46,7 @@ export function PopupMenu({
   }, []);
   useEffect(() => {
     // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
-    const away = (e: MouseEvent) => {
+    const away = (e: Event) => {
       if (!box.current?.parentElement?.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -55,9 +55,11 @@ export function PopupMenu({
       onClose();
     };
     document.addEventListener("mousedown", away);
+    document.addEventListener("focusin", away);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", away);
+      document.removeEventListener("focusin", away);
       document.removeEventListener("keydown", onKey);
     };
   }, [onClose]);

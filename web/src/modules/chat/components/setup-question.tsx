@@ -105,6 +105,7 @@ function Open({
       mounted.current = false;
     };
   }, [botId, slot]);
+  const list = useRef<HTMLDivElement>(null);
   const typed = useRef<HTMLInputElement>(null);
   const answer = other.trim() || options[picked] || "";
 
@@ -145,12 +146,17 @@ function Open({
       const box = t instanceof HTMLTextAreaElement && t.value === "";
       const free = box || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
       const digit = Number(e.key);
-      if (digit >= 1 && digit <= latest.current.count && free && !t.closest("button, a")) {
+      if (digit >= 1 && digit <= latest.current.count && free) {
         e.preventDefault();
+        // Focus on an option follows the pick, or Enter would press the one clicked before.
+        if (list.current?.contains(t)) (list.current.children[digit - 1] as HTMLElement).focus();
         setPicked(digit - 1);
         setOther("");
       } else if (e.key === "Enter" && !e.shiftKey && (free || t === typed.current)) {
-        if (t.closest("button, a")) return;
+        // Enter on the option already picked goes on; on any other button it presses that.
+        const chosen = t.closest('[aria-pressed="true"]');
+        if (t.closest("button, a") && !(chosen && list.current?.contains(chosen) && !e.repeat))
+          return;
         e.preventDefault();
         e.stopPropagation();
         latest.current.next();
@@ -183,7 +189,7 @@ function Open({
         <h3 className="text-chat font-medium">{question}</h3>
         <span className="text-ui text-ink-2">Pick one</span>
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div ref={list} className="flex flex-col gap-1.5">
         {options.map((o, i) => (
           <button
             key={o}

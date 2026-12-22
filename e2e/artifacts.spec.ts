@@ -269,3 +269,36 @@ test("art.28 Profile › Artifacts shows the total and pages with Show more; a n
   await expect(tiles).toHaveCount(61);
   await expect(page.getByRole("link", { name: /latest\.md/ })).toBeVisible();
 });
+
+test("art.30 an artifact that didn't open can be tried again; one that is gone says so", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  const again = dialog.getByRole("button", { name: "Try again" });
+  const link = page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("link", { name: /fares\.csv/ });
+  // Its details fail first, then its content.
+  for (const what of [/\/artifacts\/fares\.csv$/, /\/artifacts\/fares\.csv\/.+/]) {
+    const api = (url: URL) => url.pathname.startsWith("/api/") && what.test(url.pathname);
+    await page.route(api, (route) => route.fulfill({ status: 500 }));
+    await link.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Couldn't open fares.csv.");
+    await page.screenshot({ path: "test-results/artifact-try-again.png" });
+    await page.unroute(api);
+    await again.click();
+    await expect(dialog.getByRole("cell").first()).toBeVisible();
+    await expect(again).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.route("**/api/**/artifacts/fares.csv", (route) =>
+    route.fulfill({ status: 404, json: { error: "no such artifact" } }),
+  );
+  await link.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Couldn't open fares.csv. It may be gone.");
+  await expect(again).toHaveCount(0);
+});

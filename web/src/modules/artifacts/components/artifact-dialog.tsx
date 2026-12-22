@@ -4,8 +4,9 @@ import type { ArtifactDetail, Bot } from "@/api.gen";
 import { iconButton, quiet, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { OpenFailed } from "@/components/open-failed";
 import { Block, Placeholder } from "@/components/placeholder";
-import { getArtifact } from "@/lib/api-client";
+import { getArtifact, missing } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
 import { Viewer } from "@/modules/artifacts/components/viewer";
@@ -97,7 +98,12 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
   const [params] = useSearchParams();
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { data: artifact, error } = useQuery({
+  const {
+    data: artifact,
+    error,
+    isFetching,
+    refetch,
+  } = useQuery({
     queryKey: ["artifact", bot.id, name],
     queryFn: () => getArtifact(bot.id, name),
     gcTime: 0,
@@ -115,9 +121,11 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-4">
         {error && (
-          <p role="alert" className="px-6 text-13 text-del">
-            Couldn't open {name}. It may be gone.
-          </p>
+          <OpenFailed
+            name={name}
+            trying={isFetching}
+            onRetry={missing(error) ? undefined : refetch}
+          />
         )}
         {!artifact && !error && (
           <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-6 pt-1">

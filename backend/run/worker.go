@@ -267,7 +267,7 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	}
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req), greeting)
 	if err != nil {
-		return store.Bot{}, err
+		return store.Bot{}, botNameError(err)
 	}
 	if err := wk.ensureTidy(ctx, b.ID); err != nil {
 		wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
@@ -321,7 +321,15 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	if err == nil {
 		wk.listChanged()
 	}
-	return b, err
+	return b, botNameError(err)
+}
+
+// botNameError is err in words for the owner when another bot has the name.
+func botNameError(err error) error {
+	if errors.Is(err, store.ErrBotName) {
+		return ownerError("Another bot has that name. Choose another name.")
+	}
+	return err
 }
 
 // DeleteBot stops and removes the bot. A delete that fails leaves the bot working again with
@@ -394,7 +402,7 @@ func (wk *Worker) removeStaleLocks(home string) {
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
 	owner = strings.TrimSpace(owner)
 	if owner == "" {
-		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
+		return store.Bot{}, errNoOwnerName
 	}
 	return wk.store.FirstRun(context.WithoutCancel(ctx), owner)
 }
@@ -751,7 +759,7 @@ func newBot(wk *Worker, id int64) *bot {
 func validate(name, model, effort, timezone *string) error {
 	switch {
 	case name != nil && strings.TrimSpace(*name) == "":
-		return fmt.Errorf("%w: name is blank", ErrInvalid)
+		return ownerError("A bot needs a name.")
 	case model != nil && !slices.Contains(_models, *model):
 		return fmt.Errorf("%w: model %q is not one of %v", ErrInvalid, *model, _models)
 	case effort != nil && !slices.Contains(_efforts, *effort):

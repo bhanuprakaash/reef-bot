@@ -605,3 +605,22 @@ test("timers.60 the routine dialog keeps its size when it says why it couldn't s
   expect(await editor(page).boundingBox()).toEqual(before);
   await page.screenshot({ path: "test-results/routine-dialog-error.png" });
 });
+
+test("timers.61 a routine name the bot already has is refused with what to change", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  for (const name of ["Standup", "standup"]) {
+    await panel(page).getByRole("button", { name: "New routine", exact: true }).click();
+    await editor(page).getByRole("textbox", { name: "Name" }).fill(name);
+    await editor(page).getByRole("textbox", { name: "What to do" }).fill("Look.");
+    await editor(page).getByRole("button", { name: "Create" }).click();
+    if (name === "Standup") await expect(editor(page)).toBeHidden();
+  }
+  await expect(editor(page).getByRole("alert")).toHaveText(
+    "This bot already has a routine of that name. Choose another name.",
+  );
+  await page.screenshot({ path: "test-results/routine-name-taken.png" });
+});

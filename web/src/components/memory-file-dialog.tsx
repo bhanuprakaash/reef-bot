@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { MemoryText } from "@/api.gen";
 import { Button } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
-import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { OpenFailed } from "@/components/open-failed";
 import { Block, Placeholder } from "@/components/placeholder";
 import { field } from "@/components/text-field";
-import { said } from "@/lib/api-client";
+import { missing, said } from "@/lib/api-client";
 
 const mono = "font-mono text-13 leading-[1.7] whitespace-pre-wrap";
 const hint = "min-w-0 truncate text-xs text-ink-2";
@@ -20,6 +20,8 @@ export function MemoryFileDialog({
   owner,
   file,
   error,
+  onRetry,
+  trying,
   onSave,
   onReload,
   onClose,
@@ -28,6 +30,8 @@ export function MemoryFileDialog({
   owner?: string;
   file?: MemoryText;
   error?: Error | null;
+  onRetry: () => void;
+  trying: boolean;
   onSave?: (text: string) => Promise<unknown>;
   onReload?: () => Promise<string | undefined>;
   onClose: () => void;
@@ -41,13 +45,7 @@ export function MemoryFileDialog({
           onClose={onClose}
         />
         {error ? (
-          <p
-            role="alert"
-            className="flex flex-1 items-center justify-center gap-2 text-13 text-del"
-          >
-            <Icon name="x" size={14} />
-            Couldn't open {name}. Try again.
-          </p>
+          <OpenFailed name={name} onRetry={missing(error) ? undefined : onRetry} trying={trying} />
         ) : !file ? (
           <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-5 py-4">
             <Block className="h-2.5 w-[72%]" />

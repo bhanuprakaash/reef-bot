@@ -233,6 +233,7 @@ func TestUI(t *testing.T) {
 		{"bots.27", nil},
 		{"bots.28", nil},
 		{"bots.37", nil},
+		{"bots.39", nil},
 		{"bots.30", nil},
 		{"bots.31", nil},
 		{"chat.31", proposal()},
@@ -297,6 +298,7 @@ func TestUI(t *testing.T) {
 		{"chat.36", nil},
 		{"chat.49", nil},
 		{"chat.80", nil},
+		{"chat.81", nil},
 		{"chat.50", nil},
 		{"chat.51", nil},
 		{"chat.78", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
@@ -445,6 +447,7 @@ func TestUI(t *testing.T) {
 		{"timers.40", nil},
 		{"timers.59", nil},
 		{"timers.60", nil},
+		{"timers.61", nil},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
@@ -478,6 +481,7 @@ func TestUI(t *testing.T) {
 		{"setup.11", asks(write)},
 		{"setup.20", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
+		{"setup.27", asks(write, voice)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"setup.22", func(release chan struct{}) []fakeapi.Reply {
@@ -499,6 +503,7 @@ func TestUI(t *testing.T) {
 		{"settings.32", nil},
 		{"settings.33", nil},
 		{"settings.34", nil},
+		{"settings.35", nil},
 		{"settings.27", nil},
 		{"settings.28", nil},
 		{"art.7", nil},
@@ -508,6 +513,7 @@ func TestUI(t *testing.T) {
 		{"art.26", nil},
 		{"art.28", nil},
 		{"art.29", nil},
+		{"art.30", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},

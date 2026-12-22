@@ -59,6 +59,8 @@ var (
 	ErrNoBot = errors.New("no such bot")
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = errors.New("the owner's name is already set")
+	// ErrBotName is returned when another bot already has the name, in any case.
+	ErrBotName = errors.New("another bot already has that name")
 )
 
 // Store is an open home.
@@ -632,10 +634,30 @@ func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
 func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, error) {
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		if err := checkBotName(ctx, tx, 0, n.Name); err != nil {
+			return err
+		}
 		b, err = s.insertBot(ctx, tx, n, greeting)
 		return err
 	})
 	return b, err
+}
+
+// checkBotName is ErrBotName when a bot other than id has the name. A bot that shares its name since
+// before this rule keeps it: saving the name it has is no change.
+func checkBotName(ctx context.Context, tx *sql.Tx, id int64, name string) error {
+	var taken bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM bots WHERE trim(name) = trim(?1) COLLATE NOCASE AND id <> ?2)
+		AND NOT EXISTS (SELECT 1 FROM bots WHERE trim(name) = trim(?1) COLLATE NOCASE AND id = ?2)`,
+		name, id).Scan(&taken)
+	switch {
+	case err != nil:
+		return fmt.Errorf("find bot name: %w", err)
+	case taken:
+		return ErrBotName
+	}
+	return nil
 }
 
 func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
@@ -750,6 +772,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 			return ErrNoBot
 		} else if err != nil {
 			return fmt.Errorf("read time zone: %w", err)
+		}
+		if p.Name != nil {
+			if err := checkBotName(ctx, tx, id, *p.Name); err != nil {
+				return err
+			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),

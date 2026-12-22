@@ -1,10 +1,11 @@
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Bot } from "@/api.gen";
 import { Button, iconButton } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { TextField } from "@/components/text-field";
-import { updateBot } from "@/lib/api-client";
+import { rule, updateBot } from "@/lib/api-client";
 import { ChangeLook } from "@/modules/bots/components/change-look";
 import { useDraft } from "@/utils/use-draft";
 
@@ -13,13 +14,21 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
   const [changing, setChanging] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const rename = useMutation({
+    mutationFn: (text: string) => updateBot(bot.id, { name: text }),
+    // The save runs after a blur has closed the field, so a refusal opens it again to be put right.
+    onError: () => setRenaming(true),
+  });
   // A blank name is never sent: the server refuses it, and the field stays open saying why.
   const name = useDraft(bot.name, (text) =>
-    text.trim() === "" ? Promise.resolve() : updateBot(bot.id, { name: text.trim() }),
+    text.trim() === "" ? Promise.resolve() : rename.mutateAsync(text.trim()),
   );
   const blank = name.value.trim() === "";
+  const problem = blank
+    ? "A bot needs a name."
+    : rename.error && (rule(rename.error) ?? rename.error.message);
   useEffect(() => {
-    if (renaming) field.current?.select();
+    if (renaming && document.activeElement !== field.current) field.current?.select();
   }, [renaming]);
   return (
     <>
@@ -43,9 +52,9 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
                 }
               }}
             />
-            {blank && (
+            {problem && (
               <p role="alert" className="text-xs text-del">
-                A bot needs a name.
+                {problem}
               </p>
             )}
           </div>

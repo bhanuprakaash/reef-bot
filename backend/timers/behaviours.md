@@ -77,3 +77,4 @@ lives with the evals, not here.
 - `timers.58` After Run now the dialog says the routine is running and how it ended (told, nothing to tell, failed or waiting for the limit), and the side panel's row says Running meanwhile.
 - `timers.59` In the routine dialog a minute or an interval that is not one of the choices (18:07, every 45 min) leaves them all off; picking one sets it.
 - `timers.60` The routine dialog keeps its size and place when it says why it couldn't save or how a run went.
+- `timers.61` A routine given a name another of the bot's routines has is refused, saying to choose another name.

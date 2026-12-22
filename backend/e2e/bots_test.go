@@ -84,6 +84,29 @@ func TestBots(t *testing.T) {
 		}
 	})
 
+	t.Run("bots.39 a name another bot has is refused in any case; bots that share one already keep it", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		scout := r.create(t, "Scout")
+		const taken = "Another bot has that name. Choose another name."
+		refused(t, request(t, r.client, http.MethodPost, r.url+"/api/bots", `{"name":" SCOUT "}`), taken)
+		refused(t, r.patch(t, r.bot, `{"name":"scout"}`), taken)
+		if got := names(r.bots(t)); got != "Scout,Reef" {
+			t.Fatalf("bots after taken names %s", got)
+		}
+		if res := r.patch(t, scout, `{"name":"SCOUT"}`); res.StatusCode != http.StatusOK {
+			t.Errorf("a bot's own name in another case: %d", res.StatusCode)
+		}
+
+		if _, err := openDB(t, home).ExecContext(t.Context(), "UPDATE bots SET name = 'Twin'"); err != nil {
+			t.Fatal(err)
+		}
+		if res := r.patch(t, scout, `{"name":"Twin","effort":"low"}`); res.StatusCode != http.StatusOK {
+			t.Errorf("saving a bot that shared its name before: %d", res.StatusCode)
+		}
+	})
+
 	t.Run("bots.5 a model or effort not in the list is a 400 and changes nothing", func(t *testing.T) {
 		t.Parallel()
 		r := start(t, t.TempDir(), fakeapi.New(t))

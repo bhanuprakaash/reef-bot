@@ -64,6 +64,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
   each start moves the folders of a bot that is gone.
+- **No two bots get the same name,** in any case; ones that shared a name before the rule keep it.
 
 ## Runs and sessions
 

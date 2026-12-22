@@ -32,7 +32,7 @@ import type {
 } from "@/api.gen";
 
 // RequestError's message is what the owner may see. reason is the server's own text for a 4xx, shown
-// only where the server wrote it for the owner (a skill's rule).
+// only where the server wrote it for the owner (a skill's rule, a name that is taken).
 export class RequestError extends Error {
   status: number;
   reason: string;
@@ -75,6 +75,16 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
 // a form can say what to change.
 export const refused = (err: unknown): boolean =>
   err instanceof RequestError && err.status >= 400 && err.status < 500 && err.status !== 401;
+
+// missing says the server has no such thing, so asking again can't help.
+export const missing = (err: unknown): boolean => err instanceof RequestError && err.status === 404;
+
+// rule is the server's sentence when it refused with one written for the owner, such as a name that
+// is taken. Go's own refusals start with "invalid request" and are never shown.
+export const rule = (err: unknown): string | undefined =>
+  err instanceof RequestError && err.status === 400 && !/^(invalid request|body)\b/.test(err.reason)
+    ? err.reason || undefined
+    : undefined;
 
 // said is what a failed request tells the owner; an error from anywhere else is not shown as is.
 export const said = (err: unknown): string =>

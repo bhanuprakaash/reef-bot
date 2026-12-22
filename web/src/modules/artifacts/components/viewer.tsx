@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ArtifactDetail } from "@/api.gen";
-import { artifactContentUrl, getArtifactText } from "@/lib/api-client";
+import { OpenFailed } from "@/components/open-failed";
+import { artifactContentUrl, getArtifactText, missing } from "@/lib/api-client";
 import { CsvView } from "@/modules/artifacts/components/csv-view";
 import { HtmlFrame } from "@/modules/artifacts/components/html-frame";
 import { MarkdownView } from "@/modules/artifacts/components/markdown-view";
@@ -45,9 +46,13 @@ export function Viewer({
     );
   if (text.error)
     return (
-      <p role="alert" className="text-13 text-del">
-        Couldn't open {name}. Try again.
-      </p>
+      <div className="flex h-full">
+        <OpenFailed
+          name={name}
+          trying={text.isFetching}
+          onRetry={missing(text.error) ? undefined : text.refetch}
+        />
+      </div>
     );
   if (text.data === undefined) return null;
   if (kind === "markdown") return <MarkdownView text={text.data} />;

@@ -9,7 +9,7 @@ import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
-import { createRoutine, deleteTimer, refused, updateRoutine } from "@/lib/api-client";
+import { createRoutine, deleteTimer, refused, rule, updateRoutine } from "@/lib/api-client";
 import { type RunNow, useRunNow } from "@/modules/bots/hooks/use-run-now";
 import { nextSlot, when } from "@/utils/time";
 
@@ -315,9 +315,10 @@ export function RoutineDialog({
         <div className="min-h-6 flex-none px-5 pb-1.5 text-xs">
           {error && (
             <p role="alert" className="text-del">
-              {refused(save.error)
-                ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
-                : error.message}
+              {rule(save.error) ??
+                (refused(save.error)
+                  ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
+                  : error.message)}
             </p>
           )}
           {!error && <RunStatus run={run} />}

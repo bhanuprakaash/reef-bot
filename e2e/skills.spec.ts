@@ -501,8 +501,12 @@ test("memory.26 a bot's own file opens read-only with its bot named; one that ca
   await page.route("**/api/bots/*/memory?file=*", (route) => route.fulfill({ status: 500 }));
   await panel.getByRole("button", { name: /^done.md/ }).click();
   const failed = page.getByRole("dialog", { name: "done.md" });
-  await expect(failed.getByText("Couldn't open done.md. Try again.")).toBeVisible();
+  await expect(failed.getByRole("alert")).toHaveText("Couldn't open done.md.");
   await expect(failed.getByRole("textbox")).toHaveCount(0);
   await settled(failed);
   await page.screenshot({ path: "test-results/memory-file-error.png" });
+  await page.unroute("**/api/bots/*/memory?file=*");
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed).toContainText("read-only");
+  await expect(failed.getByRole("alert")).toHaveCount(0);
 });
