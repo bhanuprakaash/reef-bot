@@ -1,21 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Bot } from "@/api.gen";
-import { Button, ghostButton } from "@/components/button";
-import { Creature, colourOf, creatureInset } from "@/components/creature";
+import { Button, iconButton } from "@/components/button";
+import { Creature } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { TextField } from "@/components/text-field";
 import { updateBot } from "@/lib/api-client";
 import { ChangeLook } from "@/modules/bots/components/change-look";
-import { coverBackground } from "@/modules/bots/utils/cover";
 import { useDraft } from "@/utils/use-draft";
 
-const MASCOT = 92;
-// Where the cover's content starts: the mascot's drawing, the name, the first tab and every
-// section sit this far in from the cover's left edge.
-const INSET = 20;
-
-// ProfileHeader is the cover in the bot's colour, the creature standing on its bottom edge with
-// its own silhouette in the ground colour behind it, and the name, with Rename and Change look.
+// ProfileHeader is one row: the creature, and the name with Rename and Change look.
 export function ProfileHeader({ bot }: { bot: Bot }) {
   const [changing, setChanging] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -30,20 +23,8 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
   }, [renaming]);
   return (
     <>
-      <div
-        aria-hidden="true"
-        data-cover
-        className="h-28 rounded-2xl"
-        style={{ background: coverBackground(colourOf(bot.look, bot.colour)) }}
-      />
-      <div
-        data-mascot
-        className="relative -mt-14 size-23"
-        style={{ marginLeft: INSET - creatureInset(bot.look, MASCOT) }}
-      >
-        <Creature look={bot.look} colour={bot.colour} size={MASCOT} outline="var(--color-s0)" />
-      </div>
-      <div className="mx-5 mt-1 flex items-center gap-3.5">
+      <header className="flex min-h-14 items-center gap-3">
+        <Creature look={bot.look} colour={bot.colour} size={40} />
         {renaming ? (
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <TextField
@@ -63,29 +44,29 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
               }}
             />
             {blank && (
-              <p role="alert" className="text-[12.5px] text-del">
+              <p role="alert" className="text-xs text-del">
                 A bot needs a name.
               </p>
             )}
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <h1 className="min-w-0 truncate text-2xl font-medium tracking-[-0.01em]">{bot.name}</h1>
+            <h1 className="min-w-0 truncate text-xl font-medium">{bot.name}</h1>
             <button
               type="button"
               aria-label="Rename"
-              className={`${ghostButton} px-1.5!`}
+              className={`${iconButton} size-7`}
               onClick={() => setRenaming(true)}
             >
               <Icon name="pencil" size={14} />
             </button>
           </div>
         )}
-        <Button variant="secondary" className="h-7!" onClick={() => setChanging(true)}>
+        <Button variant="secondary" onClick={() => setChanging(true)}>
           <Icon name="pencil" size={14} />
           Change look
         </Button>
-      </div>
+      </header>
       {changing && <ChangeLook bot={bot} onClose={() => setChanging(false)} />}
     </>
   );

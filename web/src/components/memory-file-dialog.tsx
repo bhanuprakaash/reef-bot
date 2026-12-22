@@ -1,13 +1,14 @@
 import { useState } from "react";
 import type { MemoryText } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { field } from "@/components/text-field";
 import { said } from "@/lib/api-client";
 
-const mono = "font-mono text-[13px] leading-[1.7] whitespace-pre-wrap";
-const hint = "min-w-0 truncate text-[12.5px] text-ink-2";
+const mono = "font-mono text-13 leading-[1.7] whitespace-pre-wrap";
+const hint = "min-w-0 truncate text-xs text-ink-2";
 
 // A memory file in a dialog. With onSave it is the owner's to edit: Save writes the text as it is
 // in the box. Without, it is read-only and says whose bot keeps it (owner). onReload, set once a
@@ -41,7 +42,7 @@ export function MemoryFileDialog({
         {error ? (
           <p
             role="alert"
-            className="flex flex-1 items-center justify-center gap-2 text-[13px] text-del"
+            className="flex flex-1 items-center justify-center gap-2 text-13 text-del"
           >
             <Icon name="x" size={14} />
             Couldn't open {name}. Try again.
@@ -66,9 +67,9 @@ export function MemoryFileDialog({
                 The bot keeps this file. Ask it in the chat to change it.
               </span>
               <span className="flex-1" />
-              <button type="button" className={secondaryButton} onClick={onClose}>
+              <Button variant="secondary" onClick={onClose}>
                 Close
-              </button>
+              </Button>
             </DialogFooter>
           </>
         )}
@@ -114,7 +115,7 @@ function Editor({
           aria-label={file.name}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className={`motion-state w-full resize-none rounded-lg border border-line-3 bg-s2 p-3 text-ink outline-none ${mono}`}
+          className={`w-full resize-none p-3 text-ink outline-none ${field} ${mono}`}
         />
       </div>
       <DialogFooter>
@@ -127,21 +128,16 @@ function Editor({
         )}
         <span className="flex-1" />
         {onReload && (
-          <button type="button" className={secondaryButton} onClick={reload}>
+          <Button variant="secondary" onClick={reload}>
             Reload
-          </button>
+          </Button>
         )}
-        <button type="button" className={secondaryButton} onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           Cancel
-        </button>
-        <button
-          type="button"
-          className={`${primaryButton} px-3.5 font-medium`}
-          disabled={saving}
-          onClick={save}
-        >
+        </Button>
+        <Button busy={saving} onClick={save}>
           Save
-        </button>
+        </Button>
       </DialogFooter>
     </>
   );

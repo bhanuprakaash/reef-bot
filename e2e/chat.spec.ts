@@ -136,13 +136,13 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page,
   await expect(notice).toHaveCount(1);
 });
 
-test("chat.32 while a chat run works the chat shows three dots in the bot's own colour with the status line", async ({
+test("chat.32 while a chat run works the chat shows three dots in the running blue with the status line", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   const res = await page.request.post(new URL("/api/bots", reef.url).href, {
-    data: { name: "Tide", look: "octopus", colour: "sky" },
+    data: { name: "Tide", look: "octopus", colour: "purple" },
   });
   expect(res.status()).toBe(201);
   await page
@@ -325,7 +325,7 @@ test("chat.36 a chat opens at its latest message, from the sidebar, the profile'
   await atBottom(page);
 
   const res = await page.request.post(new URL("/api/bots", reef.url).href, {
-    data: { name: "Tide", look: "octopus", colour: "sky" },
+    data: { name: "Tide", look: "octopus", colour: "purple" },
   });
   expect(res.status()).toBe(201);
   const names = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
@@ -464,6 +464,8 @@ test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolle
   page,
   reef,
 }) => {
+  // Tall enough for the whole of the long first reply.
+  await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, reef);
   const notices = page.locator("[data-notice]");
   await send(page, "first");

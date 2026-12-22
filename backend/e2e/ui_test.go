@@ -205,9 +205,8 @@ func TestUI(t *testing.T) {
 		{"profile.1", nil},
 		{"profile.10", nil},
 		{"profile.11", nil},
-		{"profile.2", nil},
 		{"profile.3", nil},
-		{"profile.4", nil},
+		{"profile.12", nil},
 		{"profile.5", nil},
 		{"profile.6", nil},
 		{"profile.7", nil},
@@ -388,6 +387,12 @@ func TestUI(t *testing.T) {
 		{"motion.7", nil},
 		{"look.1", nil},
 		{"look.4", nil},
+		{"look.5", nil},
+		{"look.6", nil},
+		{"bots.36", func(chan struct{}) []fakeapi.Reply {
+			c := remember("me.md", "Likes oat milk")
+			return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Card's up."}}
+		}},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}

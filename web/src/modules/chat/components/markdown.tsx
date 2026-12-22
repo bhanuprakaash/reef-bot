@@ -36,12 +36,12 @@ export function BotText({ text }: { text: string }) {
           hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-s0 px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
+              className="overflow-x-auto rounded-lg bg-s0 px-3 py-2 font-mono text-13 [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
           code: ({ node: _, ...props }) => (
-            <code className="rounded bg-s3 px-1 py-px font-mono text-[13px]" {...props} />
+            <code className="rounded bg-s3 px-1 py-px font-mono text-13" {...props} />
           ),
           a: ({ node: _, ...props }) =>
             props.href === undefined ? (

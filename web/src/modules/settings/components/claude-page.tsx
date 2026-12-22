@@ -78,7 +78,7 @@ export function ClaudePage() {
       {claude?.problem && (
         <div
           role="alert"
-          className="mt-3.5 flex flex-col gap-1 rounded-xl border border-warn/20 bg-warn/6 px-3.5 py-3 text-[13px]"
+          className="mt-3.5 flex flex-col gap-1 rounded-xl border border-warn/20 bg-warn/6 px-3.5 py-3 text-13"
         >
           <p className="text-warn">{claudeWhy(claude)}</p>
           <p>

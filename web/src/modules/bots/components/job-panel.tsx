@@ -12,14 +12,13 @@ import {
   JobStopped,
   JobStuck,
 } from "@/api.gen";
-import { secondaryButton } from "@/components/button";
+import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon } from "@/components/icons";
 import { getJob, stopJob } from "@/lib/api-client";
+import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
 
-const small =
-  "motion-state flex h-7 items-center rounded-lg text-[13px] text-ink-2 hover:bg-s3 hover:text-ink";
 const note =
   "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 leading-[1.55] whitespace-pre-wrap text-ink/85";
 
@@ -33,7 +32,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // The status line carries the job's colour; the crab beside it never moves.
-function status(job: Job, failedChecks: boolean): { text: string; tone: string } {
+function status(job: Job, now: number, failedChecks: boolean): { text: string; tone: string } {
   switch (job.state) {
     case JobQueued:
       return {
@@ -41,7 +40,7 @@ function status(job: Job, failedChecks: boolean): { text: string; tone: string }
         tone: "text-ink-2",
       };
     case JobRunning:
-      return { text: "Running", tone: "text-bot-sky" };
+      return { text: `Running · ${took(now - job.created)}`, tone: "text-running" };
     case JobNeedsInput:
       return { text: "Needs your answer", tone: "text-warn" };
     case JobDone:
@@ -84,7 +83,8 @@ export function JobPanel({
   const d = detail.data;
   const error = detail.error ?? stop.error;
   const why = d && d.error !== d.report ? d.error : "";
-  const line = status(job, d?.checks.some((c) => c.exit !== 0) ?? false);
+  const now = useNow(job.state === JobRunning);
+  const line = status(job, now, d?.checks.some((c) => c.exit !== 0) ?? false);
   const waiting = job.state === JobQueued;
   const ran = [
     took(job.ended - job.created),
@@ -93,8 +93,12 @@ export function JobPanel({
   ].filter(Boolean);
   return (
     <section aria-label={`Job ${job.id}`} className="flex min-h-0 flex-1 flex-col">
-      <div className="-ml-2 flex h-7.5 items-center">
-        <button type="button" onClick={onBack} className={`${small} gap-1 pr-2 pl-1`}>
+      <div className="-ml-2 flex h-8 items-center">
+        <button
+          type="button"
+          onClick={onBack}
+          className={`${iconButton} h-7 gap-1 pr-2 pl-1 text-13`}
+        >
           <Icon name="chevronLeft" size={15} />
           {bot.name}
         </button>
@@ -103,7 +107,7 @@ export function JobPanel({
           type="button"
           aria-label="Close side panel"
           onClick={onClose}
-          className={`${small} size-7.5 justify-center`}
+          className={`${iconButton} size-7`}
         >
           <Icon name="x" size={15} />
         </button>
@@ -113,11 +117,11 @@ export function JobPanel({
           <Crab size={38} cut="var(--color-s0)" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
-          <span className="truncate text-[15px] font-medium">{job.goal}</span>
-          <span className={`text-[12.5px] ${line.tone}`}>{line.text}</span>
+          <span className="truncate text-sm font-medium">{job.goal}</span>
+          <span className={`text-xs ${line.tone}`}>{line.text}</span>
         </span>
       </div>
-      <p className="mt-2.5 text-[12.5px] text-ink-2">
+      <p className="mt-2.5 text-xs text-ink-2">
         {[job.repo, job.kind].filter(Boolean).join(" · ")}
         {d?.branch && !waiting && (
           <>
@@ -126,7 +130,7 @@ export function JobPanel({
           </>
         )}
       </p>
-      <div className="mt-3 flex flex-1 flex-col gap-2.5 text-[13px]">
+      <div className="mt-3 flex flex-1 flex-col gap-2.5 text-13">
         {waiting && (
           <span className="text-ink-2">Starts when a slot frees: at most 3 jobs run at once.</span>
         )}
@@ -158,12 +162,7 @@ export function JobPanel({
             )}
             {d.pr ? (
               <Fact label="PR">
-                <a
-                  href={d.pr}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-3 hover:text-ink-2"
-                >
+                <a href={d.pr} target="_blank" rel="noreferrer" className={link}>
                   {prName(d.pr)}
                 </a>
               </Fact>
@@ -182,20 +181,20 @@ export function JobPanel({
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
+        <p role="alert" className="mt-3 text-xs text-del">
           {error.message}
         </p>
       )}
       {(waiting || job.state === JobRunning) && (
-        <button
-          type="button"
-          className={`${secondaryButton} mt-4 self-start`}
-          disabled={stop.isPending}
+        <Button
+          variant="secondary"
+          className="mt-4 self-start"
+          busy={stop.isPending}
           onClick={() => stop.mutate()}
         >
-          <Icon name="stop" size={16} />
+          {!stop.isPending && <Icon name="stop" size={16} />}
           Stop job
-        </button>
+        </Button>
       )}
     </section>
   );

@@ -9,37 +9,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const profileUrl = /\/bots\/\d+\/profile$/;
 const described = "Writes Sam's weekly status update.";
 
-const colours = ["brown", "orange", "amber", "green", "teal", "sky", "blue", "purple", "pink"];
-const looks = [
-  "jellyfish",
-  "octopus",
-  "whale",
-  "starfish",
-  "sponge",
-  "coral",
-  "turtle",
-  "clam",
-  "seal",
-];
-
-// The design's "Profile cover per colour" board, colour by colour.
-const board: Record<string, string> = {
-  brown:
-    "radial-gradient(60% 140% at 15% 0%, rgba(190,152,123,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(178,132,97,0.14) 0%, transparent 65%), linear-gradient(115deg, #463527 0%, #31271f 50%, #1f1b18 100%)",
-  orange:
-    "radial-gradient(60% 140% at 15% 0%, rgba(245,144,98,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(243,122,67,0.14) 0%, transparent 65%), linear-gradient(115deg, #5f311c 0%, #402518 50%, #251a15 100%)",
-  amber:
-    "radial-gradient(60% 140% at 15% 0%, rgba(244,184,101,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(242,170,70,0.14) 0%, transparent 65%), linear-gradient(115deg, #5e431e 0%, #3f2f19 50%, #251e15 100%)",
-  green:
-    "radial-gradient(60% 140% at 15% 0%, rgba(129,209,154,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(104,200,134,0.14) 0%, transparent 65%), linear-gradient(115deg, #2a4e35 0%, #213627 50%, #18211b 100%)",
-  teal: "radial-gradient(60% 140% at 15% 0%, rgba(113,202,190,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(85,191,177,0.14) 0%, transparent 65%), linear-gradient(115deg, #234b46 0%, #1c3431 50%, #17201f 100%)",
-  sky: "radial-gradient(60% 140% at 15% 0%, rgba(123,198,238,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(97,187,234,0.14) 0%, transparent 65%), linear-gradient(115deg, #27495b 0%, #1f333e 50%, #182024 100%)",
-  blue: "radial-gradient(60% 140% at 15% 0%, rgba(111,162,250,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(82,143,249,0.14) 0%, transparent 65%), linear-gradient(115deg, #223961 0%, #1c2941 50%, #171c25 100%)",
-  purple:
-    "radial-gradient(60% 140% at 15% 0%, rgba(171,133,248,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(154,108,246,0.14) 0%, transparent 65%), linear-gradient(115deg, #3d2c60 0%, #2c2240 50%, #1d1925 100%)",
-  pink: "radial-gradient(60% 140% at 15% 0%, rgba(241,123,179,0.3) 0%, transparent 65%), radial-gradient(55% 130% at 90% 100%, rgba(238,97,164,0.14) 0%, transparent 65%), linear-gradient(115deg, #5d2741 0%, #3e1f2e 50%, #24181e 100%)",
-};
-
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
@@ -71,9 +40,7 @@ async function toProfile(page: Page, name = "Reef", tab = "General"): Promise<Lo
   return page.getByRole("tabpanel");
 }
 
-const cover = (page: Page) => page.locator("[data-cover]");
-
-test("profile.1 the island, the panel's Profile and a row's Open profile open the profile page; a reload stays on it; Back and Escape return to the chat", async ({
+test("profile.1 the island, the side panel's header and a row's Open profile open the profile page; a reload stays on it; Back and Escape return to the chat", async ({
   page,
   reef,
 }) => {
@@ -93,7 +60,7 @@ test("profile.1 the island, the panel's Profile and a row's Open profile open th
 
   await page.getByRole("button", { name: "Show side panel" }).click();
   const panel = page.getByRole("complementary", { name: "Reef's work" });
-  await panel.getByRole("link", { name: "Profile", exact: true }).click();
+  await panel.getByRole("link", { name: "Reef, view profile" }).click();
   await expect(page).toHaveURL(profileUrl);
   await expect(heading).toBeVisible();
   await page.keyboard.press("Escape");
@@ -130,78 +97,7 @@ test("profile.1 the island, the panel's Profile and a row's Open profile open th
   await expect(page).toHaveURL(chat);
 });
 
-test("profile.2 the cover is computed from the bot's colour by the formula, for all nine colours; nothing about it is stored", async ({
-  page,
-  reef,
-}) => {
-  await open(page, reef);
-  const ids: Record<string, number> = {};
-  for (const colour of colours) {
-    ids[colour] = await makeBot(page, reef, { name: `Bot ${colour}`, look: "octopus", colour });
-  }
-
-  for (const colour of colours) {
-    await page.goto(reef.api(`/bots/${ids[colour]}/profile`));
-    await expect(cover(page)).toBeVisible();
-    const { got, want } = await page.evaluate((c) => {
-      const token = getComputedStyle(document.documentElement)
-        .getPropertyValue(`--color-bot-${c}`)
-        .trim();
-      const rgb = [1, 3, 5].map((i) => Number.parseInt(token.slice(i, i + 2), 16));
-      // A channel that lands halfway goes to the even number, as the board's numbers do.
-      const round = (v: number) => (v % 1 === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
-      const mix = (t: number) => rgb.map((v) => round(v * t + 19 * (1 - t))).join(", ");
-      const lift = (k: number) => rgb.map((v) => round(v + (255 - v) * k)).join(", ");
-      const formula =
-        `radial-gradient(60% 140% at 15% 0%, rgba(${lift(0.25)}, 0.3) 0%, transparent 65%), ` +
-        `radial-gradient(55% 130% at 90% 100%, rgba(${lift(0.1)}, 0.14) 0%, transparent 65%), ` +
-        `linear-gradient(115deg, rgb(${mix(0.34)}) 0%, rgb(${mix(0.2)}) 50%, rgb(${mix(0.08)}) 100%)`;
-      // The browser writes a gradient its own way; set the formula on a bare element to read it so.
-      const probe = document.createElement("div");
-      probe.style.backgroundImage = formula;
-      document.body.append(probe);
-      const want = getComputedStyle(probe).backgroundImage;
-      probe.remove();
-      const el = document.querySelector("[data-cover]");
-      return { got: el ? getComputedStyle(el).backgroundImage : "", want };
-    }, colour);
-    expect(got, colour).toBe(want);
-    const drawn = await page.evaluate((css) => {
-      const probe = document.createElement("div");
-      probe.style.backgroundImage = css;
-      document.body.append(probe);
-      const out = getComputedStyle(probe).backgroundImage;
-      probe.remove();
-      return out;
-    }, board[colour]);
-    expect(got, `${colour} against the board`).toBe(drawn);
-
-    const box = await cover(page).boundingBox();
-    expect(box?.height).toBe(112);
-    await expect(cover(page)).toHaveCSS("border-top-left-radius", "16px");
-    await expect(cover(page).locator("*")).toHaveCount(0);
-    await expect(cover(page)).toHaveText("");
-    if (["orange", "sky", "purple"].includes(colour)) {
-      await page.screenshot({ path: `test-results/profile-${colour}.png` });
-    }
-  }
-
-  // A colour change shows at once, with nothing stored but the colour.
-  await page.goto(reef.api(`/bots/${ids.orange}/profile`));
-  await expect(cover(page)).toBeVisible();
-  const res = await page.request.patch(reef.api(`/api/bots/${ids.orange}`), {
-    data: { colour: "pink" },
-  });
-  expect(res.ok()).toBe(true);
-  expect(
-    Object.keys(await bot(page, reef, ids.orange)).filter((k) => /cover|gradient/i.test(k)),
-  ).toEqual([]);
-  await expect
-    .poll(() => cover(page).evaluate((el) => getComputedStyle(el).backgroundImage))
-    .toContain("rgb(93, 39, 65)");
-});
-
-test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts, 38 px with one underline under the active tab; there is no Lately, thinking status or Open chat", async ({
+test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts, 40 px with one underline under the active tab; there is no Lately, thinking status or Open chat", async ({
   page,
   reef,
 }) => {
@@ -220,13 +116,13 @@ test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts,
     const tab = bar.getByRole("tab", { name });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
-    await expect(tab).toHaveCSS("font-size", "13.5px");
+    await expect(tab).toHaveCSS("font-size", "13px");
     await expect(tab).toHaveCSS("color", "rgb(237, 237, 237)");
     // The underline slides to the tab (#115); measure it once there.
     await underline.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
     const t = await tab.boundingBox();
     const u = await underline.boundingBox();
-    expect(t?.height).toBe(38);
+    expect(t?.height).toBe(40);
     expect(u?.height).toBe(2);
     expect(u?.x).toBeCloseTo(t?.x ?? 0, 0);
     expect(u?.width).toBeCloseTo(t?.width ?? 0, 0);
@@ -239,118 +135,31 @@ test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts,
   }
 });
 
-test("profile.4 the creature on the cover's edge has its own silhouette behind it; its body, the name, the first tab and every section start at one left edge", async ({
+test("profile.12 the profile's header is one row, the creature at 40 px, the name with Rename, and Change look, with no cover", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
-  const octopus = await makeBot(page, reef, { name: "Inky", look: "octopus", colour: "purple" });
-  await page.goto(reef.api(`/bots/${octopus}/profile`));
-  await expect(cover(page)).toBeVisible();
-  const mascot = page.locator("[data-mascot]");
-
-  // The creature is the live one, 92 px, 56 px over the cover's bottom edge.
-  const c = await cover(page).boundingBox();
-  const svg = await mascot.locator("svg").boundingBox();
-  expect(svg?.width).toBe(92);
-  expect(svg?.height).toBe(92);
-  expect(svg?.y).toBeCloseTo((c?.y ?? 0) + (c?.height ?? 0) - 56, 0);
-
-  // The outline is the silhouette: the body's and the limbs' own paths in the ground colour,
-  // stroke 7 and round joins, drawn before either fill so no line crosses between them. It follows
-  // the creature as it moves.
-  const shape = () =>
-    mascot.evaluate((el) => {
-      const paths = [...el.querySelectorAll("svg path")];
-      const rings = paths.filter((p) => p.getAttribute("stroke-width") === "7");
-      const fills = paths.filter(
-        (p) => p.getAttribute("fill") !== "none" && p.getAttribute("stroke-width") !== "7",
-      );
-      return {
-        rings: rings.map((p) => ({
-          d: p.getAttribute("d"),
-          stroke: getComputedStyle(p).stroke,
-          fill: getComputedStyle(p).fill,
-          join: getComputedStyle(p).strokeLinejoin,
-          at: paths.indexOf(p),
-        })),
-        fills: fills.map((p) => ({ d: p.getAttribute("d"), at: paths.indexOf(p) })),
-      };
-    });
-  const seen = new Set<string | null>();
-  for (let i = 0; i < 6; i++) {
-    const { rings, fills } = await shape();
-    expect(rings).toHaveLength(2);
-    expect(fills).toHaveLength(2);
-    expect(rings.map((r) => r.d).sort()).toEqual(fills.map((f) => f.d).sort());
-    for (const r of rings) {
-      expect(r.stroke).toBe("rgb(0, 0, 0)");
-      expect(r.fill).toBe("rgb(0, 0, 0)");
-      expect(r.join).toBe("round");
-    }
-    expect(Math.max(...rings.map((r) => r.at))).toBeLessThan(Math.min(...fills.map((f) => f.at)));
-    seen.add(fills[1].d);
-    await page.waitForTimeout(150);
+  await toProfile(page);
+  const profile = page.getByRole("region", { name: "Reef's profile" });
+  const name = profile.getByRole("heading", { name: "Reef", level: 1 });
+  await expect(name).toHaveCSS("font-size", "20px");
+  const parts = [
+    profile.getByRole("img", { name: "Jellyfish, idle" }),
+    name,
+    profile.getByRole("button", { name: "Rename" }),
+    profile.getByRole("button", { name: "Change look" }),
+  ];
+  const boxes = await Promise.all(parts.map((p) => p.boundingBox()));
+  expect([boxes[0]?.width, boxes[0]?.height]).toEqual([40, 40]);
+  for (const [i, box] of boxes.entries()) {
+    if (!box) throw new Error(`part ${i} has no box`);
+    // One row: every part has the creature's middle, each starting after the one before it.
+    expect(box.y + box.height / 2).toBeCloseTo((boxes[0]?.y ?? 0) + 20, 0);
+    if (i > 0) expect(box.x).toBeGreaterThan(boxes[i - 1]?.x ?? 0);
   }
-  expect(seen.size).toBeGreaterThan(1);
-  await page.screenshot({ path: "test-results/profile-mascot.png" });
-
-  // One left edge, for every look: the drawing's own edge. The creature is held still for it.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const edges = async () =>
-    page.evaluate(() => {
-      const left = (el: Element | null) => el?.getBoundingClientRect().left ?? Number.NaN;
-      const mascot = document.querySelector("[data-mascot]");
-      // A look with no limbs draws an empty path, which has no edge.
-      const body = Math.min(
-        ...[...(mascot?.querySelectorAll("svg path") ?? [])]
-          .filter((p) => p.getAttribute("fill") !== "none" && !p.hasAttribute("stroke-width"))
-          .filter((p) => p.getBoundingClientRect().width > 0)
-          .map((p) => left(p)),
-      );
-      const first = document.querySelector("[role=tab]");
-      const range = document.createRange();
-      if (first) range.selectNodeContents(first);
-      const cover = document.querySelector("[data-cover]")?.getBoundingClientRect();
-      // Coding's lines sit under its control, a label column in.
-      const sections = [...document.querySelectorAll("[role=tabpanel] > *")]
-        .filter((e) => getComputedStyle(e).marginLeft === "0px")
-        .map((e) => left(e));
-      return {
-        cover: cover?.left ?? Number.NaN,
-        coverRight: cover?.right ?? Number.NaN,
-        body,
-        name: left(document.querySelector("h1")),
-        tab: range.getBoundingClientRect().left,
-        sections,
-      };
-    });
-  for (const look of looks) {
-    const id = await makeBot(page, reef, { name: `Look ${look}`, look, colour: "teal" });
-    await page.goto(reef.api(`/bots/${id}/profile`));
-    await expect(cover(page)).toBeVisible();
-    const e = await edges();
-    expect(e.body - e.cover, `${look} body`).toBeGreaterThan(18.5);
-    expect(e.body - e.cover, `${look} body`).toBeLessThan(21.5);
-    expect(e.name - e.cover, `${look} name`).toBeCloseTo(20, 0);
-    expect(e.tab - e.cover, `${look} tab`).toBeCloseTo(20, 0);
-  }
-
-  // Every tab's content starts there too, and Change look and Edit end 20 px in on the right.
-  await page.goto(reef.api(`/bots/${octopus}/profile`));
-  const bar = page.getByRole("tablist", { name: "Profile sections" });
-  for (const name of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
-    await bar.getByRole("tab", { name }).click();
-    const e = await edges();
-    expect(e.sections.length, name).toBeGreaterThan(0);
-    for (const s of e.sections) expect(s - e.cover, name).toBeCloseTo(20, 0);
-  }
-  await bar.getByRole("tab", { name: "General" }).click();
-  const right = (await edges()).coverRight;
-  for (const button of ["Change look", "Edit"]) {
-    const box = await page.getByRole("button", { name: button, exact: true }).boundingBox();
-    expect((box?.x ?? 0) + (box?.width ?? 0), button).toBeCloseTo(right - 20, 0);
-  }
+  await expect(profile.locator('[style*="gradient"]')).toHaveCount(0);
+  await page.screenshot({ path: "test-results/profile-header.png" });
 });
 
 test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone, Coding and Web in one label column, then Delete; each saves", async ({
@@ -368,8 +177,8 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
 
   const text = panel.getByText("Keeps the tide table.");
   await expect(text).toBeVisible();
-  await expect(text).toHaveCSS("font-size", "15px");
-  await expect(text).toHaveCSS("line-height", "24.75px");
+  await expect(text).toHaveCSS("font-size", "14px");
+  await expect(text).toHaveCSS("line-height", "23.1px");
 
   // One label column: labels 120 px wide, controls and Coding's and Web's lines all start after it.
   const label = (name: string) => panel.getByText(name, { exact: true });
@@ -397,7 +206,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   for (const x of [model, effort, zone, choice, line, web, webLine])
     expect(x - labels[0]).toBeCloseTo(120, 0);
   for (const name of ["Model", "Effort", "Time zone", "Coding", "Web"]) {
-    await expect(label(name)).toHaveCSS("font-size", "13.5px");
+    await expect(label(name)).toHaveCSS("font-size", "13px");
     await expect(label(name)).toHaveCSS("color", "rgb(163, 163, 168)");
   }
   await expect(panel.getByText("Models and repos are in Settings › Reef agent.")).toBeVisible();

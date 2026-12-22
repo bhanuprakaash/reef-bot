@@ -1,10 +1,8 @@
 import { Link } from "react-router";
 import type { Bot } from "@/api.gen";
+import { iconButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { BotCreature } from "@/modules/bots/components/bot-creature";
-
-const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
 
 export function BotHeader({
   bot,
@@ -23,10 +21,10 @@ export function BotHeader({
       <Link
         to={`/bots/${bot.id}/profile`}
         aria-label={`Open ${bot.name}'s profile`}
-        className={`group motion-press flex h-9 items-center gap-2 rounded-full border border-line-2 bg-s1 pr-3.5 pl-2 hover:bg-s2 ${focus}`}
+        className={`group motion-press flex h-9 items-center gap-2 rounded-full border border-line-2 bg-s3 pr-3 pl-2 hover:bg-s4 active:bg-s5`}
       >
         <BotCreature bot={bot} size={22} />
-        <span className="text-[14.5px] font-medium">{bot.name}</span>
+        <span className="text-sm font-medium">{bot.name}</span>
         <span
           data-arrow
           aria-hidden="true"
@@ -40,7 +38,7 @@ export function BotHeader({
         aria-label={open ? "Hide side panel" : "Show side panel"}
         aria-expanded={open}
         onClick={onToggle}
-        className={`motion-state absolute right-3 flex size-7.5 items-center justify-center rounded-lg ${open ? "bg-s3 text-ink hover:bg-s4" : "text-ink-2 hover:bg-s3 hover:text-ink"} ${focus}`}
+        className={`${iconButton} absolute right-3 size-8`}
       >
         <Icon name="panel" />
       </button>

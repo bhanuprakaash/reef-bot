@@ -214,7 +214,7 @@ test("bots.26 the search is always an open field; typing filters, and no match s
   await open(page, reef);
   const search = page.getByRole("textbox", { name: "Search bots" });
   await expect(search).toBeVisible();
-  expect((await search.locator("xpath=..").boundingBox())?.height).toBe(34);
+  expect((await search.locator("xpath=..").boundingBox())?.height).toBe(32);
 
   await search.fill("xyz");
   await expect(page.getByText('No bot called "xyz".')).toBeVisible();
@@ -245,11 +245,11 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
     if (ring) rings.push(ring);
   }
   expect(rings).toHaveLength(3);
-  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px rgb\(79, 179, 232\)$/);
+  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px rgb\(237, 237, 237\)$/);
   await page.screenshot({ path: "test-results/bots-focus.png" });
 });
 
-test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 46 px high with radius 16 on #161616", async ({
+test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 40 px high with radius 16 on #161616", async ({
   page,
   reef,
 }) => {
@@ -263,7 +263,7 @@ test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at
     .boundingBox();
   expect(column?.width).toBe(760);
   const composer = page.getByRole("textbox", { name: "Message" }).locator("xpath=ancestor::form");
-  expect((await composer.boundingBox())?.height).toBe(46);
+  expect((await composer.boundingBox())?.height).toBe(40);
   await expect(composer).toHaveCSS("border-radius", "16px");
   await expect(composer).toHaveCSS("background-color", "rgb(22, 22, 22)");
   await page.screenshot({ path: "test-results/bots-layout.png" });
@@ -519,4 +519,21 @@ test("bots.20 the time zone defaults to this Mac's, saves at once, and survives 
 
   await page.reload();
   await expect(zone).toHaveValue("Pacific/Auckland");
+});
+
+test("bots.36 a bot with a pending card has an amber Needs you dot in its sidebar row, gone with no reload once the card is answered", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const dot = bots(page).filter({ hasText: /^Reef/ }).getByRole("img", { name: "Needs you" });
+  await expect(dot).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Message" }).fill("I like oat milk");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator("article[data-card]")).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await page.screenshot({ path: "test-results/bots-needs-you.png" });
+
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(dot).toHaveCount(0);
 });

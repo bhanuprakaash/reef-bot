@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CrabTile } from "@/components/crab";
+import { Empty } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
 import { MoreMenu } from "@/components/more-menu";
@@ -89,7 +90,7 @@ export function CodingAgent() {
           ))}
         </div>
         {save.error && (
-          <p role="alert" className="mt-0.5 text-[12.5px] text-del">
+          <p role="alert" className="mt-0.5 text-xs text-del">
             {refused(save.error)
               ? "Checks the work needs a different model than Does the work."
               : save.error.message}
@@ -131,7 +132,7 @@ export function CodingAgent() {
           ))}
         </div>
       </Section>
-      <Section label="Repos" count={repos?.length}>
+      <Section label="Repos" count={repos?.length || undefined}>
         {repos && repos.length > 0 ? (
           <ul className={rows}>
             {repos.map((r) => (
@@ -155,10 +156,16 @@ export function CodingAgent() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 border-t border-line py-3.5 text-[13.5px] text-ink-2">None yet</p>
+          repos && (
+            <Empty
+              icon="folder"
+              title="No repos yet"
+              detail="Ask a bot that can code to work in a folder on this Mac, and it shows up here."
+            />
+          )
         )}
         {remove.error && (
-          <p role="alert" className="mt-0.5 text-[12.5px] text-del">
+          <p role="alert" className="mt-0.5 text-xs text-del">
             {remove.error.message}
           </p>
         )}

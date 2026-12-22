@@ -1,12 +1,10 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { roundButton } from "@/components/button";
+import { pressButton, pressPrimary } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { TextArea } from "@/components/text-field";
 import { said, sendMessage, stopRun } from "@/lib/api-client";
 import { readDraft, saveDraft } from "@/utils/draft";
 import { setHeldDraft, useHeldDraft } from "@/utils/held-draft";
-
-const accent = "bg-ink text-on-light hover:bg-white";
 
 const listItem = /^(\s*)(?:[-*+]|(\d+)([.)]))( \[[ xX]\])? /;
 
@@ -68,7 +66,7 @@ export function Composer({
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 194)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
   async function submit(e?: FormEvent) {
@@ -108,14 +106,14 @@ export function Composer({
   return (
     <div className="flex flex-col gap-2">
       {chips.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {chips.map((c) => (
             <button
               key={c}
               type="button"
               disabled={sending}
               onClick={() => send(c)}
-              className="motion-state h-7 flex-none rounded-full bg-s3 px-2.75 text-[12.5px] text-ink-2 hover:text-ink disabled:opacity-50"
+              className="motion-state h-7 flex-none rounded-full bg-s3 px-3 text-xs font-medium not-disabled:hover:bg-s4 not-disabled:active:bg-s5 disabled:bg-s2 disabled:text-ink-off"
             >
               {c}
             </button>
@@ -124,7 +122,7 @@ export function Composer({
       )}
       <form
         onSubmit={submit}
-        className="flex min-h-11.5 items-end gap-2 rounded-2xl border border-line-3 bg-s2 py-1.75 pr-1.75 pl-4"
+        className="motion-state flex min-h-10 items-end gap-2 rounded-2xl border border-line-3 bg-s2 p-0.75 pl-3 focus-within:border-ink hover:not-focus-within:border-ink-3"
       >
         <div className="min-w-0 flex-1 self-center">
           <TextArea
@@ -152,7 +150,7 @@ export function Composer({
                 void submit();
               } else if (continueList(el)) e.preventDefault();
             }}
-            className="block max-h-[194px] overflow-y-auto py-1 text-[14.5px] leading-[22px] placeholder:text-ink-3"
+            className="block max-h-50 overflow-y-auto py-1 text-base placeholder:text-ink-3"
           />
         </div>
         {runId !== undefined && (
@@ -160,17 +158,12 @@ export function Composer({
             type="button"
             aria-label="Stop"
             onClick={() => stop(runId)}
-            className={`${roundButton} ${accent} motion-pop`}
+            className={`${pressButton} motion-pop`}
           >
             <Icon name="stop" size={24} />
           </button>
         )}
-        <button
-          type="submit"
-          aria-label="Send"
-          disabled={!canSend}
-          className={`${roundButton} ${accent}`}
-        >
+        <button type="submit" aria-label="Send" disabled={!canSend} className={pressPrimary}>
           <Icon name="arrowUp" size={16} />
         </button>
       </form>

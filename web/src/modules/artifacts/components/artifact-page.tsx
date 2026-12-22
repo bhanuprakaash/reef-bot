@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { ArtifactDetail, Bot } from "@/api.gen";
-import { ghostButton } from "@/components/button";
+import { ghostButton, quiet, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { getArtifact } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
@@ -21,7 +21,7 @@ function Header({ bot, artifact }: { bot: Bot; artifact: ArtifactDetail }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col leading-snug">
         <h1 className="truncate text-xl font-medium">{artifact.name}</h1>
-        <p className="truncate text-[12.5px] text-ink-2">
+        <p className="truncate text-xs text-ink-2">
           {[
             kindLabel(kind),
             job && `made by job ${job}`,
@@ -55,23 +55,23 @@ function History({
 }) {
   return (
     <aside aria-label="History" className="w-56 flex-none overflow-y-auto">
-      <h2 className="px-2 pb-1.5 text-[12.5px] font-medium text-ink-2">History</h2>
+      <h2 className="px-2 pb-1.5 text-xs font-medium text-ink-2">History</h2>
       <ul className="flex flex-col">
         {artifact.history.map((h, i) => (
           <li key={h.version}>
             <Link
               to={{ search: i === 0 ? "" : `?version=${h.version}` }}
               aria-current={(version ?? artifact.history[0].version) === h.version}
-              className="motion-state flex flex-col rounded-lg px-2 py-1.5 leading-snug hover:bg-s2 aria-[current=true]:bg-s3"
+              className={`${(version ?? artifact.history[0].version) === h.version ? selectedRow : row} flex flex-col px-2 py-1.5 leading-snug`}
             >
-              <span className="truncate text-[13px]">{h.change}</span>
+              <span className="truncate text-13">{h.change}</span>
               <span className="text-xs text-ink-2">{past(h.at, timezone)}</span>
             </Link>
           </li>
         ))}
       </ul>
       {artifact.history.length === 0 && (
-        <p className="px-2 text-[12.5px] text-ink-3">No changes kept yet.</p>
+        <p className="px-2 text-xs text-ink-3">No changes kept yet.</p>
       )}
     </aside>
   );
@@ -103,7 +103,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
         </Link>
       </div>
       {error && (
-        <p role="alert" className="px-6 text-[13px] text-del">
+        <p role="alert" className="px-6 text-13 text-del">
           Couldn't open {name}. It may be gone.
         </p>
       )}
@@ -115,7 +115,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
               {version && (
                 <div
                   role="status"
-                  className="flex h-10 flex-none items-center gap-2.5 border-b border-line px-4 text-[12.5px]"
+                  className="flex h-10 flex-none items-center gap-2.5 border-b border-line px-4 text-xs"
                 >
                   <Icon name="clock" size={14} />
                   <span className="font-medium">Older version · read only</span>
@@ -123,7 +123,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
                     {artifact.history[older].change} ·{" "}
                     {past(artifact.history[older].at, bot.timezone)}
                   </span>
-                  <Link to={{ search: "" }} className="motion-state text-ink-2 hover:text-ink">
+                  <Link to={{ search: "" }} className={`${quiet} text-xs`}>
                     Back to latest
                   </Link>
                 </div>
@@ -136,7 +136,7 @@ export function ArtifactPage({ bot, name }: { bot: Bot; name: string }) {
             </div>
             <History artifact={artifact} version={version} timezone={bot.timezone} />
           </div>
-          <p className="flex-none px-6 pt-3 pb-5 text-[12.5px] text-ink-3">
+          <p className="flex-none px-6 pt-3 pb-5 text-xs text-ink-3">
             {sealed && "Runs sealed: no network, no Reef, no cookies. "}
             {bot.name} keeps this. Ask it in the chat to change it.
           </p>

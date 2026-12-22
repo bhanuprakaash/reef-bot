@@ -14,19 +14,23 @@
 @theme {
   /* The design's "Tokens and states" board. Surfaces rise from the black window: s1 dialogs, cards and
      groups; s2 fields, menus and hovered rows; s3 buttons and the selected row; s4 a button's
-     hover and the selected segment. line divides, line-2 edges a card or dialog, line-3 a field. */
+     hover and the selected segment; s5 pressed. line divides, line-2 edges a card or dialog, line-3 a
+     field. */
   --color-s0: #000000;
   --color-s1: #0d0d0d;
   --color-s2: #161616;
   --color-s3: #212121;
   --color-s4: #2c2c2c;
+  --color-s5: #363636;
   --color-line: #242424;
   --color-line-2: #333333;
   --color-line-3: #6b6b70;
   --color-ink: #ededed;
   --color-ink-2: #a3a3a8;
   --color-ink-3: #8b8b91;
+  --color-ink-off: #6b6b70;
   --color-on-light: #161616;
+  --color-running: #4fb3e8;
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-kind: #a9cbff;
   --color-kind-bg: #1e3a5f;
@@ -44,6 +48,22 @@
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
+  /* The only text sizes; Tailwind's others are off. */
+  --text-*: initial;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 1.5;
+  --text-xs: 12px;
+  --text-xs--line-height: 1.5;
+  --text-13: 13px;
+  --text-13--line-height: 1.5;
+  --text-sm: 14px;
+  --text-sm--line-height: 1.5;
+  --text-base: 16px;
+  --text-base--line-height: 1.5;
+  --text-xl: 20px;
+  --text-xl--line-height: 1.4;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 1.35;
   --font-sans:
     "Figtree Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     system-ui, sans-serif;
@@ -81,13 +101,18 @@
   --animate-drift-c: drift-c 9s ease-in-out infinite;
   --animate-rise: rise 0.35s ease-out;
   --animate-fade: fade 0.18s ease-out;
+  --animate-placeholder: placeholder 1.6s ease-in-out infinite;
   --animate-wave: wave 1.2s ease-in-out infinite;
-  --animate-ring: ring 1.6s ease-out infinite;
   --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
   --radius-2xl: 16px;
+  @keyframes placeholder {
+    50% {
+      opacity: 0.55;
+    }
+  }
   @keyframes wave {
     0%,
     60%,
@@ -98,14 +123,6 @@
     30% {
       transform: translateY(-3px);
       opacity: 1;
-    }
-  }
-  @keyframes ring {
-    0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
-    }
-    100% {
-      box-shadow: 0 0 0 6px transparent;
     }
   }
   @keyframes drift-a {
@@ -152,6 +169,13 @@
       opacity: 1;
       transform: none;
     }
+  }
+}
+/* The one focus ring. Rows and tabs draw it inside, where a neighbour can't cover it. */
+@layer base {
+  :is(button, a, summary, select):focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
   }
 }
 [role="log"],
@@ -337,6 +361,16 @@ body {
   transition-property: color, background-color, border-color, opacity;
   transition-duration: 120ms;
   transition-timing-function: ease;
+}
+/* What is loading shows its shape only after 300 ms. It is a delay, not motion, so reduced motion
+   keeps it. */
+@keyframes appear-late {
+  from {
+    visibility: hidden;
+  }
+}
+@utility appear-late {
+  animation: appear-late 1ms 300ms step-end backwards;
 }
 @utility motion-press {
   @media (prefers-reduced-motion: no-preference) {

@@ -215,6 +215,11 @@ export interface Bot {
    * the sidebar marks the bot unread when it is newer than the owner last opened its chat.
    */
   lastBrief: number /* int64 */;
+  /**
+   * NeedsYou is whether the bot waits for the owner: a pending card, or a setup question or a job's
+   * question the owner has sent no message since.
+   */
+  needsYou: boolean;
 }
 /**
  * CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.

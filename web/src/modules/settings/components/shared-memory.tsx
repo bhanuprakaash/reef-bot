@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { TidyFailed, TidyOK } from "@/api.gen";
-import { ghostButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getSharedFile, getSharedMemory, RequestError, setSharedFile } from "@/lib/api-client";
@@ -69,22 +69,22 @@ export function SharedMemory() {
                 <div key={f.name} className={item}>
                   <Icon name="file" size={17} className="mx-0.5 text-ink-2" />
                   <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                    <span className="font-mono text-[13.5px]">{f.name}</span>
+                    <span className="font-mono text-13">{f.name}</span>
                     <span className={`truncate ${sub}`}>
                       {[f.about, `${f.lines} ${f.lines === 1 ? "line" : "lines"}`]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
                   </span>
-                  <button
-                    type="button"
+                  <Button
                     aria-label={`Edit ${f.name}`}
-                    className={ghostButton}
+                    variant="ghost"
+                    className="h-7!"
                     onClick={() => setOpen(f.name)}
                   >
                     <Icon name="pencil" size={14} />
                     Edit
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
@@ -103,7 +103,7 @@ export function SharedMemory() {
                 {data.tidies
                   .filter((t) => t.state === TidyFailed)
                   .map((t) => (
-                    <span key={`${t.bot}-${t.at}`} className="text-[12.5px] text-del">
+                    <span key={`${t.bot}-${t.at}`} className="text-xs text-del">
                       {t.bot}'s last tidy failed: {t.error}
                     </span>
                   ))}

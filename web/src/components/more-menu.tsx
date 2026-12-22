@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { iconButton } from "@/components/button";
 import { Icon } from "@/components/icons";
+import { menu, menuItem } from "@/components/popup-menu";
 
 // A three-dots button whose menu holds actions; the menu closes after one is chosen.
 export function MoreMenu({
@@ -18,15 +20,12 @@ export function MoreMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="motion-state flex size-7 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
+        className={`${iconButton} size-7`}
       >
         <Icon name="more" />
       </button>
       {open && (
-        <div
-          role="menu"
-          className="absolute top-8 right-0 z-10 min-w-36 rounded-lg border border-line-2 bg-s2 p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)]"
-        >
+        <div role="menu" className={`absolute top-8 right-0 z-10 min-w-36 ${menu}`}>
           {items.map((item) => (
             <button
               key={item.label}
@@ -37,7 +36,7 @@ export function MoreMenu({
                 setOpen(false);
                 item.onSelect();
               }}
-              className="motion-state block w-full rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-s3 disabled:opacity-50"
+              className={menuItem}
             >
               {item.label}
             </button>

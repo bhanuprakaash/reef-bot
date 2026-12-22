@@ -8,15 +8,15 @@ import {
   ConnectionNeedsAuth,
   ConnectionSigningIn,
 } from "@/api.gen";
+import { Button, link } from "@/components/button";
 import { ConnectionCard } from "@/components/connection-card";
+import { Empty } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { connectionsKey } from "@/components/slack-status";
 import { Switch } from "@/components/switch";
-import { TextField } from "@/components/text-field";
+import { fieldBox, TextField } from "@/components/text-field";
 import { getConnections, updateBot } from "@/lib/api-client";
-
-const link = "underline underline-offset-3 hover:text-white";
 
 // The words of a connection that isn't connected here, in the Settings card's colours; Settings
 // says what to do about it.
@@ -60,23 +60,20 @@ export function ProfileConnections({
   const githubOn = bot.connections.includes("github");
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
+  const none = !shown && !"github".includes(wanted);
   const withoutGitHub = bot.connections.filter((c) => c !== "github" && !c.startsWith("github:"));
   const toggle = (name: string, next: boolean) =>
     update.mutate(next ? [...bot.connections, name] : bot.connections.filter((c) => c !== name));
   return (
     <>
-      <p className="mt-4.5 mb-3.5 text-[13px] text-ink-2">
+      <p className="mt-4.5 mb-3.5 text-13 text-ink-2">
         What {bot.name} may read. Sign-ins live in{" "}
-        <button
-          type="button"
-          className={`${link} text-ink`}
-          onClick={() => onSettings("Connections")}
-        >
+        <button type="button" className={`${link}`} onClick={() => onSettings("Connections")}>
           Settings › Connections
         </button>
         . Anything that reaches people still waits for your OK.
       </p>
-      <div className="flex h-9.5 items-center gap-2 rounded-lg bg-s2 px-3 text-ink-2">
+      <div className={`${fieldBox} flex h-10 items-center gap-2 px-3 text-ink-2`}>
         <Icon name="search" size={15} />
         <TextField
           size="bare"
@@ -87,6 +84,17 @@ export function ProfileConnections({
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
+      {none && (
+        <Empty
+          icon="search"
+          title={`No connection called "${search.trim()}"`}
+          detail="Slack and GitHub are the ones Reef has."
+        >
+          <Button variant="secondary" onClick={() => setSearch("")}>
+            Clear search
+          </Button>
+        </Empty>
+      )}
       <div className="mt-3 grid grid-cols-2 items-start gap-2.5">
         {shown && (
           <ConnectionCard
@@ -108,12 +116,12 @@ export function ProfileConnections({
               />
             }
           >
-            <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
+            <span className="flex flex-col items-start gap-1 text-xs leading-snug">
               <span className="text-ink-2">Channels, DMs, threads</span>
               {status === ConnectionNeedsAuth ? (
                 <button
                   type="button"
-                  className={`${link} text-warn`}
+                  className={`${link} text-warn!`}
                   onClick={() => onSettings("Connections")}
                 >
                   Sign in again
@@ -146,12 +154,12 @@ export function ProfileConnections({
               />
             }
           >
-            <span className="flex flex-col items-start gap-1 text-[12.5px] leading-snug">
+            <span className="flex flex-col items-start gap-1 text-xs leading-snug">
               <span className="text-ink-2">Repos, PRs, issues, CI</span>
               {github.status === ConnectionNeedsAuth ? (
                 <button
                   type="button"
-                  className={`${link} text-warn`}
+                  className={`${link} text-warn!`}
                   onClick={() => onSettings("Connections")}
                 >
                   Sign in again
@@ -163,7 +171,7 @@ export function ProfileConnections({
             {githubOn && (
               <ul className="flex flex-col rounded-lg bg-s2 px-3 py-1.5">
                 {githubGroups.map(([id, name]) => (
-                  <li key={id} className="flex items-center justify-between py-1.5 text-[13px]">
+                  <li key={id} className="flex items-center justify-between py-1.5 text-13">
                     {name}
                     <Switch
                       aria-label={name}
@@ -182,7 +190,7 @@ export function ProfileConnections({
         )}
       </div>
       {update.error && (
-        <p role="alert" className="mt-2 text-[12.5px] text-del">
+        <p role="alert" className="mt-2 text-xs text-del">
           {update.error.message}
         </p>
       )}

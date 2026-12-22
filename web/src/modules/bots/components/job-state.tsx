@@ -9,28 +9,21 @@ import {
   JobStopped,
   JobStuck,
 } from "@/api.gen";
-import { Tag } from "@/components/settings-ui";
+import { Tag } from "@/components/tag";
 import { stateLabel } from "@/utils/job";
 
-// Each class is written out in full so the stylesheet keeps it.
-const looks: Record<string, { dot: string; tone: "ok" | "warn" | "bad" | "plain" }> = {
-  [JobQueued]: { dot: "bg-ink-2", tone: "plain" },
-  [JobRunning]: { dot: "bg-bot-orange", tone: "warn" },
-  [JobNeedsInput]: { dot: "bg-blocked", tone: "warn" },
-  [JobDone]: { dot: "bg-bot-green", tone: "ok" },
-  [JobFailed]: { dot: "bg-danger", tone: "bad" },
-  [JobStuck]: { dot: "bg-danger", tone: "bad" },
-  [JobLimited]: { dot: "bg-danger", tone: "bad" },
-  [JobInterrupted]: { dot: "bg-ink-2", tone: "plain" },
-  [JobStopped]: { dot: "bg-ink-2", tone: "plain" },
+const tones: Record<string, "ok" | "warn" | "bad" | "run" | "plain"> = {
+  [JobQueued]: "plain",
+  [JobRunning]: "run",
+  [JobNeedsInput]: "warn",
+  [JobDone]: "ok",
+  [JobFailed]: "bad",
+  [JobStuck]: "bad",
+  [JobLimited]: "bad",
+  [JobInterrupted]: "plain",
+  [JobStopped]: "plain",
 };
 
-export function JobDot({ state }: { state: string }) {
-  return (
-    <span aria-hidden="true" className={`size-2 flex-none rounded-full ${looks[state].dot}`} />
-  );
-}
-
 export function JobTag({ state }: { state: string }) {
-  return <Tag tone={looks[state].tone}>{stateLabel(state)}</Tag>;
+  return <Tag tone={tones[state]}>{stateLabel(state)}</Tag>;
 }

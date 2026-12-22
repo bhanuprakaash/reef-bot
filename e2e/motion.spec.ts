@@ -280,23 +280,25 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   expectOpenedFromModal(await seen(page));
 });
 
-test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
+test("motion.3 the thinking dots bounce 150 ms apart, the Now card's ring turns, and the sidebar's creatures stay still", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   await page.getByRole("button", { name: "Show side panel" }).click();
-  const pulse = page
+  const ring = page
     .getByRole("complementary", { name: "Reef's work" })
-    .locator("[data-pulse]")
+    .getByRole("region", { name: "Now" })
+    .locator("svg")
     .first();
-  await expect(pulse).toBeVisible();
+  await expect(ring).toBeVisible();
   expect(
-    await pulse.evaluate((el) => {
+    await ring.evaluate((el) => {
       const s = getComputedStyle(el);
       return [s.animationName, s.animationDuration, s.animationIterationCount];
     }),
-  ).toEqual(["ring", "1.6s", "infinite"]);
+  ).toEqual(["spin", "1s", "infinite"]);
+  await page.screenshot({ path: "test-results/motion-now.png" });
 
   await send(page, "anything new?");
   const dots = page.getByRole("status").locator("i");
@@ -466,10 +468,6 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
   reef,
 }) => {
   await open(page, reef);
-  await page.getByRole("button", { name: "Show side panel" }).click();
-  const pill = page
-    .getByRole("complementary", { name: "Reef's work" })
-    .getByRole("button", { name: "Routine", exact: true });
   const island = page.getByRole("link", { name: "Open Reef's profile" });
   const send = page.getByRole("button", { name: "Send" });
   const pressed = "matrix(0.97, 0, 0, 0.97, 0, 0)";
@@ -499,12 +497,6 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
         .length,
     ]);
 
-  const letGoOfPill = await hold(pill);
-  await expect(pill).toHaveCSS("transform", pressed);
-  expect(await pressTime(pill)).toBe("0.09s");
-  await letGoOfPill();
-  await expect(pill).toHaveCSS("transform", "none");
-
   const letGoOfIsland = await hold(island);
   await expect(island).toHaveCSS("transform", pressed);
   expect(await pressTime(island)).toBe("0.09s");
@@ -525,7 +517,7 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
   await expect(send).toHaveCSS("transform", "none");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const button of [pill, island, send]) {
+  for (const button of [island, send]) {
     const letGo = await hold(button);
     expect(await moving(button)).toEqual(["none", 0]);
     await letGo();

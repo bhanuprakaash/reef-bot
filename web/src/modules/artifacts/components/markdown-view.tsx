@@ -35,7 +35,7 @@ const cell = "border-b border-line px-3 py-2 text-left align-top";
 // images are never loaded, since a job's text may come from the web.
 export function MarkdownView({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-3 text-[14px] leading-relaxed">
+    <div className="flex flex-col gap-3 text-sm leading-relaxed">
       <Markdown
         remarkPlugins={[remarkGfm]}
         allowedElements={allowed}
@@ -53,16 +53,16 @@ export function MarkdownView({ text }: { text: string }) {
           hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
+              className="overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-13 [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
           code: ({ node: _, ...props }) => (
-            <code className="rounded bg-s3 px-1 py-px font-mono text-[13px]" {...props} />
+            <code className="rounded bg-s3 px-1 py-px font-mono text-13" {...props} />
           ),
           table: ({ node: _, ...props }) => (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13.5px]" {...props} />
+              <table className="w-full border-collapse text-13" {...props} />
             </div>
           ),
           th: ({ node: _, ...props }) => (

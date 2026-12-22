@@ -8,12 +8,13 @@ import {
   ConnectionNeedsAuth,
   ConnectionSigningIn,
 } from "@/api.gen";
-import { Button } from "@/components/button";
+import { Button, iconButton, link } from "@/components/button";
 import { CardBody, ConnectionCard } from "@/components/connection-card";
+import { Empty } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { connectionsKey } from "@/components/slack-status";
-import { TextField } from "@/components/text-field";
+import { fieldBox, TextField } from "@/components/text-field";
 import { getConnections, refreshConnections, signInGitHub, signOutGitHub } from "@/lib/api-client";
 import { Page } from "@/modules/settings/components/page";
 
@@ -48,12 +49,13 @@ export function Connections() {
   const checking = check.isPending || (!data && !error);
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
+  const none = !shown && !"github".includes(wanted);
   return (
     <Page
       title="Connections"
       lead="What your bots can read. Anything that reaches other people still asks you first."
     >
-      <div className="mt-5 flex h-9.5 items-center gap-2 rounded-lg bg-s2 px-3 text-ink-2">
+      <div className={`${fieldBox} mt-5 flex h-10 items-center gap-2 px-3 text-ink-2`}>
         <Icon name="search" />
         <TextField
           size="bare"
@@ -64,6 +66,17 @@ export function Connections() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
+      {none && (
+        <Empty
+          icon="search"
+          title={`No connection called "${search.trim()}"`}
+          detail="Slack and GitHub are the ones Reef has."
+        >
+          <Button variant="secondary" onClick={() => setSearch("")}>
+            Clear search
+          </Button>
+        </Empty>
+      )}
       <div className="mt-3 grid grid-cols-2 items-start gap-2.5">
         {shown && (
           <ConnectionCard
@@ -81,7 +94,7 @@ export function Connections() {
                     type="button"
                     aria-label="Check Slack again"
                     onClick={() => check.mutate()}
-                    className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
+                    className={`${iconButton} size-7`}
                   >
                     <Icon name="refresh" size={14} />
                   </button>
@@ -93,7 +106,7 @@ export function Connections() {
         )}
         {github && "github".includes(wanted) && <GitHubCard github={github} />}
       </div>
-      <p className="mt-3 text-[12.5px] text-ink-3">
+      <p className="mt-3 text-xs text-ink-3">
         Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
         provided ones itself and keeps their token in your Mac's keychain.
       </p>
@@ -127,14 +140,24 @@ function GitHubCard({ github }: { github: Connection }) {
   const error = github.error ?? signIn.error?.message ?? signOut.error?.message;
   const dot = githubDots[github.status];
   const connect = (label: string) => (
-    <Button variant="secondary" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
+    <Button
+      variant="secondary"
+      className="h-7!"
+      busy={signIn.isPending}
+      onClick={() => signIn.mutate()}
+    >
       {label}
     </Button>
   );
   const actions = (
     <span className="flex gap-1">
       {connect("Sign in again")}
-      <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+      <Button
+        variant="ghost"
+        className="h-7!"
+        busy={signOut.isPending}
+        onClick={() => signOut.mutate()}
+      >
         Sign out
       </Button>
     </span>
@@ -159,7 +182,7 @@ function GitHubCard({ github }: { github: Connection }) {
           <>
             <span className="text-ink-2">Enter this code on the GitHub page that just opened:</span>
             <span className="flex items-center gap-2.5">
-              <code className="font-mono text-[22px] tracking-wider text-ink">{github.code}</code>
+              <code className="font-mono text-2xl tracking-wider text-ink">{github.code}</code>
               <Button
                 variant="secondary"
                 onClick={() =>
@@ -171,12 +194,7 @@ function GitHubCard({ github }: { github: Connection }) {
             </span>
             <span className="text-ink-2">
               Page didn't open?{" "}
-              <a
-                href={github.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline underline-offset-3 hover:text-ink"
-              >
+              <a href={github.url} target="_blank" rel="noreferrer" className={link}>
                 {github.url?.replace(/^https?:\/\//, "")}
               </a>
             </span>
@@ -185,7 +203,7 @@ function GitHubCard({ github }: { github: Connection }) {
         {github.status === ConnectionConnected && (
           <>
             <span className="flex flex-col gap-0.5">
-              <span className="text-[13px] text-ink">Signed in as @{github.login}</span>
+              <span className="text-13 text-ink">Signed in as @{github.login}</span>
               {from}
             </span>
             {actions}
@@ -194,7 +212,7 @@ function GitHubCard({ github }: { github: Connection }) {
         {github.status === ConnectionNeedsAuth && (
           <>
             <span className="flex flex-col gap-0.5">
-              <span className="text-[13px] text-warn">The sign-in expired</span>
+              <span className="text-13 text-warn">The sign-in expired</span>
               {from}
             </span>
             {actions}

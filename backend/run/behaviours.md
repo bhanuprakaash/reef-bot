@@ -33,7 +33,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
-- `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
+- `chat.32` While a chat run works the chat shows three dots in the running blue with the status line; the side panel shows no status.
 - `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog.
 - `chat.34` Brief status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 - `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences, quotes and rules (a `---`, `***` or `___` line is a horizontal rule), with none of their symbols left; headings, tables and raw HTML show as typed, and the owner's messages stay plain text.
@@ -77,7 +77,7 @@ its reason. Model judgement lives with the evals, not here.
 ## Composer
 
 - `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
-- `chat.49` Scrolled up from the bottom of a chat, a round button above the composer shows; clicking it goes to the newest message, and at the bottom it hides.
+- `chat.49` Scrolled up from the bottom of a chat, an arrow button above the composer shows; clicking it goes to the newest message, and at the bottom it hides.
 - `chat.50` A request that fails shows the owner a plain sentence, never a method, path or status code: on a 401 "Reef restarted. Reopen it from the app.", on a 5xx "Something went wrong in Reef. Try again.", on any other 4xx "Reef couldn't do that. Try again." (a form the owner can fix says what to change), and with Reef unreachable "Reef lost its connection. Try again."
 - `chat.70` A control whose request fails shows its chat.50 sentence beside it, not nothing: Check again in the Claude banner, Stop job in the side panel, Pin to the top under the bot's row, Redraft under the stale card, the avatar picker, the check before Install and Open at login in Settings.
 - `chat.71` When the owner's request fails the app shows its chat.50 sentence and a Try again button in place of the page, not a blank screen; Try again asks again and, once it works, the app opens. A render crash shows the same.
@@ -152,7 +152,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
 - `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
-- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 46 px high, with radius 16, on `#161616`.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 40 px high, with radius 16, on `#161616`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
@@ -160,6 +160,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
+- `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you": while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 
 ## Setup
 

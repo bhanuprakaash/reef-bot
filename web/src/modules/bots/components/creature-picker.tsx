@@ -1,3 +1,4 @@
+import { iconButton } from "@/components/button";
 import {
   type BotColour,
   botColours,
@@ -19,12 +20,7 @@ function Arrow({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="motion-state flex size-7.5 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
-    >
+    <button type="button" aria-label={label} onClick={onClick} className={`${iconButton} size-8`}>
       <Icon name={icon} size={15} />
     </button>
   );
@@ -62,9 +58,7 @@ export function CreatureCarousel({
         <Creature look={value} colour={colour} size={96} />
         <Arrow label="Next look" icon="chevronRight" onClick={() => step(1)} />
       </div>
-      {name?.trim() && (
-        <span className="max-w-full truncate px-4 text-[15px] font-medium">{name}</span>
-      )}
+      {name?.trim() && <span className="max-w-full truncate px-4 text-sm font-medium">{name}</span>}
       <Segmented
         label="Creature"
         value={value}
@@ -85,7 +79,7 @@ export function CreatureCarousel({
         onChange={(c) => onColour(c as BotColour)}
         className="flex gap-2.5"
         choiceClass={(on) =>
-          `size-5.5 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
+          `size-6 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
         }
         choices={botColours.map((c) => ({
           value: c,

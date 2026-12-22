@@ -282,7 +282,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await section("Now")
     .getByRole("button", { name: /^Open job Job A/ })
     .click();
-  await expect(job.getByText("Running", { exact: true })).toHaveCSS("color", colours.running);
+  await expect(job.getByText(/^Running · /)).toHaveCSS("color", colours.running);
   await expect(job.getByText(/^Bash /)).toBeVisible();
   await expect(job.getByRole("button", { name: "Stop job" })).toBeVisible();
   await crabStill();
@@ -475,7 +475,7 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
   await expect(dialog.getByRole("button", { name: "More for billing" })).toBeHidden();
   await dialog.getByRole("button", { name: "More for payments-api" }).click();
   await dialog.getByRole("menuitem", { name: "Remove" }).click();
-  await expect(dialog.getByText("None yet")).toBeVisible();
+  await expect(dialog.getByText("No repos yet")).toBeVisible();
   expect(await (await page.request.get(reef.api("/api/repos"))).json()).toEqual([]);
   await page.screenshot({ path: "test-results/settings-coding-agent-empty.png" });
 });

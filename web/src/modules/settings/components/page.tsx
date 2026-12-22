@@ -26,7 +26,7 @@ export function Page({
             <h2 className="text-xl font-medium">{title}</h2>
             {pill}
           </div>
-          <p className="text-[13px] text-ink-2">{lead}</p>
+          <p className="text-13 text-ink-2">{lead}</p>
         </div>
         <span className="flex-1" />
         {action}
@@ -62,7 +62,7 @@ export function Section({
 }) {
   return (
     <section>
-      <h3 className="mt-7 mb-0.5 flex h-7.5 items-center text-[12.5px] font-medium text-ink-2">
+      <h3 className="mt-7 mb-0.5 flex h-8 items-center text-xs font-medium text-ink-2">
         {label}
         {count !== undefined && <span className="ml-1.5 font-normal text-ink-3">{count}</span>}
       </h3>
@@ -86,7 +86,7 @@ export function Row({
 }) {
   return (
     <div className="flex min-h-13 items-center gap-3 py-1.5">
-      <span className="w-37.5 flex-none text-[13.5px] text-ink-2">{label}</span>
+      <span className="w-37.5 flex-none text-13 text-ink-2">{label}</span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">{children}</span>
       {action}
     </div>
@@ -97,7 +97,7 @@ export function Row({
 export function Pill({ tone, children }: { tone: "ok" | "warn"; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 text-[12.5px] ${tone === "ok" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}
+      className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 text-xs ${tone === "ok" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}
     >
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {children}
@@ -105,5 +105,5 @@ export function Pill({ tone, children }: { tone: "ok" | "warn"; children: ReactN
   );
 }
 
-export const mono = "font-mono text-[13px]";
-export const sub = "text-[12.5px] text-ink-2";
+export const mono = "font-mono text-13";
+export const sub = "text-xs text-ink-2";

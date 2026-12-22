@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Button, dangerButton, dangerSolidButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { deleteArtifact } from "@/lib/api-client";
 import { artifactListKey, artifactsTab } from "@/utils/artifact";
@@ -26,24 +26,15 @@ export function DeleteArtifact({ botId, name }: { botId: number; name: string })
           <Button variant="secondary" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
-          <button
-            type="button"
-            className={dangerSolidButton}
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
+          <Button variant="delete" busy={remove.isPending} onClick={() => remove.mutate()}>
             Delete
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
-          type="button"
-          className={`${dangerButton} gap-x-1.5`}
-          onClick={() => setConfirming(true)}
-        >
+        <Button variant="danger" onClick={() => setConfirming(true)}>
           <Icon name="trash" size={14} />
           Delete {name}
-        </button>
+        </Button>
       )}
       {remove.error && (
         <p role="alert" className="mt-1 text-xs text-del">

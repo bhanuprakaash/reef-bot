@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { ClaudeRow, claudeKey } from "@/components/claude-state";
 import { Creature, type CreatureLook } from "@/components/creature";
 import { Icon } from "@/components/icons";
@@ -52,7 +52,6 @@ const friends: CreatureLook[] = ["jellyfish", "whale", "starfish", "clam", "seal
 const stepClass =
   "flex w-full flex-1 flex-col items-center gap-3.5 text-center motion-safe:animate-rise";
 const middle = "flex w-full flex-1 flex-col justify-center gap-3";
-const action = "h-8.5! px-3.5! font-medium";
 
 export function FirstRun({ bots }: { bots?: Bot[] }) {
   const [step, setStep] = useState(0);
@@ -106,7 +105,7 @@ function StepHead({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
       <h1 className="mt-4.5 text-xl font-medium">{title}</h1>
-      <p className="text-[13.5px] text-ink-2">{children}</p>
+      <p className="text-13 text-ink-2">{children}</p>
     </>
   );
 }
@@ -136,7 +135,7 @@ function NameStep({
           ))}
         </div>
         <div className="flex flex-col gap-1.5 text-left">
-          <label htmlFor="owner-name" className="text-[12.5px] text-ink-2">
+          <label htmlFor="owner-name" className="text-xs text-ink-2">
             Your name
           </label>
           <TextField
@@ -147,9 +146,9 @@ function NameStep({
           />
         </div>
       </div>
-      <button type="submit" disabled={!name.trim()} className={`${primaryButton} ${action}`}>
+      <Button type="submit" disabled={!name.trim()}>
         Continue
-      </button>
+      </Button>
     </form>
   );
 }
@@ -175,23 +174,13 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="button"
-          className={`${secondaryButton} ${action}`}
-          disabled={check.isPending}
-          onClick={() => check.mutate()}
-        >
-          <Icon name="refresh" size={14} />
+        <Button variant="secondary" busy={check.isPending} onClick={() => check.mutate()}>
+          {!check.isPending && <Icon name="refresh" size={14} />}
           Check again
-        </button>
-        <button
-          type="button"
-          className={`${primaryButton} ${action}`}
-          disabled={claude?.problem !== ""}
-          onClick={onNext}
-        >
+        </Button>
+        <Button disabled={claude?.problem !== ""} onClick={onNext}>
           Continue
-        </button>
+        </Button>
       </div>
       <span className={`text-xs text-ink-3 ${claude?.problem ? "" : "invisible"}`}>
         Continue turns on when Claude Code works.
@@ -216,21 +205,16 @@ function BotStep({
       </StepHead>
       <div className={`${middle} items-center`}>
         <Creature size={72} />
-        <span className="text-[15px] font-medium">Reef</span>
+        <span className="text-sm font-medium">Reef</span>
       </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <button
-        type="button"
-        className={`${primaryButton} ${action}`}
-        disabled={opening}
-        onClick={onOpen}
-      >
+      <Button busy={opening} onClick={onOpen}>
         Open Reef
-      </button>
+      </Button>
     </div>
   );
 }

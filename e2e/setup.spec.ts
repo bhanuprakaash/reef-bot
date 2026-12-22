@@ -121,7 +121,7 @@ test("setup.20 while a setup question is open, keys typed in a dialog stay in it
   await page.getByRole("button", { name: "Show side panel" }).click();
   await page
     .getByRole("complementary", { name: "Scout's work" })
-    .getByRole("button", { name: "Routine", exact: true })
+    .getByRole("button", { name: "New routine", exact: true })
     .click();
   const what = page.getByRole("dialog").getByRole("textbox", { name: "What to do" });
   await what.click();
@@ -153,8 +153,8 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await expect(answered(page)).toContainText("Slack replies");
   const change = answered(page).getByRole("button", { name: "Change" });
   await expect(change).toBeVisible();
-  await expect(change).toHaveCSS("height", "26px");
-  await expect(change).toHaveCSS("font-size", "12.5px");
+  await expect(change).toHaveCSS("height", "28px");
+  await expect(change).toHaveCSS("font-size", "12px");
   await expect(change).toHaveCSS("color", "rgb(163, 163, 168)");
 
   const q2 = card(page, 2);

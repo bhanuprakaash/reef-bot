@@ -33,20 +33,20 @@ export function ClaudeRow({ claude }: { claude: Claude }) {
         <ClaudeLogo size={40} />
         <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
           <span>Claude Code</span>
-          <span className={`text-[12.5px] ${look.text}`}>
+          <span className={`text-xs ${look.text}`}>
             {why ??
               `Claude Code ${claude.version} is ready${claude.method ? ` · ${claude.method}` : ""}.`}
           </span>
         </span>
         <span
-          className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full bg-ink/4 px-2.5 text-[12.5px] ${look.text}`}
+          className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full bg-ink/4 px-2.5 text-xs ${look.text}`}
         >
           <span aria-hidden="true" className={`size-1.5 rounded-full ${look.dot}`} />
           {look.word}
         </span>
       </div>
       {why && (
-        <p className="text-[12.5px] text-ink-2">
+        <p className="text-xs text-ink-2">
           Run <code className="font-mono text-ink">{claude.fix}</code> in Terminal, then Check
           again.
         </p>

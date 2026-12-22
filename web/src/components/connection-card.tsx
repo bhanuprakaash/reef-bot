@@ -32,10 +32,10 @@ export function ConnectionCard({
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
           <span className="flex items-center gap-2.5">
-            <span className="text-[15px]">{name}</span>
+            <span className="text-sm">{name}</span>
             {status}
           </span>
-          <span className="text-[12.5px] text-ink-2">{detail}</span>
+          <span className="text-xs text-ink-2">{detail}</span>
         </span>
         {aside}
       </div>
@@ -47,7 +47,7 @@ export function ConnectionCard({
 // CardBody is the part under a card's header: a rule, then rows stacked left.
 export function CardBody({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-2.5 border-t border-line pt-3 text-[12.5px] leading-snug">
+    <div className="flex flex-col items-start gap-2.5 border-t border-line pt-3 text-xs leading-snug">
       {children}
     </div>
   );

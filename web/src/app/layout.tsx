@@ -42,16 +42,16 @@ export function Layout() {
     ) : null;
   }
   if (!owner.name) return <FirstRun bots={bots} />;
-  if (!bots) return null;
-  const bot = bots.find((b) => String(b.id) === botId);
-  const redirect = botId ? (bot ? null : "/") : bots[0] && `/bots/${bots[0].id}`;
+  const bot = bots?.find((b) => String(b.id) === botId);
+  // Until the list arrives, no bot is known to be missing.
+  const redirect = bots && (botId ? (bot ? null : "/") : bots[0] && `/bots/${bots[0].id}`);
   const onNew = () => setCreating(true);
   // A redirect renders beside the modal, not instead of it: the first bot made from the empty
   // state would otherwise unmount the modal before it closes itself, and it would open again.
   return (
     <div className="flex h-screen">
       {redirect && <Navigate to={redirect} replace />}
-      {bots.length === 0 ? (
+      {bots?.length === 0 ? (
         <main className="flex flex-1 flex-col">
           <div data-tauri-drag-region className="h-14 flex-none" />
           <div className="flex flex-1 flex-col items-center justify-center gap-2.5 pb-14 text-center">
@@ -65,8 +65,8 @@ export function Layout() {
               ))}
             </div>
             <h1 className="text-base font-medium">No bots yet</h1>
-            <p className="text-[13px] text-ink-2">A bot does one job for you, in its own chat.</p>
-            <Button onClick={onNew} className="mt-1 h-8 px-3.5 font-medium">
+            <p className="text-13 text-ink-2">A bot does one job for you, in its own chat.</p>
+            <Button onClick={onNew} className="mt-1">
               <Icon name="plus" size={14} />
               New bot
             </Button>
@@ -97,7 +97,7 @@ export function Layout() {
           </main>
         </>
       )}
-      {creating && <NewBotModal bots={bots} onClose={() => setCreating(false)} />}
+      {creating && <NewBotModal bots={bots ?? []} onClose={() => setCreating(false)} />}
       {settings && <SettingsDialog page={settings} onClose={() => setSettings(undefined)} />}
     </div>
   );
@@ -109,7 +109,7 @@ function NoSession() {
   return (
     <main className="flex h-screen flex-col items-center justify-center gap-2 px-4 pb-14 text-center">
       <h1 className="text-base font-medium">Open Reef from the app</h1>
-      <p className="max-w-90 text-[13px] text-ink-2">
+      <p className="max-w-90 text-13 text-ink-2">
         This page has no Reef session. Open the Reef app on this Mac, then open the page from there.
       </p>
     </main>

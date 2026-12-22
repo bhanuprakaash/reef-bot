@@ -29,7 +29,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await expect(page.locator('[data-from="bot"]').filter({ hasText: "Hi." })).toBeVisible();
   expect(await css(page, '[data-from="owner"] p', "border-radius", "font-size")).toEqual([
     "16px",
-    "14px",
+    "16px",
   ]);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -45,7 +45,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
       const s = getComputedStyle(el);
       return [s.backgroundColor, s.borderRadius, s.borderTopWidth, s.height, s.fontSize];
     }),
-  ).toEqual(["rgb(33, 33, 33)", "8px", "0px", "30px", "13px"]);
+  ).toEqual(["rgb(33, 33, 33)", "8px", "0px", "28px", "13px"]);
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "New bot" }).click();
@@ -82,7 +82,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
     .getByRole("dialog")
     .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const size = await active.boundingBox();
-  expect([size?.width, size?.height]).toEqual([34, 20]);
+  expect([size?.width, size?.height]).toEqual([36, 20]);
 });
 
 test("look.4 every page has a favicon, the desktop app's own icon, served with 200", async ({
@@ -145,4 +145,109 @@ test("dialog.1 a click outside a dialog closes it as Escape does; a press that s
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await page.mouse.click(1430, 450);
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+});
+
+test("look.5 the bots, a chat, the artifacts and Usage show their shape once loading passes 300 ms, until they arrive", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bots: { id: number }[] = await (await page.request.get(reef.api("/api/bots"))).json();
+  // hold keeps the requests for a path waiting until the function it returns.
+  const hold = async (path: string) => {
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    await page.route(path, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    return go;
+  };
+  const loading = (name: string) => page.getByRole("status", { name, exact: true });
+
+  // The shape is hidden for its first 300 ms, with reduced motion on too.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let go = await hold("**/api/bots/stream");
+  await page.reload();
+  await expect(loading("Loading bots")).toBeVisible();
+  expect(
+    await loading("Loading bots").evaluate((el) => {
+      const again = el.cloneNode(true) as Element;
+      el.after(again);
+      const [late] = again.getAnimations();
+      late.pause();
+      const at = (ms: number) => {
+        late.currentTime = ms;
+        return getComputedStyle(again).visibility;
+      };
+      const seen = [at(299), at(302)];
+      again.remove();
+      return seen;
+    }),
+  ).toEqual(["hidden", "visible"]);
+  go();
+  await expect(loading("Loading bots")).toHaveCount(0);
+
+  go = await hold(`**/api/bots/${bots[0].id}/stream`);
+  await page.goto(reef.api(`/bots/${bots[0].id}`));
+  await expect(loading("Loading messages")).toBeVisible();
+  await page.screenshot({ path: "test-results/look-loading-chat.png" });
+  go();
+  await expect(loading("Loading messages")).toHaveCount(0);
+
+  go = await hold(`**/api/bots/${bots[0].id}/artifacts?*`);
+  await page.goto(reef.api(`/bots/${bots[0].id}/profile?tab=Artifacts`));
+  await expect(loading("Loading artifacts")).toBeVisible();
+  await page.screenshot({ path: "test-results/look-loading-artifacts.png" });
+  go();
+  await expect(loading("Loading artifacts")).toHaveCount(0);
+
+  go = await hold("**/api/usage");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Usage" }).click();
+  await expect(loading("Loading cost per day")).toBeVisible();
+  await expect(page.getByText("Last 7 days").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/look-loading-usage.png" });
+  go();
+  await expect(loading("Loading cost per day")).toHaveCount(0);
+});
+
+test("look.6 Usage, the artifacts and a connection search say so when there is nothing, with the way on, and a view that can't load says why with Try again", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bots: { id: number }[] = await (await page.request.get(reef.api("/api/bots"))).json();
+  await page.goto(reef.api(`/bots/${bots[0].id}/profile?tab=Artifacts`));
+  await expect(page.getByText("No artifacts yet", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/look-empty-artifacts.png" });
+  await page.getByRole("link", { name: "Open the chat" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Connections" }).click();
+  const search = settings.getByRole("textbox", { name: "Search connections" });
+  await search.fill("Jira");
+  await expect(settings.getByText('No connection called "Jira"')).toBeVisible();
+  await page.screenshot({ path: "test-results/look-empty-search.png" });
+  await settings.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(settings.getByRole("region", { name: "Slack" })).toBeVisible();
+
+  let down = true;
+  await page.route("**/api/usage", (route) =>
+    down ? route.fulfill({ status: 500, body: "" }) : route.continue(),
+  );
+  await settings.getByRole("button", { name: "Usage" }).click();
+  const failed = settings.getByRole("alert");
+  await expect(failed).toContainText("Couldn't load usage");
+  await expect(failed).toContainText("Something went wrong in Reef. Try again.");
+  await page.screenshot({ path: "test-results/look-not-loaded.png" });
+  down = false;
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(settings.getByText("Nothing to count yet", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/look-empty-usage.png" });
 });

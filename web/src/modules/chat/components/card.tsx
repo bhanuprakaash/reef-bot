@@ -17,7 +17,7 @@ import {
   CardStale,
   CardUnsure,
 } from "@/api.gen";
-import { ghostButton, primaryButton, secondaryButton } from "@/components/button";
+import { Button, ghostButton, link, secondaryButton } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
@@ -214,7 +214,7 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
   const lines: DiffLine[] = old
     ? diffLines(old, shown.trim())
     : shown.split("\n").map((text) => ({ text }));
-  const line = "flex gap-2 px-3 py-px font-mono text-[12.5px]";
+  const line = "flex gap-2 px-3 py-px font-mono text-xs";
   return (
     <div className="flex flex-col border-t border-line py-2">
       {lines.map(({ text, mark }, i) =>
@@ -243,13 +243,27 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
 }
 
 // The head of a card: what it is, and where it stands.
-function Head({ icon, title, stand }: { icon: ReactNode; title: ReactNode; stand: string }) {
+function Head({
+  icon,
+  title,
+  stand,
+  asks,
+}: {
+  icon: ReactNode;
+  title: ReactNode;
+  stand: string;
+  // asks: the card waits for the owner's OK.
+  asks: boolean;
+}) {
   return (
-    <div className="flex min-h-5.5 items-center gap-2 px-0.5">
+    <div className="flex min-h-6 items-center gap-2 px-0.5">
       <span className="flex flex-none">{icon}</span>
       <span className="min-w-0 flex-1 text-sm">{title}</span>
       {stand && (
-        <span className="flex h-5.5 flex-none items-center rounded-full border border-line-2 px-2.25 text-xs text-ink-2">
+        <span
+          className={`flex h-6 flex-none items-center gap-1.5 text-xs ${asks ? "text-warn" : "text-ink-2"}`}
+        >
+          {asks && <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />}
           {stand}
         </span>
       )}
@@ -364,7 +378,7 @@ function Card({
       <TextArea
         aria-label="Card text"
         rows={4}
-        className="rounded-lg border border-line-3 bg-s2 px-2.5 py-2 font-mono text-[12.5px] leading-5"
+        className="font-mono text-xs"
         value={edit}
         onChange={(e) => setEdit(e.target.value)}
       />
@@ -377,7 +391,7 @@ function Card({
         <div
           data-card
           data-state={card.state}
-          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-[13px] ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-13 ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
           <span className="min-w-0">{ended.words}</span>
@@ -386,14 +400,14 @@ function Card({
               type="button"
               disabled={redraft.isPending || redraft.isSuccess}
               onClick={() => redraft.mutate()}
-              className="motion-state ml-auto flex-none text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
+              className={`${link} ml-auto flex-none text-xs`}
             >
               Redraft
             </button>
           )}
         </div>
         {redraft.error && (
-          <small role="alert" className="self-center text-[12.5px] text-del">
+          <small role="alert" className="self-center text-xs text-del">
             {redraft.error.message}
           </small>
         )}
@@ -405,10 +419,10 @@ function Card({
     <article
       data-card
       data-state={card.state}
-      className="flex w-110 max-w-full flex-col gap-2.5 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-sm"
+      className="flex w-110 max-w-full flex-col gap-2 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-sm"
     >
-      <Head icon={icon} title={title} stand={stand} />
-      <div className="rounded-lg bg-s2 text-[13.5px]">
+      <Head icon={icon} title={title} stand={stand} asks={pending && !editing && !wait} />
+      <div className="overflow-hidden rounded-lg border border-line bg-s2 text-13">
         {timer ? (
           <>
             <Proposal card={card} zone={zone} />
@@ -457,7 +471,7 @@ function Card({
               <p className={`${body} ${job?.repo ? "border-t border-line" : ""}`}>{shown}</p>
             )}
             {card.kind === CardMemory && card.old && (
-              <p className="border-t border-line px-3 py-2 text-[12.5px] text-ink-2">
+              <p className="border-t border-line px-3 py-2 text-xs text-ink-2">
                 Replaces: <s className="text-ink-3">{card.old}</s>
               </p>
             )}
@@ -465,7 +479,7 @@ function Card({
         )}
       </div>
       {answer.isError && (
-        <small role="alert" className="text-[12.5px] text-del">
+        <small role="alert" className="text-xs text-del">
           Couldn't {card.kind === CardSend ? "send" : "do that"}: {answer.error.message}
         </small>
       )}
@@ -480,7 +494,7 @@ function Card({
             <Icon name="chevronLeft" size={15} />
             Back
           </button>
-          <span className="text-[13px] text-ink-2">
+          <span className="text-13 text-ink-2">
             {stack.at + 1} of {stack.of}
           </span>
           <button
@@ -512,15 +526,14 @@ function Card({
         </div>
       )}
       {pending || asked ? (
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            className={primaryButton}
-            disabled={busy || asked || edit?.trim() === ""}
+        <div className="flex items-center gap-2">
+          <Button
+            busy={asked}
+            disabled={busy || edit?.trim() === ""}
             onClick={() => answer.mutate({ accept: true, text: edit })}
           >
             {wait || (job?.job ? "Send" : accept[card.kind as keyof typeof accept])}
-          </button>
+          </Button>
           {!asked &&
             (editing ? (
               <button
@@ -634,7 +647,7 @@ export function Cards({
     const error = allOf(c)?.error;
     return (
       error && (
-        <small role="alert" className="text-[12.5px] text-del">
+        <small role="alert" className="text-xs text-del">
           Couldn't do that: {error}
         </small>
       )

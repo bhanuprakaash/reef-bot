@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type CSSProperties, type FormEvent, type ReactNode, useId, useState } from "react";
 import type { Bot, Skill, Timer } from "@/api.gen";
-import { Button } from "@/components/button";
+import { Button, iconButton } from "@/components/button";
 import { colourOf, colourVars } from "@/components/creature";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
@@ -25,7 +25,7 @@ function Labelled({
   return (
     <div className={className}>
       <div className="mb-1.5 flex items-baseline">
-        <label htmlFor={id} className="flex-1 text-[12.5px] text-ink-2">
+        <label htmlFor={id} className="flex-1 text-xs text-ink-2">
           {label}
         </label>
         <span className="text-xs text-ink-3">{hint}</span>
@@ -89,10 +89,10 @@ export function SkillDialog({
             <Icon name="book" size={20} />
           </span>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h1 className={`truncate text-lg font-medium ${base ? "font-mono" : ""}`}>
+            <h1 className={`truncate text-base font-medium ${base ? "font-mono" : ""}`}>
               {base ? base.name : "New skill"}
             </h1>
-            <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-2">
+            <span className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
               {bot.name}'s skill
               {using.length > 0 && (
                 <>
@@ -105,7 +105,7 @@ export function SkillDialog({
                       style={
                         { "--bot": colourVars[colourOf(bot.look, bot.colour)] } as CSSProperties
                       }
-                      className="motion-state inline-flex h-5.5 items-center gap-1.25 rounded-full bg-(--bot)/12 px-2 text-xs text-(--bot) hover:bg-(--bot)/20"
+                      className="motion-state inline-flex h-6 items-center gap-1.25 rounded-full bg-(--bot)/12 px-2 text-xs text-(--bot) hover:bg-(--bot)/20 active:bg-(--bot)/28"
                       onClick={() => onOpenRoutine(t)}
                     >
                       <Icon name="clock" size={12} />
@@ -120,7 +120,7 @@ export function SkillDialog({
         <button
           type="button"
           aria-label="Close"
-          className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink"
+          className={`${iconButton} absolute top-3.5 right-3.5 size-8`}
           onClick={onClose}
         >
           <Icon name="x" size={16} />
@@ -194,13 +194,13 @@ export function SkillDialog({
                   Keep it
                 </Button>
                 {confirming === "rename" ? (
-                  <Button disabled={save.isPending} onClick={() => save.mutate()}>
+                  <Button busy={save.isPending} onClick={() => save.mutate()}>
                     Rename
                   </Button>
                 ) : (
                   <Button
-                    variant="danger"
-                    disabled={remove.isPending}
+                    variant="delete"
+                    busy={remove.isPending}
                     onClick={() => remove.mutate(base.name)}
                   >
                     Delete
@@ -220,7 +220,7 @@ export function SkillDialog({
               <Button variant="secondary" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={save.isPending}>
+              <Button type="submit" busy={save.isPending}>
                 {base ? "Save" : "Create"}
               </Button>
             </div>

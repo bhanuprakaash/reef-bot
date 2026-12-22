@@ -35,8 +35,8 @@ export function Viewer({
     return (
       <div className="flex max-w-80 flex-col gap-3 rounded-xl border border-line p-4">
         <span className="flex min-w-0 flex-col leading-snug">
-          <span className="truncate font-mono text-[13.5px]">{name}</span>
-          <span className="text-[12.5px] text-ink-2">
+          <span className="truncate font-mono text-13">{name}</span>
+          <span className="text-xs text-ink-2">
             {kindLabel(kind)} · {sizeLabel(artifact.size)}
           </span>
         </span>
@@ -45,7 +45,7 @@ export function Viewer({
     );
   if (text.error)
     return (
-      <p role="alert" className="text-[13px] text-del">
+      <p role="alert" className="text-13 text-del">
         Couldn't open {name}. Try again.
       </p>
     );

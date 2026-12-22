@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/icons";
 
+export const menu = "rounded-xl border border-line-2 bg-s2 p-1";
+export const menuItem =
+  "motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-13 not-disabled:hover:bg-s3 not-disabled:active:bg-s4 disabled:text-ink-off";
+
 export type PopupItem = {
   label: string;
   icon: IconName;
@@ -21,11 +25,11 @@ export function PopupMenu({
   onClose: () => void;
   className: string;
 }) {
-  const menu = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
     const away = (e: MouseEvent) => {
-      if (!menu.current?.parentElement?.contains(e.target as Node)) onClose();
+      if (!box.current?.parentElement?.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -40,12 +44,7 @@ export function PopupMenu({
     };
   }, [onClose]);
   return (
-    <div
-      ref={menu}
-      role="menu"
-      aria-label={label}
-      className={`absolute z-20 rounded-xl border border-line-2 bg-s2 p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)] ${className}`}
-    >
+    <div ref={box} role="menu" aria-label={label} className={`absolute z-20 ${menu} ${className}`}>
       {items.map((item) => (
         <button
           key={item.label}
@@ -55,7 +54,7 @@ export function PopupMenu({
             onClose();
             item.onSelect();
           }}
-          className={`motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] hover:bg-s3 ${item.danger ? "text-del" : ""}`}
+          className={`${menuItem} ${item.danger ? "text-del" : ""}`}
         >
           <Icon name={item.icon} size={14} />
           {item.label}

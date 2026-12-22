@@ -17,9 +17,10 @@ import {
   type Notice,
   StatusFailed,
 } from "@/api.gen";
-import { roundButton } from "@/components/button";
+import { pressButton } from "@/components/button";
 import { ErrorFallback } from "@/components/error-fallback";
 import { Icon, type IconName } from "@/components/icons";
+import { Block, Placeholder } from "@/components/placeholder";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
@@ -34,7 +35,7 @@ import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 import { artifactPath } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const column = "mx-auto w-full max-w-190 px-7";
+const column = "mx-auto w-full max-w-190 px-6";
 const nearBottom = 80;
 const nearTop = 80;
 const notice =
@@ -124,10 +125,7 @@ const MessageItem = memo(function MessageItem({
   return (
     <Live on={live}>
       {m.from === FromOwner ? (
-        <div
-          data-from={m.from}
-          className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
-        >
+        <div data-from={m.from} className="mt-3 flex max-w-[70%] flex-col items-end gap-1 self-end">
           <p className={ownerBubble}>{m.text}</p>
           <Unsent m={m} />
         </div>
@@ -209,7 +207,7 @@ export function Chat({
               <Link
                 data-notice
                 to={artifactPath(botId, n.file.slice("artifacts/".length))}
-                className={`${notice} hover:bg-s3 hover:text-ink`}
+                className={`${notice} hover:bg-s2 hover:text-ink active:bg-s3`}
               >
                 <Icon name={said.icon} size={13} />
                 {words}
@@ -218,7 +216,7 @@ export function Chat({
               <button
                 type="button"
                 data-notice
-                className={`${notice} hover:bg-s3 hover:text-ink`}
+                className={`${notice} hover:bg-s2 hover:text-ink active:bg-s3`}
                 onClick={() =>
                   said.open === "skill"
                     ? onSkill(n.file.slice("skill ".length))
@@ -328,6 +326,14 @@ export function Chat({
           style={{ "--bot": colour } as CSSProperties}
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
+          {!loaded && (
+            <Placeholder label="Loading messages" className="flex flex-col gap-3">
+              <Block className="h-14 w-[62%] rounded-2xl" />
+              <Block className="h-10 w-[32%] self-end rounded-2xl" />
+              <Block className="h-10 w-[54%] rounded-2xl" />
+              <Block className="h-19 w-[70%] rounded-2xl" />
+            </Placeholder>
+          )}
           {olderError && (
             <ErrorFallback
               inline
@@ -366,8 +372,8 @@ export function Chat({
           {following((id) => !messages.some((m) => m.id === id), true)}
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
-              <div role="status" className="flex items-center gap-2.25 text-[13.5px]">
-                <Wave colour={colour} />
+              <div role="status" className="flex items-center gap-2 text-13">
+                <Wave colour="var(--color-running)" />
                 <span key={running.status} className="tide motion-fade">
                   {running.status}
                 </span>
@@ -385,9 +391,9 @@ export function Chat({
               const el = log.current;
               if (el) el.scrollTop = el.scrollHeight;
             }}
-            className={`${roundButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2 bg-s3 text-ink shadow-lg hover:bg-s4`}
+            className={`${pressButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2`}
           >
-            <Icon name="arrowDown" size={15} />
+            <Icon name="arrowDown" size={16} />
           </button>
         )}
         <Composer

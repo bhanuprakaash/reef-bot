@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
-import { ghostButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { TextField } from "@/components/text-field";
 import { getOwner, setOwner } from "@/lib/api-client";
@@ -32,10 +32,10 @@ export function NameRow() {
       label="Your name"
       action={
         !editing && (
-          <button type="button" className={ghostButton} onClick={() => setEditing(true)}>
+          <Button variant="ghost" className="h-7!" onClick={() => setEditing(true)}>
             <Icon name="pencil" size={14} />
             Edit
-          </button>
+          </Button>
         )
       }
     >

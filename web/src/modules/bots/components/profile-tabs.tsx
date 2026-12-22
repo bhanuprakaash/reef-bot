@@ -11,7 +11,12 @@ export function ProfileTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => voi
   useLayoutEffect(() => {
     const button = buttons.current[tab];
     if (!button) return;
-    const place = () => setLine({ left: button.offsetLeft, width: button.offsetWidth });
+    // Tabs are fractions of a pixel wide, which offsetWidth rounds.
+    const place = () => {
+      const bar = button.parentElement?.getBoundingClientRect();
+      const { left, width } = button.getBoundingClientRect();
+      setLine({ left: left - (bar?.left ?? 0), width });
+    };
     place();
     const watch = new ResizeObserver(place);
     watch.observe(button);
@@ -21,7 +26,7 @@ export function ProfileTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => voi
     <div
       role="tablist"
       aria-label="Profile sections"
-      className="relative mt-4.5 flex gap-0.5 border-b border-line px-2"
+      className="relative mt-1 flex border-b border-line"
     >
       {tabs.map((t) => (
         <button
@@ -35,7 +40,7 @@ export function ProfileTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => voi
           aria-selected={t === tab}
           aria-controls="tab-panel"
           onClick={() => onTab(t)}
-          className={`motion-state h-9.5 px-3 text-[13.5px] ${t === tab ? "text-ink" : "text-ink-2 hover:text-ink"}`}
+          className={`motion-state h-10 rounded-t-lg px-3 text-13 -outline-offset-4 hover:bg-s2 active:bg-s3 ${t === tab ? "text-ink" : "text-ink-2 hover:text-ink"}`}
         >
           {t}
         </button>

@@ -1,12 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
-import {
-  dangerButton,
-  dangerSolidButton,
-  primaryButton,
-  secondaryButton,
-} from "@/components/button";
+import { Button, iconButton, quiet } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
 import { Icon } from "@/components/icons";
@@ -30,8 +25,7 @@ const intervals = [15, 30, 60, 120, 240];
 const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const pill =
-  "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-[12.5px] tabular-nums";
-const group = "inline-flex gap-0.5 rounded-lg bg-s2 p-0.5";
+  "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-xs tabular-nums";
 
 type Draft = {
   name: string;
@@ -62,20 +56,28 @@ const scheduleOf = (d: Draft) =>
 
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
-  const arrow =
-    "motion-state flex size-7 flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink";
   return (
     <div className="flex items-center gap-3.5">
-      <button type="button" aria-label="Hour earlier" className={arrow} onClick={() => step(-1)}>
+      <button
+        type="button"
+        aria-label="Hour earlier"
+        className={`${iconButton} size-8`}
+        onClick={() => step(-1)}
+      >
         <Icon name="chevronLeft" size={15} />
       </button>
       <output
         aria-label="At"
-        className="text-[32px] leading-none font-medium tracking-tight tabular-nums"
+        className="text-2xl leading-none font-medium tracking-tight tabular-nums"
       >
         {pad(draft.hour)}:{pad(draft.minute)}
       </output>
-      <button type="button" aria-label="Hour later" className={arrow} onClick={() => step(1)}>
+      <button
+        type="button"
+        aria-label="Hour later"
+        className={`${iconButton} size-8`}
+        onClick={() => step(1)}
+      >
         <Icon name="chevronRight" size={15} />
       </button>
       <Segmented
@@ -83,10 +85,6 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
         value={String(draft.minute)}
         choices={minutes.map((m) => ({ value: String(m), label: `:${pad(m)}` }))}
         onChange={(m) => set({ minute: Number(m) })}
-        className="ml-2 flex gap-1"
-        choiceClass={(on) =>
-          `${pill} ${on ? "bg-ink text-on-light" : "bg-s3 text-ink-2 hover:text-ink"}`
-        }
       />
     </div>
   );
@@ -103,16 +101,16 @@ function Follows({
 }) {
   const [adding, setAdding] = useState(false);
   const rest = available.filter((s) => !skills.includes(s.name));
-  const chip = `${pill} bg-s3 text-ink-2 hover:text-ink`;
+  const chip = `${pill} text-ink-2 hover:bg-s4 hover:text-ink active:bg-s5`;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-16 text-[12.5px] text-ink-2">Follows</span>
+      <span className="w-16 text-xs text-ink-2">Follows</span>
       {skills.map((name) => (
         <button
           key={name}
           type="button"
           aria-pressed
-          className={chip}
+          className={`${chip} bg-s3`}
           onClick={() => onChange(skills.filter((n) => n !== name))}
         >
           <Icon name="book" size={12} />
@@ -125,7 +123,7 @@ function Follows({
             key={s.name}
             type="button"
             aria-pressed={false}
-            className={`${chip} border border-dashed border-line-2 bg-transparent`}
+            className={`${chip} border border-dashed border-line-2`}
             onClick={() => {
               onChange([...skills, s.name]);
               setAdding(false);
@@ -138,7 +136,7 @@ function Follows({
         <button
           type="button"
           aria-expanded={adding}
-          className="motion-state text-[12.5px] text-ink-3 hover:text-ink"
+          className={`${quiet} text-xs`}
           onClick={() => setAdding(!adding)}
         >
           + skill
@@ -238,7 +236,7 @@ export function RoutineDialog({
             )}
           </Field>
           <div className="flex flex-col gap-2.5">
-            <span className="text-[12.5px] text-ink-2">When</span>
+            <span className="text-xs text-ink-2">When</span>
             {draft.repeat !== "every" && <TimePicker draft={draft} set={set} />}
             <div className="flex items-center gap-3">
               <Segmented
@@ -246,7 +244,6 @@ export function RoutineDialog({
                 value={draft.repeat}
                 choices={repeats}
                 onChange={(repeat) => set({ repeat })}
-                className={group}
               />
               {draft.repeat === "every" && (
                 <Segmented
@@ -257,7 +254,6 @@ export function RoutineDialog({
                     label: m >= 60 ? `${m / 60}h` : `${m}m`,
                   }))}
                   onChange={(m) => set({ every: Number(m) })}
-                  className={group}
                 />
               )}
               {draft.repeat === "weekly" && (
@@ -270,14 +266,10 @@ export function RoutineDialog({
                     content: d[0],
                   }))}
                   onChange={(d) => set({ day: Number(d) })}
-                  className="flex gap-0.5"
-                  choiceClass={(on) =>
-                    `motion-state h-7.5 w-8.5 rounded-lg text-[12.5px] ${on ? "bg-s3 text-ink" : "text-ink-3 hover:text-ink"}`
-                  }
                 />
               )}
             </div>
-            <span className="text-[12.5px] text-ink-2">
+            <span className="text-xs text-ink-2">
               {runs}
               {next}
             </span>
@@ -289,7 +281,7 @@ export function RoutineDialog({
             <div className="flex items-center gap-3 border-t border-line pt-3">
               <span className="flex flex-1 flex-col leading-snug">
                 <span>Active</span>
-                <span className="text-[12.5px] text-ink-2">
+                <span className="text-xs text-ink-2">
                   Off pauses it; nothing runs until you turn it back on.
                 </span>
               </span>
@@ -298,7 +290,7 @@ export function RoutineDialog({
           )}
         </div>
         {error && (
-          <p role="alert" className="flex-none px-5 pb-3 text-[12.5px] text-del">
+          <p role="alert" className="flex-none px-5 pb-3 text-xs text-del">
             {refused(save.error)
               ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
               : error.message}
@@ -306,54 +298,40 @@ export function RoutineDialog({
         )}
         {timer && confirming ? (
           <DialogFooter className="bg-del/6">
-            <span className="min-w-0 flex-1 truncate text-[13px] text-del">
+            <span className="min-w-0 flex-1 truncate text-13 text-del">
               Delete {timer.name}? It stops running.
             </span>
-            <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>
+            <Button variant="secondary" onClick={() => setConfirming(false)}>
               Cancel
-            </button>
-            <button
-              type="button"
-              className={dangerSolidButton}
-              disabled={remove.isPending}
+            </Button>
+            <Button
+              variant="delete"
+              busy={remove.isPending}
               onClick={() => remove.mutate(timer.id)}
             >
               Delete
-            </button>
+            </Button>
           </DialogFooter>
         ) : (
           <DialogFooter>
             {timer && (
-              <button
-                type="button"
-                className={`${dangerButton} -ml-2.5 px-2.5`}
-                onClick={() => setConfirming(true)}
-              >
+              <Button variant="danger" className="-ml-2" onClick={() => setConfirming(true)}>
                 <Icon name="trash" size={14} />
                 Delete
-              </button>
+              </Button>
             )}
             <span className="flex-1" />
             {timer && (
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={run.isPending}
-                onClick={() => run.mutate(timer.id)}
-              >
+              <Button variant="secondary" busy={run.isPending} onClick={() => run.mutate(timer.id)}>
                 Run now
-              </button>
+              </Button>
             )}
-            <button type="button" className={secondaryButton} onClick={onClose}>
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className={`${primaryButton} px-3.5 font-medium`}
-              disabled={save.isPending}
-            >
+            </Button>
+            <Button type="submit" busy={save.isPending}>
               {timer ? "Save" : "Create"}
-            </button>
+            </Button>
           </DialogFooter>
         )}
       </form>

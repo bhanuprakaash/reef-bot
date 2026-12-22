@@ -3,20 +3,17 @@ import { useState } from "react";
 import { NavLink, useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
 import { Avatar } from "@/components/avatar";
+import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
+import { Block, Lines, Placeholder } from "@/components/placeholder";
 import { PopupMenu } from "@/components/popup-menu";
+import { fieldBox } from "@/components/text-field";
 import { Wave } from "@/components/wave";
 import { updateBot } from "@/lib/api-client";
-import { BotCreature, botColour, botVars } from "@/modules/bots/components/bot-creature";
+import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { ChangeLook } from "@/modules/bots/components/change-look";
 import { readSeen } from "@/utils/seen";
 import { stamp } from "@/utils/time";
-
-const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
-const icon =
-  "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:text-ink";
-const iconButton = `${icon} hover:bg-s3`;
 
 function Row({ bot }: { bot: Bot }) {
   const [menu, setMenu] = useState(false);
@@ -40,41 +37,51 @@ function Row({ bot }: { bot: Bot }) {
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
-          `motion-state flex items-center gap-2.5 rounded-lg p-2 ${focus} ${isActive ? "bg-s3" : "hover:bg-s2"}`
+          `flex h-12 items-center gap-3 px-2 ${isActive ? selectedRow : row}`
         }
       >
         {({ isActive }) => {
           const fresh = unread && !isActive;
           return (
             <>
-              <BotCreature bot={bot} size={36} still />
-              <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
+              <BotCreature bot={bot} size={28} still />
+              <span className="flex min-w-0 flex-1 flex-col leading-[18px]">
                 <span className="flex items-center gap-2">
-                  <span className={`min-w-0 flex-1 truncate ${fresh ? "font-medium" : ""}`}>
+                  <span className={`min-w-0 flex-1 truncate text-13 ${fresh ? "font-medium" : ""}`}>
                     {bot.name}
                   </span>
-                  <span className="flex flex-none items-center text-xs tabular-nums text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
-                    {fresh ? (
+                  <span className="flex flex-none items-center gap-2 text-xs text-ink-3 tabular-nums group-focus-within:opacity-0 group-hover:opacity-0">
+                    {stamp(bot.lastActivity)}
+                    {fresh && (
                       <span
                         role="img"
                         aria-label="Unread"
                         className="size-2 rounded-full bg-(--bot)"
                       />
-                    ) : (
-                      stamp(bot.lastActivity)
                     )}
                   </span>
                 </span>
-                {bot.running ? (
-                  <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
-                    <Wave colour={botColour(bot)} small />
-                    Working
-                  </span>
-                ) : (
-                  <span className={`truncate text-[13px] ${fresh ? "text-ink" : "text-ink-2"}`}>
-                    {bot.preview || "No messages yet"}
-                  </span>
-                )}
+                <span className="flex items-center gap-2 text-xs/4.5">
+                  {bot.running ? (
+                    <span className="flex flex-1 items-center gap-1.5 text-ink-2">
+                      <Wave colour="var(--color-running)" small />
+                      Working
+                    </span>
+                  ) : (
+                    <span
+                      className={`min-w-0 flex-1 truncate ${fresh || bot.needsYou ? "text-ink" : "text-ink-2"}`}
+                    >
+                      {bot.preview || "No messages yet"}
+                    </span>
+                  )}
+                  {bot.needsYou && (
+                    <span
+                      role="img"
+                      aria-label="Needs you"
+                      className="size-2 flex-none rounded-full bg-warn"
+                    />
+                  )}
+                </span>
               </span>
             </>
           );
@@ -86,7 +93,7 @@ function Row({ bot }: { bot: Bot }) {
         aria-haspopup="menu"
         aria-expanded={menu}
         onClick={() => setMenu(!menu)}
-        className={`${icon} absolute top-2 right-2 size-5.5 opacity-0 hover:bg-s4 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
+        className={`${iconButton} absolute top-1 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
       >
         <Icon name="more" />
       </button>
@@ -94,7 +101,7 @@ function Row({ bot }: { bot: Bot }) {
         <PopupMenu
           label={`${bot.name} menu`}
           onClose={() => setMenu(false)}
-          className="top-11 right-1.5 w-45"
+          className="top-8 right-1.5 w-45"
           items={[
             {
               label: pinned ? "Unpin" : "Pin to the top",
@@ -107,7 +114,7 @@ function Row({ bot }: { bot: Bot }) {
         />
       )}
       {pin.error && (
-        <p role="alert" className="px-2.5 text-xs text-danger">
+        <p role="alert" className="px-2 text-xs text-del">
           {pin.error.message}
         </p>
       )}
@@ -116,6 +123,28 @@ function Row({ bot }: { bot: Bot }) {
   );
 }
 
+const shapes = [
+  ["w-[56%]", "w-[84%]"],
+  ["w-[38%]", "w-[62%]"],
+  ["w-[44%]", "w-[70%]"],
+  ["w-[52%]", "w-[88%]"],
+  ["w-[40%]", "w-[74%]"],
+];
+
+function Loading() {
+  return (
+    <Placeholder label="Loading bots" className="flex flex-col gap-0.5">
+      {shapes.map(([name, detail]) => (
+        <span key={name} className="flex h-12 items-center gap-3 px-2">
+          <Block className="size-7 rounded-full" />
+          <Lines name={name} detail={detail} />
+        </span>
+      ))}
+    </Placeholder>
+  );
+}
+
+// Sidebar lists the bots; with bots undefined the list has not arrived yet.
 export function Sidebar({
   bots,
   ownerName,
@@ -123,14 +152,16 @@ export function Sidebar({
   onNew,
   onSettings,
 }: {
-  bots: Bot[];
+  bots?: Bot[];
   ownerName: string;
   ownerAvatar: string;
   onNew: () => void;
   onSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const shown = bots.filter((b) => b.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = (bots ?? []).filter((b) =>
+    b.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   // Pinned bots go above the rest, in the order they were pinned.
   const rows = [
     ...shown
@@ -141,21 +172,23 @@ export function Sidebar({
   return (
     <nav
       aria-label="Bots"
-      className="flex w-68 flex-none flex-col border-r border-line bg-s0 px-2.5 pt-3 pb-3"
+      className="flex w-68 flex-none flex-col border-r border-line bg-s0 px-2 py-3"
     >
       {/* The window's traffic lights sit in this row, over the space before the button. */}
-      <div data-tauri-drag-region className="flex h-8 flex-none items-center px-1.5">
+      <div data-tauri-drag-region className="flex h-8 flex-none items-center pr-0.5 pl-2">
         <div data-tauri-drag-region className="w-16 flex-none self-stretch" />
         <button
           type="button"
           aria-label="New bot"
           onClick={onNew}
-          className={`${iconButton} ml-auto size-7 ${focus}`}
+          className={`${iconButton} ml-auto size-7`}
         >
           <Icon name="plus" />
         </button>
       </div>
-      <label className="motion-state mx-0.5 mt-2.5 mb-2 flex h-8.5 flex-none items-center gap-2 rounded-lg bg-s2 px-2.5 text-[13.5px] text-ink-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-bot-sky">
+      <label
+        className={`${fieldBox} my-2 flex h-8 flex-none items-center gap-2 px-1.75 text-13 text-ink-2`}
+      >
         <Icon name="search" size={14} />
         <input
           aria-label="Search bots"
@@ -166,21 +199,22 @@ export function Sidebar({
         />
       </label>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+        {!bots && <Loading />}
         {rows.map((bot) => (
           <Row key={bot.id} bot={bot} />
         ))}
-        {rows.length === 0 && (
-          <p className="px-2.5 py-1 text-[13px] text-ink-2">No bot called "{query.trim()}".</p>
+        {bots && rows.length === 0 && (
+          <p className="px-2 py-1 text-13 text-ink-2">No bot called "{query.trim()}".</p>
         )}
       </div>
-      <div className="flex h-10 flex-none items-center gap-2.5 px-2">
-        <Avatar name={ownerAvatar} size={26} />
-        <span className="min-w-0 flex-1 truncate">{ownerName}</span>
+      <div className="flex h-10 flex-none items-center gap-2 pr-0.5 pl-2">
+        <Avatar name={ownerAvatar} size={28} />
+        <span className="min-w-0 flex-1 truncate text-13">{ownerName}</span>
         <button
           type="button"
           aria-label="Settings"
           onClick={onSettings}
-          className={`${iconButton} size-7 ${focus}`}
+          className={`${iconButton} size-7`}
         >
           <Icon name="gear" />
         </button>

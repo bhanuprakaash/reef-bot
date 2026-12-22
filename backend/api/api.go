@@ -157,6 +157,9 @@ type Bot struct {
 	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
 	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
 	LastBrief int64 `json:"lastBrief"`
+	// NeedsYou is whether the bot waits for the owner: a pending card, or a setup question or a job's
+	// question the owner has sent no message since.
+	NeedsYou bool `json:"needsYou"`
 }
 
 // CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.

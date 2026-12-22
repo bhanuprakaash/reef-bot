@@ -12,7 +12,7 @@ export function CsvView({ text }: { text: string }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[13.5px]">
+        <table className="w-full border-collapse text-13">
           <thead>
             <tr>
               {titles.map((t, i) => (
@@ -39,7 +39,7 @@ export function CsvView({ text }: { text: string }) {
         </table>
       </div>
       {rows.length > shown && (
-        <p className="text-[12.5px] text-ink-2">
+        <p className="text-xs text-ink-2">
           Showing the first {shown} of {rows.length} rows. Show in Finder has the rest.
         </p>
       )}

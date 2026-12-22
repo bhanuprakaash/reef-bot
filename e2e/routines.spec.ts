@@ -116,10 +116,10 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFailed 9:01Fridays 17:00");
   await expect(row(page, /^Weekly review/).getByText("Failed 9:01")).toHaveCSS(
     "color",
-    "rgb(229, 72, 77)",
+    "rgb(241, 154, 157)",
   );
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
-  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(34);
+  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(32);
   await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");
   await expect(row(page, /^Evening wrap-up/).locator("svg")).toHaveCSS(
     "color",

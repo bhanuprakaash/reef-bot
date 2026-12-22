@@ -89,6 +89,9 @@ type Bot struct {
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
 	LastBrief time.Time
+	// NeedsYou is whether it waits for the owner: a pending card, or a setup question or a job's
+	// question the owner has sent no message since.
+	NeedsYou bool
 }
 
 // NewBot is what CreateBot stores.
@@ -1584,7 +1587,8 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int
 	return out, nil
 }
 
-// _botsQuery's ? are the bot's id twice, 0 for every bot.
+// _botsQuery's ? are the bot's id twice, 0 for every bot. asks are the setup questions and the jobs
+// waiting for an answer, each with the event it came after: the owner's next message ends the wait.
 const _botsQuery = `WITH lines AS (
 			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
 			FROM events WHERE source = 'chat'
@@ -1596,12 +1600,21 @@ const _botsQuery = `WITH lines AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n
 			FROM lines
+		), asks AS (
+			SELECT o.bot_id, (SELECT max(id) FROM events WHERE bot_id = o.bot_id AND run_id = q.run_id) AS seq
+			FROM questions q JOIN outbox o ON o.run_id = q.run_id
+			UNION ALL SELECT j.bot_id, (SELECT id FROM events WHERE bot_id = j.bot_id AND source = 'job'
+			                            AND source_id = j.id || ':' || j.run_no)
+			FROM jobs j WHERE j.state = 'needs_input'
 		)
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL AND r.kind = 'chat'),
 		       COALESCE(l.at, b.created_at), b.connections,
-		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web
+		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web,
+		       EXISTS (SELECT 1 FROM cards c WHERE c.bot_id = b.id AND c.state = 'pending')
+		       OR EXISTS (SELECT 1 FROM asks a WHERE a.bot_id = b.id AND NOT EXISTS (
+		                  SELECT 1 FROM events e WHERE e.bot_id = a.bot_id AND e.source = 'chat' AND e.id > a.seq))
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`
@@ -1620,7 +1633,8 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var activity int64
 		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding, &b.Web)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding, &b.Web,
+			&b.NeedsYou)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}
