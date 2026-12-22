@@ -299,11 +299,13 @@ test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage ch
   await expect(bot.getByRole("button", { name: /^Model: / })).toHaveCSS("font-weight", "500");
   await bot.getByRole("textbox", { name: "Name" }).fill("Scout");
   await pressed(bot.getByRole("button", { name: "Create" }), "rgb(212, 212, 212)");
-  await bot.getByRole("radio", { name: "Teal" }).hover();
-  await expect(bot.getByRole("radio", { name: "Teal" })).toHaveCSS(
-    "box-shadow",
-    /rgb\(139, 139, 145\) 0px 0px 0px 4px/,
-  );
+  // A new bot's colour is drawn at random, so any one but that.
+  const other = bot
+    .getByRole("radiogroup", { name: "Colour" })
+    .getByRole("radio", { checked: false })
+    .first();
+  await other.hover();
+  await expect(other).toHaveCSS("box-shadow", /rgb\(139, 139, 145\) 0px 0px 0px 4px/);
   await page.keyboard.press("Escape");
 
   await page.getByRole("link", { name: "Open Reef's profile" }).click();

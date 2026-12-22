@@ -284,8 +284,19 @@ test("bots.37 the sidebar's edge drags between 220 and 420 px, moves by arrow ke
     await page.mouse.move(to, 300, { steps: 4 });
     await page.mouse.up();
   };
+  const saves: number[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/owner/sidebar")) saves.push(r.postDataJSON().width);
+  });
+  const saved = (px: number) =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/owner/sidebar") && r.request().postDataJSON().width === px && r.ok(),
+    );
+  const wide = saved(350);
   await drag(350);
   expect(await width()).toBe(350);
+  await wide;
   await page.screenshot({ path: "test-results/bots-wide.png" });
   // A new launch is a new port, so the browser holds nothing of the last one.
   await page.evaluate(() => localStorage.clear());
@@ -301,10 +312,17 @@ test("bots.37 the sidebar's edge drags between 220 and 420 px, moves by arrow ke
 
   await drag(900);
   expect(await width()).toBe(420);
+  const least = saved(220);
   await drag(20);
   expect(await width()).toBe(220);
+  await least;
+  saves.length = 0;
+  const usual = saved(272);
   await edge.dblclick();
   expect(await width()).toBe(272);
+  await usual;
+  // The two clicks move nothing, so they save nothing: a queue of saves is lost if the app closes.
+  expect(saves).toEqual([272]);
   await page.reload();
   await expect(edge).toHaveAttribute("aria-valuenow", "272");
 });
