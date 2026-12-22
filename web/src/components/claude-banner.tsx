@@ -26,7 +26,7 @@ export function ClaudeBanner() {
         role="alert"
         className="flex h-10 flex-none items-center gap-2.5 rounded-xl border border-warn/25 bg-warn/8 pr-2.5 pl-3.5 text-ui"
       >
-        <Icon name="clock" size={15} className="text-warn" />
+        <Icon name="clock" className="text-warn" />
         <span className="flex-1">
           Bots are paused: Claude Code {problem === ClaudeOld ? "is too old" : "isn't installed"}.
         </span>

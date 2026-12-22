@@ -143,7 +143,7 @@ function Tile({ artifact: { name, kind } }: { artifact: Artifact }) {
   const dot = name.lastIndexOf(".");
   return (
     <span className="flex h-full flex-col items-center justify-center gap-1.5 text-ink-2">
-      <Icon name={kindIcon(kind)} size={24} />
+      <Icon name={kindIcon(kind)} size={20} />
       <span className="max-w-[80%] truncate text-xs font-medium">
         {dot > 0 ? name.slice(dot + 1).toUpperCase() : "File"}
       </span>

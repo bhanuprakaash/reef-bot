@@ -3,15 +3,17 @@ import { Icon } from "@/components/icons";
 
 const base =
   "motion-state inline-flex h-8 flex-none items-center justify-center gap-1.5 rounded-lg text-ui whitespace-nowrap";
-const filled = `${base} px-3 font-medium disabled:bg-s2 disabled:text-ink-off aria-busy:disabled:bg-s4 aria-busy:disabled:text-ink`;
+const filled = `${base} px-3 font-medium disabled:bg-s2 disabled:text-ink-off`;
+// A busy light or red button turns grey but keeps its words readable; a busy grey one looks disabled.
+const working = "aria-busy:disabled:bg-s4 aria-busy:disabled:text-ink";
 const clear = `${base} px-2 disabled:text-ink-off`;
-export const primaryButton = `${filled} bg-ink text-on-light not-disabled:hover:bg-white not-disabled:active:bg-ink/85`;
+export const primaryButton = `${filled} ${working} bg-ink text-on-light not-disabled:hover:bg-white not-disabled:active:bg-ink-pressed`;
 export const secondaryButton = `${filled} bg-s3 text-ink not-disabled:hover:bg-s4 not-disabled:active:bg-s5`;
 export const ghostButton = `${clear} text-ink-2 not-disabled:hover:bg-s3 not-disabled:hover:text-ink not-disabled:active:bg-s4`;
 export const dangerButton = `${clear} text-del not-disabled:hover:bg-s3 not-disabled:active:bg-s4`;
 
 // dangerSolidButton confirms a deletion: filled in the delete red.
-export const dangerSolidButton = `${filled} bg-del text-on-light not-disabled:hover:bg-del/90 not-disabled:active:bg-del/80`;
+export const dangerSolidButton = `${filled} ${working} bg-del text-on-del not-disabled:hover:bg-del-hover not-disabled:active:bg-del-pressed`;
 
 // iconButton holds one icon; its size (7 or 8) comes from where it is used.
 export const iconButton =
@@ -60,7 +62,7 @@ export function Button({
 // icon, pressed at .97.
 const press = "motion-press flex size-8 flex-none items-center justify-center rounded-full";
 export const pressButton = `${press} bg-s3 text-ink hover:bg-s4 active:bg-s5`;
-export const pressPrimary = `${press} bg-ink text-on-light not-disabled:hover:bg-white disabled:bg-s4 disabled:text-ink-3`;
+export const pressPrimary = `${press} bg-ink text-on-light not-disabled:hover:bg-white not-disabled:active:bg-ink-pressed disabled:bg-s4 disabled:text-ink-3`;
 
 // refuse turns a refusing control red on hover and keyboard focus only.
 export const refuse = "hover:text-danger focus-visible:text-danger";

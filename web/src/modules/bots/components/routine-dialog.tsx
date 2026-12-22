@@ -62,10 +62,10 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
       <button
         type="button"
         aria-label="Hour earlier"
-        className={`${iconButton} size-8`}
+        className={`${iconButton} size-7`}
         onClick={() => step(-1)}
       >
-        <Icon name="chevronLeft" size={15} />
+        <Icon name="chevronLeft" />
       </button>
       <output
         aria-label="At"
@@ -76,10 +76,10 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
       <button
         type="button"
         aria-label="Hour later"
-        className={`${iconButton} size-8`}
+        className={`${iconButton} size-7`}
         onClick={() => step(1)}
       >
-        <Icon name="chevronRight" size={15} />
+        <Icon name="chevronRight" />
       </button>
       <Segmented
         label="Minute"
@@ -250,7 +250,7 @@ export function RoutineDialog({
                 id={id}
                 rows={3}
                 placeholder={`What should ${bot.name} do each time?`}
-                className="resize-none leading-[1.55]"
+                className="resize-none! leading-[1.55]"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />

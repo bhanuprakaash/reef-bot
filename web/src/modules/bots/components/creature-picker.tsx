@@ -8,7 +8,7 @@ import {
   creatureLooks,
 } from "@/components/creature";
 import { Icon } from "@/components/icons";
-import { Segmented } from "@/components/segmented";
+import { ring, Segmented } from "@/components/segmented";
 
 function Arrow({
   label,
@@ -21,10 +21,22 @@ function Arrow({
 }) {
   return (
     <button type="button" aria-label={label} onClick={onClick} className={`${iconButton} size-8`}>
-      <Icon name={icon} size={15} />
+      <Icon name={icon} />
     </button>
   );
 }
+
+const colourNames: Record<BotColour, string> = {
+  brown: "Brown",
+  orange: "Orange",
+  amber: "Amber",
+  green: "Green",
+  teal: "Teal",
+  sky: "Sky",
+  blue: "Blue",
+  purple: "Violet",
+  pink: "Pink",
+};
 
 // CreatureCarousel picks a look (‹ ›, or a dot) and a colour; name, when given, sits under the
 // creature.
@@ -81,12 +93,10 @@ export function CreatureCarousel({
         value={colour}
         onChange={(c) => onColour(c as BotColour)}
         className="flex gap-2.5"
-        choiceClass={(on) =>
-          `size-6 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
-        }
+        choiceClass={(on) => `motion-state size-6 rounded-full ${ring(on)}`}
         choices={botColours.map((c) => ({
           value: c,
-          label: c[0].toUpperCase() + c.slice(1),
+          label: colourNames[c],
           content: (
             <span className="block size-full rounded-full" style={{ background: colourVars[c] }} />
           ),

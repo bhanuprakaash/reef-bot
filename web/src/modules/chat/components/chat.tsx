@@ -242,14 +242,7 @@ export function Chat({
     </>
   );
   const cardsOf = (list: Card[], key?: string) => (
-    <Cards
-      key={key}
-      botId={botId}
-      botName={botName}
-      zone={zone}
-      cards={list}
-      live={(id) => live("card", id)}
-    />
+    <Cards key={key} botId={botId} zone={zone} cards={list} live={(id) => live("card", id)} />
   );
   // A card is stored after the owner's message its run answered, and shows after that run's reply,
   // which introduces it. While the run works there is no reply yet, so it shows after the message. A

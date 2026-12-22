@@ -58,7 +58,7 @@ function Section({
 function RowIcon({ name, className }: { name: IconName; className: string }) {
   return (
     <span className="flex w-4 flex-none justify-center">
-      <Icon name={name} size={15} className={className} />
+      <Icon name={name} className={className} />
     </span>
   );
 }
@@ -104,7 +104,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
                 onClick={() => stop.mutate(j.id)}
                 className={`${iconButton} relative z-1 size-7`}
               >
-                <Icon name="stop" size={18} />
+                <Icon name="stop" />
               </button>
             </div>
             {j.step && (
@@ -213,7 +213,7 @@ function JobsList({
     <section aria-label="All jobs" className="flex min-h-0 flex-1 flex-col">
       <div className="-ml-2 flex h-8 items-center">
         <button type="button" onClick={onBack} className={back}>
-          <Icon name="chevronLeft" size={15} />
+          <Icon name="chevronLeft" size={14} />
           {bot.name}
         </button>
         <span className="flex-1" />
@@ -223,7 +223,7 @@ function JobsList({
           onClick={onClose}
           className={`${iconButton} size-7`}
         >
-          <Icon name="x" size={15} />
+          <Icon name="x" />
         </button>
       </div>
       <Section title="Jobs" count={count}>
@@ -369,7 +369,7 @@ export function SidePanel({
               onClick={onClose}
               className={`${iconButton} mt-0.5 size-7`}
             >
-              <Icon name="x" size={15} />
+              <Icon name="x" />
             </button>
           </header>
           {loaded && (
@@ -394,7 +394,7 @@ export function SidePanel({
                     onClick={() => onRoutine("new")}
                     className={`${iconButton} -mr-2 size-7`}
                   >
-                    <Icon name="plus" size={15} />
+                    <Icon name="plus" />
                   </button>
                 }
               >
@@ -447,7 +447,7 @@ export function SidePanel({
                   </div>
                 ) : (
                   <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 pr-1.5 pl-2.5 text-ui text-ink-2">
-                    <Icon name="clock" size={15} />
+                    <Icon name="clock" />
                     <span className="flex-1">No routines yet</span>
                     <button
                       type="button"

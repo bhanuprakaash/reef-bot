@@ -40,6 +40,7 @@ lives with the evals, not here.
 - `settings.33` Connections lists Slack and GitHub from the start, each "Checking…" until the first check ends, so the list doesn't grow.
 - `settings.34` A shared file that is gone says so at once, with no retries, and one still loading shows its shape.
 - `settings.35` A blank name for the owner is never sent: the field stays open and says to enter one, and the name typed next replaces the old one in every persona.
+- `settings.36` When Slack and GitHub both have an error, Connections shows both.
 
 ## First run
 

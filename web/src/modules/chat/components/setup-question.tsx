@@ -247,7 +247,7 @@ function Open({
           onClick={onBack}
           className={ghostButton}
         >
-          <Icon name="chevronLeft" size={15} />
+          <Icon name="chevronLeft" size={14} />
           Back
         </button>
         <span className="flex-1" />

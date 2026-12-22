@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -70,6 +71,26 @@ func TestDetail_model(t *testing.T) {
 		r.work(ctx, j, &session{done: make(chan struct{})}, "go", "")
 		setting("sonnet")
 		names("haiku")
+	})
+	t.Run("jobs.89 a job reefd restarted while its work was checked keeps the model it ran on", func(t *testing.T) {
+		err := st.AddJob(ctx, store.NewJob{ID: "j000002", Key: "k2", Bot: bot, Kind: KindResearch, Brief: `{"goal":"Fares?"}`})
+		if err == nil {
+			_, err = st.StartQueued(ctx, 1, 1)
+		}
+		if err == nil {
+			err = st.SetJobModel(ctx, "j000002", "opus")
+		}
+		if err == nil {
+			err = st.SetJobPhase(ctx, "j000002", store.PhaseVerifying, store.JobEnd{State: store.JobDone, Report: "Done."}, "")
+		}
+		j, _, jobErr := st.Job(ctx, bot, "j000002")
+		if err := errors.Join(err, jobErr); err != nil {
+			t.Fatal(err)
+		}
+		r.work(ctx, j, &session{done: make(chan struct{})}, "go", "")
+		if d, err := r.Detail(ctx, bot, "j000002"); err != nil || d.Model != "opus" {
+			t.Errorf("the job's model = %q, %v; want opus", d.Model, err)
+		}
 	})
 }
 

@@ -1,4 +1,4 @@
-import { Segmented } from "@/components/segmented";
+import { ring, Segmented } from "@/components/segmented";
 
 // The owner's 12 avatars, in the order the picker shows them: a line icon in a bot colour on a
 // circle of that colour over the ground.
@@ -99,10 +99,8 @@ export function AvatarPicker({ value, onPick }: { value: string; onPick: (name: 
         content: <Avatar name={n} size={32} />,
       }))}
       onChange={onPick}
-      className="grid w-fit grid-cols-6 gap-2"
-      choiceClass={(on) =>
-        `rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
-      }
+      className="flex flex-wrap gap-2"
+      choiceClass={(on) => `motion-state rounded-full ${ring(on)}`}
     />
   );
 }

@@ -215,6 +215,7 @@ func TestUI(t *testing.T) {
 		{"profile.3", nil},
 		{"profile.12", nil},
 		{"profile.13", nil},
+		{"profile.14", nil},
 		{"profile.5", nil},
 		{"profile.6", nil},
 		{"profile.7", nil},
@@ -412,6 +413,7 @@ func TestUI(t *testing.T) {
 		{"look.1", nil},
 		{"look.4", nil},
 		{"look.7", nil},
+		{"look.8", nil},
 		{"look.5", nil},
 		{"look.6", nil},
 		{"bots.36", func(chan struct{}) []fakeapi.Reply {
@@ -522,6 +524,7 @@ func TestUI(t *testing.T) {
 		{"settings.33", nil},
 		{"settings.34", nil},
 		{"settings.35", nil},
+		{"settings.36", nil},
 		{"settings.27", nil},
 		{"settings.28", nil},
 		{"art.7", nil},

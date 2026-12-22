@@ -62,7 +62,7 @@ export function MemoryFileDialog({
           />
         ) : (
           <>
-            <pre className={`min-h-0 flex-1 overflow-auto px-5 py-4 text-ink/85 ${mono}`}>
+            <pre className={`min-h-0 flex-1 overflow-auto px-5 py-4 text-ink ${mono}`}>
               {file.text}
             </pre>
             <DialogFooter>

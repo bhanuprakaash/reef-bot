@@ -10,7 +10,7 @@ import {
 } from "@/api.gen";
 import { Button, ghostButton, link } from "@/components/button";
 import { ConnectionList, ConnectionRow } from "@/components/connection-row";
-import { Empty } from "@/components/empty";
+import { Empty, NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { PopupMenu } from "@/components/popup-menu";
@@ -49,7 +49,10 @@ export function ProfileConnections({
   onSettings: (page: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const { data } = useQuery({ queryKey: connectionsKey, queryFn: getConnections });
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: connectionsKey,
+    queryFn: getConnections,
+  });
   const update = useMutation({
     mutationFn: (connections: string[]) => updateBot(bot.id, { connections }),
   });
@@ -74,6 +77,10 @@ export function ProfileConnections({
       Sign in again
     </button>
   );
+  if (error && !data)
+    return (
+      <NotLoaded what="the connections" error={error} busy={isFetching} onRetry={() => refetch()} />
+    );
   return (
     <>
       <p className="mt-4.5 mb-3.5 text-13 text-ink-2">
@@ -84,7 +91,7 @@ export function ProfileConnections({
         . Anything that reaches people still waits for your OK.
       </p>
       <div className={`${fieldBox} flex h-10 items-center gap-2 px-3 text-ink-2`}>
-        <Icon name="search" size={15} />
+        <Icon name="search" />
         <TextField
           size="bare"
           width="flex-1"

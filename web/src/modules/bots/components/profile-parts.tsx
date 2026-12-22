@@ -48,14 +48,14 @@ export function ListRow({
       className={`${row} -mx-2 flex min-h-14 w-[calc(100%+16px)] items-center gap-3 px-2 py-2 text-left`}
     >
       <span className="flex w-5 flex-none justify-center text-ink-2">
-        <Icon name={icon} size={17} />
+        <Icon name={icon} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
         <span className="truncate font-mono text-13">{name}</span>
         {detail && <span className="truncate text-xs text-ink-2">{detail}</span>}
       </span>
       <span className="flex-none text-ink-3">
-        <Icon name="chevronRight" size={15} />
+        <Icon name="chevronRight" size={14} />
       </span>
     </button>
   );
@@ -73,7 +73,7 @@ export function EmptyRow({
 }) {
   return (
     <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 pr-1.5 pl-2.5 text-13 text-ink-2">
-      <Icon name={icon} size={15} />
+      <Icon name={icon} />
       <span className="flex-1">{children}</span>
       {action}
     </div>

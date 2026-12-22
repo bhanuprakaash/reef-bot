@@ -629,3 +629,26 @@ test("profile.13 the arrow keys, Home and End move between the tabs and open the
   await page.keyboard.press("Tab");
   await expect(page.getByRole("tablist").locator(":focus")).toHaveCount(0);
 });
+
+test("profile.14 a tab whose list can't load says so, with Try again", async ({ page, reef }) => {
+  await open(page, reef);
+  await page.route("**/api/connections", (route) => route.abort());
+  await page.route(/\/api\/bots\/\d+\/stream$/, (route) => route.abort());
+  await page.reload();
+  const panel = await toProfile(page, "Reef", "Connections");
+  const problem = panel.getByRole("alert");
+  await expect(problem).toContainText("Couldn't load the connections", { timeout: 15_000 });
+  await expect(problem).toContainText("Reef lost its connection. Try again.");
+  await page.unroute("**/api/connections");
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByRole("region", { name: "GitHub" })).toBeVisible();
+
+  for (const name of ["Memory", "Skills", "Artifacts"]) {
+    await page.getByRole("tab", { name }).click();
+    await expect(problem).toContainText(`Couldn't load the ${name.toLowerCase()}`);
+  }
+  await page.screenshot({ path: "test-results/profile-not-loaded.png" });
+  await page.unroute(/\/api\/bots\/\d+\/stream$/);
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByText("No artifacts yet")).toBeVisible();
+});

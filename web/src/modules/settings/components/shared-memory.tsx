@@ -76,7 +76,7 @@ export function SharedMemory() {
             <div className={rows}>
               {data.files.map((f) => (
                 <div key={f.name} className={item}>
-                  <Icon name="file" size={17} className="mx-0.5 text-ink-2" />
+                  <Icon name="file" className="mx-0.5 text-ink-2" />
                   <span className="flex min-w-0 flex-1 flex-col leading-snug">
                     <span className="font-mono text-13">{f.name}</span>
                     <span className={`truncate ${sub}`}>
@@ -100,7 +100,7 @@ export function SharedMemory() {
           </Section>
           <Section label="Upkeep">
             <div className={item}>
-              <Icon name="clock" size={17} className="mx-0.5 text-ink-2" />
+              <Icon name="clock" className="mx-0.5 text-ink-2" />
               <span className="flex min-w-0 flex-1 flex-col leading-snug">
                 <span>Daily tidy</span>
                 <span className={sub}>

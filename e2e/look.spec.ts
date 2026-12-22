@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts the flows. look.1's chat starts with the owner's "hello" and the bot's
@@ -261,4 +261,84 @@ test("look.6 Usage, the artifacts and a connection search say so when there is n
   await failed.getByRole("button", { name: "Try again" }).click();
   await expect(settings.getByText("Nothing to count yet", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/look-empty-usage.png" });
+});
+
+test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage chart are the design's", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(reef.url);
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  const pressed = async (el: Locator, colour: string) => {
+    const box = await el.boundingBox();
+    if (!box) throw new Error("not on screen");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect(el).toHaveCSS("background-color", colour);
+    // Let go elsewhere: this is a look, not a click.
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
+  };
+  const oddIcons = () =>
+    page
+      .locator("svg[aria-hidden]")
+      .evaluateAll((all) =>
+        all.map((s) => s.getAttribute("width")).filter((w) => ["15", "17", "18"].includes(w ?? "")),
+      );
+
+  await page.getByRole("textbox", { name: "Message" }).fill("Hi");
+  await pressed(page.getByRole("button", { name: "Send" }), "rgb(212, 212, 212)");
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(page.getByRole("button", { name: "New routine", exact: true })).toBeVisible();
+  expect(await oddIcons()).toEqual([]);
+
+  await page.getByRole("button", { name: "New bot" }).click();
+  const bot = page.getByRole("dialog", { name: "New bot" });
+  await expect(bot.getByRole("radio", { name: "Violet" })).toBeVisible();
+  await bot.getByRole("textbox", { name: "Name" }).fill("Scout");
+  await pressed(bot.getByRole("button", { name: "Create" }), "rgb(212, 212, 212)");
+  await bot.getByRole("radio", { name: "Teal" }).hover();
+  await expect(bot.getByRole("radio", { name: "Teal" })).toHaveCSS(
+    "box-shadow",
+    /rgb\(139, 139, 145\) 0px 0px 0px 4px/,
+  );
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("tab", { name: "General" })).toHaveCSS("font-weight", "500");
+  await pressed(page.getByRole("radio", { checked: true }).first(), "rgb(33, 33, 33)");
+  await page.getByRole("button", { name: "Delete Reef" }).click();
+  const remove = page.getByRole("button", { name: "Delete", exact: true });
+  await expect(remove).toHaveCSS("color", "rgb(42, 18, 19)");
+  await pressed(remove, "rgb(221, 135, 138)");
+  for (const tab of ["Connections", "Memory", "Skills"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    expect(await oddIcons()).toEqual([]);
+  }
+
+  await page.route("**/api/usage", async (route) => {
+    const res = await route.fetch();
+    const usage = await res.json();
+    usage.week = 12;
+    usage.days = usage.days.map((d: { date: string }, i: number) => ({ ...d, usd: i }));
+    await route.fulfill({ json: usage });
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const rows = await settings
+    .getByRole("radio")
+    .evaluateAll((all) => new Set(all.map((a) => a.getBoundingClientRect().top)).size);
+  expect(rows).toBe(1); // the twelve avatars
+  await settings.getByRole("button", { name: "Shared memory" }).click();
+  await expect(settings.getByRole("heading", { name: "Shared memory", level: 2 })).toBeVisible();
+  expect(await oddIcons()).toEqual([]);
+  await settings.getByRole("button", { name: "Usage" }).click();
+  const chart = settings.getByRole("list", { name: "Cost per day" });
+  const tallest = chart.getByRole("listitem").last();
+  await expect(tallest).toContainText("$6.00");
+  expect((await tallest.boundingBox())?.y).toBeGreaterThanOrEqual(
+    (await chart.boundingBox())?.y ?? 0,
+  );
+  await page.screenshot({ path: "test-results/usage-chart.png" });
 });
