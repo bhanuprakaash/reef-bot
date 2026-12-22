@@ -14,8 +14,9 @@ import { stamp } from "@/utils/time";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bot-sky";
-const iconButton =
-  "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink";
+const icon =
+  "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:text-ink";
+const iconButton = `${icon} hover:bg-s3`;
 
 function Row({ bot }: { bot: Bot }) {
   const [menu, setMenu] = useState(false);
@@ -85,7 +86,7 @@ function Row({ bot }: { bot: Bot }) {
         aria-haspopup="menu"
         aria-expanded={menu}
         onClick={() => setMenu(!menu)}
-        className={`${iconButton} absolute top-2 right-2 size-5.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
+        className={`${icon} absolute top-2 right-2 size-5.5 opacity-0 hover:bg-s4 group-focus-within:opacity-100 group-hover:opacity-100 ${focus}`}
       >
         <Icon name="more" />
       </button>

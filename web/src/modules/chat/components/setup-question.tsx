@@ -225,7 +225,7 @@ function Open({
               setOther(e.target.value);
               setPicked(-1);
             }}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"
           />
         </label>
       </div>

@@ -249,7 +249,7 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
   await page.screenshot({ path: "test-results/bots-focus.png" });
 });
 
-test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 46 px high with radius 16 on #1c1c1c", async ({
+test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 46 px high with radius 16 on #161616", async ({
   page,
   reef,
 }) => {

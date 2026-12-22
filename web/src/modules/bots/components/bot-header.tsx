@@ -40,7 +40,7 @@ export function BotHeader({
         aria-label={open ? "Hide side panel" : "Show side panel"}
         aria-expanded={open}
         onClick={onToggle}
-        className={`motion-state absolute right-3 flex size-7.5 items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink ${open ? "bg-s3 text-ink" : ""} ${focus}`}
+        className={`motion-state absolute right-3 flex size-7.5 items-center justify-center rounded-lg ${open ? "bg-s3 text-ink hover:bg-s4" : "text-ink-2 hover:bg-s3 hover:text-ink"} ${focus}`}
       >
         <Icon name="panel" />
       </button>
