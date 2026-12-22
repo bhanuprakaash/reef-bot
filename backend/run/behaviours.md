@@ -83,6 +83,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.71` When the owner's request fails the app shows its chat.50 sentence and a Try again button in place of the page, not a blank screen; Try again asks again and, once it works, the app opens. A render crash shows the same.
 - `chat.78` While the live connection is down the chat says "Reef lost its connection. Try again." with a Try again button: in place of the messages when none had loaded, above them otherwise, and in place of the chat when the bot list never came. It goes once the connection is back, with no reload. While the owner's request is slow the window shows a shape, not a blank page.
 - `chat.79` A link to Slack in a bot's message has the Slack logo before it and medium weight in place of the underline; any other link is underlined.
+- `chat.80` A chat at its end stays there when the side panel opens or the window shrinks; one scrolled up is left where it is. The message box is as wide as the messages, also where scrollbars take space.
 - `chat.51` A page opened with no Reef session (no session cookie) says "Open Reef from the app" and how, not a blank page.
 
 ## Waiting

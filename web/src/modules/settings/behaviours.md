@@ -35,6 +35,7 @@ lives with the evals, not here.
 - `settings.28` Leaving a budget field, or Enter in it, saves it and a reload shows it; a field left empty or at zero shows the saved value again.
 - `settings.29` Reef agent and Shared memory each say what they couldn't load and why, with a Try again that loads it, not empty headings.
 - `settings.30` A repo's menu in Reef agent closes on a click elsewhere, on Escape (Settings stays open) and when another repo's menu opens.
+- `settings.31` A menu that would run past the end of its page or the window opens upwards.
 
 ## First run
 

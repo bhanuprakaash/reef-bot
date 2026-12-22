@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -1178,4 +1178,39 @@ test("chat.79 a Slack link has the Slack logo and medium weight in place of the 
   await expect(other.locator("svg")).toHaveCount(0);
   await expect(other).toHaveCSS("text-decoration-line", "underline");
   await page.screenshot({ path: "test-results/slack-link.png" });
+});
+
+test("chat.80 a chat at its end stays there when it narrows, and the message box is as wide as the messages", async ({
+  reef,
+}) => {
+  // The shared browser hides its scrollbars; this one shows them, as a Mac with a mouse does.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1032, height: 744 } });
+  await open(page, reef);
+  await atBottom(page);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(page.getByRole("complementary")).toBeVisible();
+  await atBottom(page);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await atBottom(page);
+
+  const inset = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    const main = el.closest("section")?.getBoundingClientRect();
+    return [box.left - (main?.left ?? 0), (main?.right ?? 0) - box.right];
+  };
+  const answer = await bot(page, "A long answer").evaluate(inset);
+  const asked = await owner(page, "What happened?").evaluate(inset);
+  const form = await page
+    .locator("form")
+    .filter({ has: page.locator("textarea") })
+    .evaluate(inset);
+  expect(form[0]).toBeCloseTo(answer[0], 0);
+  expect(form[1]).toBeCloseTo(asked[1], 0);
+
+  // Scrolled up, it stays where the owner is reading.
+  await scrollUp(page, 200);
+  await page.setViewportSize({ width: 860, height: 600 });
+  await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
+  await browser.close();
 });

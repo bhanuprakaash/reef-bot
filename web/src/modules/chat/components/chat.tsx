@@ -304,6 +304,20 @@ export function Chat({
     el.scrollTop = el.scrollHeight;
     near.current = true;
   }, [messages, notices, cards, questions, running, owner]);
+  // The side panel opening or a smaller window wraps the messages over more lines: a log that was at
+  // its end stays there. gutter is the room its scrollbar keeps on each side, which the composer
+  // leaves too.
+  const [gutter, setGutter] = useState(0);
+  useEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const sized = new ResizeObserver(() => {
+      setGutter((el.offsetWidth - el.clientWidth) / 2);
+      if (near.current) el.scrollTop = el.scrollHeight;
+    });
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, []);
   const loadOlder = () =>
     older(() => {
       const el = log.current;
@@ -347,7 +361,7 @@ export function Chat({
           setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
-        // The gutter on both sides keeps the messages in line with the composer when a scrollbar shows.
+        // The gutter on both sides keeps the messages in place when a scrollbar comes or goes.
         className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
       >
         <div
@@ -419,28 +433,30 @@ export function Chat({
           )}
         </div>
       </div>
-      <div className={`${column} relative flex-none pb-5`}>
-        {away && (
-          <button
-            type="button"
-            aria-label="Go to the newest message"
-            onClick={() => {
-              const el = log.current;
-              if (el) el.scrollTop = el.scrollHeight;
-            }}
-            className={`${pressButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2`}
-          >
-            <Icon name="arrowDown" size={16} />
-          </button>
-        )}
-        <Composer
-          botId={botId}
-          botName={botName}
-          runId={running?.runId}
-          chips={chips}
-          asking={asked.asking}
-          paused={paused}
-        />
+      <div style={{ paddingInline: gutter }} className="flex-none">
+        <div className={`${column} relative pb-5`}>
+          {away && (
+            <button
+              type="button"
+              aria-label="Go to the newest message"
+              onClick={() => {
+                const el = log.current;
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
+              className={`${pressButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2`}
+            >
+              <Icon name="arrowDown" size={16} />
+            </button>
+          )}
+          <Composer
+            botId={botId}
+            botName={botName}
+            runId={running?.runId}
+            chips={chips}
+            asking={asked.asking}
+            paused={paused}
+          />
+        </div>
       </div>
     </>
   );

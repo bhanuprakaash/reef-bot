@@ -819,6 +819,8 @@ test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and
       ],
     }),
   );
+  // Tall enough for a menu to open below its button, clear of the row above.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   const dialog = await settings(page, reef, "Reef agent");
   const menus = dialog.getByRole("menu");
   await dialog.getByRole("button", { name: "More for payments" }).click();
@@ -832,4 +834,24 @@ test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and
   await page.keyboard.press("Escape");
   await expect(menus).toHaveCount(0);
   await expect(dialog).toBeVisible();
+});
+
+test("settings.31 the last repo's menu opens upwards where it would run past the end of the page", async ({
+  page,
+  reef,
+}) => {
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({
+      json: Array.from({ length: 3 }, (_, i) => ({ id: i + 1, name: `repo-${i}`, path: "/tmp" })),
+    }),
+  );
+  await page.setViewportSize({ width: 1032, height: 744 });
+  const dialog = await settings(page, reef, "Reef agent");
+  const button = dialog.getByRole("button", { name: "More for repo-2" });
+  await button.click();
+  const menu = await dialog.getByRole("menu").boundingBox();
+  const box = await dialog.boundingBox();
+  if (!menu || !box) throw new Error("no menu");
+  expect(menu.y + menu.height).toBeLessThanOrEqual(box.y + box.height);
+  expect(menu.y + menu.height).toBeLessThanOrEqual((await button.boundingBox())?.y ?? 0);
 });

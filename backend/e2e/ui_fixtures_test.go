@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,7 @@ func uiFixtures() map[string]uiFixture {
 		"chat.48": {seed: said("draft it", "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd")},
 		"chat.36": {seed: chat(30)},
 		"chat.49": {seed: chat(30)},
+		"chat.80": {seed: said("What happened?", strings.Repeat("A long answer that wraps over more lines in a narrow chat. ", 50))},
 		"chat.37": {seed: chat(30)},
 		"chat.38": {
 			seed: chat(30),

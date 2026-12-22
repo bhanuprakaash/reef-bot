@@ -590,3 +590,18 @@ test("timers.59 a time or interval that isn't one of the choices leaves them all
     await expect(editor(page)).toHaveCount(0);
   }
 });
+
+test("timers.60 the routine dialog keeps its size when it says why it couldn't save", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  await panel(page).getByRole("button", { name: "+ New routine" }).click();
+  await settled(editor(page));
+  const before = await editor(page).boundingBox();
+  await editor(page).getByRole("button", { name: "Create" }).click();
+  await expect(editor(page).getByRole("alert")).toBeVisible();
+  expect(await editor(page).boundingBox()).toEqual(before);
+  await page.screenshot({ path: "test-results/routine-dialog-error.png" });
+});
