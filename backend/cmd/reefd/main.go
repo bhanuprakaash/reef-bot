@@ -47,11 +47,11 @@ var _ui embed.FS
 const _cookie = "reef_session"
 
 // _env is what reefd passes on to engines and claude. The optional ones point claude somewhere
-// else than the real API; tests set them, the app doesn't.
+// else than the real API, or fix how it behaves there; tests set them, the app doesn't.
 var (
 	_env         = []string{"PATH", "HOME", "USER"}
 	_envOptional = []string{
-		"ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
+		"ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
 		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 		"CLAUDE_CODE_MAX_RETRIES", "CLAUDE_CODE_OAUTH_TOKEN", "NODE_EXTRA_CA_CERTS",
 	}
