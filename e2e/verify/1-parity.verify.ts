@@ -2425,19 +2425,32 @@ test("profile", async ({ page, app }) => {
   await s.getByRole("tab", { name: "Artifacts" }).click();
   await s.getByText("offers.xlsx").waitFor();
   await shot(page, "profile-artifacts");
+  // The owner chose files drawn small over the board's first lines in mono.
   await check(
     "PR-14",
     "Profile artifacts",
     "default",
-    "A grid of cards, each with a peek at its content in mono 11px",
+    "A grid of cards of one height, each with its file drawn small, or its type",
     A,
-    ["11px", true, true],
+    ["Job hunt", "route", 1, "XLSX", 1],
     async () => {
-      const k = s.getByRole("link", { name: /job-hunt\.md/ }).locator("[data-peek]");
+      const k = (name: RegExp) => s.getByRole("link", { name }).locator("[data-preview]");
+      const heights = await s
+        .locator('a[href*="/artifacts/"]')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
       return [
-        await one(k, "font-size"),
-        /mono/i.test(await one(k, "font-family")),
-        (await k.textContent())?.startsWith("# Job hunt"),
+        await k(/job-hunt\.md/)
+          .locator("h1")
+          .textContent(),
+        await k(/fares\.csv/)
+          .locator("th")
+          .first()
+          .textContent(),
+        await k(/dashboard\.html/)
+          .locator("iframe")
+          .count(),
+        await k(/offers\.xlsx/).textContent(),
+        new Set(heights).size,
       ];
     },
   );
