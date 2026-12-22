@@ -296,6 +296,7 @@ test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage ch
   await page.getByRole("button", { name: "New bot" }).click();
   const bot = page.getByRole("dialog", { name: "New bot" });
   await expect(bot.getByRole("radio", { name: "Violet" })).toBeVisible();
+  await expect(bot.getByRole("button", { name: /^Model: / })).toHaveCSS("font-weight", "500");
   await bot.getByRole("textbox", { name: "Name" }).fill("Scout");
   await pressed(bot.getByRole("button", { name: "Create" }), "rgb(212, 212, 212)");
   await bot.getByRole("radio", { name: "Teal" }).hover();
