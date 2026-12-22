@@ -47,8 +47,16 @@ test("cards.3 Edit first sends the edited text, and the card shows Edited and se
   await expect(card(page).getByRole("button", { name: "Send" })).toBeVisible();
   await expect(card(page).getByRole("button", { name: "Discard" })).toBeVisible();
 
+  const type = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.fontSize, s.lineHeight, s.fontFamily];
+  };
+  const read = await card(page).getByText("Shipping 4.2 today").evaluate(type);
+  expect(read.slice(0, 2)).toEqual(["14px", "20px"]);
   await card(page).getByRole("button", { name: "Edit" }).click();
-  await card(page).getByRole("textbox", { name: "Card text" }).fill("Shipping 4.2 today, 10am");
+  const box = card(page).getByRole("textbox", { name: "Card text" });
+  expect(await box.evaluate(type)).toEqual(read);
+  await box.fill("Shipping 4.2 today, 10am");
   await card(page).getByRole("button", { name: "Send" }).click();
 
   // The card shrinks to its line (cards.19).

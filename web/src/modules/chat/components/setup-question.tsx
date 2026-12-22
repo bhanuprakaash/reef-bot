@@ -49,14 +49,14 @@ export function SetupQuestion({
           >
             <Icon name="check" size={13} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col leading-snug">
-            <span className="text-xs text-ink-2">{question.question}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-meta text-ink-2">{question.question}</span>
             <span className="[overflow-wrap:anywhere]">{answer}</span>
           </span>
           <button
             type="button"
             onClick={() => onReopen(question.id)}
-            className="motion-state h-7 flex-none rounded-lg px-2 text-xs text-ink-2 hover:bg-s3 hover:text-ink"
+            className="motion-state h-7 flex-none rounded-lg px-2 text-ui font-medium text-ink-2 hover:bg-s3 hover:text-ink"
           >
             Change
           </button>
@@ -166,7 +166,7 @@ function Open({
       className="flex flex-col gap-3.5 rounded-2xl border border-line-2 bg-s1 p-4"
     >
       <div className="flex items-center gap-2.5">
-        <span className="flex-none text-xs text-ink-2 tabular-nums">
+        <span className="flex-none text-meta text-ink-3">
           {n} of {of}
         </span>
         <div aria-hidden="true" className="flex flex-1 gap-1">
@@ -180,8 +180,8 @@ function Open({
         </div>
       </div>
       <div className="flex flex-col gap-0.5">
-        <h3 className="text-base font-medium">{question}</h3>
-        <span className="text-13 text-ink-2">Pick one</span>
+        <h3 className="text-chat font-medium">{question}</h3>
+        <span className="text-ui text-ink-2">Pick one</span>
       </div>
       <div className="flex flex-col gap-1.5">
         {options.map((o, i) => (
@@ -193,13 +193,13 @@ function Open({
               setPicked(i);
               setOther("");
             }}
-            className={`motion-state flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 text-left text-sm ${
+            className={`motion-state flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 text-left text-body ${
               i === picked && !other.trim()
                 ? "border-(--bot) bg-(--bot)/10"
                 : "border-line-2 hover:bg-s2"
             }`}
           >
-            <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 font-mono text-xs text-ink-2">
+            <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 font-mono text-meta text-ink-2">
               {i + 1}
             </span>
             <span className="flex-1 [overflow-wrap:anywhere]">{o}</span>
@@ -212,7 +212,7 @@ function Open({
             )}
           </button>
         ))}
-        <label className="flex min-h-12 items-center gap-3 rounded-lg border border-dashed border-line-2 px-3 text-sm">
+        <label className="flex min-h-12 items-center gap-3 rounded-lg border border-dashed border-line-2 px-3 text-body">
           <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 text-ink-2">
             <Icon name="pencil" size={12} />
           </span>
@@ -259,7 +259,7 @@ function Open({
         </button>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-ui text-del">
           {problem}
         </p>
       )}

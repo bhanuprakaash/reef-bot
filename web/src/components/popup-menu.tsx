@@ -3,7 +3,7 @@ import { Icon, type IconName } from "@/components/icons";
 
 export const menu = "rounded-xl border border-line-2 bg-s2 p-1";
 export const menuItem =
-  "motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-13 not-disabled:hover:bg-s3 not-disabled:active:bg-s4 disabled:text-ink-off";
+  "motion-state flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-ui not-disabled:hover:bg-s3 not-disabled:active:bg-s4 disabled:text-ink-off";
 
 export type PopupItem = {
   label: string;

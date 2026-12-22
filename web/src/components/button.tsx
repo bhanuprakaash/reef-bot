@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes } from "react";
 import { Icon } from "@/components/icons";
 
 const base =
-  "motion-state inline-flex h-8 flex-none items-center justify-center gap-1.5 rounded-lg text-13 whitespace-nowrap";
+  "motion-state inline-flex h-8 flex-none items-center justify-center gap-1.5 rounded-lg text-ui whitespace-nowrap";
 const filled = `${base} px-3 font-medium disabled:bg-s2 disabled:text-ink-off aria-busy:disabled:bg-s4 aria-busy:disabled:text-ink`;
 const clear = `${base} px-2 disabled:text-ink-off`;
 export const primaryButton = `${filled} bg-ink text-on-light not-disabled:hover:bg-white not-disabled:active:bg-ink/85`;
@@ -71,4 +71,4 @@ export const link =
 
 // quiet is the one style of a message's inline actions: Undo, Open, Retire, Details.
 export const quiet =
-  "motion-state rounded text-13 text-ink-2 underline-offset-3 hover:text-ink hover:underline active:opacity-70 disabled:text-ink-off";
+  "motion-state rounded text-ui text-ink-2 underline-offset-3 hover:text-ink hover:underline active:opacity-70 disabled:text-ink-off";

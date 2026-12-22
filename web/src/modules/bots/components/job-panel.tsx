@@ -19,8 +19,7 @@ import { getJob, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
 
-const note =
-  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 leading-[1.55] whitespace-pre-wrap text-ink/85";
+const note = "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 whitespace-pre-wrap text-ink/85";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -97,7 +96,7 @@ export function JobPanel({
         <button
           type="button"
           onClick={onBack}
-          className={`${iconButton} h-7 gap-1 pr-2 pl-1 text-13`}
+          className={`${iconButton} h-7 gap-1 pr-2 pl-1 text-ui`}
         >
           <Icon name="chevronLeft" size={15} />
           {bot.name}
@@ -116,12 +115,12 @@ export function JobPanel({
         <span className="flex size-10 flex-none items-center justify-center text-brand-claude">
           <Crab size={38} cut="var(--color-s0)" />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
-          <span className="truncate text-sm font-medium">{job.goal}</span>
-          <span className={`text-xs ${line.tone}`}>{line.text}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-title">{job.goal}</span>
+          <span className={`text-meta ${line.tone}`}>{line.text}</span>
         </span>
       </div>
-      <p className="mt-2.5 text-xs text-ink-2">
+      <p className="mt-2.5 text-meta text-ink-3">
         {[job.repo, job.kind].filter(Boolean).join(" · ")}
         {d?.branch && !waiting && (
           <>
@@ -130,12 +129,12 @@ export function JobPanel({
           </>
         )}
       </p>
-      <div className="mt-3 flex flex-1 flex-col gap-2.5 text-13">
+      <div className="mt-3 flex flex-1 flex-col gap-2.5 text-ui">
         {waiting && (
           <span className="text-ink-2">Starts when a slot frees: at most 3 jobs run at once.</span>
         )}
         {job.state === JobRunning && job.step && (
-          <span className="truncate font-mono text-xs text-ink-2">{job.step}</span>
+          <span className="truncate font-mono text-code text-ink-2">{job.step}</span>
         )}
         {d && (d.checks.length > 0 || why || d.verdict || d.pr || d.push || job.ended > 0) && (
           <dl className="divide-y divide-line border-t border-line">
@@ -169,7 +168,11 @@ export function JobPanel({
             ) : (
               d.push && <Fact label="Push">{d.push}</Fact>
             )}
-            {job.ended > 0 && <Fact label="Ran">{ran.join(" · ")}</Fact>}
+            {job.ended > 0 && (
+              <Fact label="Ran">
+                <span className="tabular-nums">{ran.join(" · ")}</span>
+              </Fact>
+            )}
           </dl>
         )}
         {d?.report && <div className={note}>{d.report}</div>}
@@ -181,7 +184,7 @@ export function JobPanel({
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-xs text-del">
+        <p role="alert" className="mt-3 text-ui text-del">
           {error.message}
         </p>
       )}

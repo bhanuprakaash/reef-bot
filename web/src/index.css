@@ -56,22 +56,38 @@
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
-  /* The only text sizes; Tailwind's others are off. */
+  /* The type scale of the sidebar, the chat and the side panel, one token per role; line heights are
+     whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.
+     chat: bubbles and the composer. title: what a pane, card or job is called. body: bot names and
+     text to approve or edit. ui: rows, buttons, section headings, outcomes and errors. meta: times,
+     counts and other details. code: mono text. */
   --text-*: initial;
-  --text-2xs: 11px;
-  --text-2xs--line-height: 1.5;
+  --text-chat: 16px;
+  --text-chat--line-height: 24px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
+  --text-title--font-weight: 500;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-code: 13px;
+  --text-code--line-height: 20px;
+  /* Settings, the profile and the dialogs still use sizes by name. */
   --text-xs: 12px;
-  --text-xs--line-height: 1.5;
+  --text-xs--line-height: 18px;
   --text-13: 13px;
-  --text-13--line-height: 1.5;
+  --text-13--line-height: 20px;
   --text-sm: 14px;
-  --text-sm--line-height: 1.5;
+  --text-sm--line-height: 20px;
   --text-base: 16px;
-  --text-base--line-height: 1.5;
+  --text-base--line-height: 24px;
   --text-xl: 20px;
-  --text-xl--line-height: 1.4;
+  --text-xl--line-height: 28px;
   --text-2xl: 24px;
-  --text-2xl--line-height: 1.35;
+  --text-2xl--line-height: 32px;
   --font-sans:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
     sans-serif;
@@ -205,11 +221,9 @@ label[for] {
   cursor: pointer;
 }
 body {
-  @apply bg-s0 font-sans text-ink;
+  @apply bg-s0 font-sans text-body text-ink;
   -webkit-user-select: none;
   user-select: none;
-  font-size: 14px;
-  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -365,6 +379,10 @@ body {
   }
 }
 
+/* Digits of one width: times line up down a list, and a running count never shifts. */
+@utility text-meta {
+  font-variant-numeric: tabular-nums;
+}
 @utility motion-state {
   transition-property: color, background-color, border-color, opacity;
   transition-duration: 120ms;

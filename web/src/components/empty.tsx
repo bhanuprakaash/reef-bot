@@ -21,8 +21,8 @@ export function Empty({
       <span className="mb-2 flex size-10 items-center justify-center rounded-xl border border-line-2 bg-s1 text-ink-2">
         <Icon name={icon} />
       </span>
-      <span className="text-sm font-medium [overflow-wrap:anywhere]">{title}</span>
-      <span className="max-w-75 text-13 text-ink-2">{detail}</span>
+      <span className="text-title [overflow-wrap:anywhere]">{title}</span>
+      <span className="max-w-75 text-ui text-ink-2">{detail}</span>
       {children && <span className="mt-3">{children}</span>}
     </div>
   );

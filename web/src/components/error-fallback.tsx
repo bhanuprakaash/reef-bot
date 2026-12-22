@@ -23,10 +23,10 @@ export function ErrorFallback({
   if (inline) {
     return (
       <div className="flex items-center gap-2 self-center">
-        <small role="alert" className="text-xs text-del">
+        <small role="alert" className="text-ui text-del">
           {sentence}
         </small>
-        <button type="button" onClick={onRetry} disabled={busy} className={`${link} text-xs`}>
+        <button type="button" onClick={onRetry} disabled={busy} className={`${link} text-ui`}>
           Try again
         </button>
       </div>
@@ -35,7 +35,7 @@ export function ErrorFallback({
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 pb-14 text-center">
       <Creature size={72} />
-      <p role="alert" className="mt-2 text-base font-medium">
+      <p role="alert" className="mt-2 text-chat font-medium">
         {sentence}
       </p>
       <Button onClick={onRetry} busy={busy} className="mt-1">

@@ -50,7 +50,7 @@ export function Brief({
       {brief.error ? (
         <div
           role="alert"
-          className="flex max-w-[78%] items-start gap-2.5 self-start rounded-2xl border border-del/25 bg-del/8 px-3.5 py-2.5 text-13 text-del"
+          className="flex max-w-[78%] items-start gap-2.5 self-start rounded-2xl border border-del/25 bg-del/8 px-3.5 py-2.5 text-ui text-del"
         >
           <Icon name="x" size={15} className="mt-0.5" />
           <span>
@@ -68,7 +68,7 @@ export function Brief({
           {brief.lines.length > 0 && (
             <div className="flex flex-col gap-0.5 border-b border-line pb-2">
               {brief.lines.map((line) => (
-                <span key={line} className="flex items-center gap-1.5 text-xs text-ink-2">
+                <span key={line} className="flex items-center gap-1.5 text-meta text-ink-3">
                   <Icon name={line.startsWith("Late") ? "clock" : "hash"} size={12} />
                   {line}
                 </span>

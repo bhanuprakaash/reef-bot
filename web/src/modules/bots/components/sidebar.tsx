@@ -47,14 +47,14 @@ function Row({ bot }: { bot: Bot }) {
           return (
             <>
               <BotCreature bot={bot} size={36} still />
-              <span className="flex min-w-0 flex-1 flex-col leading-5">
+              <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-center gap-2">
                   <span
-                    className={`min-w-0 flex-1 truncate text-sm/5 ${fresh ? "font-medium" : ""}`}
+                    className={`min-w-0 flex-1 truncate text-body ${fresh ? "font-medium" : ""}`}
                   >
                     {bot.name}
                   </span>
-                  <span className="flex flex-none items-center gap-2 text-xs text-ink-3 tabular-nums group-focus-within:opacity-0 group-hover:opacity-0">
+                  <span className="flex flex-none items-center gap-2 text-meta text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
                     {stamp(bot.lastActivity)}
                     {fresh && (
                       <span
@@ -65,7 +65,7 @@ function Row({ bot }: { bot: Bot }) {
                     )}
                   </span>
                 </span>
-                <span className="flex items-center gap-2 text-13/5">
+                <span className="flex items-center gap-2 text-ui">
                   {bot.running ? (
                     <span className="flex flex-1 items-center gap-1.5 text-ink-2">
                       <Wave small />
@@ -118,7 +118,7 @@ function Row({ bot }: { bot: Bot }) {
         />
       )}
       {pin.error && (
-        <p role="alert" className="px-2 text-xs text-del">
+        <p role="alert" className="px-2 text-ui text-del">
           {pin.error.message}
         </p>
       )}
@@ -194,7 +194,7 @@ export function Sidebar({
         </button>
       </div>
       <label
-        className={`${fieldBox} my-2 flex h-8 flex-none items-center gap-2 px-1.75 text-13 text-ink-2`}
+        className={`${fieldBox} my-2 flex h-8 flex-none items-center gap-2 px-1.75 text-ui text-ink-2`}
       >
         <Icon name="search" size={14} />
         <input
@@ -211,12 +211,12 @@ export function Sidebar({
           <Row key={bot.id} bot={bot} />
         ))}
         {bots && rows.length === 0 && (
-          <p className="px-2 py-1 text-13 text-ink-2">No bot called "{query.trim()}".</p>
+          <p className="px-2 py-1 text-ui text-ink-2">No bot called "{query.trim()}".</p>
         )}
       </div>
       <div className="flex h-10 flex-none items-center gap-2 pr-0.5 pl-2">
         <Avatar name={ownerAvatar} size={28} />
-        <span className="min-w-0 flex-1 truncate text-sm">{ownerName}</span>
+        <span className="min-w-0 flex-1 truncate text-body">{ownerName}</span>
         <button
           type="button"
           aria-label="Settings"
