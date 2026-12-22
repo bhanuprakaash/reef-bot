@@ -1614,12 +1614,14 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int
 	return out, nil
 }
 
-// _botsQuery's ? are the bot's id twice, 0 for every bot. asks are the setup questions and the jobs
+// _botsQuery's ? are the bot's id twice, 0 for every bot. A run that asked a setup question ended with
+// the question on screen, so that is its line, not its empty reply. asks are the setup questions and the jobs
 // waiting for an answer, each with the event it came after: the owner's next message ends the wait.
 const _botsQuery = `WITH lines AS (
 			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
 			FROM events WHERE source = 'chat'
-			UNION ALL SELECT bot_id, CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END,
+			UNION ALL SELECT bot_id, COALESCE((SELECT question FROM questions WHERE run_id = outbox.run_id),
+			         CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END),
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
 			                      AND bot_id = outbox.bot_id AND source IN ('chat', 'timer', 'job')), 0), id FROM outbox

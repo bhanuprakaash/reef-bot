@@ -11,7 +11,7 @@ import {
   TimerFollowup,
   TimerRoutine,
 } from "@/api.gen";
-import { iconButton, quiet, row } from "@/components/button";
+import { iconButton, quiet, row, secondaryButton } from "@/components/button";
 import { NotLoaded } from "@/components/empty";
 import { Icon, type IconName } from "@/components/icons";
 import { Block, Lines, Placeholder } from "@/components/placeholder";
@@ -446,13 +446,13 @@ export function SidePanel({
                     ))}
                   </div>
                 ) : (
-                  <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-ui text-ink-2">
+                  <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 pr-1.5 pl-2.5 text-ui text-ink-2">
                     <Icon name="clock" size={15} />
                     <span className="flex-1">No routines yet</span>
                     <button
                       type="button"
                       onClick={() => onRoutine("new")}
-                      className={`${quiet} text-ink!`}
+                      className={`${secondaryButton} h-7! px-2.5!`}
                     >
                       + New routine
                     </button>

@@ -47,7 +47,7 @@ const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, 
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
 	COALESCE(pr, ''), follow_ups, created_at, COALESCE(started_at, created_at), last_event_at,
 	COALESCE(ended_at, 0),
-	COALESCE(phase, ''), COALESCE(verified_sha, ''),
+	COALESCE(phase, ''), COALESCE(verified_sha, ''), COALESCE(model, ''),
 	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
 		AND (q.kind = 'code') = (jobs.kind = 'code')
 		AND (COALESCE(q.session_id, '') = '', q.created_at, q.rowid) <
@@ -83,6 +83,7 @@ type Job struct {
 	Ended        time.Time // zero while the job works or waits
 	Phase        string    // PhaseVerifying or PhasePushing while a running code job is past its session; "" otherwise
 	VerifiedSHA  string    // the commit the verifier passed; read only in PhasePushing
+	Model        string    // what its latest run works on; "" before the first one
 	Ahead        int       // the queued jobs of any bot in its pool that start before this one; 0 unless it is queued
 }
 
@@ -359,6 +360,11 @@ func (s *Store) SetJobSession(ctx context.Context, id, session string) error {
 	return s.setJob(ctx, "session_id = ?", id, session)
 }
 
+// SetJobModel records the model the job's run works on.
+func (s *Store) SetJobModel(ctx context.Context, id, model string) error {
+	return s.setJob(ctx, "model = ?", id, model)
+}
+
 // SetJobActivity records the job's latest tool call.
 func (s *Store) SetJobActivity(ctx context.Context, id, activity string) error {
 	return s.setJob(ctx, "last_activity = ?", id, activity)
@@ -493,7 +499,7 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 		var follow string
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Remote, &j.Push, &j.PR, &follow, &created, &started, &beat, &ended, &j.Phase, &j.VerifiedSHA, &j.Ahead)
+			&j.Remote, &j.Push, &j.PR, &follow, &created, &started, &beat, &ended, &j.Phase, &j.VerifiedSHA, &j.Model, &j.Ahead)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}

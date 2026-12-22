@@ -254,7 +254,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await expect(
     job.getByText("Starts when a slot frees: at most 3 jobs run at once."),
   ).toBeVisible();
-  await expect(job.getByText("payments-api · code", { exact: true })).toBeVisible();
+  await expect(job.getByText("payments-api · code · Sonnet", { exact: true })).toBeVisible();
   await crabStill();
   await noPush();
   await page.screenshot({ path: "test-results/jobs-queued.png" });
@@ -470,6 +470,10 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
 
   await dialog.getByRole("button", { name: "More for billing" }).click();
   await page.screenshot({ path: "test-results/settings-coding-agent-menu.png" });
+  await expect(dialog.getByRole("menuitem", { name: "Remove" })).toHaveCSS(
+    "color",
+    "rgb(241, 154, 157)",
+  );
   await dialog.getByRole("menuitem", { name: "Remove" }).click();
   await expect(lines).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "More for billing" })).toBeHidden();

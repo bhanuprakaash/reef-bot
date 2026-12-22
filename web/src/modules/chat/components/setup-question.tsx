@@ -8,7 +8,8 @@ import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft"
 const skip = "Skip";
 
 // A setup question the bot asked with its ask tool. Open it lists numbered options; once
-// answered it folds into one row with Change. Every accent is the bot's colour (--bot).
+// answered it folds into one row with Change. The pips and checks are the bot's colour (--bot); the
+// options are the greys every control uses.
 export function SetupQuestion({
   botId,
   colour,
@@ -201,8 +202,8 @@ function Open({
             }}
             className={`motion-state flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 text-left text-body ${
               i === picked && !other.trim()
-                ? "border-(--bot) bg-(--bot)/10"
-                : "border-line-2 hover:bg-s2"
+                ? "border-ink bg-s4 hover:bg-s5 active:bg-s3"
+                : "border-line-2 hover:bg-s2 active:bg-s3"
             }`}
           >
             <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 font-mono text-meta text-ink-2">
@@ -218,7 +219,11 @@ function Open({
             )}
           </button>
         ))}
-        <label className="flex min-h-12 items-center gap-3 rounded-lg border border-dashed border-line-2 px-3 text-body">
+        <label
+          className={`flex min-h-12 items-center gap-3 rounded-lg border px-3 text-body ${
+            other.trim() ? "border-line-3 bg-s2" : "border-dashed border-line-2"
+          }`}
+        >
           <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 text-ink-2">
             <Icon name="pencil" size={12} />
           </span>

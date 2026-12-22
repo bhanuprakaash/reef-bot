@@ -72,7 +72,7 @@ export function EmptyRow({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-13 text-ink-2">
+    <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 pr-1.5 pl-2.5 text-13 text-ink-2">
       <Icon name={icon} size={15} />
       <span className="flex-1">{children}</span>
       {action}

@@ -604,3 +604,28 @@ test("profile.11 Enter on a valid name saves it and ends the edit, staying on th
   await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
   await expect.poll(async () => (await bot(page, reef, reefBot)).name).toBe("Marlin");
 });
+
+test("profile.13 the arrow keys, Home and End move between the tabs and open the one they reach", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await toProfile(page);
+  const tab = (name: string) => page.getByRole("tab", { name });
+  await tab("General").focus();
+  for (const [key, name] of [
+    ["ArrowRight", "Connections"],
+    ["ArrowLeft", "General"],
+    ["ArrowLeft", "Artifacts"],
+    ["ArrowRight", "General"],
+    ["End", "Artifacts"],
+    ["Home", "General"],
+  ]) {
+    await page.keyboard.press(key);
+    await expect(tab(name)).toBeFocused();
+    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name })).toBeVisible();
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tablist").locator(":focus")).toHaveCount(0);
+});

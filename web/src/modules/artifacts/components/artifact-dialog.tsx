@@ -31,7 +31,9 @@ function Header({
         <Icon name={kindIcon(kind)} size={20} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col leading-snug">
-        <h1 className="truncate text-xl font-medium">{artifact.name}</h1>
+        <h1 title={artifact.name} className="truncate text-xl font-medium">
+          {artifact.name}
+        </h1>
         <p className="truncate text-xs text-ink-2">
           {[
             kindLabel(kind),

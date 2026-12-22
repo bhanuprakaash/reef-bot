@@ -1464,7 +1464,11 @@ func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
 		return api.ArtifactPage{}, err
 	}
 	from := min(offset, len(all))
-	return api.ArtifactPage{Artifacts: append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...), Total: len(all)}, nil
+	page := append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...)
+	for i := range page {
+		page[i].Peek = wk.art.Peek(botID, page[i].Name)
+	}
+	return api.ArtifactPage{Artifacts: page, Total: len(all)}, nil
 }
 
 // _artifactsPage is how many artifacts a page of the list holds, and the snapshot carries.

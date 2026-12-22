@@ -50,7 +50,7 @@ function Row({ bot }: { bot: Bot }) {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-center gap-2">
                   <span
-                    className={`min-w-0 flex-1 truncate text-body ${fresh ? "font-medium" : ""}`}
+                    className={`min-w-0 flex-1 truncate text-body ${fresh || bot.needsYou ? "font-medium" : ""}`}
                   >
                     {bot.name}
                   </span>

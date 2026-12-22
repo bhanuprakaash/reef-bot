@@ -11,6 +11,8 @@ import { expect, type Reef, test } from "./fixtures";
 // sends "Shipping 4.2 today, 10am" through Slack's send tool, then call 4 is any closing text.
 // cards.11 only discards, so it needs no call 3.
 //
+// cards.46 holds call 3, the send run's, until reef.release().
+//
 // chat.31 only reads the card. cards.19 sends the first card unedited (call 3 sends "Shipping 4.2
 // today" through Slack's send tool, call 4 is any closing text) and discards the second, made by
 // calls 5 and 6. Calls 7 and 8 make a third card, whose send run (call 9) sends "Shipping 4.3
@@ -403,4 +405,22 @@ test("cards.45 a card shows under the reply that introduces it, and an edit begu
   await page.reload();
   await expect(card(page)).toBeVisible();
   expect(await under()).toBeGreaterThan(0);
+});
+
+test("cards.46 while a card is sending, Edit and Discard stay in place, disabled", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  const edit = card(page).getByRole("button", { name: "Edit" });
+  const discard = card(page).getByRole("button", { name: "Discard" });
+  await expect(discard).toBeEnabled();
+  await card(page).getByRole("button", { name: "Send" }).click();
+  await expect(card(page).getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await expect(edit).toBeDisabled();
+  await expect(discard).toBeDisabled();
+  await page.screenshot({ path: "test-results/card-sending.png" });
+  await reef.release();
+  await expect(card(page)).toHaveText(/^Sent to Eng team · \d{1,2}:\d{2}$/);
 });

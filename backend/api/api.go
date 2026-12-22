@@ -437,6 +437,9 @@ type Artifact struct {
 	Created int64  `json:"created"` // unix ms of its first change
 	Updated int64  `json:"updated"` // unix ms of its last change
 	Job     string `json:"job"`     // the id of the job that made it, "" when the bot did
+	// Peek is the file's first lines, for its card in the profile: only the list route reads it, and
+	// it is "" for a file that is no text.
+	Peek string `json:"peek"`
 }
 
 // ArtifactVersion is one change of an artifact.
@@ -519,6 +522,9 @@ type JobDetail struct {
 	PR   string  `json:"pr"`
 	USD  float64 `json:"usd"`
 	Runs int     `json:"runs"` // 1, and one more for each follow-up
+	// Model is what the job's latest run works on, sonnet, opus or haiku; for a queued job, what it
+	// will start on as the settings are now. "" for a job from before it was kept.
+	Model string `json:"model"`
 }
 
 // JobCheck is one check of a job and its exit code; Exit is null when it never ran.

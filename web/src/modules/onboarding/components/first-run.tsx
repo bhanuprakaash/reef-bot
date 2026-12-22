@@ -169,7 +169,7 @@ function ClaudeStep({ onNext }: { onNext: () => void }) {
       </StepHead>
       <div className={middle}>{claude && <ClaudeRow claude={claude} />}</div>
       {check.error && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-del">
           {check.error.message}
         </p>
       )}
@@ -208,7 +208,7 @@ function BotStep({
         <span className="text-sm font-medium">Reef</span>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-del">
           {error}
         </p>
       )}

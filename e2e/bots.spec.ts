@@ -570,6 +570,9 @@ test("bots.36 a bot with a pending card has an amber Needs you dot in its sideba
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator("article[data-card]")).toBeVisible();
   await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await expect(
+    bots(page).filter({ hasText: /^Reef/ }).getByText("Reef", { exact: true }),
+  ).toHaveCSS("font-weight", "500");
   await page.screenshot({ path: "test-results/bots-needs-you.png" });
 
   await page.getByRole("button", { name: "Discard" }).click();

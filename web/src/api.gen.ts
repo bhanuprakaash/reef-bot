@@ -559,6 +559,11 @@ export interface Artifact {
   created: number /* int64 */; // unix ms of its first change
   updated: number /* int64 */; // unix ms of its last change
   job: string; // the id of the job that made it, "" when the bot did
+  /**
+   * Peek is the file's first lines, for its card in the profile: only the list route reads it, and
+   * it is "" for a file that is no text.
+   */
+  peek: string;
 }
 /**
  * ArtifactVersion is one change of an artifact.
@@ -669,6 +674,11 @@ export interface JobDetail {
   pr: string;
   usd: number /* float64 */;
   runs: number /* int */; // 1, and one more for each follow-up
+  /**
+   * Model is what the job's latest run works on, sonnet, opus or haiku; for a queued job, what it
+   * will start on as the settings are now. "" for a job from before it was kept.
+   */
+  model: string;
 }
 /**
  * JobCheck is one check of a job and its exit code; Exit is null when it never ran.

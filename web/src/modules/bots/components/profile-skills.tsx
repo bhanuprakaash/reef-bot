@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BrokenSkill, Skill } from "@/api.gen";
-import { Button, quiet } from "@/components/button";
+import { Button, secondaryButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { deleteSkill, said } from "@/lib/api-client";
 import {
@@ -75,7 +75,7 @@ export function ProfileSkills({
           <button
             type="button"
             aria-label="New skill"
-            className={`${quiet} text-ink!`}
+            className={`${secondaryButton} h-7! px-2.5!`}
             onClick={() => onOpen("")}
           >
             + New skill
