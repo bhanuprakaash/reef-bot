@@ -102,6 +102,8 @@ func uiFixtures() map[string]uiFixture {
 	}
 	return map[string]uiFixture{
 		"look.1": {seed: said("hello", "Hi.")},
+		"chat.79": {seed: said("Who needs me?", "Sam asked in [the deploy thread](https://acme.slack.com/archives/C1/p1), and "+
+			"[the docs](https://notslack.com/slack.com/) changed.")},
 		"chat.35": {seed: said("**plain** from me", "Here is **bold**, *italic* and `inline code`.\n"+
 			"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n"+
 			"Hard  \nbreak\n\n"+

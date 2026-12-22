@@ -172,7 +172,7 @@ func TestUI(t *testing.T) {
 		replies func(release chan struct{}) []fakeapi.Reply
 	}
 	// An id whose tests don't all use its replies: only the test whose title starts with this gets them.
-	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands"}
+	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands", "chat.78": "chat.78 with the live"}
 	flows := []flow{
 		{"chat.28", func(release chan struct{}) []fakeapi.Reply {
 			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
@@ -184,6 +184,7 @@ func TestUI(t *testing.T) {
 		{"chat.72", held},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", nil},
+		{"chat.79", nil},
 		{"chat.48", nil},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}

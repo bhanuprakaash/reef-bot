@@ -1162,3 +1162,20 @@ test("bots.38 a long name with no space is cut in the island and never widens th
     await toggle.click();
   }
 });
+
+test("chat.79 a Slack link has the Slack logo and medium weight in place of the underline", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const slack = log(page).getByRole("link", { name: "the deploy thread" });
+  await expect(slack).toHaveAttribute("href", "https://acme.slack.com/archives/C1/p1");
+  await expect(slack).toHaveAttribute("target", "_blank");
+  await expect(slack.locator("svg")).toHaveCount(1);
+  await expect(slack).toHaveCSS("font-weight", "500");
+  await expect(slack).toHaveCSS("text-decoration-line", "none");
+  const other = log(page).getByRole("link", { name: "the docs" });
+  await expect(other.locator("svg")).toHaveCount(0);
+  await expect(other).toHaveCSS("text-decoration-line", "underline");
+  await page.screenshot({ path: "test-results/slack-link.png" });
+});
