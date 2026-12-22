@@ -32,3 +32,4 @@ lives with the evals, not here.
 - `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total.
 - `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.
 - `art.29` Closing an artifact, by Close, Escape or a click outside, takes one step back to where it was opened: the chat with its side panel and draft, or Profile › Artifacts. One opened by its address closes to the chat.
+- `art.30` An artifact that didn't open has Try again, which opens it once it can be read; one that is gone says so, with no Try again.

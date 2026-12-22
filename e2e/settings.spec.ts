@@ -917,6 +917,33 @@ test("settings.34 a shared file that is gone says so at once, and one still load
   await dialog.getByRole("button", { name: "Edit me.md" }).click();
   await expect(page.getByRole("status", { name: "Loading me.md" })).toBeVisible();
   go();
-  await expect(page.getByText("Couldn't open me.md. Try again.")).toBeVisible({ timeout: 900 });
+  await expect(page.getByRole("alert")).toHaveText("Couldn't open me.md. It may be gone.", {
+    timeout: 900,
+  });
   expect(asked).toBe(1);
+});
+
+test("settings.35 a blank name for the owner stays in its field with what to do, and is never sent", async ({
+  page,
+  reef,
+}) => {
+  const sent: { name: string; from: string }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && r.url().endsWith("/api/owner")) sent.push(r.postDataJSON());
+  });
+  const dialog = await settings(page, reef);
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  const field = dialog.getByRole("textbox", { name: "Your name" });
+  await field.fill(" ");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText("Enter your name. Your bots call you by it.");
+  await expect(field).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(sent).toEqual([]);
+  await page.screenshot({ path: "test-results/owner-blank.png" });
+  await field.fill("Kim");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => sent.at(-1)).toEqual({ name: "Kim", from: "Sam" });
 });

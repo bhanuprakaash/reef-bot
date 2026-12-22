@@ -23,6 +23,9 @@ var (
 	ErrChanged = memory.ErrChanged
 )
 
+// errNoOwnerName refuses a blank name for the owner, in words for them.
+var errNoOwnerName = ownerError("Enter your name. Your bots call you by it.")
+
 // _usageDays is how many days Usage shows, today last.
 const _usageDays = 7
 
@@ -31,7 +34,7 @@ const _usageDays = 7
 func (wk *Worker) RenameOwner(ctx context.Context, name, old string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("%w: name is blank", ErrInvalid)
+		return errNoOwnerName
 	}
 	if err := wk.store.RenameOwner(ctx, name, strings.TrimSpace(old)); err != nil {
 		return err

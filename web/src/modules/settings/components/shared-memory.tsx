@@ -16,7 +16,7 @@ const item = "flex min-h-14 items-center gap-3 py-1.5";
 export function SharedFileDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [changed, setChanged] = useState(false);
-  const { data, error, refetch } = useQuery({
+  const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...sharedKey, name],
     queryFn: () => getSharedFile(name),
     gcTime: 0,
@@ -43,6 +43,8 @@ export function SharedFileDialog({ name, onClose }: { name: string; onClose: () 
       name={name}
       file={data}
       error={error}
+      onRetry={refetch}
+      trying={isFetching}
       onSave={save}
       onReload={changed ? reload : undefined}
       onClose={onClose}

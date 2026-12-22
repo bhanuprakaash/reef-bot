@@ -8,7 +8,7 @@ import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
 import { Modal } from "@/components/modal";
 import { TextField } from "@/components/text-field";
-import { createBot } from "@/lib/api-client";
+import { createBot, rule } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 
@@ -67,8 +67,8 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
         </div>
         <DialogFooter>
           {create.isError && (
-            <p role="alert" className="min-w-0 truncate text-xs text-del">
-              Couldn't create: {create.error.message}
+            <p role="alert" className="min-w-0 text-xs leading-4 text-del">
+              Couldn't create: {rule(create.error) ?? create.error.message}
             </p>
           )}
           <span className="flex-1" />

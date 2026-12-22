@@ -15,13 +15,21 @@ export function BotFileDialog({
   name: string;
   onClose: () => void;
 }) {
-  const { data, error } = useQuery({
+  const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["memory", bot.id, name],
     queryFn: () => getMemoryFile(bot.id, name),
     gcTime: 0,
   });
   return (
-    <MemoryFileDialog name={name} owner={bot.name} file={data} error={error} onClose={onClose} />
+    <MemoryFileDialog
+      name={name}
+      owner={bot.name}
+      file={data}
+      error={error}
+      onRetry={refetch}
+      trying={isFetching}
+      onClose={onClose}
+    />
   );
 }
 

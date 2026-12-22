@@ -337,3 +337,21 @@ test("setup.22 a setup answer whose send fails after switching bots is picked ag
   await expect(owner(page).last()).toHaveText("Emails");
   await expect(log(page)).toContainText("Noted.");
 });
+
+test("setup.27 number keys pick an option after one was clicked, and Enter sends the last picked", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  const options = card(page, 1).locator("button[aria-pressed]");
+  await options.nth(0).click();
+  const second = (await options.nth(1).locator("span").nth(1).textContent()) ?? "";
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(options.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Enter");
+  await expect(owner(page).last()).toHaveText(second);
+  await expect(answered(page)).toHaveCount(1);
+  await expect(card(page, 2)).toBeVisible();
+});

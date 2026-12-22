@@ -575,3 +575,35 @@ test("bots.36 a bot with a pending card has an amber Needs you dot in its sideba
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(dot).toHaveCount(0);
 });
+
+test("bots.39 a name another bot has is refused with what to change, in New bot and in Rename", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  await page.getByRole("button", { name: "New bot" }).click();
+  await modal(page).getByRole("textbox", { name: "Name" }).fill("scout ");
+  await settled(modal(page));
+  const before = await modal(page).boundingBox();
+  await modal(page).getByRole("button", { name: "Create" }).click();
+  const taken = "Another bot has that name. Choose another name.";
+  await expect(modal(page).getByRole("alert")).toHaveText(`Couldn't create: ${taken}`);
+  expect(await modal(page).boundingBox()).toEqual(before);
+  expect(await saved(page, reef)).toHaveLength(2);
+  await page.screenshot({ path: "test-results/new-bot-name-taken.png" });
+  await modal(page).getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await field.fill("Scout");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(taken);
+  await expect(field).toHaveValue("Scout");
+  await page.screenshot({ path: "test-results/rename-taken.png" });
+  await field.fill("Marlin");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

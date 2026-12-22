@@ -50,8 +50,12 @@ type toolset struct {
 	described []byte
 }
 
-// ruleError is a skill's refusal as the owner's fault: it reads as its rule alone and is ErrInvalid.
+// ruleError is a refusal written for the owner (a skill's rule, a name that is taken) as the owner's
+// fault: it reads as its rule alone and is ErrInvalid.
 type ruleError struct{ error }
+
+// ownerError is a ruleError that says text, which the app shows the owner as it is.
+func ownerError(text string) error { return ruleError{errors.New(text)} }
 
 func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
@@ -922,8 +926,10 @@ func (wk *Worker) RunNow(ctx context.Context, botID, id int64) error {
 
 // routineError is err as the owner's fault (ErrInvalid) when a routine's fields are what is wrong.
 func routineError(err error) error {
-	if errors.Is(err, timers.ErrSchedule) || errors.Is(err, timers.ErrBlank) ||
-		errors.Is(err, store.ErrRoutineName) {
+	if errors.Is(err, store.ErrRoutineName) {
+		return ownerError("This bot already has a routine of that name. Choose another name.")
+	}
+	if errors.Is(err, timers.ErrSchedule) || errors.Is(err, timers.ErrBlank) {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return err
