@@ -102,6 +102,10 @@ export async function setOwnerAvatar(avatar: string): Promise<void> {
   await request("PUT", "/api/owner/avatar", { avatar });
 }
 
+export async function setSidebarWidth(width: number): Promise<void> {
+  await request("PUT", "/api/owner/sidebar", { width });
+}
+
 export async function getHome(): Promise<Home> {
   return (await request("GET", "/api/home")).json();
 }

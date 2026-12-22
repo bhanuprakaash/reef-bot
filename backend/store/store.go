@@ -858,6 +858,26 @@ func (s *Store) OwnerAvatar(ctx context.Context) (string, error) {
 	return avatar, nil
 }
 
+// SidebarWidth returns the width the owner gave the sidebar, in px; 0 for none.
+func (s *Store) SidebarWidth(ctx context.Context) (int, error) {
+	var px int
+	err := s.db.QueryRowContext(ctx, "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'sidebar_width'").Scan(&px)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read sidebar width: %w", err)
+	}
+	return px, nil
+}
+
+// SetSidebarWidth stores the sidebar's width; the caller has checked it.
+func (s *Store) SetSidebarWidth(ctx context.Context, px int) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('sidebar_width', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, strconv.Itoa(px))
+	if err != nil {
+		return fmt.Errorf("set sidebar width: %w", err)
+	}
+	return nil
+}
+
 // SetOwnerAvatar stores the owner's avatar; the caller has checked it.
 func (s *Store) SetOwnerAvatar(ctx context.Context, avatar string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_avatar', ?)

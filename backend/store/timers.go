@@ -18,7 +18,9 @@ const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_ru
 	COALESCE(last_outcome, ''), last_outcome_at,
 	EXISTS (SELECT 1 FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
 		AND e.payload->>'timer' = timers.id AND ((e.run_id IS NULL AND e.not_before IS NULL)
-		OR e.run_id IN (SELECT r.id FROM runs r WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL)))`
+		OR e.run_id IN (SELECT r.id FROM runs r WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL))),
+	(SELECT min(e.not_before) FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
+		AND e.payload->>'timer' = timers.id AND e.run_id IS NULL)`
 
 // How a timer's latest fire ended.
 const (
@@ -53,8 +55,10 @@ type Timer struct {
 	// LastOutcome is how its latest fire ended, "" before it first fires, and LastOutcomeAt when.
 	LastOutcome   string
 	LastOutcomeAt time.Time
-	// Running is a fire about to run or running; one a rate limit put back to wait is not.
+	// Running is a fire about to run or running; one a rate limit or a server error put back to wait
+	// is not, and RetryAt is when that one runs again: zero with none waiting.
 	Running bool
+	RetryAt time.Time
 }
 
 // Fire is what a due timer says to its bot, as the payload of its `timer` event and as a timer run
@@ -408,10 +412,10 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 	var out []Timer
 	for rows.Next() {
 		var t Timer
-		var next, outcomeAt sql.NullInt64
+		var next, outcomeAt, retryAt sql.NullInt64
 		var skills string
 		err := rows.Scan(&t.ID, &t.Bot, &t.Kind, &t.Name, &t.Prompt, &t.Schedule, &t.Paused, &next,
-			&skills, &t.LastOutcome, &outcomeAt, &t.Running)
+			&skills, &t.LastOutcome, &outcomeAt, &t.Running, &retryAt)
 		if err != nil {
 			return nil, fmt.Errorf("scan timer: %w", err)
 		}
@@ -423,6 +427,9 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 		}
 		if outcomeAt.Valid {
 			t.LastOutcomeAt = time.UnixMilli(outcomeAt.Int64)
+		}
+		if retryAt.Valid {
+			t.RetryAt = time.UnixMilli(retryAt.Int64)
 		}
 		out = append(out, t)
 	}

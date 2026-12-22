@@ -155,6 +155,7 @@ func TestUI(t *testing.T) {
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"timers.58": func(*testing.T, *fakeslack.Server) {},
+		"timers.62": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
@@ -455,6 +456,9 @@ func TestUI(t *testing.T) {
 		{"timers.59", nil},
 		{"timers.60", nil},
 		{"timers.61", nil},
+		{"timers.62", func(release chan struct{}) []fakeapi.Reply {
+			return append([]fakeapi.Reply{{Status: http.StatusInternalServerError}}, brief(release)...)
+		}},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
@@ -567,7 +571,8 @@ func TestUI(t *testing.T) {
 			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
 		}
 		// chat.26 needs a wait long enough to see.
-		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
+		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"},
+			"timers.62": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=8s"}}
 		var fc *fakeClaude
 		if state, ok := claudeFlows[f.id]; ok {
 			fc = newFakeClaude(t, "2.1.340", _signedIn)

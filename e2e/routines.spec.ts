@@ -624,3 +624,22 @@ test("timers.61 a routine name the bot already has is refused with what to chang
   );
   await page.screenshot({ path: "test-results/routine-name-taken.png" });
 });
+
+test("timers.62 after a Claude server error the dialog says when the routine tries again, not that it runs", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
+  await expect(status).toHaveText(/^Claude couldn't run it\. It tries again today \d{2}:\d{2}\.$/);
+  await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
+  await page.screenshot({ path: "test-results/routine-dialog-retry.png" });
+  // The wait over, it runs and ends as any other run.
+  await expect(status).toHaveText("Running now. You can close this.");
+  await reef.release();
+  await expect(status).toHaveText("Done. Its message is in the chat.");
+});

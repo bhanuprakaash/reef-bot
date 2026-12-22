@@ -275,6 +275,10 @@ func APITimer(t store.Timer) api.Timer {
 		ms := t.LastOutcomeAt.UnixMilli()
 		out.LastOutcomeAt = &ms
 	}
+	if !t.RetryAt.IsZero() {
+		ms := t.RetryAt.UnixMilli()
+		out.RetryAt = &ms
+	}
 	return out
 }
 

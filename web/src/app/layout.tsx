@@ -90,6 +90,7 @@ export function Layout() {
             bots={bots}
             ownerName={owner.name}
             ownerAvatar={owner.avatar}
+            startWidth={owner.sidebarWidth}
             onNew={onNew}
             onSettings={() => setSettings("General")}
           />

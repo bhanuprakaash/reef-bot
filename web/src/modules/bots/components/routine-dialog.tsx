@@ -155,8 +155,11 @@ const ended: Record<string, string> = {
 };
 
 // RunStatus says what Run now is doing, and how the run it started ended.
-function RunStatus({ run }: { run: RunNow }) {
-  const words = run.running ? "Running now. You can close this." : ended[run.outcome];
+function RunStatus({ run, zone }: { run: RunNow; zone: string }) {
+  const words = run.running
+    ? "Running now. You can close this."
+    : (ended[run.outcome] ??
+      (run.retryAt && `Claude couldn't run it. It tries again ${when(run.retryAt, zone)}.`));
   return (
     <p role="status" className="text-ink-2 empty:hidden">
       {words}
@@ -321,7 +324,7 @@ export function RoutineDialog({
                   : error.message)}
             </p>
           )}
-          {!error && <RunStatus run={run} />}
+          {!error && <RunStatus zone={bot.timezone} run={run} />}
         </div>
         {timer && confirming ? (
           <DialogFooter className="bg-del/6">

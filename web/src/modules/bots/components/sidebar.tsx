@@ -1,7 +1,7 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router";
-import type { Bot } from "@/api.gen";
+import type { Bot, Owner } from "@/api.gen";
 import { Avatar } from "@/components/avatar";
 import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
@@ -10,11 +10,11 @@ import { PopupMenu } from "@/components/popup-menu";
 import { ResizeHandle } from "@/components/resize-handle";
 import { fieldBox } from "@/components/text-field";
 import { Wave } from "@/components/wave";
-import { updateBot } from "@/lib/api-client";
+import { said, setSidebarWidth, updateBot } from "@/lib/api-client";
 import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { ChangeLook } from "@/modules/bots/components/change-look";
 import { readSeen } from "@/utils/seen";
-import { readSidebarWidth, saveSidebarWidth } from "@/utils/sidebar-width";
+import { usualSidebarWidth } from "@/utils/sidebar-width";
 import { stamp } from "@/utils/time";
 
 function Row({ bot }: { bot: Bot }) {
@@ -153,17 +153,28 @@ export function Sidebar({
   bots,
   ownerName,
   ownerAvatar,
+  startWidth,
   onNew,
   onSettings,
 }: {
   bots?: Bot[];
   ownerName: string;
   ownerAvatar: string;
+  startWidth: number; // as the owner left it; 0 for the usual one
   onNew: () => void;
   onSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [width, setWidth] = useState(readSidebarWidth);
+  const [width, setWidth] = useState(startWidth || usualSidebarWidth);
+  const queryClient = useQueryClient();
+  // One at a time, so the last width dragged to is the one kept.
+  const keep = useMutation({
+    scope: { id: "sidebar" },
+    mutationFn: (px: number) => setSidebarWidth(px),
+    onMutate: (px) => {
+      queryClient.setQueryData<Owner>(["owner"], (was) => was && { ...was, sidebarWidth: px });
+    },
+  });
   const shown = (bots ?? []).filter((b) =>
     b.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -180,7 +191,7 @@ export function Sidebar({
       style={{ width }}
       className="relative flex max-w-[45vw] flex-none flex-col border-r border-line bg-s0 px-2 py-3"
     >
-      <ResizeHandle width={width} onWidth={setWidth} onDone={saveSidebarWidth} />
+      <ResizeHandle width={width} onWidth={setWidth} onDone={keep.mutate} />
       {/* The window's traffic lights sit in this row, over the space before the button. */}
       <div data-tauri-drag-region className="flex h-8 flex-none items-center pr-0.5 pl-2">
         <div data-tauri-drag-region className="w-16 flex-none self-stretch" />
@@ -214,6 +225,11 @@ export function Sidebar({
           <p className="px-2 py-1 text-ui text-ink-2">No bot called "{query.trim()}".</p>
         )}
       </div>
+      {keep.error && (
+        <p role="alert" className="px-2 py-1 text-ui text-del">
+          {said(keep.error)}
+        </p>
+      )}
       <div className="flex h-10 flex-none items-center gap-2 pr-0.5 pl-2">
         <Avatar name={ownerAvatar} size={28} />
         <span className="min-w-0 flex-1 truncate text-body">{ownerName}</span>

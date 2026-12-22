@@ -1,4 +1,5 @@
-import { clampWidth, sidebarWidth } from "@/utils/sidebar-width";
+import { SidebarLeast, SidebarMost } from "@/api.gen";
+import { clampWidth, usualSidebarWidth } from "@/utils/sidebar-width";
 
 const steps: Record<string, number> = { ArrowLeft: -16, ArrowRight: 16 };
 
@@ -24,8 +25,8 @@ export function ResizeHandle({
       aria-orientation="vertical"
       aria-label="Resize sidebar"
       aria-valuenow={width}
-      aria-valuemin={sidebarWidth.least}
-      aria-valuemax={sidebarWidth.most}
+      aria-valuemin={SidebarLeast}
+      aria-valuemax={SidebarMost}
       tabIndex={0}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
@@ -36,7 +37,7 @@ export function ResizeHandle({
         if (e.currentTarget.hasPointerCapture(e.pointerId)) onWidth(clampWidth(e.clientX));
       }}
       onLostPointerCapture={() => onDone(width)}
-      onDoubleClick={() => set(sidebarWidth.usual)}
+      onDoubleClick={() => set(usualSidebarWidth)}
       onKeyDown={(e) => {
         const step = steps[e.key];
         if (!step) return;

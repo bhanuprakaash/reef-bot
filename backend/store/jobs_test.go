@@ -144,6 +144,16 @@ func TestJobs_startedIsTheCurrentRuns(t *testing.T) {
 		if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "And tests?", nil); err != nil {
 			t.Fatal(err)
 		}
+		hoursAgo("started_at = ?")
+		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped"); err != nil || was != JobQueued {
+			t.Fatalf("StopJob = %q, %v, want the queued follow-up", was, err)
+		}
+		if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || !j.Ended.Equal(j.Started) {
+			t.Errorf("a follow-up stopped in the queue ran from %v to %v, %v, want no time", j.Started, j.Ended, err)
+		}
+		if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "And tests?", nil); err != nil {
+			t.Fatal(err)
+		}
 		start()
 		age("a follow-up", 0)
 	})

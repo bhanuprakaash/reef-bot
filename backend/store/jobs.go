@@ -78,7 +78,7 @@ type Job struct {
 	FollowUps    []string  // the owner's words of each follow-up, oldest first
 	Answered     [][]int64 // the owner message ids each follow-up answers, in FollowUps' order; none before they were kept
 	Created      time.Time
-	Started      time.Time // when its current run left the queue; Created until its first does
+	Started      time.Time // when its current run left the queue, or was stopped in it (then Ended too); Created until its first does
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
 	Phase        string    // PhaseVerifying or PhasePushing while a running code job is past its session; "" otherwise
@@ -423,7 +423,8 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 		}
 		now := nowMs()
 		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL, report = ?, ended_at = ?,
-			updated_at = ? WHERE id = ?`, report, now, now, id)
+			started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END, updated_at = ? WHERE id = ?`,
+			report, now, now, now, id)
 		if err != nil {
 			return fmt.Errorf("stop job: %w", err)
 		}

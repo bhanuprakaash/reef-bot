@@ -287,6 +287,8 @@ test("bots.37 the sidebar's edge drags between 220 and 420 px, moves by arrow ke
   await drag(350);
   expect(await width()).toBe(350);
   await page.screenshot({ path: "test-results/bots-wide.png" });
+  // A new launch is a new port, so the browser holds nothing of the last one.
+  await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(edge).toHaveAttribute("aria-valuenow", "350");
   expect(await width()).toBe(350);
