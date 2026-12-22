@@ -88,9 +88,9 @@ test("tokens, type and fonts", async ({ page, app }) => {
     "TOK-18",
     "Tokens",
     "default",
-    "Body text is 14px, line height 1.5, on s0",
+    "Body text is 14 on 20, on s0",
     SPEC,
-    ["14px", "21px", c.s0],
+    ["14px", "20px", c.s0],
     () => css(page.locator("body"), "font-size", "line-height", "background-color"),
   );
   await check(
@@ -996,7 +996,7 @@ test("chat", async ({ page, app }) => {
     "Title 'Wants to add to me.md'",
     K,
     "Wants to add to me.md",
-    async () => (await card("me.md").locator(".text-sm").first().textContent())?.trim(),
+    async () => (await card("me.md").locator(".text-title").first().textContent())?.trim(),
   );
   await check(
     "CD-06",
@@ -1702,7 +1702,7 @@ test("side panel and job states", async ({ page, app }) => {
       J,
       [line, "12px", col],
       async () => {
-        const l = job.locator(".text-xs").first();
+        const l = job.locator(".text-ui, .text-meta").first();
         return [await l.textContent(), ...(await css(l, "font-size", "color"))];
       },
     );

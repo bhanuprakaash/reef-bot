@@ -485,7 +485,7 @@ test("flows: routines, skills, settings", async ({ page, app, seen }) => {
       await j.waitFor();
       return [
         await p.getByRole("region", { name: "Now" }).count(),
-        await j.locator(".text-xs").first().textContent(),
+        await j.locator(".text-ui, .text-meta").first().textContent(),
       ];
     },
   );
