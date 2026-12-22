@@ -312,11 +312,13 @@ export interface OwnerEdit {
 }
 /**
  * SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice
- * stores one message.
+ * stores one message. Question is the id of the setup question it answers, which may be an earlier one
+ * the owner went back to; 0 when none was open.
  */
 export interface SendRequest {
   id: string;
   text: string;
+  question?: number /* int64 */;
 }
 /**
  * StopRequest stops the run, if it is still the bot's current one.

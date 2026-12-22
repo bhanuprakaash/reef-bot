@@ -20,11 +20,11 @@ export function DeleteArtifact({
   const [confirming, setConfirming] = useState(false);
   const remove = useMutation({
     mutationFn: () => deleteArtifact(botId, name),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: artifactListKey(botId) });
-      onDeleted();
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: artifactListKey(botId) }),
   });
+  // A callback given to mutate doesn't run once this is gone: with the dialog closed meanwhile,
+  // closing it again would leave the page behind it too.
+  const confirm = () => remove.mutate(undefined, { onSuccess: onDeleted });
   return (
     <div className="flex flex-col items-end">
       {confirming ? (
@@ -33,7 +33,7 @@ export function DeleteArtifact({
           <Button variant="secondary" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
-          <Button variant="delete" busy={remove.isPending} onClick={() => remove.mutate()}>
+          <Button variant="delete" busy={remove.isPending} onClick={confirm}>
             Delete
           </Button>
         </div>

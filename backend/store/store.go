@@ -129,6 +129,8 @@ type Event struct {
 	ID     int64
 	Source string // "chat", "card", "job" or "timer"
 	Text   string
+	// Question is the id of the setup question an owner message answers, 0 for none.
+	Question int64
 }
 
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
@@ -911,9 +913,14 @@ func (s *Store) SetSlackHost(ctx context.Context, host string) error {
 
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
 func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
+	return s.AddAnswer(ctx, botID, id, text, 0)
+}
+
+// AddAnswer is AddMessage for a message that answers the setup question with this id, 0 for none.
+func (s *Store) AddAnswer(ctx context.Context, botID int64, id, text string, question int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events
 		(bot_id, source, source_id, payload, created_at)
-		VALUES (?, 'chat', ?, json_object('text', ?), ?)`, botID, id, text, nowMs())
+		VALUES (?, 'chat', ?, json_object('text', ?, 'question', ?), ?)`, botID, id, text, question, nowMs())
 	if err != nil {
 		return fmt.Errorf("add message: %w", err)
 	}
@@ -936,7 +943,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
 		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
-			COALESCE(payload->>'held', 0) FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
+			COALESCE(payload->>'held', 0), COALESCE(payload->>'question', 0)
+			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
@@ -948,7 +956,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			var e Event
 			var notBefore sql.NullInt64
 			var held bool
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held, &e.Question); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if (e.Source == "timer") != (kind == KindTimer) {

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Artifact } from "@/api.gen";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Icon } from "@/components/icons";
@@ -18,8 +18,8 @@ const rowsShown = 5;
 const columnsShown = 4;
 
 // Preview is an artifact on its card, drawn small as its dialog draws it. Markdown and CSV come from
-// the list's own peek; a page or a picture is loaded once its card is on screen, and a page runs
-// only while it is. What can't be drawn shows its type. It takes no clicks and no focus: the card
+// the list's own peek; a page or a picture is loaded once its card is on screen. A page's scripts
+// never run here, since the owner hasn't opened it. What can't be drawn shows its type. It takes no clicks and no focus: the card
 // around it is the link.
 export function Preview({ botId, artifact }: { botId: number; artifact: Artifact }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -66,10 +66,11 @@ function Drawn({
     staleTime: Number.POSITIVE_INFINITY,
   });
   const [broken, setBroken] = useState(false);
-  if (page && near && text.data !== undefined)
+  const scripted = useMemo(() => text.data !== undefined && needsScripts(text.data), [text.data]);
+  if (page && near && text.data !== undefined && !scripted)
     return (
       <span className="absolute top-0 left-0 block h-[250%] w-[250%] origin-top-left scale-40">
-        <HtmlFrame html={text.data} title="Preview" />
+        <HtmlFrame html={text.data} title="Preview" still />
       </span>
     );
   if (kind === "markdown" && peek)
@@ -93,6 +94,14 @@ function Drawn({
       />
     );
   return tile;
+}
+
+// needsScripts is true for a page that is blank, or has a blank chart, until its scripts have run.
+function needsScripts(html: string) {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  if (body.querySelector("canvas")) return true;
+  for (const el of body.querySelectorAll("script, style, noscript, template")) el.remove();
+  return body.textContent?.trim() === "" && !body.querySelector("img, svg");
 }
 
 // Cells and rows have no id and never reorder.

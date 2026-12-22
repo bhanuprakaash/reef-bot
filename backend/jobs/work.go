@@ -117,13 +117,18 @@ func paragraphs(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), "\n\n")
 }
 
-// noReport is the report of a job that was cut off, in our code's words.
+// noReport is the report of a job that was cut off, in our code's words. took is 0 for one stopped
+// in the queue, which has no time.
 func noReport(j store.Job, why string, took time.Duration) string {
 	activity := j.LastActivity
 	if activity == "" {
 		activity = "none"
 	}
-	return fmt.Sprintf("No report from the job (%s). Last activity: %s. This run took %s.", why, activity, age(took))
+	report := fmt.Sprintf("No report from the job (%s). Last activity: %s.", why, activity)
+	if took > 0 {
+		report += " This run took " + age(took) + "."
+	}
+	return report
 }
 
 func age(d time.Duration) string {

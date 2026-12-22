@@ -323,8 +323,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await expect(hunt.locator("a")).toHaveCount(0);
 
   const frame = previewOf(page, /dashboard\.html/).locator("iframe");
-  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-  await expect(frame.contentFrame().getByText("drawn by null")).toBeVisible();
+  await expect(frame.contentFrame().getByRole("heading", { name: "Offers" })).toBeVisible();
   await expect(previewOf(page, /fares\.csv/).locator("th")).toHaveText(["route", "fare"]);
   await expect(previewOf(page, /fares\.csv/).locator("td")).toHaveText(["BLR-DEL", "4,200"]);
   await expect(previewOf(page, /huge\.csv/).locator("tbody tr")).toHaveCount(5);
@@ -338,6 +337,8 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
     .toBe(80);
   for (const [name, type] of [
     [/huge\.html/, "HTML"],
+    [/chart\.html/, "HTML"],
+    [/blank\.html/, "HTML"],
     [/deep\.md/, "MD"],
     [/broken\.png/, "PNG"],
     [/notes\.txt/, "TXT"],
@@ -348,7 +349,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   }
   await page.screenshot({ path: "test-results/artifact-cards-tiles.png" });
   const tiles = await page.getByRole("tabpanel").getByRole("link").all();
-  expect(tiles).toHaveLength(11);
+  expect(tiles).toHaveLength(13);
   const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
   expect(new Set(heights).size).toBe(1);
 
@@ -359,10 +360,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await expect(page).toHaveURL(pageUrl("dashboard.html"));
 });
 
-test("art.33 a page on a card loads and runs only while the card is on screen", async ({
-  page,
-  reef,
-}) => {
+test("art.33 a page on a card loads only while the card is on screen", async ({ page, reef }) => {
   const loaded: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/content")) loaded.push(r.url());
@@ -407,4 +405,59 @@ test("art.32 a very long name leaves the title its room and Delete clear of Clos
   await expect(dialog.getByText(`Delete ${name}?`)).toBeVisible();
   await fits();
   await page.screenshot({ path: "test-results/artifact-long-name.png" });
+});
+
+test("art.34 a page on a card never runs its scripts, and Reef stays usable", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const frame = previewOf(page, /endless\.html/).locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "");
+  await expect(frame).toHaveAttribute("srcdoc", /script-src 'none'/);
+  const body = frame.contentFrame().locator("body");
+  await expect(body).toContainText("Offers");
+  await expect(body.getByText("ran", { exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Memory" }).click();
+  await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("art.35 an opened page can't take its frame to another site", async ({ page, reef }) => {
+  const asked: string[] = [];
+  await page.route("http://elsewhere.example/**", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ body: "elsewhere" });
+  });
+  await open(page, reef);
+  const refused = page.waitForEvent("console", (m) => /frame-src/.test(m.text()));
+  await toArtifact(page, "leaves.html");
+  await refused;
+  expect(asked).toEqual([]);
+});
+
+test("art.36 Escape while an artifact is being deleted goes back one page, and it is deleted", async ({
+  page,
+  reef,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/bots/*/artifacts/fares.csv", async (route) => {
+    if (route.request().method() === "DELETE") await held;
+    await route.fallback();
+  });
+  await open(page, reef);
+  await toArtifact(page, "fares.csv");
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  await dialog.getByRole("button", { name: "Delete fares.csv" }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/profile$/);
+  release();
+  await expect(page.getByRole("tabpanel").getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/profile$/);
 });

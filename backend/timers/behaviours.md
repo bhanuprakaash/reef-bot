@@ -79,3 +79,5 @@ lives with the evals, not here.
 - `timers.60` The routine dialog keeps its size and place when it says why it couldn't save or how a run went.
 - `timers.61` A routine given a name another of the bot's routines has is refused, saying to choose another name.
 - `timers.62` While a routine waits to run again after a Claude server error, its dialog says when it tries again, not that it is running.
+- `timers.63` Reading a bot's timers, as every chat read does, doesn't slow down with its past runs: events are looked up by run.
+- `timers.64` While a Claude rate limit holds routines back, Run now on another one says when it tries again, not that it is running; a run already going still shows as running.

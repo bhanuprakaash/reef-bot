@@ -372,3 +372,24 @@ test("setup.28 a bot waiting on a setup question shows the question as its line 
   await expect(row).toContainText("What do you write most?");
   await page.screenshot({ path: "test-results/setup-sidebar-line.png" });
 });
+
+test("setup.29 Skip on a question gone back to is sent as that question's, and the open one comes back", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await card(page, 2).getByRole("button", { name: "Back" }).click();
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/messages"));
+  await card(page, 1).getByRole("button", { name: "Skip" }).click();
+  const { text, question } = (await sent).postDataJSON();
+  expect(text).toBe("Skip");
+  // The app's own first question is the oldest the bot asked.
+  expect(question).toBe(1);
+  await expect(answered(page).filter({ hasText: "What do you write most?" })).toContainText("Skip");
+  await expect(card(page, 2).getByRole("heading")).toHaveText("How should you sound, then?");
+});

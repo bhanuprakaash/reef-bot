@@ -364,6 +364,49 @@ Web: Not connected yet
 		}
 	})
 
+	t.Run("setup.29 Skip on a question gone back to names that one and asks the open one again; with none open it asks for the brief", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		ask := func(id, n int) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", id), Name: _ask,
+					Input: fmt.Sprintf(`{"question":"Q%d?","options":["A","B"],"n":%d,"of":2}`, n, n)}},
+				{Text: "Okay."},
+			}
+		}
+		fake.Queue(slices.Concat(ask(1, 1), ask(2, 2), ask(3, 2), []fakeapi.Reply{{Text: "You plan. Right?"}, {Text: "You plan, then?"}})...)
+		skip := func(id string, question int64) {
+			t.Helper()
+			body := fmt.Sprintf(`{"id":%q,"text":"Skip","question":%d}`, id, question)
+			res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), body)
+			if res.StatusCode != http.StatusAccepted {
+				t.Fatalf("send %s: %d", id, res.StatusCode)
+			}
+		}
+		r.send(t, "m1", "Planning")
+		first := feed.until(t, "question 1", committed(3)).Questions[0].ID
+		r.send(t, "m2", "A")
+		feed.until(t, "question 2", committed(5))
+		skip("m3", first)
+		again := feed.until(t, "question 2 again", committed(7)).Questions
+		skip("m4", again[len(again)-1].ID)
+		feed.until(t, "the brief", committed(9))
+		skip("m5", first)
+		feed.until(t, "the brief again", committed(11))
+		p := fake.Prompts()
+		for _, tt := range []struct{ name, prompt, want string }{
+			{"question 1, with 2 open", p[4], "Skip\n\n[Sam went back and passed over question 1 of 2 and nothing else: drop any answer they gave to it. " +
+				"Question 2 is still open: ask it again now with ask; write no brief yet.]"},
+			{"question 2, the open one", p[6], "Skip\n\n[Sam passed over question 2 of 2, the last one. Write the brief from what you know.]"},
+			{"question 1, with none open", p[7], "Skip\n\n[Sam went back and passed over question 1 of 2 and nothing else: drop any answer they gave to it. " +
+				"Write the brief from what else you know.]"},
+		} {
+			if !strings.Contains(tt.prompt, tt.want) {
+				t.Errorf("%s: the prompt lacks %q:\n%s", tt.name, tt.want, tt.prompt)
+			}
+		}
+	})
+
 	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)

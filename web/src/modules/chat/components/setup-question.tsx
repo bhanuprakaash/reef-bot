@@ -115,7 +115,7 @@ function Open({
     setSending(true);
     try {
       const message = crypto.randomUUID();
-      await sendMessage(botId, { id: message, text });
+      await sendMessage(botId, { id: message, text, question: id });
       onSent(message, text);
     } catch (err) {
       if (mounted.current) setProblem(said(err));

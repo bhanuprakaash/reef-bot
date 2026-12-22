@@ -455,7 +455,7 @@ export function Chat({
             botName={botName}
             runId={running?.runId}
             chips={chips}
-            asking={asked.asking}
+            question={asked.open}
             paused={paused}
           />
         </div>

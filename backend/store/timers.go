@@ -13,12 +13,16 @@ import (
 	"reefbot/api"
 )
 
-// _timerColumns are the columns every timer read selects, in scan order.
+// _timerColumns are the columns every timer read selects, in scan order. Every chat read has them, so
+// each looks its events up by run_id: the pending ones and the open run's. One over all of the bot's
+// events reads every fire it ever had.
 const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_run_at, skills,
 	COALESCE(last_outcome, ''), last_outcome_at,
-	EXISTS (SELECT 1 FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
-		AND e.payload->>'timer' = timers.id AND ((e.run_id IS NULL AND e.not_before IS NULL)
-		OR e.run_id IN (SELECT r.id FROM runs r WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL))),
+	EXISTS (SELECT 1 FROM events e WHERE e.bot_id = timers.bot_id AND e.run_id IS NULL
+		AND e.not_before IS NULL AND e.source = 'timer' AND e.payload->>'timer' = timers.id),
+	EXISTS (SELECT 1 FROM runs r CROSS JOIN events e WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL
+		AND e.bot_id = r.bot_id AND e.run_id = r.id AND e.source = 'timer'
+		AND e.payload->>'timer' = timers.id),
 	(SELECT min(e.not_before) FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
 		AND e.payload->>'timer' = timers.id AND e.run_id IS NULL)`
 
@@ -55,8 +59,9 @@ type Timer struct {
 	// LastOutcome is how its latest fire ended, "" before it first fires, and LastOutcomeAt when.
 	LastOutcome   string
 	LastOutcomeAt time.Time
-	// Running is a fire about to run or running; one a rate limit or a server error put back to wait
-	// is not, and RetryAt is when that one runs again: zero with none waiting.
+	// Queued is a fire about to run, and Running one that runs. One a rate limit or a server error put
+	// back to wait is neither, and RetryAt is when that one runs again: zero with none waiting.
+	Queued  bool
 	Running bool
 	RetryAt time.Time
 }
@@ -415,7 +420,7 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 		var next, outcomeAt, retryAt sql.NullInt64
 		var skills string
 		err := rows.Scan(&t.ID, &t.Bot, &t.Kind, &t.Name, &t.Prompt, &t.Schedule, &t.Paused, &next,
-			&skills, &t.LastOutcome, &outcomeAt, &t.Running, &retryAt)
+			&skills, &t.LastOutcome, &outcomeAt, &t.Queued, &t.Running, &retryAt)
 		if err != nil {
 			return nil, fmt.Errorf("scan timer: %w", err)
 		}

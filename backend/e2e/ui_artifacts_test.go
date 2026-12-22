@@ -48,9 +48,14 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"huge.md", "# Huge\n\n" + strings.Repeat("| a | b |\n", 500_000)},
 		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
 		{"dashboard.html", `<!doctype html><title>Offers</title><h1>Offers</h1><p id="drawn"></p><script>drawn.textContent = "drawn by " + origin</script>`},
+		{"chart.html", `<!doctype html><h1>Fares</h1><canvas></canvas><script>document.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)</script>`},
+		{"blank.html", `<!doctype html><title>App</title><style>p{color:red}</style><div id="root"></div><script>root.textContent = "drawn"</script>`},
 		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| [Acme](https://acme.example) | applied |\n"},
 	},
 	"art.33": append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
+	"art.34": {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
+	"art.35": {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
+	"art.36": {{"fares.csv", "city,fare\nLima,410\n"}},
 	"art.32": {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
 
