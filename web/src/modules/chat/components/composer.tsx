@@ -150,7 +150,7 @@ export function Composer({
                 void submit();
               } else if (continueList(el)) e.preventDefault();
             }}
-            className="block max-h-50 overflow-y-auto py-1 text-base placeholder:text-ink-3"
+            className="block max-h-50 overflow-y-auto py-1 text-base placeholder:text-ink-3 placeholder-shown:truncate"
           />
         </div>
         {runId !== undefined && (

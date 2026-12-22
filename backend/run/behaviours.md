@@ -165,7 +165,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
 - `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you": while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload.
-- `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view and the window doesn't scroll sideways.
+- `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
 
 ## Setup
 

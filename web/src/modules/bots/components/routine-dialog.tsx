@@ -71,7 +71,7 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
         aria-label="At"
         className="text-2xl leading-none font-medium tracking-tight tabular-nums"
       >
-        {pad(draft.hour)}:{pad(draft.minute)}
+        {draft.hour}:{pad(draft.minute)}
       </output>
       <button
         type="button"
@@ -207,7 +207,7 @@ export function RoutineDialog({
   const runs =
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
-      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${draft.hour}:${pad(draft.minute)}`;
   const allowed =
     draft.repeat === "weekdays"
       ? [1, 2, 3, 4, 5]

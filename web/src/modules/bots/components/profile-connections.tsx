@@ -125,6 +125,15 @@ export function ProfileConnections({
             />
           </ConnectionRow>
         )}
+        {!status && "github".includes(wanted) && (
+          <ConnectionRow
+            name="GitHub"
+            logo={<GitHubLogo size={20} />}
+            reads="Repos, PRs, issues, CI"
+            state="Checking…"
+            from="Provided by Reef"
+          />
+        )}
         {github && "github".includes(wanted) && (
           <ConnectionRow
             name="GitHub"

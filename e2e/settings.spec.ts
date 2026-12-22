@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
@@ -549,7 +549,7 @@ test("settings.10 the Daily tidy row shows its time and that it hasn't run yet",
 }) => {
   const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("Daily tidy")).toBeVisible();
-  await expect(dialog.getByText("Every night at 03:00 · Not run yet")).toBeVisible();
+  await expect(dialog.getByText("Every night at 3:00 · Not run yet")).toBeVisible();
   await shot(page, "memory");
 });
 
@@ -559,7 +559,7 @@ test("settings.24 the Daily tidy row names the bot whose latest tidy failed, wit
 }) => {
   const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("Scout's last tidy failed: took too long")).toBeVisible();
-  await expect(dialog.getByText(/Every night at 03:00 · last ran/)).toBeVisible();
+  await expect(dialog.getByText(/Every night at 3:00 · last ran/)).toBeVisible();
   await expect(dialog.getByText("Ada")).toHaveCount(0);
   await expect(dialog.getByText("Not run yet")).toHaveCount(0);
 });
@@ -815,12 +815,11 @@ test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and
     route.fulfill({
       json: [
         { id: 1, name: "reef-app", path: "/tmp/reef-app" },
-        { id: 2, name: "payments", path: "/tmp/payments" },
+        { id: 2, name: "reef-site", path: "/tmp/reef-site" },
+        { id: 3, name: "payments", path: "/tmp/payments" },
       ],
     }),
   );
-  // Tall enough for a menu to open below its button, clear of the row above.
-  await page.setViewportSize({ width: 1280, height: 1200 });
   const dialog = await settings(page, reef, "Reef agent");
   const menus = dialog.getByRole("menu");
   await dialog.getByRole("button", { name: "More for payments" }).click();
@@ -854,4 +853,70 @@ test("settings.31 the last repo's menu opens upwards where it would run past the
   if (!menu || !box) throw new Error("no menu");
   expect(menu.y + menu.height).toBeLessThanOrEqual(box.y + box.height);
   expect(menu.y + menu.height).toBeLessThanOrEqual((await button.boundingBox())?.y ?? 0);
+});
+
+test("settings.32 every Settings page sits in the same place, also where only one of them scrolls", async ({
+  reef,
+}) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const long = `repo-${"x".repeat(120)}`;
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({ json: [{ id: 1, name: long, path: "/Users/sam/code/long" }] }),
+  );
+  const dialog = await settings(page, reef, "Reef agent");
+  const left = async (name: string) =>
+    (await dialog.getByRole("heading", { name, level: 2 }).locator("xpath=../../..").boundingBox())
+      ?.x;
+  const first = await left("Reef agent");
+  // A long repo name leaves its path room.
+  const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
+  expect(path?.width).toBeGreaterThan(120);
+  await dialog.getByRole("button", { name: "Shared memory" }).click();
+  expect(await left("Shared memory")).toBe(first);
+  await browser.close();
+});
+
+test("settings.33 Connections lists Slack and GitHub from the first check on", async ({
+  page,
+  reef,
+}) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route("**/api/connections", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const dialog = await settings(page, reef, "Connections");
+  for (const name of ["Slack", "GitHub"])
+    await expect(dialog.getByRole("region", { name }).getByText("Checking…")).toBeVisible();
+  const list = async () => (await dialog.getByRole("region", { name: "GitHub" }).boundingBox())?.y;
+  const at = await list();
+  go();
+  await expect(dialog.getByRole("button", { name: "Connect GitHub" })).toBeVisible();
+  expect(await list()).toBe(at);
+});
+
+test("settings.34 a shared file that is gone says so at once, and one still loading shows its shape", async ({
+  page,
+  reef,
+}) => {
+  let asked = 0;
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route("**/api/shared-memory/me.md", async (route) => {
+    asked++;
+    await held;
+    await route.fulfill({ status: 404, json: { error: "no such file" } });
+  });
+  const dialog = await settings(page, reef, "Shared memory");
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  await expect(page.getByRole("status", { name: "Loading me.md" })).toBeVisible();
+  go();
+  await expect(page.getByText("Couldn't open me.md. Try again.")).toBeVisible({ timeout: 900 });
+  expect(asked).toBe(1);
 });

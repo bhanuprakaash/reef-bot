@@ -1147,6 +1147,12 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   await page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name }).click();
   const island = page.getByRole("link", { name: `Open ${name}'s profile` });
   await expect(island).toBeVisible();
+  // The empty message box stays one line.
+  const box = await page
+    .locator("form")
+    .filter({ has: page.locator("textarea") })
+    .boundingBox();
+  expect(box?.height).toBe(48);
   for (const button of ["Show side panel", "Hide side panel"]) {
     const toggle = page.getByRole("button", { name: button });
     const at = await island.boundingBox();

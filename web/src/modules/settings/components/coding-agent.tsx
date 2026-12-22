@@ -168,7 +168,7 @@ export function CodingAgent() {
             {repos.map((r) => (
               <li key={r.id} className="flex min-h-11 items-center gap-2.5 py-1">
                 <Icon name="folder" className="text-ink-2" />
-                <span className="flex-none">{r.name}</span>
+                <span className="max-w-1/2 flex-none truncate">{r.name}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2">
                   {r.path}
                 </span>

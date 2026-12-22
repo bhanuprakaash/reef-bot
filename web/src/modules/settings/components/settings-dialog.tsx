@@ -46,7 +46,7 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
           </button>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {pages.find((p) => p.name === open)?.page()}
       </div>
       <button

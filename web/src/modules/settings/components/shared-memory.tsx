@@ -102,7 +102,7 @@ export function SharedMemory() {
               <span className="flex min-w-0 flex-1 flex-col leading-snug">
                 <span>Daily tidy</span>
                 <span className={sub}>
-                  Every night at {data.tidyAt}
+                  Every night at {data.tidyAt.replace(/^0/, "")}
                   {lastRan
                     ? ` · last ran ${when(lastRan, zone)}`
                     : data.tidies.length === 0 && " · Not run yet"}
