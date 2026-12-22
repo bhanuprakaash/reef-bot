@@ -121,7 +121,7 @@ func New(t testing.TB) *Server {
 func (s *Server) Env() []string {
 	return []string{
 		"ANTHROPIC_BASE_URL=" + s.srv.URL,
-		"ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-6",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-5",
 		"CLAUDE_CONFIG_DIR=" + s.dir,
 		"ANTHROPIC_API_KEY=sk-ant-fake",
 		"HTTPS_PROXY=" + s.srv.URL,
