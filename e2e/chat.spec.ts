@@ -843,7 +843,7 @@ test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page
   await expect(reply.locator("h1, h2")).toHaveCount(0);
   const text = await reply.innerText();
   for (const mark of ["---", "***", "___"]) expect(text).not.toContain(mark);
-  await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(51, 51, 51)");
+  await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(42, 42, 42)");
   await page.screenshot({ path: "test-results/rule.png" });
 });
 

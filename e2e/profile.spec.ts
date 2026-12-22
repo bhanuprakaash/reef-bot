@@ -106,7 +106,7 @@ test("profile.3 the tabs are General, Connections, Memory, Skills and Artifacts,
   const bar = page.getByRole("tablist", { name: "Profile sections" });
   const tabs = bar.getByRole("tab");
   await expect(tabs).toHaveText(["General", "Connections", "Memory", "Skills", "Artifacts"]);
-  await expect(bar).toHaveCSS("border-bottom-color", "rgb(36, 36, 36)");
+  await expect(bar).toHaveCSS("border-bottom-color", "rgb(31, 31, 31)");
   await expect(bar).toHaveCSS("border-bottom-width", "1px");
   const underline = page.locator("[data-underline]");
   await expect(underline).toHaveCount(1);
@@ -218,7 +218,7 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     const bar = el.parentElement;
     return bar ? getComputedStyle(bar).borderTopColor : "";
   });
-  expect(rule).toBe("rgb(36, 36, 36)");
+  expect(rule).toBe("rgb(31, 31, 31)");
   const coding = await controls[4].boundingBox();
   expect((await del.boundingBox())?.y).toBeGreaterThan((coding?.y ?? 0) + (coding?.height ?? 0));
   await page.screenshot({ path: "test-results/profile-general.png" });

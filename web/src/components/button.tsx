@@ -56,10 +56,11 @@ export function Button({
   );
 }
 
-// pressButton is the composer's Send and Stop and the chat's scroll-down: an icon, pressed at .97.
-const press = "motion-press flex size-8 flex-none items-center justify-center rounded-xl";
+// The composer's Send and Stop (pressPrimary) and the chat's scroll-down (pressButton) are round: an
+// icon, pressed at .97.
+const press = "motion-press flex size-8 flex-none items-center justify-center rounded-full";
 export const pressButton = `${press} bg-s3 text-ink hover:bg-s4 active:bg-s5`;
-export const pressPrimary = `${press} bg-ink text-on-light not-disabled:hover:bg-white disabled:bg-transparent disabled:text-ink-off`;
+export const pressPrimary = `${press} bg-ink text-on-light not-disabled:hover:bg-white disabled:bg-s4 disabled:text-ink-3`;
 
 // refuse turns a refusing control red on hover and keyboard focus only.
 export const refuse = "hover:text-danger focus-visible:text-danger";

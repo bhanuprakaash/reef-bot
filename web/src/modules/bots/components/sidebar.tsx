@@ -7,12 +7,14 @@ import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Block, Lines, Placeholder } from "@/components/placeholder";
 import { PopupMenu } from "@/components/popup-menu";
+import { ResizeHandle } from "@/components/resize-handle";
 import { fieldBox } from "@/components/text-field";
 import { Wave } from "@/components/wave";
 import { updateBot } from "@/lib/api-client";
 import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { ChangeLook } from "@/modules/bots/components/change-look";
 import { readSeen } from "@/utils/seen";
+import { readSidebarWidth, saveSidebarWidth } from "@/utils/sidebar-width";
 import { stamp } from "@/utils/time";
 
 function Row({ bot }: { bot: Bot }) {
@@ -37,17 +39,19 @@ function Row({ bot }: { bot: Bot }) {
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
-          `flex h-12 items-center gap-3 px-2 ${isActive ? selectedRow : row}`
+          `flex h-14 items-center gap-2.5 px-2 ${isActive ? selectedRow : row}`
         }
       >
         {({ isActive }) => {
           const fresh = unread && !isActive;
           return (
             <>
-              <BotCreature bot={bot} size={28} still />
-              <span className="flex min-w-0 flex-1 flex-col leading-[18px]">
+              <BotCreature bot={bot} size={36} still />
+              <span className="flex min-w-0 flex-1 flex-col leading-5">
                 <span className="flex items-center gap-2">
-                  <span className={`min-w-0 flex-1 truncate text-13 ${fresh ? "font-medium" : ""}`}>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-sm/5 ${fresh ? "font-medium" : ""}`}
+                  >
                     {bot.name}
                   </span>
                   <span className="flex flex-none items-center gap-2 text-xs text-ink-3 tabular-nums group-focus-within:opacity-0 group-hover:opacity-0">
@@ -61,7 +65,7 @@ function Row({ bot }: { bot: Bot }) {
                     )}
                   </span>
                 </span>
-                <span className="flex items-center gap-2 text-xs/4.5">
+                <span className="flex items-center gap-2 text-13/5">
                   {bot.running ? (
                     <span className="flex flex-1 items-center gap-1.5 text-ink-2">
                       <Wave small />
@@ -93,7 +97,7 @@ function Row({ bot }: { bot: Bot }) {
         aria-haspopup="menu"
         aria-expanded={menu}
         onClick={() => setMenu(!menu)}
-        className={`${iconButton} absolute top-1 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
+        className={`${iconButton} absolute top-2 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
       >
         <Icon name="more" />
       </button>
@@ -135,8 +139,8 @@ function Loading() {
   return (
     <Placeholder label="Loading bots" className="flex flex-col gap-0.5">
       {shapes.map(([name, detail]) => (
-        <span key={name} className="flex h-12 items-center gap-3 px-2">
-          <Block className="size-7 rounded-full" />
+        <span key={name} className="flex h-14 items-center gap-2.5 px-2">
+          <Block className="size-9 rounded-full" />
           <Lines name={name} detail={detail} />
         </span>
       ))}
@@ -159,6 +163,7 @@ export function Sidebar({
   onSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [width, setWidth] = useState(readSidebarWidth);
   const shown = (bots ?? []).filter((b) =>
     b.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -172,8 +177,10 @@ export function Sidebar({
   return (
     <nav
       aria-label="Bots"
-      className="flex w-68 flex-none flex-col border-r border-line bg-s0 px-2 py-3"
+      style={{ width }}
+      className="relative flex max-w-[45vw] flex-none flex-col border-r border-line bg-s0 px-2 py-3"
     >
+      <ResizeHandle width={width} onWidth={setWidth} onDone={saveSidebarWidth} />
       {/* The window's traffic lights sit in this row, over the space before the button. */}
       <div data-tauri-drag-region className="flex h-8 flex-none items-center pr-0.5 pl-2">
         <div data-tauri-drag-region className="w-16 flex-none self-stretch" />
@@ -209,7 +216,7 @@ export function Sidebar({
       </div>
       <div className="flex h-10 flex-none items-center gap-2 pr-0.5 pl-2">
         <Avatar name={ownerAvatar} size={28} />
-        <span className="min-w-0 flex-1 truncate text-13">{ownerName}</span>
+        <span className="min-w-0 flex-1 truncate text-sm">{ownerName}</span>
         <button
           type="button"
           aria-label="Settings"

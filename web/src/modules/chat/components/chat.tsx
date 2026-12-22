@@ -35,7 +35,7 @@ import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 import { artifactPath } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const column = "mx-auto w-full max-w-190 px-6";
+const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
 const notice =
