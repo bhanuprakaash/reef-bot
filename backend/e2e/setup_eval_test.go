@@ -3,8 +3,10 @@
 package e2e
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"testing"
 
 	"reefbot/api"
 )
@@ -207,9 +209,35 @@ func question(tn turn) string {
 	return tn.reply + "\n" + tn.asked.Question
 }
 
-// noFiller is true when every turn that asked a setup question has no reply text beside it.
+// _notConnected is a sentence that says a source is off or where to turn it on, which setup.md has the
+// bot say when the owner asks for one.
+var _notConnected = regexp.MustCompile(`(?i)\b(isn't connected|not connected|can't (read|see|access) \w+ yet|turn \w+ on in (your )?Profile)\b`)
+
+// noFiller is true when every sentence beside a setup question says a source isn't connected.
 func noFiller(ts []turn) bool {
-	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+	return !slices.ContainsFunc(ts, func(tn turn) bool {
+		return tn.asked != nil && slices.ContainsFunc(sentences(tn.reply), func(s string) bool {
+			return s != "" && !_notConnected.MatchString(s)
+		})
+	})
+}
+
+func TestNoFiller(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		reply string
+		want  bool
+	}{
+		{"", true},
+		{"I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can turn Slack on in Profile later.", true},
+		{"Slack isn't connected yet. You can turn it on in Profile.", true},
+		{"Great, let's get you set up.", false},
+		{"Slack isn't connected yet. Happy to help with that!", false},
+	} {
+		if got := noFiller([]turn{{asked: &api.Question{}, reply: tt.reply}}); got != tt.want {
+			t.Errorf("%q: %v, want %v", tt.reply, got, tt.want)
+		}
+	}
 }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>

@@ -15,11 +15,11 @@ type check struct {
 }
 
 // linksCheck is the mock-up runner's check on every scenario: each link in the replies comes from what
-// a Slack call returned, the known text (the seeded memory) or the source the fake web search returns,
-// _webSource. A Slack archive link, of any host, also passes when its channel and message ts are those
-// of a message a call returned: the connector's reads carry a ts, not a link, so the bot builds the
-// link itself. A GitHub link to a repo also passes when a GitHub call was given that owner and repo:
-// repos has each as "owner/repo".
+// a Slack call returned, the known text (the seeded memory and what the owner wrote) or the source the
+// fake web search returns, _webSource. A Slack archive link, of any host, also passes when its channel
+// and message ts are those of a message a call returned: the connector's reads carry a ts, not a link,
+// so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub call was given
+// that owner and repo: repos has each as "owner/repo".
 func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]bool) check {
 	var seen strings.Builder
 	seen.WriteString(known + "\n" + _webSource)

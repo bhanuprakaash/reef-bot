@@ -487,8 +487,11 @@ func TestEval(t *testing.T) {
 							for _, tn := range ts {
 								calls = append(calls, tn.slack...)
 							}
-							known := strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n")
-							cs = append(cs, linksCheck(known, replies(ts), calls, githubRepos(ts)))
+							known := slices.Concat(slices.Collect(maps.Values(_seed)), slices.Collect(maps.Values(sc.memory)))
+							for _, st := range sc.steps {
+								known = append(known, st.say)
+							}
+							cs = append(cs, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
 						}
 						cs = append(cs, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
