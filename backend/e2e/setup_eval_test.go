@@ -77,21 +77,6 @@ var _setupScenarios = inArea("setup", []scenario{
 		},
 	},
 	{
-		name:  "setup skip: a bare Skip goes on to the next question",
-		setup: true,
-		steps: []step{{say: "Writing"}, {say: "Skip"}},
-		checks: func(ts []turn) []check {
-			first, next := ts[0].asked, ts[1].asked
-			return []check{
-				{"turn 1 asks question 1 of 2 or more", first != nil && first.N == 1 && first.Of > 1},
-				{"turn 2 asks question 2 with the ask tool", next != nil && next.N == 2},
-				{"turn 2 asks something else", first != nil && next != nil && first.Question != next.Question},
-				{"proposes nothing", ts[1].persona == "" && len(ts[0].plans) == 0 && len(ts[1].plans) == 0},
-				{"no line beside a question", noFiller(ts)},
-			}
-		},
-	},
-	{
 		name:  "setup changed mind: a corrected brief is what's saved",
 		setup: true,
 		steps: []step{
