@@ -16,5 +16,7 @@ export CHROME_REAL=$CHROME CHROME=$PWD/chrome-scrollbars.sh
 export VERIFY_PORT=${VERIFY_PORT:-7801}
 trap './serve.sh stop' EXIT
 ./serve.sh restart full
+# Chromium has no sandbox for root, as in a container.
+[ "$(id -u)" != 0 ] || set -- --no-sandbox "$@"
 "${BOMBADIL:-bombadil}" browser test --headless --width 1280 --height 860 --cookie reef_session=reef-verify \
 	--output-path "$out/$spec-$(date +%H%M%S).bin" "$@" "http://127.0.0.1:$VERIFY_PORT/" "bombadil/$spec.ts"

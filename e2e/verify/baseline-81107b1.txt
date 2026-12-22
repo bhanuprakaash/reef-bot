@@ -367,8 +367,8 @@ ST-12 fail
 ST-13 fail
 ST-14 pass
 ST-15 fail
-ST-16 fail
-ST-17 fail
+ST-16 pass
+ST-17 pass
 ST-18 pass
 TOK-01 pass
 TOK-02 pass

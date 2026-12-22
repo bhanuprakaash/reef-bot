@@ -93,7 +93,7 @@ const LONG =
   "Quarterly infrastructure reliability review with every on-call team and their managers";
 const NOSP = "Verylongunbrokenname".repeat(6);
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ executablePath: process.env.CHROME });
   const res = [];
   const mk = async (w = 1280, h = 860) => {
     const p = await b.newPage({
@@ -222,7 +222,8 @@ const NOSP = "Verylongunbrokenname".repeat(6);
   await add(p, "routine dialog every");
   await p.keyboard.press("Escape");
   await p.goto(`${O}/bots/1/artifacts/job-hunt.md`);
-  await add(p, "artifact page");
+  await add(p, "artifact dialog");
+  await p.keyboard.press("Escape");
   await p.getByRole("button", { name: "New bot" }).click();
   console.log("  new bot dialog, no name:", await H());
   await d.getByRole("textbox", { name: "Name" }).fill("Zed");

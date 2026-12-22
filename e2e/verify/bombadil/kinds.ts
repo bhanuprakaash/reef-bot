@@ -88,7 +88,9 @@ export const clickIsAnswered = always(
 );
 
 // Back, Close and Escape return to the place the page was opened from, in one step.
-const returns = /^(Back|Close)/;
+// A profile has Back and a file has Close. Any other Close is one of the chat under it, clicked in the
+// frame before the page is drawn.
+const returns = (path: string) => (/\/profile$/.test(path) ? /^Back/ : /^(Back|Close)/);
 const pressedEscape = () => {
   const a = lastAction.current;
   return a !== null && typeof a === "object" && "PressKey" in a && a.PressKey.code === 27;
@@ -99,11 +101,13 @@ export const backIsOneStep = always(
     return next(() => {
       const opener = clicked();
       const at = view.current;
-      if (!opener || returns.test(called(opener))) return true;
+      if (!opener || /^(Back|Close)/.test(called(opener))) return true;
       if (at.path === from.path || !/\/(profile$|artifacts\/)/.test(at.path)) return true;
       return next(() => {
         const f = clicked();
-        const back = f ? returns.test(called(f)) : pressedEscape() && !at.inField && at.menus === 0;
+        const back = f
+          ? returns(at.path).test(called(f))
+          : pressedEscape() && !at.inField && at.menus === 0;
         return !back || eventually(() => view.current.place === from.place).within(1, "seconds");
       });
     });

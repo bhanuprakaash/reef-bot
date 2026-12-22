@@ -1563,9 +1563,9 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-10",
     "Routines",
     "default",
-    "Rows 32 high, 13px, the clock in the bot's colour, the time 12px ink-2",
+    "Rows of two lines, 48 high, 13px, the clock in the bot's colour, the time 12px ink-2",
     P,
-    [32, "13px", "rgb(242, 107, 46)", "12px", c.ink2],
+    [48, "13px", "rgb(242, 107, 46)", "12px", c.ink2],
     async () => [
       (await size(brief))[1],
       await one(brief, "font-size"),
@@ -2297,13 +2297,18 @@ test("profile", async ({ page, app }) => {
     "PR-11",
     "Profile connections",
     "connected",
-    "Slack card: s1, line-2 edge, radius 12, with a switch",
+    "Slack is a row with a switch, in one list: s1, line-2 edge, radius 12",
     "Connection states",
     [c.s1, c.line2, "12px", 1],
     async () => {
       const k = s.getByRole("region", { name: "Slack" });
       return [
-        ...(await css(k, "background-color", "border-top-color", "border-top-left-radius")),
+        ...(await css(
+          k.locator(".."),
+          "background-color",
+          "border-top-color",
+          "border-top-left-radius",
+        )),
         await k.getByRole("switch").count(),
       ];
     },
@@ -2734,7 +2739,7 @@ test("settings", async ({ page, app }) => {
     "connected",
     "Slack: 'Borrowed from Claude' and Connected in the done colour, 12px",
     "Connection states",
-    ["12px", c.done, c.ink3],
+    ["12px", c.done, c.ink2],
     async () => [
       ...(await css(d.getByText("Connected", { exact: true }), "font-size", "color")),
       await one(d.getByText("Borrowed from Claude", { exact: true }), "color"),

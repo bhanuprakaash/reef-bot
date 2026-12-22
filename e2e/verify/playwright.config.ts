@@ -15,5 +15,7 @@ export default defineConfig({
     locale: "en-US",
     screenshot: "only-on-failure",
     trace: "off",
+    // CHROME is the browser on a machine without Playwright's own.
+    launchOptions: { executablePath: process.env.CHROME },
   },
 });

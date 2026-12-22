@@ -1,7 +1,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
-export const origin = process.env.VERIFY_ORIGIN ?? "http://127.0.0.1:7801";
+export const origin =
+  process.env.VERIFY_ORIGIN ?? `http://127.0.0.1:${process.env.VERIFY_PORT ?? 7801}`;
 export const out = process.env.VERIFY_OUT ?? "verify-out";
 mkdirSync(`${out}/shots`, { recursive: true });
 
@@ -124,6 +125,12 @@ export async function ring(page: Page, l: Locator) {
   await settle(page);
   return css(l, "outline-width", "outline-style", "outline-color");
 }
+
+// Playwright hides scrollbars unless it is told not to.
+export const withScrollbars = {
+  executablePath: process.env.CHROME,
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+};
 
 export type Seen = { console: string[]; page: string[]; http: string[] };
 export const test = base.extend<{ seen: Seen; app: (path?: string) => Promise<void> }>({

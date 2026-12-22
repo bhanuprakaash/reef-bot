@@ -298,6 +298,15 @@ func seedVerify(t *testing.T, r *reefd) {
 	job("j000006", "explore", "Explain the cache layer", "stopped", now-110*minute, now-110*minute, now-108*minute, `usd=0.11`)
 	job("j000007", "code", "Wait on the fake clock", "done", now-120*minute, now-120*minute, now-114*minute,
 		`branch='reef/j000007', checks='[{"command":"make test","exit":0}]', verdict='pass', pr='https://github.com/acme/reef-bot-app/pull/41', push='https://github.com/acme/reef-bot-app/pull/41', usd=0.42, report='Waits on the fake clock instead of sleeping; 212 tests pass.'`)
+	// Running code jobs of a bot that isn't there hold every place, or reefd starts the queued one.
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		id := fmt.Sprintf("jhold%02d", i)
+		exec(`INSERT INTO jobs (id, bot_id, start_key, kind, brief, repo, state, branch, base, created_at, started_at, updated_at, last_event_at)
+			VALUES (?, 999999, ?, 'code', '{}', '/tmp/hold', 'running', '', 'main', ?, ?, ?, ?)`, id, id, now, now, now, now)
+	}
 
 	for i, usd := range []float64{1.00, 1.40, 0.40, 0.30, 2.30, 1.96} {
 		at := now - int64(6-i)*day
