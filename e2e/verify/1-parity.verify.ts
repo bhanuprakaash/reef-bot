@@ -2860,12 +2860,12 @@ test("settings", async ({ page, app }) => {
     "ST-18",
     "Shared memory",
     "default",
-    "me.md and people.md with Edit; Daily tidy 'Every night at 03:00'",
+    "me.md and people.md with Edit; Daily tidy 'Every night at 3:00'",
     "Settings: Shared memory",
     [2, 1],
     async () => [
       await d.getByRole("button", { name: /^Edit/ }).count(),
-      await d.getByText(/Every night at 03:00/).count(),
+      await d.getByText(/Every night at 3:00/).count(),
     ],
   );
   await go("Usage");

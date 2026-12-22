@@ -21,8 +21,13 @@ test("oneMenu: opening a second repo's menu closes the first", async ({ page, ap
   await app();
   const d = await agent(page);
   await d.getByRole("button", { name: "More for reef-bot-app" }).click();
-  await d.getByRole("button", { name: "More for payments-api" }).click();
+  // By keyboard: at the end of the page the first menu opens upwards, over the other repo's button.
+  await d.getByRole("button", { name: "More for payments-api" }).press("Enter");
   await expect(d.getByRole("menu")).toHaveCount(1);
+  await expect(d.getByRole("button", { name: "More for payments-api" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 test("menuClosesOutside: a click elsewhere in Settings closes a repo's menu", async ({
