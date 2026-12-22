@@ -46,7 +46,7 @@ export function useSetupQuestions(questions: Question[], messages: Message[]) {
   }
   return {
     states,
-    asking: states.some((s) => s.open),
+    open: states.find((s) => s.open)?.question.id,
     reopen: (id: number) => {
       setSaved((f) => [...f, ...late]);
       setReopened({ id, last: messages.at(-1)?.id });

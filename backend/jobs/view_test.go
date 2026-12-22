@@ -72,3 +72,16 @@ func TestDetail_model(t *testing.T) {
 		names("haiku")
 	})
 }
+
+func TestNoReport(t *testing.T) {
+	t.Run("jobs.90 the report of a job stopped in the queue gives no time; one stopped while it ran does", func(t *testing.T) {
+		for took, want := range map[time.Duration]string{
+			0:                "No report from the job (the owner stopped it). Last activity: none.",
+			90 * time.Second: "No report from the job (the owner stopped it). Last activity: none. This run took " + age(90*time.Second) + ".",
+		} {
+			if got := noReport(store.Job{}, "the owner stopped it", took); got != want {
+				t.Errorf("after %s: %q, want %q", took, got, want)
+			}
+		}
+	})
+}

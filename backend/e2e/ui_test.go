@@ -78,6 +78,7 @@ func TestUI(t *testing.T) {
 	const (
 		write  = `{"question":"What do you write most?","options":["Emails","Slack replies","Docs"],"n":1,"of":3}`
 		voice  = `{"question":"How should you sound?","options":["Short and warm","Formal"],"n":2,"of":3}`
+		sound  = `{"question":"How should you sound, then?","options":["Short and warm","Formal"],"n":2,"of":3}`
 		remind = `{"question":"How often should I remind you?","options":["Each morning","Morning and evening",` +
 			`"Only when something is due"],"n":3,"of":3}`
 		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
@@ -156,6 +157,7 @@ func TestUI(t *testing.T) {
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"timers.58": func(*testing.T, *fakeslack.Server) {},
 		"timers.62": func(*testing.T, *fakeslack.Server) {},
+		"timers.64": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
@@ -459,6 +461,9 @@ func TestUI(t *testing.T) {
 		{"timers.62", func(release chan struct{}) []fakeapi.Reply {
 			return append([]fakeapi.Reply{{Status: http.StatusInternalServerError}}, brief(release)...)
 		}},
+		{"timers.64", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{rateLimited(time.Hour)}
+		}},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
@@ -494,6 +499,7 @@ func TestUI(t *testing.T) {
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.27", asks(write, voice)},
 		{"setup.28", asks(write)},
+		{"setup.29", asks(write, voice, sound)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"setup.22", func(release chan struct{}) []fakeapi.Reply {
@@ -529,6 +535,9 @@ func TestUI(t *testing.T) {
 		{"art.31", nil},
 		{"art.32", nil},
 		{"art.33", nil},
+		{"art.34", nil},
+		{"art.35", nil},
+		{"art.36", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
@@ -573,7 +582,7 @@ func TestUI(t *testing.T) {
 		}
 		// chat.26 needs a wait long enough to see.
 		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"},
-			"timers.62": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=8s"}}
+			"timers.62": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=8s"}, "timers.64": {"CLAUDE_CODE_MAX_RETRIES=0"}}
 		var fc *fakeClaude
 		if state, ok := claudeFlows[f.id]; ok {
 			fc = newFakeClaude(t, "2.1.340", _signedIn)

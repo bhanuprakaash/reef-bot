@@ -159,7 +159,7 @@ function RunStatus({ run, zone }: { run: RunNow; zone: string }) {
   const words = run.running
     ? "Running now. You can close this."
     : (ended[run.outcome] ??
-      (run.retryAt && `Claude couldn't run it. It tries again ${when(run.retryAt, zone)}.`));
+      (run.retryAt && `Claude can't run it yet. It tries again ${when(run.retryAt, zone)}.`));
   return (
     <p role="status" className="text-ink-2 empty:hidden">
       {words}

@@ -254,8 +254,11 @@ instructions.
   deletes one, as a commit, so its history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest,
   and alone sends how a Markdown or CSV file begins, for its card.
-- **An HTML artifact runs in a sealed frame, in its dialog and on its card:**
-  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
+- **An HTML artifact runs in a sealed frame, and only once opened:** in its dialog
+  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. On its card the sandbox is
+  empty and no script runs: WebKit runs a frame's scripts on the window's own thread, so an endless
+  one freezes Reef. Reef's own page has `frame-src 'self'`, so no frame can leave for another site.
+  The content route sends `nosniff` and `CSP: sandbox`.
 
 ## Server and UI
 

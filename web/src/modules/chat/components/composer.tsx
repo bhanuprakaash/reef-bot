@@ -35,14 +35,14 @@ export function Composer({
   botName,
   runId,
   chips,
-  asking,
+  question,
   paused,
 }: {
   botId: number;
   botName: string;
   runId?: number;
   chips: string[];
-  asking: boolean;
+  question?: number; // the open setup question, which the text answers
   paused: boolean;
 }) {
   // The text and the last failed send's sentence live above the bot's page: a send that fails after
@@ -86,7 +86,7 @@ export function Composer({
     setProblem("");
     setSending(true);
     try {
-      await sendMessage(botId, { id: crypto.randomUUID(), text: body });
+      await sendMessage(botId, { id: crypto.randomUUID(), text: body, question });
     } catch (err) {
       giveBack?.();
       setProblem(said(err));
@@ -134,7 +134,7 @@ export function Composer({
                 ? "Bots are paused until Claude Code works"
                 : runId
                   ? "Working…"
-                  : asking
+                  : question
                     ? "Or type your answer"
                     : `Message ${botName}`
             }

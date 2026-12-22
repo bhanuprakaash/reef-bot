@@ -54,18 +54,27 @@ func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked b
 	return answer, true, nil
 }
 
-// OpenQuestion is the place of the setup question the bot's last reply asked, n of total; 0 of 0 when
-// that reply asked none.
-func (s *Store) OpenQuestion(ctx context.Context, botID int64) (n, total int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT n, total FROM questions WHERE run_id =
-		(SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`, botID).Scan(&n, &total)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, nil
+// OpenQuestion is the setup question the bot's last reply asked, with its place alone (ID, N, Total);
+// zero when that reply asked none.
+func (s *Store) OpenQuestion(ctx context.Context, botID int64) (Question, error) {
+	return s.questionPlace(ctx, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`,
+		botID)
+}
+
+// AskedQuestion is the bot's setup question with this id, with its place alone; zero when there is
+// none.
+func (s *Store) AskedQuestion(ctx context.Context, botID, id int64) (Question, error) {
+	return s.questionPlace(ctx, `id = ? AND run_id IN (SELECT id FROM runs WHERE bot_id = ?)`, id, botID)
+}
+
+func (s *Store) questionPlace(ctx context.Context, where string, args ...any) (Question, error) {
+	var q Question
+	err := s.db.QueryRowContext(ctx, "SELECT id, n, total FROM questions WHERE "+where, args...).
+		Scan(&q.ID, &q.N, &q.Total)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Question{}, fmt.Errorf("read question: %w", err)
 	}
-	if err != nil {
-		return 0, 0, fmt.Errorf("read open question: %w", err)
-	}
-	return n, total, nil
+	return q, nil
 }
 
 // questions reads the bot's questions whose run left a reply that is one of the messages in ids (a

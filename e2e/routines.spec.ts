@@ -635,11 +635,32 @@ test("timers.62 after a Claude server error the dialog says when the routine tri
   await row(page, /Morning brief/).click();
   await editor(page).getByRole("button", { name: "Run now" }).click();
   const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
-  await expect(status).toHaveText(/^Claude couldn't run it\. It tries again today \d{2}:\d{2}\.$/);
+  await expect(status).toHaveText(/^Claude can't run it yet\. It tries again today \d{2}:\d{2}\.$/);
   await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
   await page.screenshot({ path: "test-results/routine-dialog-retry.png" });
   // The wait over, it runs and ends as any other run.
   await expect(status).toHaveText("Running now. You can close this.");
   await reef.release();
   await expect(status).toHaveText("Done. Its message is in the chat.");
+});
+
+test("timers.64 while a rate limit holds one routine back, Run now on another says when it tries again, not that it runs", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef, "Reef");
+  await makeRoutine(page, reef, bot);
+  await makeRoutine(page, reef, bot, "Evening wrap-up");
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+  const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(status).toHaveText("Claude's limit is reached. It runs when the limit resets.");
+  await page.keyboard.press("Escape");
+  await row(page, /Evening wrap-up/).click();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(status).toHaveText(/^Claude can't run it yet\. It tries again today \d{2}:\d{2}\.$/);
+  await expect(row(page, /Evening wrap-up/)).not.toContainText("Running");
+  await page.screenshot({ path: "test-results/routine-dialog-limit.png" });
 });

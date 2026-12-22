@@ -237,10 +237,12 @@ type OwnerEdit struct {
 }
 
 // SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice
-// stores one message.
+// stores one message. Question is the id of the setup question it answers, which may be an earlier one
+// the owner went back to; 0 when none was open.
 type SendRequest struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Question int64  `json:"question,omitempty"`
 }
 
 // StopRequest stops the run, if it is still the bot's current one.
