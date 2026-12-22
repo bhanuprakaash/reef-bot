@@ -16,7 +16,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 ## Motion
 
 - `motion.1` A message, card or brief that arrives live fades in with a 6 px rise over 180 ms; messages already there on load or on switching bots don't animate, nor does the composer growing.
-- `motion.2` The Settings, skill, new bot, routine and memory file dialogs open from the shared modal with a fade and a scale from .98, the backdrop fading; the side panel opens with a fade and a 12 px slide and closes at once.
+- `motion.2` The Settings, skill, new bot, routine and memory file dialogs open from the shared modal with a fade and a scale from .98, the backdrop fading; the side panel opens with a fade and a 12 px slide, without making the window scroll, and closes at once; switching bots with it open slides nothing.
 - `motion.3` The thinking dots bounce, 150 ms apart, and the ring of a job in Now turns; creatures in the sidebar, cards and Usage don't move.
 - `motion.4` With reduced motion on nothing moves: the dialogs, side panel, messages, island arrow and dots have no transform transition or animation, and everything still works.
 - `motion.5` ~~A card's buttons turn into its outcome line by a cross-fade that holds its height; error, "Not done" and "may have been sent" lines appear with no movement.~~ Retired: an ended card shrinks to its line; replaced by `motion.6`.

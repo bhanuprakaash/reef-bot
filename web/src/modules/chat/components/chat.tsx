@@ -321,7 +321,8 @@ export function Chat({
           setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
+        // The gutter on both sides keeps the messages in line with the composer when a scrollbar shows.
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
       >
         <div
           style={{ "--bot": colour } as CSSProperties}

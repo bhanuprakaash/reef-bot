@@ -254,8 +254,19 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   await page.evaluate(() => {
     window.seen = [];
   });
+  // Every frame of the slide, the page is no larger than the window, so no scrollbar flashes.
+  const over = page.evaluate(async () => {
+    const el = document.documentElement;
+    let most = 0;
+    for (const end = performance.now() + 600; performance.now() < end; ) {
+      await new Promise(requestAnimationFrame);
+      most = Math.max(most, el.scrollWidth - innerWidth, el.scrollHeight - innerHeight);
+    }
+    return most;
+  });
   await page.getByRole("button", { name: "Show side panel" }).click();
   await expect(panel).toBeVisible();
+  expect(await over).toBe(0);
   const slid = (await seen(page)).filter((s) => s.tag === "ASIDE");
   expect(slid.map((s) => [s.property, s.duration])).toEqual(
     expect.arrayContaining([
@@ -264,6 +275,17 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
     ]),
   );
   expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
+  // Another bot opened with the panel open: the panel is just there.
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Quill", look: "octopus" } });
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  const bots = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
+  await bots.filter({ hasText: /^Quill/ }).click();
+  await expect(page.getByRole("complementary", { name: "Quill's work" })).toBeVisible();
+  expect(moves(await seen(page)).filter((s) => s.tag === "ASIDE")).toEqual([]);
+  await bots.filter({ hasText: /^Reef/ }).click();
+  await expect(panel).toBeVisible();
   await page.getByRole("button", { name: "Hide side panel" }).click();
   expect(await panel.count()).toBe(0);
 
