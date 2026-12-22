@@ -56,6 +56,14 @@ func (wk *Worker) SetOwnerAvatar(ctx context.Context, avatar string) error {
 	return wk.store.SetOwnerAvatar(ctx, avatar)
 }
 
+// SetSidebarWidth stores the sidebar's width in px. ErrInvalid for one outside api's limits.
+func (wk *Worker) SetSidebarWidth(ctx context.Context, px int) error {
+	if px < api.SidebarLeast || px > api.SidebarMost {
+		return fmt.Errorf("%w: a sidebar of %d px", ErrInvalid, px)
+	}
+	return wk.store.SetSidebarWidth(ctx, px)
+}
+
 // Claude is Claude Code's state as last checked.
 func (wk *Worker) Claude(ctx context.Context) api.Claude {
 	return wk.claude.Status(ctx)

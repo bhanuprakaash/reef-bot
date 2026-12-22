@@ -19,6 +19,7 @@ generated from it.
 	                               at random when reefd starts with none, and served as stored
 	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
 	                               which changes nothing
+	PUT  /api/owner/sidebar        SidebarWidth -> 204; 400 Error for one outside its limits
 	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 	                               renames From to it in every persona, as a whole word, in the
 	                               same transaction; 400 Error on a blank name
@@ -272,12 +273,29 @@ export const CodingExplore = "explore"; // may start explore jobs only
 export const CodingCode = "code"; // may start code and explore jobs
 /**
  * Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
- * stored; a request that carries an Owner leaves it empty.
+ * stored. SidebarWidth is in px, 0 until the owner first resizes the sidebar: it is kept here because
+ * the app opens on a new port each launch, and the browser's own storage goes by port. A request
+ * that carries an Owner leaves both empty.
  */
 export interface Owner {
   name: string;
   avatar: string;
+  sidebarWidth: number /* int */;
 }
+/**
+ * SidebarWidth is the sidebar's new width in px, from SidebarLeast to SidebarMost.
+ */
+export interface SidebarWidth {
+  width: number /* int */;
+}
+/**
+ * The limits of the sidebar's width.
+ */
+export const SidebarLeast = 220;
+/**
+ * The limits of the sidebar's width.
+ */
+export const SidebarMost = 420;
 /**
  * OwnerAvatar is the owner's new avatar, one of Avatars.
  */
@@ -400,6 +418,11 @@ export interface Timer {
    * Running is whether a fire of it is about to run or running, from its slot or Run now.
    */
   running: boolean;
+  /**
+   * RetryAt is when a fire that a rate limit or a Claude server error put back runs again, in unix
+   * ms; null with none waiting.
+   */
+  retry_at?: number /* int64 */;
 }
 /**
  * NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the
@@ -560,8 +583,8 @@ export interface Artifact {
   updated: number /* int64 */; // unix ms of its last change
   job: string; // the id of the job that made it, "" when the bot did
   /**
-   * Peek is the file's first lines, for its card in the profile: only the list route reads it, and
-   * it is "" for a file that is no text.
+   * Peek is how a markdown or CSV file begins, up to 2 KB, for its card in the profile: only the
+   * list route reads it, and it is "" for any other kind or one that is no text.
    */
   peek: string;
 }

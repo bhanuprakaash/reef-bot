@@ -10,7 +10,8 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.23: job-hunt.md; the folder's git is locked, so the model's first call, which writes
 //     report.md, can't commit it.
 //   art.26: job-hunt.md, fares.csv and dashboard.html, in that order.
-//   art.31: offers.xlsx, no text, and job-hunt.md, five lines.
+//   art.31: one file of each kind, and some too big, broken or odd to draw.
+//   art.33: note-00.md to note-39.md over last.html, the oldest.
 //   art.32: "quarterly-" 14 times over and ".md".
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -305,23 +306,78 @@ test("art.30 an artifact that didn't open can be tried again; one that is gone s
   await expect(again).toHaveCount(0);
 });
 
-test("art.31 an artifact's card shows how the file begins, or its extension when it is no text", async ({
+const previewOf = (page: Page, name: RegExp) =>
+  page.getByRole("tabpanel").getByRole("link", { name }).locator("[data-preview]");
+
+test("art.31 an artifact's card draws the file as its dialog does, or its type when it can't", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
-  const peek = (name: RegExp) =>
-    page.getByRole("tabpanel").getByRole("link", { name }).locator("[data-peek]");
   // The name a screen reader is given stays the file's, not its text.
-  const hunt = peek(/^job-hunt\.md Markdown · today/);
-  await expect(hunt).toHaveText("# Job hunt\n\nAcme: applied\nStripe: final round", {
-    useInnerText: true,
-  });
-  await expect(hunt).toHaveCSS("font-size", "11px");
-  await expect(peek(/offers\.xlsx/)).toHaveText("XLSX");
+  const hunt = previewOf(page, /^job-hunt\.md Markdown · today/);
+  await expect(hunt.locator("h1")).toHaveText("Job hunt");
+  await expect(hunt.locator("td")).toHaveText(["Acme", "applied"]);
+  await expect(hunt.locator("a")).toHaveCount(0);
+
+  const frame = previewOf(page, /dashboard\.html/).locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(frame.contentFrame().getByText("drawn by null")).toBeVisible();
+  await expect(previewOf(page, /fares\.csv/).locator("th")).toHaveText(["route", "fare"]);
+  await expect(previewOf(page, /fares\.csv/).locator("td")).toHaveText(["BLR-DEL", "4,200"]);
+  await expect(previewOf(page, /huge\.csv/).locator("tbody tr")).toHaveCount(5);
+  await expect(previewOf(page, /huge\.md/).locator("h1")).toHaveText("Huge");
   await page.screenshot({ path: "test-results/artifact-cards.png" });
+
+  const svg = previewOf(page, /logo\.svg/);
+  await svg.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => svg.locator("img").evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBe(80);
+  for (const [name, type] of [
+    [/huge\.html/, "HTML"],
+    [/deep\.md/, "MD"],
+    [/broken\.png/, "PNG"],
+    [/notes\.txt/, "TXT"],
+    [/offers\.xlsx/, "XLSX"],
+  ] as const) {
+    await previewOf(page, name).scrollIntoViewIfNeeded();
+    await expect(previewOf(page, name)).toHaveText(type);
+  }
+  await page.screenshot({ path: "test-results/artifact-cards-tiles.png" });
+  const tiles = await page.getByRole("tabpanel").getByRole("link").all();
+  expect(tiles).toHaveLength(11);
+  const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
+  expect(new Set(heights).size).toBe(1);
+
+  // A click on the drawing itself opens the artifact.
+  await previewOf(page, /dashboard\.html/).scrollIntoViewIfNeeded();
+  const box = await previewOf(page, /dashboard\.html/).boundingBox();
+  await page.mouse.click((box?.x ?? 0) + 20, (box?.y ?? 0) + 20);
+  await expect(page).toHaveURL(pageUrl("dashboard.html"));
+});
+
+test("art.33 a page on a card loads and runs only while the card is on screen", async ({
+  page,
+  reef,
+}) => {
+  const loaded: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/content")) loaded.push(r.url());
+  });
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(previewOf(page, /note-39\.md/).locator("h1")).toHaveText("Note 39");
+  expect(loaded).toEqual([]);
+  const last = previewOf(page, /last\.html/);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.locator("iframe")).toHaveCount(1);
+  expect(loaded).toHaveLength(1);
+  await previewOf(page, /note-39\.md/).scrollIntoViewIfNeeded();
+  await expect(last.locator("iframe")).toHaveCount(0);
 });
 
 test("art.32 a very long name leaves the title its room and Delete clear of Close, also while it asks", async ({

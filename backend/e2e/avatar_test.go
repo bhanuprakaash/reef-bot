@@ -26,6 +26,31 @@ func TestAvatar(t *testing.T) {
 		}
 	})
 
+	t.Run("bots.37 the sidebar's width is kept when Reef restarts, and one outside its limits is a 400", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		width := func() int {
+			var o api.Owner
+			decode(t, r.get(t, "/api/owner"), &o)
+			return o.SidebarWidth
+		}
+		if got := width(); got != 0 {
+			t.Errorf("a fresh home's sidebar is %d px, want 0", got)
+		}
+		for body, want := range map[string]int{`{"width":350}`: http.StatusNoContent,
+			`{"width":219}`: http.StatusBadRequest, `{"width":421}`: http.StatusBadRequest} {
+			if got := request(t, r.client, http.MethodPut, r.url+"/api/owner/sidebar", body).StatusCode; got != want {
+				t.Errorf("PUT %s = %d, want %d", body, got, want)
+			}
+		}
+		r.quit(t)
+		r = start(t, home, fake)
+		if got := width(); got != 350 {
+			t.Errorf("after the restart the sidebar is %d px, want 350", got)
+		}
+	})
+
 	t.Run("avatar.3 an unknown name is a 400 and changes nothing, a stored unknown value is served as is", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()

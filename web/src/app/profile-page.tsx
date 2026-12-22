@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ghostButton } from "@/components/button";
+import { Preview } from "@/modules/artifacts/components/preview";
 import { Icon } from "@/components/icons";
 import { ProfileArtifacts } from "@/modules/bots/components/profile-artifacts";
 import { ProfileConnections } from "@/modules/bots/components/profile-connections";
@@ -70,7 +71,11 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
             />
           )}
           {tab === "Artifacts" && chat.loaded && (
-            <ProfileArtifacts bot={bot} latest={chat.artifacts} />
+            <ProfileArtifacts
+              bot={bot}
+              latest={chat.artifacts}
+              preview={(a) => <Preview botId={bot.id} artifact={a} />}
+            />
           )}
         </div>
       </div>

@@ -473,6 +473,9 @@ func TestTimers_running(t *testing.T) {
 			t.Fatal(err)
 		}
 		want("put back by a rate limit", false)
+		if ts, err := s.Timers(ctx, bot); err != nil || !ts[0].RetryAt.Equal(time.UnixMilli(1)) {
+			t.Errorf("put back: %+v, %v, want it to run again at 1 ms", ts, err)
+		}
 	})
 }
 

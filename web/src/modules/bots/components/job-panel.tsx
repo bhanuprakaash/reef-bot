@@ -87,10 +87,13 @@ export function JobPanel({
   const line = status(job, now, d?.checks.some((c) => c.exit !== 0) ?? false);
   const waiting = job.state === JobQueued;
   const model = models.find((m) => m.value === d?.model)?.label;
+  // A run stopped in the queue ends as it starts: what the job ran is what came before it.
+  const unrun = job.state === JobStopped && job.ended === job.started;
+  const ranRuns = d && d.runs - (unrun ? 1 : 0);
   const ran = [
-    took(job.ended - job.started),
+    !unrun && took(job.ended - job.started),
     d && `$${d.usd.toFixed(2)}`,
-    d && runs(d.runs),
+    ranRuns && runs(ranRuns),
   ].filter(Boolean);
   return (
     <section aria-label={`Job ${job.id}`} className="flex min-h-0 flex-1 flex-col">
@@ -170,7 +173,7 @@ export function JobPanel({
             ) : (
               d.push && <Fact label="Push">{d.push}</Fact>
             )}
-            {job.ended > 0 && (
+            {job.ended > 0 && ranRuns !== 0 && (
               <Fact label="Ran">
                 <span className="tabular-nums">{ran.join(" · ")}</span>
               </Fact>
