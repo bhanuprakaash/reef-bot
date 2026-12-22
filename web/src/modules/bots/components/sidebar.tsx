@@ -205,7 +205,7 @@ export function Sidebar({
           className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"
         />
       </label>
-      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {!bots && <Loading />}
         {rows.map((bot) => (
           <Row key={bot.id} bot={bot} />

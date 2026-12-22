@@ -21,7 +21,7 @@ import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { JobPanel } from "@/modules/bots/components/job-panel";
 import { JobTag } from "@/modules/bots/components/job-state";
 import { useNow } from "@/modules/bots/hooks/use-now";
-import { artifactPath, artifactsTab, kindIcon } from "@/utils/artifact";
+import { artifactPath, artifactsTab, fromChat, kindIcon } from "@/utils/artifact";
 import { took } from "@/utils/job";
 import { describeSchedule } from "@/utils/schedule";
 import { past, stamp, when } from "@/utils/time";
@@ -403,12 +403,16 @@ export function SidePanel({
                     onClick={() => onRoutine(t.id)}
                     className={`${line} ${t.paused ? "text-ink-2" : ""}`}
                   >
-                    <RowIcon
-                      name={t.paused ? "pause" : "clock"}
-                      className={t.paused ? "text-ink-3" : "text-(--bot)"}
-                    />
+                    {t.running ? (
+                      <RowIcon name="running" className="text-running motion-safe:animate-spin" />
+                    ) : (
+                      <RowIcon
+                        name={t.paused ? "pause" : "clock"}
+                        className={t.paused ? "text-ink-3" : "text-(--bot)"}
+                      />
+                    )}
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                    {t.last_outcome && t.last_outcome_at && (
+                    {!t.running && t.last_outcome && t.last_outcome_at && (
                       <span
                         className={`min-w-0 truncate text-xs ${t.last_outcome === "failed" ? "text-del" : "text-ink-3"}`}
                       >
@@ -418,7 +422,7 @@ export function SidePanel({
                       </span>
                     )}
                     <span className="flex-none text-xs text-ink-2">
-                      {t.paused ? "Paused" : describeSchedule(t.schedule)}
+                      {t.running ? "Running" : t.paused ? "Paused" : describeSchedule(t.schedule)}
                     </span>
                   </button>
                 ))}
@@ -468,7 +472,12 @@ export function SidePanel({
             >
               <div className="-mx-2 flex flex-col">
                 {artifacts.slice(0, 3).map((a) => (
-                  <Link key={a.name} to={artifactPath(bot.id, a.name)} className={line}>
+                  <Link
+                    key={a.name}
+                    to={artifactPath(bot.id, a.name)}
+                    state={fromChat}
+                    className={line}
+                  >
                     <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
                     <span className="min-w-0 flex-1 truncate">{a.name}</span>
                     <span className="flex-none text-xs text-ink-2">

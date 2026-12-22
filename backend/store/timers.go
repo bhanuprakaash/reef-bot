@@ -15,7 +15,10 @@ import (
 
 // _timerColumns are the columns every timer read selects, in scan order.
 const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_run_at, skills,
-	COALESCE(last_outcome, ''), last_outcome_at`
+	COALESCE(last_outcome, ''), last_outcome_at,
+	EXISTS (SELECT 1 FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
+		AND e.payload->>'timer' = timers.id AND ((e.run_id IS NULL AND e.not_before IS NULL)
+		OR e.run_id IN (SELECT r.id FROM runs r WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL)))`
 
 // How a timer's latest fire ended.
 const (
@@ -50,6 +53,8 @@ type Timer struct {
 	// LastOutcome is how its latest fire ended, "" before it first fires, and LastOutcomeAt when.
 	LastOutcome   string
 	LastOutcomeAt time.Time
+	// Running is a fire about to run or running; one a rate limit put back to wait is not.
+	Running bool
 }
 
 // Fire is what a due timer says to its bot, as the payload of its `timer` event and as a timer run
@@ -406,7 +411,7 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 		var next, outcomeAt sql.NullInt64
 		var skills string
 		err := rows.Scan(&t.ID, &t.Bot, &t.Kind, &t.Name, &t.Prompt, &t.Schedule, &t.Paused, &next,
-			&skills, &t.LastOutcome, &outcomeAt)
+			&skills, &t.LastOutcome, &outcomeAt, &t.Running)
 		if err != nil {
 			return nil, fmt.Errorf("scan timer: %w", err)
 		}

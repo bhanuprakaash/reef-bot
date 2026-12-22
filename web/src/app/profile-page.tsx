@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useMatch, useNavigate, useSearchParams } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ghostButton } from "@/components/button";
 import { Icon } from "@/components/icons";
@@ -20,7 +20,9 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
   const navigate = useNavigate();
   const chat = useChat(bot.id);
   const [params] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(tabs.find((t) => t === params.get("tab")) ?? "General");
+  // Reloaded with an artifact open over it, the profile is on the tab the artifact came from.
+  const start = useMatch("/bots/:botId/artifacts/:name") ? "Artifacts" : "General";
+  const [tab, setTab] = useState<Tab>(tabs.find((t) => t === params.get("tab")) ?? start);
   // skill is the one open in the skill dialog: its name, or "" for a new one; routine is the one
   // a skill's chip opened. A name or id that is no skill or routine here (deleted since) opens
   // nothing.

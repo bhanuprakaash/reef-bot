@@ -34,6 +34,7 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"dashboard.html", "<h1>Offers</h1>\n"},
 	},
 	"art.28": manyArtifacts(60),
+	"art.29": {{"fares.csv", "city,fare\nLima,410\n"}},
 }
 
 // manyArtifacts are n small notes, note-00.md on.

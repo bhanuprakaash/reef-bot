@@ -152,6 +152,7 @@ func TestUI(t *testing.T) {
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
+		"timers.58": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
@@ -388,6 +389,7 @@ func TestUI(t *testing.T) {
 		{"motion.7", nil},
 		{"look.1", nil},
 		{"look.4", nil},
+		{"look.7", nil},
 		{"look.5", nil},
 		{"look.6", nil},
 		{"bots.36", func(chan struct{}) []fakeapi.Reply {
@@ -426,6 +428,7 @@ func TestUI(t *testing.T) {
 		{"timers.45", nil},
 		{"timers.46", nil},
 		{"timers.28", brief},
+		{"timers.58", brief},
 		{"timers.29", nil},
 		{"timers.38", nil},
 		{"timers.39", nil},
@@ -486,6 +489,7 @@ func TestUI(t *testing.T) {
 		{"art.23", nil},
 		{"art.26", nil},
 		{"art.28", nil},
+		{"art.29", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},

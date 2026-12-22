@@ -306,6 +306,30 @@ test("timers.28 Run now starts one run and the brief lands in the chat", async (
   await editor(page).getByRole("button", { name: "Cancel" }).click();
 });
 
+test("timers.58 after Run now the dialog and the side panel say Running, then the dialog says how it ended", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(editor(page).getByRole("button", { name: "Running…" })).toBeDisabled();
+  await expect(editor(page).getByText("Running now. You can close this.")).toBeVisible();
+  await expect(
+    panel(page).getByRole("button", { name: /Morning brief.*Running/, includeHidden: true }),
+  ).toHaveCount(1);
+  await page.screenshot({ path: "test-results/routine-dialog-running.png" });
+
+  await reef.release();
+  await expect(editor(page).getByText("Done. Its message is in the chat.")).toBeVisible();
+  await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(row(page, /Morning brief/)).toContainText("Told");
+});
+
 test("timers.29 Delete asks in place and removes the routine", async ({ page, reef }) => {
   await open(page, reef);
   await makeRoutine(page, reef, await botId(page, reef, "Reef"));

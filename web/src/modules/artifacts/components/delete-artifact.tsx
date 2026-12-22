@@ -1,21 +1,27 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { deleteArtifact } from "@/lib/api-client";
-import { artifactListKey, artifactsTab } from "@/utils/artifact";
+import { artifactListKey } from "@/utils/artifact";
 
-// DeleteArtifact asks in place, then goes to the bot's Artifacts tab.
-export function DeleteArtifact({ botId, name }: { botId: number; name: string }) {
-  const navigate = useNavigate();
+// DeleteArtifact asks in place.
+export function DeleteArtifact({
+  botId,
+  name,
+  onDeleted,
+}: {
+  botId: number;
+  name: string;
+  onDeleted: () => void;
+}) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const remove = useMutation({
     mutationFn: () => deleteArtifact(botId, name),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: artifactListKey(botId) });
-      navigate(artifactsTab(botId));
+      onDeleted();
     },
   });
   return (

@@ -8,7 +8,7 @@ import { Icon } from "@/components/icons";
 import { Block, Lines, Placeholder } from "@/components/placeholder";
 import { getArtifacts } from "@/lib/api-client";
 import { SectionHead } from "@/modules/bots/components/profile-parts";
-import { artifactListKey, artifactPath, kindIcon, kindLabel } from "@/utils/artifact";
+import { artifactListKey, artifactPath, fromProfile, kindIcon, kindLabel } from "@/utils/artifact";
 import { past } from "@/utils/time";
 
 // ProfileArtifacts is the bot's artifacts as a grid, the one changed last first; each opens its page.
@@ -78,6 +78,7 @@ export function ProfileArtifacts({ bot, latest }: { bot: Bot; latest: Artifact[]
           <Link
             key={a.name}
             to={artifactPath(bot.id, a.name)}
+            state={fromProfile}
             className="motion-state flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-s1 p-3.5 hover:border-line-2 hover:bg-s2 active:bg-s3"
           >
             <span className="flex items-center gap-2 text-xs text-ink-2">

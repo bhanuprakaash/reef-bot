@@ -21,7 +21,7 @@ async function open(page: Page, reef: Reef) {
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-// toArtifact opens an artifact's page the way the owner does: the profile's Artifacts tab, then its
+// toArtifact opens an artifact's dialog the way the owner does: the profile's Artifacts tab, then its
 // tile.
 async function toArtifact(page: Page, name: string) {
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
@@ -76,7 +76,7 @@ test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the si
   await expect(page.getByText("Fares are up.")).toBeVisible();
 });
 
-test("art.8 an artifact opens as its own page with its kind, times and History; an older version opens read-only", async ({
+test("art.8 an artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only", async ({
   page,
   reef,
 }) => {
@@ -108,15 +108,57 @@ test("art.8 an artifact opens as its own page with its kind, times and History; 
   await page.getByRole("button", { name: "Show in Finder" }).click();
   expect((await shown).status()).toBe(204);
 
-  await page.getByRole("link", { name: "Back to artifacts" }).click();
-  await expect(page).toHaveURL(profileTab);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
   await expect(page.getByRole("tab", { name: "Artifacts" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
 });
 
-test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside", async ({
+test("art.29 closing an artifact takes one step back to where it was opened, with the panel and the draft as they were", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  const box = page.getByRole("textbox", { name: "Message" });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await box.fill("half a thought");
+  const chat = page.url();
+
+  const link = panel.getByRole("link", { name: /fares\.csv/ });
+  for (const close of [
+    () => dialog.getByRole("button", { name: "Close" }).click(),
+    () => page.keyboard.press("Escape"),
+    () => page.mouse.click(5, 5),
+    () => page.goBack(),
+  ]) {
+    await link.click();
+    await expect(dialog.getByRole("cell").first()).toBeVisible();
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(chat);
+    await expect(panel).toBeVisible();
+    await expect(box).toHaveValue("half a thought");
+  }
+  await link.click();
+  await expect(dialog.getByRole("cell").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/artifact-dialog.png" });
+
+  // Reloaded, it closes to the chat it came from; opened by its address alone, to the chat too.
+  const address = page.url();
+  await page.reload();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(chat);
+  await page.goto("about:blank");
+  await page.goto(address);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(chat);
+});
+
+test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside", async ({
   page,
   reef,
 }) => {
@@ -168,7 +210,7 @@ test("art.23 a Write whose commit fails leaves a notice in chat that the file is
   await expect(page.getByRole("link", { name: "Added report.md" })).toHaveCount(0);
 });
 
-test("art.26 an artifact's page deletes it, then it is gone from Profile › Artifacts and the side panel", async ({
+test("art.26 an artifact's dialog deletes it and closes, then it is gone from Profile › Artifacts and the side panel", async ({
   page,
   reef,
 }) => {
@@ -186,7 +228,7 @@ test("art.26 an artifact's page deletes it, then it is gone from Profile › Art
 
   await page.getByRole("button", { name: "Delete fares.csv" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(profileTab);
+  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
   const tiles = page.getByRole("tabpanel").getByRole("link");
   await expect(tiles).toHaveCount(2);
   await expect(page.getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);

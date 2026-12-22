@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, useMatch, useParams } from "react-router";
+import { Navigate, useLocation, useMatch, useParams } from "react-router";
 import { BotPage } from "@/app/bot-page";
 import { ProfilePage } from "@/app/profile-page";
 import { Button } from "@/components/button";
@@ -9,12 +9,13 @@ import { ErrorFallback } from "@/components/error-fallback";
 import { Icon } from "@/components/icons";
 import { getOwner, RequestError } from "@/lib/api-client";
 import { useUpdate } from "@/lib/updater";
-import { ArtifactPage } from "@/modules/artifacts/components/artifact-page";
+import { ArtifactDialog } from "@/modules/artifacts/components/artifact-dialog";
 import { NewBotModal } from "@/modules/bots/components/new-bot-modal";
 import { Sidebar } from "@/modules/bots/components/sidebar";
 import { useBots } from "@/modules/bots/hooks/use-bots";
 import { FirstRun } from "@/modules/onboarding/components/first-run";
 import { SettingsDialog } from "@/modules/settings/components/settings-dialog";
+import type { ArtifactFrom } from "@/utils/artifact";
 
 export function Layout() {
   const bots = useBots();
@@ -32,6 +33,8 @@ export function Layout() {
   const [panel, setPanel] = useState(false);
   const profile = useMatch("/bots/:botId/profile");
   const artifact = useMatch("/bots/:botId/artifacts/:name");
+  const { state } = useLocation();
+  const onProfile = profile || (artifact && (state as ArtifactFrom | null)?.from === "profile");
   if (error instanceof RequestError && error.status === 401 && !owner) return <NoSession />;
   if (!owner) {
     return error ? (
@@ -83,17 +86,18 @@ export function Layout() {
           />
           <main className="flex min-w-0 flex-1">
             {bot &&
-              (profile ? (
+              (onProfile ? (
                 <ProfilePage key={bot.id} bot={bot} onSettings={setSettings} />
-              ) : artifact?.params.name ? (
-                <ArtifactPage
-                  key={`${bot.id}/${artifact.params.name}`}
-                  bot={bot}
-                  name={artifact.params.name}
-                />
               ) : (
                 <BotPage bot={bot} panel={panel} setPanel={setPanel} />
               ))}
+            {bot && artifact?.params.name && (
+              <ArtifactDialog
+                key={`${bot.id}/${artifact.params.name}`}
+                bot={bot}
+                name={artifact.params.name}
+              />
+            )}
           </main>
         </>
       )}
