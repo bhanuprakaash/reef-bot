@@ -101,6 +101,15 @@ export function Connections() {
           </ConnectionRow>
         )}
         {github && "github".includes(wanted) && <GitHubRow github={github} />}
+        {!data && !error && "github".includes(wanted) && (
+          <ConnectionRow
+            name="GitHub"
+            logo={<GitHubLogo size={20} />}
+            reads="Repos, PRs, issues, CI"
+            state="Checking…"
+            from="Provided by Reef"
+          />
+        )}
       </ConnectionList>
       <p className="mt-3 text-xs text-ink-3">
         Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to

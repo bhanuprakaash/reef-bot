@@ -48,7 +48,8 @@ export class RequestError extends Error {
 // internal error, and a 4xx's is Go's ("invalid request: …", "no such card"): neither is shown.
 const noSession = "Reef restarted. Reopen it from the app.";
 const brokeInside = "Something went wrong in Reef. Try again.";
-const lostConnection = "Reef lost its connection. Try again.";
+// lostConnection is also what a view says when its live stream is down.
+export const lostConnection = new RequestError("Reef lost its connection. Try again.", 0);
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response;
@@ -59,7 +60,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new RequestError(lostConnection, 0);
+    throw lostConnection;
   }
   if (res.status === 401) throw new RequestError(noSession, 401);
   if (res.status >= 500) throw new RequestError(brokeInside, res.status);

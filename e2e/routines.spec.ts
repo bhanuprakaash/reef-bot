@@ -143,7 +143,7 @@ test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Creat
 
   await expect(editor(page)).toHaveAccessibleName("New routine");
   await expect(editor(page).getByRole("radio", { name: "Weekdays" })).toBeChecked();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("09:00");
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("9:00");
   await expect(editor(page).getByRole("textbox", { name: "Name" })).toHaveValue("");
   await expect(editor(page).getByRole("button", { name: "Run now" })).toHaveCount(0);
   await expect(editor(page).getByRole("switch", { name: "Active" })).toHaveCount(0);
@@ -161,7 +161,7 @@ test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Creat
     .getByRole("textbox", { name: "What to do" })
     .fill("Read #eng since the last brief.");
   await expect(
-    editor(page).getByText(/^Runs Mon to Fri at 09:30 · next (today|Mon|Tue|Wed|Thu|Fri) 9:30$/),
+    editor(page).getByText(/^Runs Mon to Fri at 9:30 · next (today|Mon|Tue|Wed|Thu|Fri) 9:30$/),
   ).toBeVisible();
   await editor(page).getByRole("button", { name: "Create" }).click();
 
@@ -180,8 +180,8 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await row(page, /Morning brief/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
   await expect(panel(page).getByRole("button", { name: "New routine", exact: true })).toBeVisible();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:30");
-  await expect(editor(page).getByText(/^Runs Mon to Fri at 08:30 · next /)).toBeVisible();
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("8:30");
+  await expect(editor(page).getByText(/^Runs Mon to Fri at 8:30 · next /)).toBeVisible();
 
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
   await editor(page).getByRole("button", { name: "Cancel" }).click();
@@ -208,15 +208,15 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await editor(page).getByRole("radio", { name: "Daily" }).click();
   await editor(page).getByRole("button", { name: "Hour earlier" }).click();
   await editor(page).getByRole("radio", { name: ":15" }).click();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:15");
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("8:15");
   await expect(
-    editor(page).getByText(/^Runs every day at 08:15 · next (today|\w{3}) 8:15$/),
+    editor(page).getByText(/^Runs every day at 8:15 · next (today|\w{3}) 8:15$/),
   ).toBeVisible();
   await editor(page).getByRole("radio", { name: "Every" }).click();
   await expect(editor(page).getByText("Runs every 30 min · next in 30 min")).toBeVisible();
   await editor(page).getByRole("radio", { name: "Daily" }).click();
   await editor(page).getByRole("switch", { name: "Active" }).click();
-  await expect(editor(page).getByText("Runs every day at 08:15", { exact: true })).toBeVisible();
+  await expect(editor(page).getByText("Runs every day at 8:15", { exact: true })).toBeVisible();
   await editor(page).getByRole("switch", { name: "Active" }).click();
   await editor(page).getByRole("button", { name: "Save" }).click();
   await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
@@ -558,4 +558,50 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await bots(page).filter({ hasText: /^Reef/ }).click();
   await expect(log(page)).toContainText("Couldn't run");
   await expect(unread(page, "Reef")).toHaveCount(0);
+});
+
+test("timers.59 a time or interval that isn't one of the choices leaves them all off", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef, "Reef");
+  for (const [name, schedule] of [
+    ["Evening wrap-up", "daily 18:07"],
+    ["Release watch", "every 45m"],
+  ]) {
+    const res = await page.request.post(reef.api(`/api/bots/${bot}/timers`), {
+      data: { name, schedule, prompt: "Look.", paused: false, skills: [] },
+    });
+    expect(res.ok()).toBe(true);
+  }
+  await openPanel(page);
+  for (const [name, group, choice, runs] of [
+    [/Evening wrap-up/, "Minute", ":15", "Runs every day at 18:07"],
+    [/Release watch/, "Every", "30m", "Runs every 45 min"],
+  ] as const) {
+    await row(page, name).click();
+    const choices = editor(page).getByRole("radiogroup", { name: group });
+    await expect(editor(page).getByText(runs)).toBeVisible();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveCount(0);
+    await choices.getByRole("radio", { name: choice, exact: true }).click();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveText(choice);
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toHaveCount(0);
+  }
+});
+
+test("timers.60 the routine dialog keeps its size when it says why it couldn't save", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  await panel(page).getByRole("button", { name: "+ New routine" }).click();
+  await settled(editor(page));
+  const before = await editor(page).boundingBox();
+  await editor(page).getByRole("button", { name: "Create" }).click();
+  await expect(editor(page).getByRole("alert")).toBeVisible();
+  expect(await editor(page).boundingBox()).toEqual(before);
+  await page.screenshot({ path: "test-results/routine-dialog-error.png" });
 });

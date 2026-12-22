@@ -763,7 +763,7 @@ export const CardReplaced = "replaced";
 export const CardUnsure = "unsure";
 /**
  * Card is an action waiting for, or done by, the owner's click. It shows after the owner message
- * its run answered, like a notice.
+ * its run answered, like a notice; the chat puts it under that run's reply once there is one.
  */
 export interface Card {
   id: number /* int64 */;

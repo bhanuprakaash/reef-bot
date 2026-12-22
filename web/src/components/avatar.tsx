@@ -99,7 +99,7 @@ export function AvatarPicker({ value, onPick }: { value: string; onPick: (name: 
         content: <Avatar name={n} size={32} />,
       }))}
       onChange={onPick}
-      className="flex flex-wrap gap-2"
+      className="grid w-fit grid-cols-6 gap-2"
       choiceClass={(on) =>
         `rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]" : ""}`
       }

@@ -4,6 +4,7 @@ import type { ArtifactDetail, Bot } from "@/api.gen";
 import { iconButton, quiet, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { Block, Placeholder } from "@/components/placeholder";
 import { getArtifact } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
@@ -117,6 +118,12 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
           <p role="alert" className="px-6 text-13 text-del">
             Couldn't open {name}. It may be gone.
           </p>
+        )}
+        {!artifact && !error && (
+          <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-6 pt-1">
+            <Block className="h-5 w-52" />
+            <Block className="h-2.5 w-80" />
+          </Placeholder>
         )}
         {artifact && (
           <>

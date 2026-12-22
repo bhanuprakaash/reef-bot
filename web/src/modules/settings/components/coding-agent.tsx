@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CrabTile } from "@/components/crab";
-import { Empty } from "@/components/empty";
+import { Empty, NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
 import { MoreMenu } from "@/components/more-menu";
@@ -54,8 +54,18 @@ const budgetRows: {
 // and a field left empty or at zero shows what is saved.
 export function CodingAgent() {
   const queryClient = useQueryClient();
-  const { data: coding } = useQuery({ queryKey: ["coding"], queryFn: getCoding });
-  const { data: repos } = useQuery({ queryKey: ["repos"], queryFn: getRepos });
+  const {
+    data: coding,
+    error: codingError,
+    refetch: readCoding,
+    isFetching: readingCoding,
+  } = useQuery({ queryKey: ["coding"], queryFn: getCoding });
+  const {
+    data: repos,
+    error: reposError,
+    refetch: readRepos,
+    isFetching: readingRepos,
+  } = useQuery({ queryKey: ["repos"], queryFn: getRepos });
   const save = useMutation({
     mutationFn: setCoding,
     onSuccess: (saved) => queryClient.setQueryData(["coding"], saved),
@@ -70,75 +80,95 @@ export function CodingAgent() {
       lead="Codes in a sandbox, explores repos and researches the web; another model checks the work."
       tile={<CrabTile />}
     >
-      <Section label="Models">
-        <div className={rows}>
-          {modelRows.map(({ key, label, title, about }) => (
-            <div key={key} className="flex min-h-15 items-center gap-3 py-2">
-              <span className="flex flex-1 flex-col leading-snug">
-                <span>{title}</span>
-                <span className={sub}>{about}</span>
-              </span>
-              {coding && (
-                <Segmented
-                  label={label}
-                  value={coding[key]}
-                  choices={models}
-                  onChange={(model) => save.mutate({ ...coding, [key]: model })}
-                />
-              )}
+      {codingError && !coding ? (
+        <NotLoaded
+          what="the models and budgets"
+          error={codingError}
+          busy={readingCoding}
+          onRetry={() => readCoding()}
+        />
+      ) : (
+        <>
+          <Section label="Models">
+            <div className={rows}>
+              {modelRows.map(({ key, label, title, about }) => (
+                <div key={key} className="flex min-h-15 items-center gap-3 py-2">
+                  <span className="flex flex-1 flex-col leading-snug">
+                    <span>{title}</span>
+                    <span className={sub}>{about}</span>
+                  </span>
+                  {coding && (
+                    <Segmented
+                      label={label}
+                      value={coding[key]}
+                      choices={models}
+                      onChange={(model) => save.mutate({ ...coding, [key]: model })}
+                    />
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {save.error && (
-          <p role="alert" className="mt-0.5 text-xs text-del">
-            {refused(save.error)
-              ? "Checks the work needs a different model than Does the work."
-              : save.error.message}
-          </p>
-        )}
-      </Section>
-      <Section label="Budgets">
-        <div className={rows}>
-          {budgetRows.map(({ key, title, about }) => (
-            <div key={key} className="flex min-h-15 items-center gap-3 py-2">
-              <span className="flex flex-1 flex-col leading-snug">
-                <span>{title}</span>
-                <span className={sub}>{about}</span>
-              </span>
-              {coding && (
-                <span className="flex items-center gap-1.5 text-ink-2">
-                  $
-                  <TextField
-                    key={coding[key]}
-                    size="sm"
-                    width="w-24"
-                    type="number"
-                    min="0"
-                    step="any"
-                    aria-label={`${title} budget in dollars`}
-                    defaultValue={coding[key]}
-                    onBlur={(e) => {
-                      const usd = e.currentTarget.valueAsNumber;
-                      if (usd > 0 && usd !== coding[key]) save.mutate({ ...coding, [key]: usd });
-                      else e.currentTarget.value = String(coding[key]);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                    }}
-                  />
-                </span>
-              )}
+            {save.error && (
+              <p role="alert" className="mt-0.5 text-xs text-del">
+                {refused(save.error)
+                  ? "Checks the work needs a different model than Does the work."
+                  : save.error.message}
+              </p>
+            )}
+          </Section>
+          <Section label="Budgets">
+            <div className={rows}>
+              {budgetRows.map(({ key, title, about }) => (
+                <div key={key} className="flex min-h-15 items-center gap-3 py-2">
+                  <span className="flex flex-1 flex-col leading-snug">
+                    <span>{title}</span>
+                    <span className={sub}>{about}</span>
+                  </span>
+                  {coding && (
+                    <span className="flex items-center gap-1.5 text-ink-2">
+                      $
+                      <TextField
+                        key={coding[key]}
+                        size="sm"
+                        width="w-24"
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label={`${title} budget in dollars`}
+                        defaultValue={coding[key]}
+                        onBlur={(e) => {
+                          const usd = e.currentTarget.valueAsNumber;
+                          if (usd > 0 && usd !== coding[key])
+                            save.mutate({ ...coding, [key]: usd });
+                          else e.currentTarget.value = String(coding[key]);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
+                      />
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </Section>
+          </Section>
+        </>
+      )}
       <Section label="Repos" count={repos?.length || undefined}>
+        {reposError && !repos && (
+          <NotLoaded
+            what="the repos"
+            error={reposError}
+            busy={readingRepos}
+            onRetry={() => readRepos()}
+          />
+        )}
         {repos && repos.length > 0 ? (
           <ul className={rows}>
             {repos.map((r) => (
               <li key={r.id} className="flex min-h-11 items-center gap-2.5 py-1">
                 <Icon name="folder" className="text-ink-2" />
-                <span className="flex-none">{r.name}</span>
+                <span className="max-w-1/2 flex-none truncate">{r.name}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2">
                   {r.path}
                 </span>

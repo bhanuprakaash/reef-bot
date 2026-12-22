@@ -4,6 +4,7 @@ import { Button } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { Block, Placeholder } from "@/components/placeholder";
 import { field } from "@/components/text-field";
 import { said } from "@/lib/api-client";
 
@@ -47,20 +48,24 @@ export function MemoryFileDialog({
             <Icon name="x" size={14} />
             Couldn't open {name}. Try again.
           </p>
+        ) : !file ? (
+          <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-5 py-4">
+            <Block className="h-2.5 w-[72%]" />
+            <Block className="h-2.5 w-[88%]" />
+            <Block className="h-2.5 w-[54%]" />
+          </Placeholder>
         ) : onSave ? (
-          file && (
-            <Editor
-              key={file.name}
-              file={file}
-              onSave={onSave}
-              onReload={onReload}
-              onClose={onClose}
-            />
-          )
+          <Editor
+            key={file.name}
+            file={file}
+            onSave={onSave}
+            onReload={onReload}
+            onClose={onClose}
+          />
         ) : (
           <>
             <pre className={`min-h-0 flex-1 overflow-auto px-5 py-4 text-ink/85 ${mono}`}>
-              {file?.text}
+              {file.text}
             </pre>
             <DialogFooter>
               <span className={hint}>

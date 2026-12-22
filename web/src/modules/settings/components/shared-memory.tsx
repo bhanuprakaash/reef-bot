@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { TidyFailed, TidyOK } from "@/api.gen";
 import { Button } from "@/components/button";
+import { NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { MemoryFileDialog } from "@/components/memory-file-dialog";
 import { getSharedFile, getSharedMemory, RequestError, setSharedFile } from "@/lib/api-client";
@@ -52,7 +53,10 @@ export function SharedFileDialog({ name, onClose }: { name: string; onClose: () 
 // me.md and people.md, which every bot reads, opened in the Memory tab's dialog to edit; and the
 // nightly tidy.
 export function SharedMemory() {
-  const { data } = useQuery({ queryKey: sharedKey, queryFn: getSharedMemory });
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: sharedKey,
+    queryFn: getSharedMemory,
+  });
   const [open, setOpen] = useState<string>();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const lastRan = Math.max(
@@ -61,6 +65,9 @@ export function SharedMemory() {
   );
   return (
     <Page title="Shared memory" lead="What every bot knows about you and the people around you.">
+      {error && !data && (
+        <NotLoaded what="shared memory" error={error} busy={isFetching} onRetry={() => refetch()} />
+      )}
       {data && (
         <>
           <Section label="Files">
@@ -95,7 +102,7 @@ export function SharedMemory() {
               <span className="flex min-w-0 flex-1 flex-col leading-snug">
                 <span>Daily tidy</span>
                 <span className={sub}>
-                  Every night at {data.tidyAt}
+                  Every night at {data.tidyAt.replace(/^0/, "")}
                   {lastRan
                     ? ` · last ran ${when(lastRan, zone)}`
                     : data.tidies.length === 0 && " · Not run yet"}

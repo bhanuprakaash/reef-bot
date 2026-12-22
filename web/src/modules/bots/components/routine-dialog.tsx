@@ -71,7 +71,7 @@ function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>
         aria-label="At"
         className="text-2xl leading-none font-medium tracking-tight tabular-nums"
       >
-        {pad(draft.hour)}:{pad(draft.minute)}
+        {draft.hour}:{pad(draft.minute)}
       </output>
       <button
         type="button"
@@ -158,7 +158,7 @@ const ended: Record<string, string> = {
 function RunStatus({ run }: { run: RunNow }) {
   const words = run.running ? "Running now. You can close this." : ended[run.outcome];
   return (
-    <p role="status" className="flex-none px-5 pb-3 text-xs text-ink-2 empty:hidden">
+    <p role="status" className="text-ink-2 empty:hidden">
       {words}
     </p>
   );
@@ -207,7 +207,7 @@ export function RoutineDialog({
   const runs =
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
-      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${draft.hour}:${pad(draft.minute)}`;
   const allowed =
     draft.repeat === "weekdays"
       ? [1, 2, 3, 4, 5]
@@ -230,7 +230,7 @@ export function RoutineDialog({
     <Modal label={title} onClose={onClose} className="max-w-140 p-0!">
       <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DialogHeader title={title} sub={bot.name} onClose={onClose} />
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pt-4.5 pb-1">
           <Field label="Name">
             {(id) => (
               <TextField
@@ -311,14 +311,17 @@ export function RoutineDialog({
             </div>
           )}
         </div>
-        {error && (
-          <p role="alert" className="flex-none px-5 pb-3 text-xs text-del">
-            {refused(save.error)
-              ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
-              : error.message}
-          </p>
-        )}
-        {!error && <RunStatus run={run} />}
+        {/* The line keeps its room while empty, so the dialog doesn't jump when it has words. */}
+        <div className="min-h-6 flex-none px-5 pb-1.5 text-xs">
+          {error && (
+            <p role="alert" className="text-del">
+              {refused(save.error)
+                ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
+                : error.message}
+            </p>
+          )}
+          {!error && <RunStatus run={run} />}
+        </div>
         {timer && confirming ? (
           <DialogFooter className="bg-del/6">
             <span className="min-w-0 flex-1 truncate text-13 text-del">

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/icons";
 
 export const menu = "rounded-xl border border-line-2 bg-s2 p-1";
@@ -29,6 +29,21 @@ export function PopupMenu({
   className: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // up opens the menu above its button, when below it the menu would run past the end of what
+  // scrolls it (a dialog's page, the sidebar) or of the window.
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let end = innerHeight;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY !== "visible")
+        end = Math.min(end, p.getBoundingClientRect().bottom);
+    }
+    const { bottom, height } = el.getBoundingClientRect();
+    const above = el.parentElement?.getBoundingClientRect().top ?? 0;
+    setUp(bottom > end && above > height);
+  }, []);
   useEffect(() => {
     // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
     const away = (e: MouseEvent) => {
@@ -47,7 +62,12 @@ export function PopupMenu({
     };
   }, [onClose]);
   return (
-    <div ref={box} role="menu" aria-label={label} className={`absolute z-20 ${menu} ${className}`}>
+    <div
+      ref={box}
+      role="menu"
+      aria-label={label}
+      className={`absolute z-20 ${menu} ${className} ${up ? "top-auto! bottom-full mb-1" : ""}`}
+    >
       {items.map((item) => (
         <button
           key={item.label}

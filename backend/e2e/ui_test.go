@@ -126,7 +126,8 @@ func TestUI(t *testing.T) {
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
-		"cards.3": func(*testing.T, *fakeslack.Server) {},
+		"cards.3":  func(*testing.T, *fakeslack.Server) {},
+		"cards.45": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -171,7 +172,7 @@ func TestUI(t *testing.T) {
 		replies func(release chan struct{}) []fakeapi.Reply
 	}
 	// An id whose tests don't all use its replies: only the test whose title starts with this gets them.
-	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands"}
+	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands", "chat.78": "chat.78 with the live"}
 	flows := []flow{
 		{"chat.28", func(release chan struct{}) []fakeapi.Reply {
 			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
@@ -183,6 +184,7 @@ func TestUI(t *testing.T) {
 		{"chat.72", held},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", nil},
+		{"chat.79", nil},
 		{"chat.48", nil},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}
@@ -294,8 +296,10 @@ func TestUI(t *testing.T) {
 		}},
 		{"chat.36", nil},
 		{"chat.49", nil},
+		{"chat.80", nil},
 		{"chat.50", nil},
 		{"chat.51", nil},
+		{"chat.78", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
 		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
@@ -341,8 +345,14 @@ func TestUI(t *testing.T) {
 		}},
 		{"claude.9", nil},
 		{"bots.20", nil},
+		{"bots.38", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
+		{"cards.45", func(release chan struct{}) []fakeapi.Reply {
+			out := proposal()(release)
+			out[1].Pause = release
+			return out
+		}},
 		{"cards.21", stack},
 		{"cards.22", stack},
 		{"cards.23", stack},
@@ -433,6 +443,8 @@ func TestUI(t *testing.T) {
 		{"timers.38", nil},
 		{"timers.39", nil},
 		{"timers.40", nil},
+		{"timers.59", nil},
+		{"timers.60", nil},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
@@ -481,6 +493,12 @@ func TestUI(t *testing.T) {
 		{"jobs.85", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
+		{"settings.29", nil},
+		{"settings.30", nil},
+		{"settings.31", nil},
+		{"settings.32", nil},
+		{"settings.33", nil},
+		{"settings.34", nil},
 		{"settings.27", nil},
 		{"settings.28", nil},
 		{"art.7", nil},

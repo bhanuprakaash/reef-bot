@@ -95,6 +95,26 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 	return toolText("Asked: they see the question and its options. Their answer comes as their next message. End your turn now: any text you write is not shown.", false)
 }
 
+// skipped is what a setup run is told when the owner's message only skips the question the bot asked:
+// a bare "Skip" reads to the model as "stop asking", so it is told to go on to the next question.
+// It is "" for any other message. It goes in the prompt alone: the chat keeps the owner's word.
+func (wk *Worker) skipped(ctx context.Context, c store.Claim) (string, error) {
+	if c.Timer != nil || strings.TrimSpace(c.Persona) != "" || len(c.Events) != 1 ||
+		c.Events[0].Source != "chat" || !strings.EqualFold(strings.TrimSpace(c.Events[0].Text), "skip") {
+		return "", nil
+	}
+	n, total, err := wk.store.OpenQuestion(ctx, c.Bot)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	if n < total {
+		return fmt.Sprintf("\n\n[%s passed over question %d of %d and nothing else. Ask question %d now with ask; "+
+			"write no brief yet.]", c.Owner, n, total, n+1), nil
+	}
+	return fmt.Sprintf("\n\n[%s passed over question %d of %d, the last one. Write the brief from what you know.]",
+		c.Owner, n, total), nil
+}
+
 var (
 	_you      = regexp.MustCompile(`^You\b`)
 	_gendered = regexp.MustCompile(`(?i)\b(he|she|his|her|him|hers|himself|herself)\b`)

@@ -558,7 +558,7 @@ const (
 )
 
 // Card is an action waiting for, or done by, the owner's click. It shows after the owner message
-// its run answered, like a notice.
+// its run answered, like a notice; the chat puts it under that run's reply once there is one.
 type Card struct {
 	ID      int64  `json:"id"`
 	After   string `json:"after"` // the ID of that message; "" or an id of no message shows at the end

@@ -577,6 +577,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
+		var note string
+		note, err = wk.skipped(runCtx, c)
+		pl.Prompt += note
+	}
+	if err == nil {
 		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
