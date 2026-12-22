@@ -39,8 +39,18 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.30": {{"fares.csv", "city,fare\nLima,410\n"}},
 	"art.31": {
 		{"offers.xlsx", "PK\x03\x04\x00\x00"},
-		{"job-hunt.md", "# Job hunt\n\nAcme: applied\nStripe: final round\nZerodha: screen\n"},
+		{"notes.txt", "plain words\n"},
+		{"broken.png", "no picture"},
+		{"logo.svg", `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="teal"/></svg>`},
+		{"huge.html", "<h1>Huge</h1>" + strings.Repeat("<p>line</p>\n", 30_000)},
+		{"deep.md", strings.Repeat(">", 6000) + " deep\n"},
+		{"huge.csv", "city,fare\n" + strings.Repeat("Lima,410\n", 600_000)},
+		{"huge.md", "# Huge\n\n" + strings.Repeat("| a | b |\n", 500_000)},
+		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
+		{"dashboard.html", `<!doctype html><title>Offers</title><h1>Offers</h1><p id="drawn"></p><script>drawn.textContent = "drawn by " + origin</script>`},
+		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| [Acme](https://acme.example) | applied |\n"},
 	},
+	"art.33": append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
 	"art.32": {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
 

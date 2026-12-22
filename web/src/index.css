@@ -60,7 +60,7 @@
      whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.
      chat: bubbles and the composer. title: what a pane, card or job is called. body: bot names and
      text to approve or edit. ui: rows, buttons, section headings, outcomes and errors. meta: times,
-     counts and other details. code: mono text. peek: how a file begins, on its card. */
+     counts and other details. code: mono text. */
   --text-*: initial;
   --text-chat: 16px;
   --text-chat--line-height: 24px;
@@ -75,8 +75,6 @@
   --text-meta--line-height: 16px;
   --text-code: 13px;
   --text-code--line-height: 20px;
-  --text-peek: 11px;
-  --text-peek--line-height: 16px;
   /* Settings, the profile and the dialogs still use sizes by name. */
   --text-xs: 12px;
   --text-xs--line-height: 18px;

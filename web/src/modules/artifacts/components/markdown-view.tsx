@@ -31,13 +31,29 @@ const allowed = [
 
 const cell = "border-b border-line px-3 py-2 text-left align-top";
 
+type Tree = { children?: Tree[] };
+
+// A line of a few thousand ">" nests as deep, which crashes the window as it is laid out. The owner
+// opens a file by choice, but a card draws by itself, so there it is an error, which costs the card its
+// preview.
+const deepest = 24;
+const shallow = () => (tree: Tree) => {
+  let level = [tree];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > deepest) throw new Error("markdown nests too deep to preview");
+    level = level.flatMap((node) => node.children ?? []);
+  }
+};
+
 // MarkdownView is a markdown artifact as a document, with tables. Raw HTML is never parsed and
-// images are never loaded, since a job's text may come from the web.
-export function MarkdownView({ text }: { text: string }) {
+// images are never loaded, since a job's text may come from the web. preview is for a card that is
+// a link itself: a link in the text is drawn as its words, and one that nests past deepest throws.
+export function MarkdownView({ text, preview }: { text: string; preview?: boolean }) {
   return (
     <div className="flex flex-col gap-3 text-sm leading-relaxed">
       <Markdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={preview ? [shallow] : []}
         allowedElements={allowed}
         unwrapDisallowed
         urlTransform={(url) => (/^(https?|mailto):/i.test(url) ? url : null)}
@@ -70,7 +86,7 @@ export function MarkdownView({ text }: { text: string }) {
           ),
           td: ({ node: _, ...props }) => <td className={cell} {...props} />,
           a: ({ node: _, ...props }) =>
-            props.href === undefined ? (
+            props.href === undefined || preview ? (
               props.children
             ) : (
               <a

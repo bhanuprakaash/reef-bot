@@ -528,6 +528,7 @@ func TestUI(t *testing.T) {
 		{"art.30", nil},
 		{"art.31", nil},
 		{"art.32", nil},
+		{"art.33", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},

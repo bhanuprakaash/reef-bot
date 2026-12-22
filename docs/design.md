@@ -253,9 +253,9 @@ instructions.
   files opened no-follow, regular, size-capped, up to the bot's artifact budget. Only the owner
   deletes one, as a commit, so its history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest,
-  and alone reads how each file begins, for its card.
-- **An HTML artifact runs in a sealed frame:** `sandbox="allow-scripts"`, never
-  `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
+  and alone sends how a Markdown or CSV file begins, for its card.
+- **An HTML artifact runs in a sealed frame, in its dialog and on its card:**
+  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. The content route sends `nosniff` and `CSP: sandbox`.
 
 ## Server and UI
 

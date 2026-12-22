@@ -552,12 +552,12 @@ func TestDelete(t *testing.T) {
 
 func TestPeek(t *testing.T) {
 	for _, c := range []struct{ name, file, body, want string }{
-		{"art.31 the first four lines, with Windows line ends", "a.md", "# A\r\n\r\none\r\ntwo\r\nthree\r\n", "# A\n\none\ntwo"},
-		{"art.31 a line cut inside a character drops what is left of it", "a.csv", "a" + strings.Repeat("▇", 200), "a" + strings.Repeat("▇", 133)},
-		{"art.31 text of a kind Reef doesn't show", "a.txt", "plain\n", "plain"},
-		{"art.31 none for a file that is no text", "a.xlsx", "PK\x03\x04\x00", ""},
-		{"art.31 none for bytes that are no characters", "a.dat", "ab\xff\xfecd", ""},
-		{"art.31 none for a picture", "a.png", "text", ""},
+		{"art.31 a short file whole", "a.md", "# A\r\n\r\none\r\n", "# A\r\n\r\none"},
+		{"art.31 a long file ends at a whole line", "a.csv", strings.Repeat("Lima,410\n", 500), strings.TrimSpace(strings.Repeat("Lima,410\n", 227))},
+		{"art.31 a line cut inside a character drops what is left of it", "a.csv", strings.Repeat("▇", 1000), strings.Repeat("▇", 682)},
+		{"art.31 none for a kind with nothing to draw from text", "a.txt", "plain\n", ""},
+		{"art.31 none for a file that is no text", "a.csv", "PK\x03\x04\x00", ""},
+		{"art.31 none for bytes that are no characters", "a.md", "ab\xff\xfecd", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := New(t.TempDir())

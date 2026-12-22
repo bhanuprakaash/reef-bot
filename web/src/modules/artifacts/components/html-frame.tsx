@@ -12,10 +12,10 @@ function sealed(html: string) {
 }
 
 // HtmlFrame runs an HTML artifact sealed. Its background is white, since a page is drawn for paper.
-export function HtmlFrame({ html }: { html: string }) {
+export function HtmlFrame({ html, title = "Page" }: { html: string; title?: string }) {
   return (
     <iframe
-      title="Page"
+      title={title}
       sandbox="allow-scripts"
       srcDoc={sealed(html)}
       className="size-full bg-white"

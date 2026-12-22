@@ -229,15 +229,16 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 }
 
 // _peek is how many of a file's first bytes Peek reads: more than its card has room for.
-const _peek = 400
+const _peek = 2 << 10
 
-// Peek is the start of the artifact as it is now, up to four lines; "" when it is no text or can't be
-// read, for a card without one beats a list that fails.
+// Peek is the start of a markdown or CSV artifact as it is now, in whole lines unless its first is
+// longer than _peek; "" for any other kind, and when it is no text or can't be read, for a card
+// without one beats a list that fails.
 func (a *Artifacts) Peek(botID int64, name string) string {
-	dir := a.Dir(botID)
-	if k := Kind(name); k == "image" || k == "pdf" {
+	if k := Kind(name); k != "markdown" && k != "csv" {
 		return ""
 	}
+	dir := a.Dir(botID)
 	if _, err := a.file(dir, name); err != nil {
 		return ""
 	}
@@ -246,19 +247,24 @@ func (a *Artifacts) Peek(botID int64, name string) string {
 		return ""
 	}
 	defer func() { _ = f.Close() }()
-	head, err := io.ReadAll(io.LimitReader(f, _peek))
-	if err != nil || bytes.IndexByte(head, 0) >= 0 {
+	head, err := io.ReadAll(io.LimitReader(f, _peek+1))
+	if err != nil {
 		return ""
 	}
-	// The cut can fall inside a character of up to four bytes.
-	for i := 0; i < utf8.UTFMax-1 && len(head) == _peek-i && !utf8.Valid(head); i++ {
-		head = head[:len(head)-1]
+	if len(head) > _peek {
+		head = head[:_peek]
+		if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+			head = head[:end]
+		}
+		// The cut can fall inside a character of up to four bytes.
+		for i := 1; i < utf8.UTFMax && !utf8.Valid(head); i++ {
+			head = head[:len(head)-1]
+		}
 	}
-	if !utf8.Valid(head) {
+	if !utf8.Valid(head) || bytes.IndexByte(head, 0) >= 0 {
 		return ""
 	}
-	lines := strings.SplitN(strings.TrimSpace(strings.ReplaceAll(string(head), "\r\n", "\n")), "\n", 5)
-	return strings.Join(lines[:min(len(lines), 4)], "\n")
+	return strings.TrimSpace(string(head))
 }
 
 // Content is the artifact's bytes as they are now, or as the change version made them. ErrNoArtifact

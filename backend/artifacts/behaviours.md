@@ -33,5 +33,6 @@ lives with the evals, not here.
 - `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.
 - `art.29` Closing an artifact, by Close, Escape or a click outside, takes one step back to where it was opened: the chat with its side panel and draft, or Profile › Artifacts. One opened by its address closes to the chat.
 - `art.30` An artifact that didn't open has Try again, which opens it once it can be read; one that is gone says so, with no Try again.
-- `art.31` An artifact's card in Profile › Artifacts shows how the file begins, up to four lines in mono; a file that is no text shows its extension. Only the list route carries it (`peek`).
+- `art.31` An artifact's card in Profile › Artifacts draws the file small, as its dialog does: a page, formatted Markdown, a CSV's first rows as a table, or the picture. Any other file, one too big to load for a card (a page or drawing over 256 KB, a picture over 5 MB) and one that can't be drawn show an icon and the extension. Cards are of one height, and a click anywhere on one opens the artifact.
+- `art.33` A page on a card runs in the dialog's sealed frame, and pages and pictures load only once their card is on screen; Markdown and CSV cards draw from at most the file's first 2 KB, which the list route sends (`peek`).
 - `art.32` However long an artifact's name is, its dialog keeps room for the title and Delete stays clear of Close, also while it asks; the dialog never scrolls sideways.
