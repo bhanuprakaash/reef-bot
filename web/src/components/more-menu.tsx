@@ -1,16 +1,10 @@
 import { useState } from "react";
 import { iconButton } from "@/components/button";
 import { Icon } from "@/components/icons";
-import { menu, menuItem } from "@/components/popup-menu";
+import { type PopupItem, PopupMenu } from "@/components/popup-menu";
 
 // A three-dots button whose menu holds actions; the menu closes after one is chosen.
-export function MoreMenu({
-  label,
-  items,
-}: {
-  label: string;
-  items: { label: string; onSelect: () => void; disabled?: boolean }[];
-}) {
+export function MoreMenu({ label, items }: { label: string; items: PopupItem[] }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="relative flex-none">
@@ -25,23 +19,12 @@ export function MoreMenu({
         <Icon name="more" />
       </button>
       {open && (
-        <div role="menu" className={`absolute top-8 right-0 z-10 min-w-36 ${menu}`}>
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className={menuItem}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <PopupMenu
+          label={label}
+          items={items}
+          onClose={() => setOpen(false)}
+          className="top-8 right-0 min-w-36"
+        />
       )}
     </span>
   );

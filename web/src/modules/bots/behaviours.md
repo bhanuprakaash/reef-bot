@@ -8,7 +8,7 @@ lives with the evals, not here.
 - `panel.1` The panel button opens the side panel, 320 px with no tabs: the open bot's creature and name over "View profile", as one link; then Now, Routines and Up next. There is no status line under the name, also while the bot runs.
 - `panel.2` The side panel's header opens the profile page; the + beside Routines, there with or without routines, opens the routine dialog for a new routine.
 - `panel.3` Now shows a running job: a turning ring in the running blue, its title, its current step, its repo and kind, how long its run has gone on, and Stop, which stops it. "View all jobs (n) →" under it lists every job, newest first, and a row opens that job. With no running job there is no Now.
-- `panel.4` Routines lists each routine on one line, its schedule ("Weekdays 8:30") or "Paused" on the right, and its last outcome and when (told, quiet, skipped, failed or waiting, with its time: "Told 9:02", "Failed Nov 3 9:01") once it has fired; a row opens the routine dialog. With none it says "No routines yet", with + New routine.
+- `panel.4` Routines lists each routine by its name, on a line of its own, over its schedule ("Weekdays 8:30") or "Paused" and its last outcome and when (told, quiet, skipped, failed or waiting, with its time: "Told 9:02", "Failed Nov 3 9:01") once it has fired; a row opens the routine dialog. With none it says "No routines yet", with + New routine.
 - `panel.5` Up next lists queued jobs ("Queued") and active follow-ups (when each fires); a job row opens the job, and a follow-up's menu has Cancel follow-up, which cancels it. With none it says "Nothing scheduled. Ask <bot> in the chat to remind you of something."
 
 ## Profile
@@ -20,7 +20,7 @@ lives with the evals, not here.
 - `profile.5` General shows Job and voice with Edit, then Model, Effort, Time zone, Coding (with its line under it) and Web in one label column, then Delete; each saves as before (`bots.6`, `bots.20`, `jobs.45`, `setup.6`).
 - `profile.6` Skills lists the bot's skills with the routines that use each; + New skill opens an empty dialog that writes nothing until Create. With none it says "No skills yet".
 - `profile.7` Memory lists the bot's files with neutral icons, each opening read-only; with none it says "No memory files yet. <bot> writes them as it learns.", and there is no New file.
-- `profile.8` Connections shows the Settings card for each connection with this bot's switch (`slack.8`); a connection that isn't connected shows its state, and its switch is disabled.
+- `profile.8` Connections shows the Settings row of each connection with this bot's switch (`slack.8`); one that isn't connected shows its state, at the same height, and its switch is disabled.
 - `profile.9` Change look opens the creature picker on the bot's look and colour; Save changes them, and Cancel or Escape changes nothing.
 - `profile.10` A job and voice longer than four lines shows its first four with Show more, which shows it whole, and Show less folds it again; its hard-wrapped lines read as one paragraph, and the stored text is unchanged.
 - `profile.11` Rename beside the name turns it into a field that saves 500 ms after typing stops and on blur, and the sidebar and island show the new name with no reload; Enter or Escape ends it, staying on the profile; a blank name is never sent and keeps the field open, saying the bot needs a name.

@@ -7,12 +7,15 @@ export const menuItem =
 
 export type PopupItem = {
   label: string;
-  icon: IconName;
+  icon?: IconName;
   onSelect: () => void;
   danger?: boolean;
+  disabled?: boolean;
+  // A choice that is on or off: it shows a tick when on, and choosing it leaves the menu open.
+  checked?: boolean;
 };
 
-// The menu of a row's ⋯ button or right-click: positioned by its parent, closed by a choice, a
+// The menu of a ⋯ button, a row's right-click or a list of choices: positioned by its parent, closed by a choice, a
 // click elsewhere or Escape.
 export function PopupMenu({
   label,
@@ -49,15 +52,19 @@ export function PopupMenu({
         <button
           key={item.label}
           type="button"
-          role="menuitem"
+          {...(item.checked === undefined
+            ? { role: "menuitem" }
+            : { role: "menuitemcheckbox", "aria-checked": item.checked })}
+          disabled={item.disabled}
           onClick={() => {
-            onClose();
+            if (item.checked === undefined) onClose();
             item.onSelect();
           }}
           className={`${menuItem} ${item.danger ? "text-del" : ""}`}
         >
-          <Icon name={item.icon} size={14} />
+          {item.icon && <Icon name={item.icon} size={14} />}
           {item.label}
+          {item.checked && <Icon name="check" size={14} className="ml-auto" />}
         </button>
       ))}
     </div>

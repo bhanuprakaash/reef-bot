@@ -378,7 +378,7 @@ test("settings.12 closing Settings with the name field focused renames the perso
   await expect.poll(() => persona(page, reef)).toBe("You help Alex. Alex's week first.");
 });
 
-test("settings.17 Connections shows Slack as a card with its logo, what it reads and its state; Check again shows the new state", async ({
+test("settings.17 Connections lists Slack in a 64 px row with its logo, what it reads and its state; Check again shows the new state", async ({
   page,
   reef,
 }) => {
@@ -389,9 +389,12 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await expect(card.getByText("Borrowed from Claude")).toBeVisible();
   await expect(dialog.getByRole("region")).toHaveCount(2);
   const check = card.getByRole("button", { name: "Check Slack again" });
+  const height = async () => (await card.boundingBox())?.height;
+  expect(await height()).toBe(64);
 
   await check.click();
   await expect(card.getByText("Sign in again in Claude Code (/mcp)")).toBeVisible();
+  expect(await height()).toBe(64);
   await shot(page, "connections-signed-out");
 
   // Checking… lasts as long as the page's request is held.
@@ -407,6 +410,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await check.click();
   await expect(card.getByText("Checking…")).toBeVisible();
   await expect(check).toHaveCount(0);
+  expect(await height()).toBe(64);
   await shot(page, "connections-checking");
   open();
   await expect(card.getByText("Connected", { exact: true })).toBeVisible();
