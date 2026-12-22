@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes } from "react";
 import { Icon } from "@/components/icons";
 
 const base =
-  "motion-state inline-flex h-8 flex-none items-center justify-center gap-1.5 rounded-lg px-3 text-13 whitespace-nowrap";
-const filled = `${base} font-medium disabled:bg-s2 disabled:text-ink-off aria-busy:disabled:bg-s4 aria-busy:disabled:text-ink`;
+  "motion-state inline-flex h-8 flex-none items-center justify-center gap-1.5 rounded-lg text-13 whitespace-nowrap";
+const filled = `${base} px-3 font-medium disabled:bg-s2 disabled:text-ink-off aria-busy:disabled:bg-s4 aria-busy:disabled:text-ink`;
 const clear = `${base} px-2 disabled:text-ink-off`;
 export const primaryButton = `${filled} bg-ink text-on-light not-disabled:hover:bg-white not-disabled:active:bg-ink/85`;
 export const secondaryButton = `${filled} bg-s3 text-ink not-disabled:hover:bg-s4 not-disabled:active:bg-s5`;

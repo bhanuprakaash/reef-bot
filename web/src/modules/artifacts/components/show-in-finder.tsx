@@ -22,7 +22,7 @@ export function ShowInFinder({
         busy={show.isPending}
         onClick={() => show.mutate()}
       >
-        <Icon name="folder" size={14} />
+        {!show.isPending && <Icon name="folder" size={14} />}
         Show in Finder
       </Button>
       {show.error && (

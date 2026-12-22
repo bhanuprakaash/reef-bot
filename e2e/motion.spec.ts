@@ -463,7 +463,7 @@ test("motion.6 an error under a card, a Not done line and a May have been sent l
   expect(seenUnsure.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 });
 
-test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
+test("motion.7 pressing the island or a composer button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
   page,
   reef,
 }) => {

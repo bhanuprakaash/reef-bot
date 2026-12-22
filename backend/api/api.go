@@ -476,6 +476,9 @@ type Job struct {
 	Repo    string `json:"repo"`    // the repo's folder name; "" for a research job
 	State   string `json:"state"`   // one of the Job states
 	Created int64  `json:"created"` // unix ms
+	// Started is unix ms when its current run, the first or a follow-up's, left the queue; Created
+	// until its first does.
+	Started int64 `json:"started"`
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
 	// Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or

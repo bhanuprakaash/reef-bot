@@ -373,7 +373,7 @@ export function Chat({
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
               <div role="status" className="flex items-center gap-2 text-13">
-                <Wave colour="var(--color-running)" />
+                <Wave />
                 <span key={running.status} className="tide motion-fade">
                   {running.status}
                 </span>

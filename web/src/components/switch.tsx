@@ -14,7 +14,7 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`motion-state relative h-5 w-9 flex-none rounded-full border disabled:border-line-2 disabled:bg-s1 ${checked ? "border-ink bg-ink not-disabled:hover:bg-white" : "border-line-3 bg-s2 not-disabled:hover:bg-s4 not-disabled:active:bg-s5"}`}
+      className={`motion-state relative h-5 w-9 flex-none rounded-full border disabled:border-line-2 disabled:bg-s1 disabled:*:bg-ink-off ${checked ? "border-ink bg-ink not-disabled:hover:bg-white" : "border-line-3 bg-s2 not-disabled:hover:bg-s4 not-disabled:active:bg-s5"}`}
       {...props}
     >
       <span

@@ -40,11 +40,11 @@ function status(job: Job, now: number, failedChecks: boolean): { text: string; t
         tone: "text-ink-2",
       };
     case JobRunning:
-      return { text: `Running · ${took(now - job.created)}`, tone: "text-running" };
+      return { text: `Running · ${took(now - job.started)}`, tone: "text-running" };
     case JobNeedsInput:
       return { text: "Needs your answer", tone: "text-warn" };
     case JobDone:
-      return { text: `Done in ${took(job.ended - job.created)}`, tone: "text-ok" };
+      return { text: `Done in ${took(job.ended - job.started)}`, tone: "text-ok" };
     case JobFailed:
       return { text: failedChecks ? "Failed · checks" : "Failed", tone: "text-del" };
     case JobStuck:
@@ -87,7 +87,7 @@ export function JobPanel({
   const line = status(job, now, d?.checks.some((c) => c.exit !== 0) ?? false);
   const waiting = job.state === JobQueued;
   const ran = [
-    took(job.ended - job.created),
+    took(job.ended - job.started),
     d && `$${d.usd.toFixed(2)}`,
     d && runs(d.runs),
   ].filter(Boolean);

@@ -66,8 +66,9 @@ function RowIcon({ name, className }: { name: IconName; className: string }) {
 }
 
 // A job's step is what it does and to what, "Read docs/design.md": the first word in words, the
-// rest in mono.
-function Step({ step }: { step: string }) {
+// rest in mono. A research job's is a sentence, so all of it is words.
+function Step({ step, kind }: { step: string; kind: string }) {
+  if (kind === "research") return <span className="tide">{step}</span>;
   const [verb, ...rest] = step.split(" ");
   return (
     <>
@@ -110,14 +111,18 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
             </div>
             {j.step && (
               <p className="mt-0.5 ml-6 truncate text-13/5 text-ink-2">
-                {stop.isPending && stop.variables === j.id ? "Stopping…" : <Step step={j.step} />}
+                {stop.isPending && stop.variables === j.id ? (
+                  "Stopping…"
+                ) : (
+                  <Step step={j.step} kind={j.kind} />
+                )}
               </p>
             )}
             <p className="mt-2 ml-6 flex gap-2 text-xs/4 text-ink-2">
               <span className="min-w-0 flex-1 truncate">
                 {[j.repo, j.kind].filter(Boolean).join(" · ")}
               </span>
-              <span className="tabular-nums">{took(now - j.created)}</span>
+              <span className="tabular-nums">{took(now - j.started)}</span>
             </p>
           </div>
         ))}

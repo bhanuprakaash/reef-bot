@@ -603,6 +603,11 @@ export interface Job {
   state: string; // one of the Job states
   created: number /* int64 */; // unix ms
   /**
+   * Started is unix ms when its current run, the first or a follow-up's, left the queue; Created
+   * until its first does.
+   */
+  started: number /* int64 */;
+  /**
    * Ended is unix ms when the job last stopped working; 0 while it works or waits.
    */
   ended: number /* int64 */;

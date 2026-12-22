@@ -7,7 +7,7 @@ lives with the evals, not here.
 
 - `panel.1` The panel button opens the side panel, 320 px with no tabs: the open bot's creature and name over "View profile", as one link; then Now, Routines and Up next. There is no status line under the name, also while the bot runs.
 - `panel.2` The side panel's header opens the profile page; the + beside Routines, there with or without routines, opens the routine dialog for a new routine.
-- `panel.3` Now shows a running job: a turning ring in the running blue, its title, its current step, its repo and kind, how long ago it started, and Stop, which stops it. "View all jobs (n) →" under it lists every job, newest first, and a row opens that job. With no running job there is no Now.
+- `panel.3` Now shows a running job: a turning ring in the running blue, its title, its current step, its repo and kind, how long its run has gone on, and Stop, which stops it. "View all jobs (n) →" under it lists every job, newest first, and a row opens that job. With no running job there is no Now.
 - `panel.4` Routines lists each routine on one line, its schedule ("Weekdays 8:30") or "Paused" on the right, and its last outcome and when (told, quiet, skipped, failed or waiting, with its time: "Told 9:02", "Failed Nov 3 9:01") once it has fired; a row opens the routine dialog. With none it says "No routines yet", with + New routine.
 - `panel.5` Up next lists queued jobs ("Queued") and active follow-ups (when each fires); a job row opens the job, and a follow-up's menu has Cancel follow-up, which cancels it. With none it says "Nothing scheduled. Ask <bot> in the chat to remind you of something."
 

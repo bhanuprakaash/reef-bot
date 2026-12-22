@@ -64,7 +64,7 @@ function Row({ bot }: { bot: Bot }) {
                 <span className="flex items-center gap-2 text-xs/4.5">
                   {bot.running ? (
                     <span className="flex flex-1 items-center gap-1.5 text-ink-2">
-                      <Wave colour="var(--color-running)" small />
+                      <Wave small />
                       Working
                     </span>
                   ) : (
