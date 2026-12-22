@@ -419,7 +419,7 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
   await page.screenshot({ path: "test-results/profile-memory-empty.png" });
 });
 
-test("profile.8 Connections shows the Settings card with this bot's switch; one that isn't connected shows its state and a disabled switch", async ({
+test("profile.8 Connections shows the Settings row with this bot's switch; one that isn't connected shows its state, at the same height, and a disabled switch", async ({
   page,
   reef,
 }) => {
@@ -467,6 +467,7 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
     await page.getByRole("tab", { name: "Connections" }).click();
     await expect(card.getByText(words)).toBeVisible();
     await expect(slack).toBeDisabled();
+    expect((await card.boundingBox())?.height).toBe(64);
   }
 
   // Connected: only the switch, and it works.
@@ -476,6 +477,7 @@ test("profile.8 Connections shows the Settings card with this bot's switch; one 
   await page.getByRole("tab", { name: "Connections" }).click();
   await expect(slack).toBeEnabled();
   await expect(card.getByText("Connected")).toHaveCount(0);
+  expect((await card.boundingBox())?.height).toBe(64);
   await slack.click();
   await expect(slack).not.toBeChecked();
   await expect.poll(async () => (await bot(page, reef, id)).connections).toEqual([]);

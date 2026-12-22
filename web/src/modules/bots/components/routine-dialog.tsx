@@ -255,15 +255,9 @@ export function RoutineDialog({
           </Field>
           <div className="flex flex-col gap-2.5">
             <span className="text-xs text-ink-2">When</span>
-            {draft.repeat !== "every" && <TimePicker draft={draft} set={set} />}
-            <div className="flex items-center gap-3">
-              <Segmented
-                label="Repeat"
-                value={draft.repeat}
-                choices={repeats}
-                onChange={(repeat) => set({ repeat })}
-              />
-              {draft.repeat === "every" && (
+            {/* One height for both, so the dialog keeps its size when Repeat changes. */}
+            <div className="flex h-8.5 items-center">
+              {draft.repeat === "every" ? (
                 <Segmented
                   label="Every"
                   value={String(draft.every)}
@@ -273,7 +267,17 @@ export function RoutineDialog({
                   }))}
                   onChange={(m) => set({ every: Number(m) })}
                 />
+              ) : (
+                <TimePicker draft={draft} set={set} />
               )}
+            </div>
+            <div className="flex items-center gap-3">
+              <Segmented
+                label="Repeat"
+                value={draft.repeat}
+                choices={repeats}
+                onChange={(repeat) => set({ repeat })}
+              />
               {draft.repeat === "weekly" && (
                 <Segmented
                   label="Day"

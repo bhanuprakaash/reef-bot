@@ -296,6 +296,8 @@ export function SidePanel({
   onAll,
   onRoutine,
   onClose,
+  loaded,
+  slides,
 }: {
   bot: Bot;
   timers: Timer[];
@@ -308,6 +310,8 @@ export function SidePanel({
   onAll: (on: boolean) => void;
   onRoutine: (routine: number | "new") => void;
   onClose: () => void;
+  loaded: boolean; // false until the bot's work is known: only the bot itself shows
+  slides: boolean;
 }) {
   const inSnapshot = jobs.find((j) => j.id === job);
   // A job the snapshot lacks, an old one, is read when it is opened.
@@ -325,7 +329,7 @@ export function SidePanel({
     <aside
       aria-label={`${bot.name}'s work`}
       style={botVars(bot)}
-      className="motion-slide flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-s0 px-4 pt-3 pb-5"
+      className={`${slides ? "motion-slide" : ""} flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-s0 px-4 pt-3 pb-5`}
     >
       {open ? (
         <JobPanel
@@ -370,123 +374,141 @@ export function SidePanel({
               <Icon name="x" size={15} />
             </button>
           </header>
-          {running.length > 0 && <Now bot={bot} jobs={running} onJob={onJob} />}
-          {jobCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onAll(true)}
-              className={`${quiet} mx-0.5 self-start text-xs! ${running.length === 0 ? "mt-6" : "mt-2"}`}
-            >
-              View all jobs ({jobCount}) →
-            </button>
-          )}
-          <Section
-            title="Routines"
-            count={routines.length}
-            action={
-              <button
-                type="button"
-                aria-label="New routine"
-                onClick={() => onRoutine("new")}
-                className={`${iconButton} -mr-2 size-7`}
-              >
-                <Icon name="plus" size={15} />
-              </button>
-            }
-          >
-            {routines.length > 0 ? (
-              <div className="-mx-2 flex flex-col">
-                {routines.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onRoutine(t.id)}
-                    className={`${line} ${t.paused ? "text-ink-2" : ""}`}
-                  >
-                    {t.running ? (
-                      <RowIcon name="running" className="text-running motion-safe:animate-spin" />
-                    ) : (
-                      <RowIcon
-                        name={t.paused ? "pause" : "clock"}
-                        className={t.paused ? "text-ink-3" : "text-(--bot)"}
-                      />
-                    )}
-                    <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                    {!t.running && t.last_outcome && t.last_outcome_at && (
-                      <span
-                        className={`min-w-0 truncate text-xs ${t.last_outcome === "failed" ? "text-del" : "text-ink-3"}`}
-                      >
-                        {t.last_outcome[0].toUpperCase()}
-                        {t.last_outcome.slice(1)}{" "}
-                        {past(t.last_outcome_at, bot.timezone).replace("today ", "")}
-                      </span>
-                    )}
-                    <span className="flex-none text-xs text-ink-2">
-                      {t.running ? "Running" : t.paused ? "Paused" : describeSchedule(t.schedule)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-13 text-ink-2">
-                <Icon name="clock" size={15} />
-                <span className="flex-1">No routines yet</span>
+          {loaded && (
+            <>
+              {running.length > 0 && <Now bot={bot} jobs={running} onJob={onJob} />}
+              {jobCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => onRoutine("new")}
-                  className={`${quiet} text-ink!`}
+                  onClick={() => onAll(true)}
+                  className={`${quiet} mx-0.5 self-start text-xs! ${running.length === 0 ? "mt-6" : "mt-2"}`}
                 >
-                  + New routine
+                  View all jobs ({jobCount}) →
                 </button>
-              </div>
-            )}
-          </Section>
-          <Section title="Up next" count={queued.length + followups.length}>
-            {queued.length + followups.length > 0 ? (
-              <div className="-mx-2 flex flex-col">
-                {queued.map((j) => (
-                  <button key={j.id} type="button" onClick={() => onJob(j.id)} className={line}>
-                    <RowIcon name="code" className="text-ink-2" />
-                    <span className="min-w-0 flex-1 truncate">{j.goal}</span>
-                    <span className="flex-none text-xs text-ink-2">Queued</span>
-                  </button>
-                ))}
-                {followups.map((t) => (
-                  <Followup key={t.id} bot={bot} timer={t} />
-                ))}
-              </div>
-            ) : (
-              <p className="px-0.5 text-xs text-ink-3">
-                Nothing scheduled. Ask {bot.name} in the chat to remind you of something.
-              </p>
-            )}
-          </Section>
-          {artifacts.length > 0 && (
-            <Section
-              title="Artifacts"
-              action={
-                <Link to={artifactsTab(bot.id)} className={`${quiet} text-xs!`}>
-                  View all
-                </Link>
-              }
-            >
-              <div className="-mx-2 flex flex-col">
-                {artifacts.slice(0, 3).map((a) => (
-                  <Link
-                    key={a.name}
-                    to={artifactPath(bot.id, a.name)}
-                    state={fromChat}
-                    className={line}
+              )}
+              <Section
+                title="Routines"
+                count={routines.length}
+                action={
+                  <button
+                    type="button"
+                    aria-label="New routine"
+                    onClick={() => onRoutine("new")}
+                    className={`${iconButton} -mr-2 size-7`}
                   >
-                    <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
-                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    <span className="flex-none text-xs text-ink-2">
-                      {past(a.updated, bot.timezone)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </Section>
+                    <Icon name="plus" size={15} />
+                  </button>
+                }
+              >
+                {routines.length > 0 ? (
+                  <div className="-mx-2 flex flex-col">
+                    {routines.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onRoutine(t.id)}
+                        className={`${line} h-12! ${t.paused ? "text-ink-2" : ""}`}
+                      >
+                        {t.running ? (
+                          <RowIcon
+                            name="running"
+                            className="text-running motion-safe:animate-spin"
+                          />
+                        ) : (
+                          <RowIcon
+                            name={t.paused ? "pause" : "clock"}
+                            className={t.paused ? "text-ink-3" : "text-(--bot)"}
+                          />
+                        )}
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">{t.name}</span>
+                          <span className="flex min-w-0 gap-1 text-xs/4.5 text-ink-2">
+                            <span className="flex-none">
+                              {t.running
+                                ? "Running"
+                                : t.paused
+                                  ? "Paused"
+                                  : describeSchedule(t.schedule)}
+                            </span>
+                            {!t.running && t.last_outcome && t.last_outcome_at && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className={`truncate ${t.last_outcome === "failed" ? "text-del" : ""}`}
+                                >
+                                  {t.last_outcome[0].toUpperCase()}
+                                  {t.last_outcome.slice(1)}{" "}
+                                  {past(t.last_outcome_at, bot.timezone).replace("today ", "")}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-13 text-ink-2">
+                    <Icon name="clock" size={15} />
+                    <span className="flex-1">No routines yet</span>
+                    <button
+                      type="button"
+                      onClick={() => onRoutine("new")}
+                      className={`${quiet} text-ink!`}
+                    >
+                      + New routine
+                    </button>
+                  </div>
+                )}
+              </Section>
+              <Section title="Up next" count={queued.length + followups.length}>
+                {queued.length + followups.length > 0 ? (
+                  <div className="-mx-2 flex flex-col">
+                    {queued.map((j) => (
+                      <button key={j.id} type="button" onClick={() => onJob(j.id)} className={line}>
+                        <RowIcon name="code" className="text-ink-2" />
+                        <span className="min-w-0 flex-1 truncate">{j.goal}</span>
+                        <span className="flex-none text-xs text-ink-2">Queued</span>
+                      </button>
+                    ))}
+                    {followups.map((t) => (
+                      <Followup key={t.id} bot={bot} timer={t} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="px-0.5 text-xs text-ink-3">
+                    Nothing scheduled. Ask {bot.name} in the chat to remind you of something.
+                  </p>
+                )}
+              </Section>
+              {artifacts.length > 0 && (
+                <Section
+                  title="Artifacts"
+                  action={
+                    <Link to={artifactsTab(bot.id)} className={`${quiet} text-xs!`}>
+                      View all
+                    </Link>
+                  }
+                >
+                  <div className="-mx-2 flex flex-col">
+                    {artifacts.slice(0, 3).map((a) => (
+                      <Link
+                        key={a.name}
+                        to={artifactPath(bot.id, a.name)}
+                        state={fromChat}
+                        className={line}
+                      >
+                        <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
+                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                        <span className="flex-none text-xs text-ink-2">
+                          {past(a.updated, bot.timezone)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </Section>
+              )}
+            </>
           )}
         </>
       )}

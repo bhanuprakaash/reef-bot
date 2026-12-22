@@ -52,7 +52,8 @@ export function Layout() {
   // A redirect renders beside the modal, not instead of it: the first bot made from the empty
   // state would otherwise unmount the modal before it closes itself, and it would open again.
   return (
-    <div className="flex h-screen">
+    // The side panel slides in from past the right edge; clipped, it can't make the window scroll.
+    <div className="flex h-screen overflow-hidden">
       {redirect && <Navigate to={redirect} replace />}
       {bots?.length === 0 ? (
         <main className="flex flex-1 flex-col">

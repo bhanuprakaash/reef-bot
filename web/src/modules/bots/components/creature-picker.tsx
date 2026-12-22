@@ -58,7 +58,10 @@ export function CreatureCarousel({
         <Creature look={value} colour={colour} size={96} />
         <Arrow label="Next look" icon="chevronRight" onClick={() => step(1)} />
       </div>
-      {name?.trim() && <span className="max-w-full truncate px-4 text-sm font-medium">{name}</span>}
+      {/* Its line stays while the name is empty, so the first letter moves nothing. */}
+      {name !== undefined && (
+        <span className="h-5.25 max-w-full truncate px-4 text-sm font-medium">{name.trim()}</span>
+      )}
       <Segmented
         label="Creature"
         value={value}

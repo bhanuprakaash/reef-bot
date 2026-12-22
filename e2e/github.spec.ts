@@ -7,7 +7,7 @@ import { expect, type Reef, test } from "./fixtures";
 // reef.release().
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("github.1 Connect GitHub shows the device code; once approved the card says Signed in as @octocat", async ({
+test("github.1 Connect GitHub shows the device code; once approved the row says Signed in as @octocat", async ({
   page,
   reef,
 }) => {
@@ -24,10 +24,12 @@ test("github.1 Connect GitHub shows the device code; once approved the card says
 
   await card.getByRole("button", { name: "Connect GitHub" }).click();
   await expect(card.getByText("WDJB-MJHT")).toBeVisible();
+  await page.screenshot({ path: "test-results/github-code.png" });
   await reef.release();
   await expect(card.getByText("Signed in as @octocat")).toBeVisible();
-  await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect((await card.boundingBox())?.height).toBe(64);
+  await card.getByRole("button", { name: "More for GitHub" }).click();
+  await expect(card.getByRole("menuitem")).toHaveText(["Sign in again", "Sign out"]);
   await page.screenshot({ path: "test-results/github-connections.png" });
 });
 
@@ -44,7 +46,7 @@ async function signedIn(page: Page, reef: Reef) {
     .toBe("connected");
 }
 
-test("github.10 Profile's GitHub card shows four group switches, all on for a bot that just turned GitHub on", async ({
+test("github.10 Profile's GitHub row says how much the bot may use, and its menu turns the four groups on or off, all on for a bot that just turned GitHub on", async ({
   page,
   reef,
 }) => {
@@ -54,32 +56,51 @@ test("github.10 Profile's GitHub card shows four group switches, all on for a bo
   await page.getByRole("tab", { name: "Connections" }).click();
   const card = page.getByRole("region", { name: "GitHub" });
   const github = card.getByRole("switch", { name: "GitHub", exact: true });
+  const part = (name: string) => card.getByRole("menuitemcheckbox", { name, exact: true });
+  const height = async () => (await card.boundingBox())?.height;
   await expect(github).not.toBeChecked();
-  await expect(card.getByRole("switch", { name: "Code" })).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(await height()).toBe(64);
 
   await github.click();
   await expect(github).toBeChecked();
-  for (const name of ["Code", "Pull requests", "Issues", "CI"]) {
-    await expect(card.getByRole("switch", { name, exact: true })).toBeChecked();
-  }
-  await expect(card.getByRole("switch")).toHaveCount(5);
+  await card.getByRole("button", { name: "Full access" }).click();
+  for (const name of ["Code", "Pull requests", "Issues", "CI"])
+    await expect(part(name)).toBeChecked();
+  await expect(card.getByRole("menuitemcheckbox")).toHaveCount(4);
+  expect(await height()).toBe(64);
   await page.screenshot({ path: "test-results/github-profile.png" });
 
-  await card.getByRole("switch", { name: "CI", exact: true }).click();
-  await expect(card.getByRole("switch", { name: "CI", exact: true })).not.toBeChecked();
-  await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeChecked();
+  // The menu stays open for more than one change; Escape closes it alone.
+  await part("CI").click();
+  await expect(part("CI")).not.toBeChecked();
+  await expect(part("Code")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(card.getByRole("menu")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "3 of 4" })).toBeVisible();
 
   // Signed out, a bot that has GitHub on can still turn it and its groups off.
-  await page.request.delete(reef.api("/api/connections/github"));
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Connections", exact: true }).click();
+  const row = dialog.getByRole("region", { name: "GitHub" });
+  await row.getByRole("button", { name: "More for GitHub" }).click();
+  await row.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(row.getByText("Not signed in")).toBeVisible();
+  expect((await row.boundingBox())?.height).toBe(64);
   await page.goto(reef.url);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Connections" }).click();
-  await expect(card.getByRole("switch", { name: "Code", exact: true })).toBeEnabled();
-  await expect(card.getByRole("switch", { name: "CI", exact: true })).toBeDisabled();
+  await expect(card.getByText("Not signed in")).toBeVisible();
+  expect(await height()).toBe(64);
+  await card.getByRole("button", { name: "3 of 4" }).click();
+  await expect(part("Code")).toBeEnabled();
+  await expect(part("CI")).toBeDisabled();
+  await page.keyboard.press("Escape");
   await expect(github).toBeEnabled();
 
   await github.click();
-  await expect(card.getByRole("switch")).toHaveCount(1);
+  await expect(card.getByRole("button")).toHaveCount(0);
   await expect(github).toBeDisabled();
   const bots: { name: string; connections: string[] }[] = await (
     await page.request.get(reef.api("/api/bots"))

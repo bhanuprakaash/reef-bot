@@ -93,7 +93,7 @@ async function openPanel(page: Page) {
   await expect(panel(page)).toBeVisible();
 }
 
-test("panel.4 Routines lists each routine on one line with its schedule or Paused on the right and its last outcome once it has fired, a row opens its dialog, and none says No routines yet", async ({
+test("panel.4 Routines lists each routine's name on its own line over its schedule or Paused and its last outcome once it has fired, a row opens its dialog, and none says No routines yet", async ({
   page,
   reef,
 }) => {
@@ -112,14 +112,16 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
 
   await reef.hook(); // Morning brief told Nov 3 9:02 in the bot's zone, Weekly review failed 9:01
-  await expect(row(page, /^Morning brief/)).toHaveText("Morning briefTold Nov 3 9:02Weekdays 8:30");
-  await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFailed 9:01Fridays 17:00");
+  await expect(row(page, /^Morning brief/)).toHaveText(
+    "Morning briefWeekdays 8:30·Told Nov 3 9:02",
+  );
+  await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFridays 17:00·Failed 9:01");
   await expect(row(page, /^Weekly review/).getByText("Failed 9:01")).toHaveCSS(
     "color",
     "rgb(241, 154, 157)",
   );
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
-  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(32);
+  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(48);
   await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");
   await expect(row(page, /^Evening wrap-up/).locator("svg")).toHaveCSS(
     "color",
@@ -442,7 +444,10 @@ test("timers.40 When picks an hour and :00 to :45, Repeat picks Daily, Weekdays,
 
   await row(page, /Weekly review/).click();
   await expect(dialog.getByRole("radio", { name: "Wednesday" })).toBeChecked();
+  await settled(dialog);
+  const height = (await dialog.boundingBox())?.height;
   await dialog.getByRole("radio", { name: "Every" }).click();
+  expect((await dialog.boundingBox())?.height).toBe(height);
   await expect(dialog.getByRole("radio", { name: /^(15m|30m|1h|2h|4h)$/ })).toHaveCount(5);
   await expect(dialog.getByRole("button", { name: "Hour later" })).toHaveCount(0);
   await dialog.getByRole("radio", { name: "4h" }).click();
