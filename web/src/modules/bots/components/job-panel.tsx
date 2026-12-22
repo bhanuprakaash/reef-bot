@@ -103,7 +103,7 @@ export function JobPanel({
           onClick={onBack}
           className={`${iconButton} h-7 gap-1 pr-2 pl-1 text-ui`}
         >
-          <Icon name="chevronLeft" size={15} />
+          <Icon name="chevronLeft" size={14} />
           {bot.name}
         </button>
         <span className="flex-1" />
@@ -113,7 +113,7 @@ export function JobPanel({
           onClick={onClose}
           className={`${iconButton} size-7`}
         >
-          <Icon name="x" size={15} />
+          <Icon name="x" />
         </button>
       </div>
       <div className="mt-3.5 flex items-center gap-3">

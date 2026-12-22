@@ -52,7 +52,7 @@ export function Brief({
           role="alert"
           className="flex max-w-[78%] items-start gap-2.5 self-start rounded-2xl border border-del/25 bg-del/8 px-3.5 py-2.5 text-ui text-del"
         >
-          <Icon name="x" size={15} className="mt-0.5" />
+          <Icon name="x" className="mt-0.5" />
           <span>
             {reason === undefined ? (
               brief.error

@@ -113,7 +113,7 @@ function TimeZone({ bot, onChange }: { bot: Bot; onChange: (zone: string) => voi
           id={id}
           value={bot.timezone}
           onChange={(e) => onChange(e.target.value)}
-          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-s3 pr-7 pl-2.5 text-13 text-ink hover:bg-s4 active:bg-s5"
+          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-s3 pr-7 pl-2.5 text-13 font-medium text-ink hover:bg-s4 active:bg-s5"
         >
           {(zones.includes(bot.timezone) ? zones : [bot.timezone, ...zones]).map((zone) => (
             <option key={zone}>{zone}</option>

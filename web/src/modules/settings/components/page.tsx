@@ -18,7 +18,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-160 px-10 pt-8 pb-7">
+    <div className="mx-auto max-w-180 px-10 pt-8 pb-7">
       <div className="flex items-center gap-4.5">
         {tile}
         <div className="flex min-w-0 flex-col gap-0.5">

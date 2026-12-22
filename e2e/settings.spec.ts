@@ -483,7 +483,7 @@ test("settings.9 Shared memory opens me.md and people.md in the editor; Save wri
   );
   await editor.getByRole("button", { name: "Cancel" }).click();
   await page.keyboard.press("Escape");
-  await expect(page.getByText("Reef wants")).toHaveCount(0);
+  await expect(page.getByText("Wants to")).toHaveCount(0);
 });
 
 test("memory.26 me.md opens to edit, saying who shares it and that Save leaves no card", async ({

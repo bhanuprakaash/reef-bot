@@ -8,7 +8,7 @@ import { Page, rows, Section } from "@/modules/settings/components/page";
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const weekday = (date: string) =>
   new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
-const barRoom = 110;
+const barRoom = 106;
 
 // What runs and jobs cost, in claude's own numbers: the last 7 days, by day and by bot.
 export function Usage() {

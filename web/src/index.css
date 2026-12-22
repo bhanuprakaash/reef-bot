@@ -38,6 +38,7 @@
   --color-ink-3: #8b8b91;
   --color-ink-off: #6b6b70;
   --color-on-light: #161616;
+  --color-ink-pressed: #d4d4d4; /* the light fill, pressed */
   --color-running: #4fb3e8;
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-kind: #a9cbff;
@@ -111,6 +112,9 @@
   --color-gitlab-bg: #2b1a12;
   --color-del-bg: #3a1d20;
   --color-del: #f19a9d;
+  --color-del-hover: #f6b3b5;
+  --color-del-pressed: #dd878a;
+  --color-on-del: #2a1213;
   --color-syn-comment: #7a7a80;
   --color-syn-string: #a5d6a7;
   --color-syn-number: #f5c76a;

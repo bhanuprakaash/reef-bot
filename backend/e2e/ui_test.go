@@ -413,6 +413,7 @@ func TestUI(t *testing.T) {
 		{"look.1", nil},
 		{"look.4", nil},
 		{"look.7", nil},
+		{"look.8", nil},
 		{"look.5", nil},
 		{"look.6", nil},
 		{"bots.36", func(chan struct{}) []fakeapi.Reply {

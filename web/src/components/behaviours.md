@@ -12,6 +12,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `look.5` A list still loading after 300 ms (the bots, a chat, the artifacts, Usage) shows its shape in place until it arrives; one that loads sooner shows none.
 - `look.6` A view with nothing in it says what will appear there: Usage "Nothing to count yet", Profile › Artifacts "No artifacts yet" with Open the chat, and a connection search with no match `No connection called "<text>"` with Clear search. One that can't load says "Couldn't load …" and why, with Try again.
 - `look.7` The page's colour scheme is dark, so the browser's own controls are too, and every scrollbar is thin with a clear track.
+- `look.8` A light button, a switch that is on and the chosen segment darken while pressed; a colour or avatar pointed at wears a dim ring; Delete is dark red text on red; no icon is 15, 17 or 18 px; and the tallest day stays inside the Usage chart.
 
 ## Motion
 

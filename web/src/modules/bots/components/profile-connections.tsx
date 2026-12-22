@@ -91,7 +91,7 @@ export function ProfileConnections({
         . Anything that reaches people still waits for your OK.
       </p>
       <div className={`${fieldBox} flex h-10 items-center gap-2 px-3 text-ink-2`}>
-        <Icon name="search" size={15} />
+        <Icon name="search" />
         <TextField
           size="bare"
           width="flex-1"

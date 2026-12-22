@@ -55,7 +55,7 @@ test("firstrun.1 first run is three steps: your name, Claude, your first bot, wi
   await toClaudeStep(page, reef);
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(3);
   await expect(page.getByRole("listitem", { name: "Step 2, current" })).toBeVisible();
-  await expect(page.getByText(/^Claude Code \d+\.\d+\.\d+ is ready/)).toBeVisible();
+  await expect(page.getByText(/^Signed in/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("listitem", { name: "Step 3, current" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your first bot" })).toBeVisible();
@@ -86,21 +86,21 @@ test("firstrun.2 the Claude step's row says Not installed, Signed out, Too old o
       "missing",
       "Not installed",
       "rgb(241, 154, 157)",
-      "Claude Code isn't installed on this Mac.",
+      "No claude on your PATH",
       "curl -fsSL https://claude.ai/install.sh | bash",
     ],
     [
       "signed-out",
       "Signed out",
       "rgb(245, 199, 106)",
-      "Claude Code isn't signed in.",
+      "Installed, not signed in",
       "claude auth login",
     ],
     [
       "old",
       "Too old",
       "rgb(245, 199, 106)",
-      "Claude Code 2.1.300 is too old: Reef needs 2.1.332 or newer. Until then your bots can't run.",
+      "2.1.300 found; needs 2.1.332 or newer",
       "claude update",
     ],
     [
@@ -126,7 +126,7 @@ test("firstrun.2 the Claude step's row says Not installed, Signed out, Too old o
     await expect(check).toBeEnabled();
     await expect(next).toBeDisabled();
     await expect(page.getByText("Ready", { exact: true })).toHaveCount(0);
-    await expect(page.getByText(/is ready/)).toHaveCount(0);
+    await expect(page.getByText(/^Signed in/)).toHaveCount(0);
     await settled(page);
     await page.screenshot({ path: `test-results/firstrun-${state}.png` });
   }
@@ -140,12 +140,12 @@ test("firstrun.3 Check again after the fix turns Continue on with no reload, and
   await toClaudeStep(page, reef);
   const next = page.getByRole("button", { name: "Continue" });
   const check = page.getByRole("button", { name: "Check again" });
-  await expect(page.getByRole("alert")).toContainText("is too old");
+  await expect(page.getByRole("alert")).toContainText("2.1.300 found; needs 2.1.332 or newer");
   await expect(next).toBeDisabled();
 
   await reef.hook("working");
   await check.click();
-  await expect(page.getByText("Claude Code 2.1.340 is ready · API key.")).toBeVisible();
+  await expect(page.getByText("Signed in · API key")).toBeVisible();
   const ready = page.getByText("Ready", { exact: true });
   await expect(ready).toBeVisible();
   await expect(ready).toHaveCSS("color", "rgb(126, 224, 164)");

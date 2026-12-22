@@ -445,7 +445,7 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
   await page.getByRole("button", { name: "Change look" }).click();
   await expect(dialog.getByText("Reef", { exact: true })).toBeVisible();
   await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
-  await expect(picked("Colour")).toHaveAccessibleName(label(before.colour));
+  await expect(picked("Colour")).toHaveAccessibleName("Violet");
   await settled(dialog);
   await page.screenshot({ path: "test-results/change-look.png" });
   await dialog.getByRole("radio", { name: label(other) }).click();

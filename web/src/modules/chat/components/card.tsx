@@ -247,11 +247,13 @@ function Head({
   icon,
   title,
   stand,
+  editing,
   asks,
 }: {
   icon: ReactNode;
   title: ReactNode;
   stand: string;
+  editing: boolean;
   // asks: the card waits for the owner's OK.
   asks: boolean;
 }) {
@@ -261,7 +263,7 @@ function Head({
       <span className="min-w-0 flex-1 text-title">{title}</span>
       {stand && (
         <span
-          className={`flex h-6 flex-none items-center gap-1.5 text-meta ${asks ? "text-warn" : "text-ink-2"}`}
+          className={`flex h-6 flex-none items-center gap-1.5 text-meta ${asks ? "text-warn" : "text-ink-2"} ${editing ? "rounded-full border border-line-2 px-2" : ""}`}
         >
           {asks && <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />}
           {stand}
@@ -282,14 +284,12 @@ type Stack = {
 
 function Card({
   botId,
-  botName,
   zone,
   card,
   stack,
   held,
 }: {
   botId: number;
-  botName: string;
   zone: string;
   card: CardData;
   stack?: Stack;
@@ -366,8 +366,7 @@ function Card({
     "Slack message"
   ) : card.kind === CardMemory ? (
     <>
-      {botName} wants to {card.old ? "change" : "add to"}{" "}
-      <span className="font-mono">{card.file}</span>
+      Wants to {card.old ? "change" : "add to"} <span className="font-mono">{card.file}</span>
     </>
   ) : (
     "Job and voice"
@@ -421,7 +420,13 @@ function Card({
       data-state={card.state}
       className="flex w-110 max-w-full flex-col gap-2 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-body"
     >
-      <Head icon={icon} title={title} stand={stand} asks={pending && !editing && !wait} />
+      <Head
+        icon={icon}
+        title={title}
+        stand={stand}
+        editing={editing && !wait}
+        asks={pending && !editing && !wait}
+      />
       <div className="overflow-hidden rounded-lg border border-line bg-s2 text-ui">
         {timer ? (
           <>
@@ -491,7 +496,7 @@ function Card({
             disabled={busy || editing || stack.at === 0}
             onClick={() => stack.step(-1)}
           >
-            <Icon name="chevronLeft" size={15} />
+            <Icon name="chevronLeft" size={14} />
             Back
           </button>
           <span className="text-ui text-ink-2 tabular-nums">
@@ -577,14 +582,12 @@ const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPendin
 // Stacked shows one of the pending me.md changes and steps through the rest.
 function Stacked({
   botId,
-  botName,
   zone,
   pending,
   all,
   held,
 }: {
   botId: number;
-  botName: string;
   zone: string;
   pending: CardData[];
   all: (accept: boolean) => void;
@@ -596,7 +599,6 @@ function Stacked({
     <Card
       key={pending[now].id}
       botId={botId}
-      botName={botName}
       zone={zone}
       card={pending[now]}
       held={held}
@@ -613,13 +615,11 @@ function Stacked({
 // still on its way.
 export function Cards({
   botId,
-  botName,
   zone,
   cards,
   live,
 }: {
   botId: number;
-  botName: string;
   zone: string;
   cards: CardData[];
   live: (id: number) => boolean;
@@ -657,7 +657,7 @@ export function Cards({
     if (pending.length < 2)
       return (
         <Live key={c.id} on={live(c.id)}>
-          <Card botId={botId} botName={botName} zone={zone} card={c} held={allOf(c)?.busy} />
+          <Card botId={botId} zone={zone} card={c} held={allOf(c)?.busy} />
           {stacked(c) && failed(c)}
         </Live>
       );
@@ -666,7 +666,6 @@ export function Cards({
         <Live key={`stack ${c.after}`} on={pending.some((p) => live(p.id))}>
           <Stacked
             botId={botId}
-            botName={botName}
             zone={zone}
             pending={pending}
             all={(accept) =>
