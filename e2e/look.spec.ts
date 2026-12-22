@@ -85,6 +85,17 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   expect([size?.width, size?.height]).toEqual([36, 20]);
 });
 
+test("look.7 the page's colour scheme is dark, and scrollbars are thin with a clear track", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  const log = page.getByRole("log", { name: "Messages" });
+  await expect(log).toHaveCSS("scrollbar-width", "thin");
+  await expect(log).toHaveCSS("scrollbar-color", "rgb(54, 54, 54) rgba(0, 0, 0, 0)");
+});
+
 test("look.4 every page has a favicon, the desktop app's own icon, served with 200", async ({
   page,
   browser,

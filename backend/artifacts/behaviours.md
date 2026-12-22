@@ -10,8 +10,8 @@ lives with the evals, not here.
 - `art.5` A research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it.
 - `art.6` Reading an artifact a job made sets the outside-read flag; reading one the bot made does not.
 - `art.7` Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all.
-- `art.8` An artifact opens as its own page with its kind, times and History; an older version opens read-only.
-- `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside.
+- `art.8` An artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only.
+- `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
 - `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
@@ -28,6 +28,7 @@ lives with the evals, not here.
 - `art.23` A bot's `Write` or `Edit` whose commit fails leaves a notice in chat that the file isn't in History.
 - `art.24` A job's files stop at the bot's artifact budget (setting `artifact_budget`, 250 MB by default): the job-end reply says "Skipped <name>: artifacts full."
 - `art.25` `DELETE /api/bots/{bot}/artifacts/{name}` removes the artifact with a commit and answers 204, an unknown name 404; a name made again after a delete has a History of only the versions that hold it.
-- `art.26` An artifact's page has Delete; after it the artifact is gone from Profile › Artifacts and the side panel.
+- `art.26` An artifact's dialog has Delete; after it the dialog closes and the artifact is gone from Profile › Artifacts and the side panel.
 - `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total.
 - `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.
+- `art.29` Closing an artifact, by Close, Escape or a click outside, takes one step back to where it was opened: the chat with its side panel and draft, or Profile › Artifacts. One opened by its address closes to the chat.

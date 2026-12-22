@@ -9,7 +9,8 @@ import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
-import { createRoutine, deleteTimer, refused, runRoutine, updateRoutine } from "@/lib/api-client";
+import { createRoutine, deleteTimer, refused, updateRoutine } from "@/lib/api-client";
+import { type RunNow, useRunNow } from "@/modules/bots/hooks/use-run-now";
 import { nextSlot, when } from "@/utils/time";
 
 const repeats = [
@@ -146,6 +147,23 @@ function Follows({
   );
 }
 
+const ended: Record<string, string> = {
+  told: "Done. Its message is in the chat.",
+  quiet: "Done. It had nothing to tell you.",
+  failed: "It failed. The chat says why.",
+  waiting: "Claude's limit is reached. It runs when the limit resets.",
+};
+
+// RunStatus says what Run now is doing, and how the run it started ended.
+function RunStatus({ run }: { run: RunNow }) {
+  const words = run.running ? "Running now. You can close this." : ended[run.outcome];
+  return (
+    <p role="status" className="flex-none px-5 pb-3 text-xs text-ink-2 empty:hidden">
+      {words}
+    </p>
+  );
+}
+
 // RoutineDialog makes a routine, or edits one (timer): nothing is written until Create or Save.
 export function RoutineDialog({
   bot,
@@ -180,7 +198,7 @@ export function RoutineDialog({
     },
     onSuccess: onClose,
   });
-  const run = useMutation({ mutationFn: (id: number) => runRoutine(bot.id, id) });
+  const run = useRunNow(bot.id, timer);
   const remove = useMutation({
     mutationFn: (id: number) => deleteTimer(bot.id, id),
     onSuccess: onClose,
@@ -296,6 +314,7 @@ export function RoutineDialog({
               : error.message}
           </p>
         )}
+        {!error && <RunStatus run={run} />}
         {timer && confirming ? (
           <DialogFooter className="bg-del/6">
             <span className="min-w-0 flex-1 truncate text-13 text-del">
@@ -322,8 +341,8 @@ export function RoutineDialog({
             )}
             <span className="flex-1" />
             {timer && (
-              <Button variant="secondary" busy={run.isPending} onClick={() => run.mutate(timer.id)}>
-                Run now
+              <Button variant="secondary" busy={run.running} onClick={run.start}>
+                {run.running ? "Running…" : "Run now"}
               </Button>
             )}
             <Button variant="secondary" onClick={onClose}>

@@ -301,6 +301,8 @@ type Timer struct {
 	// it first fires. LastOutcomeAt is when, in unix ms, null with it.
 	LastOutcome   string `json:"last_outcome"`
 	LastOutcomeAt *int64 `json:"last_outcome_at"`
+	// Running is whether a fire of it is about to run or running, from its slot or Run now.
+	Running bool `json:"running"`
 }
 
 // NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the

@@ -396,6 +396,10 @@ export interface Timer {
    */
   last_outcome: string;
   last_outcome_at?: number /* int64 */;
+  /**
+   * Running is whether a fire of it is about to run or running, from its slot or Run now.
+   */
+  running: boolean;
 }
 /**
  * NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the

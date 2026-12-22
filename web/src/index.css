@@ -10,6 +10,15 @@
   --motion-press: 90ms ease;
 }
 
+/* Scrollbars and the browser's own controls follow the dark window; without it they are white. */
+:root {
+  color-scheme: dark;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-s5) transparent;
+}
+
 @theme {
   /* Surfaces rise from the black window: s1 dialogs, cards and
      groups; s2 fields, menus and hovered rows; s3 buttons and the selected row; s4 a button's

@@ -32,7 +32,7 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
-import { artifactPath } from "@/utils/artifact";
+import { artifactPath, fromChat } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
@@ -207,6 +207,7 @@ export function Chat({
               <Link
                 data-notice
                 to={artifactPath(botId, n.file.slice("artifacts/".length))}
+                state={fromChat}
                 className={`${notice} hover:bg-s2 hover:text-ink active:bg-s3`}
               >
                 <Icon name={said.icon} size={13} />
