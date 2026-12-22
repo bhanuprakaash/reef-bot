@@ -1190,8 +1190,11 @@ test("chat", async ({ page, app }) => {
     async () => {
       await box.fill(Array.from({ length: 30 }, (_, k) => `line ${k}`).join("\n"));
       await settle(page);
-      const h = (await size(box))[1];
-      return h <= 192 && h >= 180;
+      // The board gives the room for the words; the box's own padding comes on top.
+      const [top, bottom] = await css(box, "padding-top", "padding-bottom");
+      const h = (await size(box))[1] - Number.parseFloat(top) - Number.parseFloat(bottom);
+      const scrolls = await box.evaluate((el) => el.scrollHeight > el.clientHeight);
+      return h <= 192 && h >= 180 && scrolls;
     },
   );
   await box.fill("");

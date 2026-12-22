@@ -26,6 +26,9 @@ Needs Go, bun, Node, the repo's own `make` prerequisites and a `claude` CLI on P
   had the result it had on macOS, but for three the app changed on purpose.
 - To go faster, start servers on several `VERIFY_PORT`s, one after another, then run files side by side.
 
+A page's card is a sandboxed frame, and Playwright's `deviceScaleFactor: 2` lays such a frame out at half
+its size. To photograph one, start Chrome with `--force-device-scale-factor=2` instead.
+
 ## Rules
 
 `bombadil/reef.ts` holds the app's rules, `bombadil/kinds.ts` rules for kinds of fault: a click that shows
@@ -33,9 +36,9 @@ nothing, a Back that takes two steps, neighbours of unequal height, content that
 stray scrollbars, a composer out of its column, a dialog that moves. The other specs are one rule each,
 for a short trace.
 
-## State on 7075666
+## State on 2701b69
 
-`baseline-7075666.txt` is the last complete run of the four files. `4-regressions`, `5-feedback`,
+`baseline-2701b69.txt` is the last complete run of the four files. `4-regressions`, `5-feedback`,
 `6-switching` and `7-by-eye` pass, and `kinds` finds nothing in 4 minutes. The rows of the baseline marked
-`fail` are the differences from the boards that are left: some by the owner's choice, some because a rule in
-`behaviours.md` says otherwise, the rest small.
+`fail` are the differences from the boards that are left: 7 by the owner's choice, 13 because a rule in
+`behaviours.md` says otherwise, and the Model button's weight (CT-25).
