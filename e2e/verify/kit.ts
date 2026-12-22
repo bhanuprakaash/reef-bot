@@ -32,9 +32,9 @@ export const c = {
   onDelete: "rgb(42, 18, 19)",
 };
 
-// The typefaces: the Mac's own, until the owner picks one.
-export const sans = "-apple-system";
-export const mono = "ui-monospace";
+// The typefaces the owner picked on 2026-12-22.
+export const sans = "Geist Variable";
+export const mono = "Geist Mono Variable";
 
 export type Row = {
   id: string;

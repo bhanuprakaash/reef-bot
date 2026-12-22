@@ -73,10 +73,16 @@ test("tokens, type and fonts", async ({ page, app }) => {
     "TOK-17",
     "Tokens",
     "default",
-    "Text is in the app's typeface",
+    "Text is Geist and it is loaded",
     "Typefaces",
-    true,
-    async () => (await one(page.locator("body"), "font-family")).includes(sans),
+    [true, true],
+    async () => [
+      (await one(page.locator("body"), "font-family")).includes(sans),
+      await page.evaluate(
+        (f) => [...document.fonts].some((x) => x.family.includes(f) && x.status === "loaded"),
+        sans,
+      ),
+    ],
   );
   await check(
     "TOK-18",
