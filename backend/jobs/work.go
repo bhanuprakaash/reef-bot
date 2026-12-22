@@ -311,6 +311,10 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		r.broke(err)
 		return
 	}
+	if err := r.st.SetJobModel(write, j.ID, set.JobModel); err != nil {
+		r.broke(err)
+		return
+	}
 	if j.Kind == KindCode && !r.holdsWorktree(j.ID) {
 		if _, err := git(write, j.Repo, "worktree", "add", "-b", j.Branch, r.worktree(j.ID), j.Base); err != nil {
 			why := fmt.Sprintf("can't make a worktree in %s: %v", j.Repo, err)

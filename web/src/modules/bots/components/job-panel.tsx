@@ -15,6 +15,7 @@ import {
 import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon } from "@/components/icons";
+import { models } from "@/components/model-choice";
 import { getJob, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
@@ -85,6 +86,7 @@ export function JobPanel({
   const now = useNow(job.state === JobRunning);
   const line = status(job, now, d?.checks.some((c) => c.exit !== 0) ?? false);
   const waiting = job.state === JobQueued;
+  const model = models.find((m) => m.value === d?.model)?.label;
   const ran = [
     took(job.ended - job.started),
     d && `$${d.usd.toFixed(2)}`,
@@ -121,7 +123,7 @@ export function JobPanel({
         </span>
       </div>
       <p className="mt-2.5 text-meta text-ink-3">
-        {[job.repo, job.kind].filter(Boolean).join(" · ")}
+        {[job.repo, job.kind, model].filter(Boolean).join(" · ")}
         {d?.branch && !waiting && (
           <>
             {" · "}

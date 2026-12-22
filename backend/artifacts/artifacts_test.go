@@ -549,3 +549,40 @@ func TestDelete(t *testing.T) {
 		}
 	})
 }
+
+func TestPeek(t *testing.T) {
+	for _, c := range []struct{ name, file, body, want string }{
+		{"art.31 the first four lines, with Windows line ends", "a.md", "# A\r\n\r\none\r\ntwo\r\nthree\r\n", "# A\n\none\ntwo"},
+		{"art.31 a line cut inside a character drops what is left of it", "a.csv", "a" + strings.Repeat("▇", 200), "a" + strings.Repeat("▇", 133)},
+		{"art.31 text of a kind Reef doesn't show", "a.txt", "plain\n", "plain"},
+		{"art.31 none for a file that is no text", "a.xlsx", "PK\x03\x04\x00", ""},
+		{"art.31 none for bytes that are no characters", "a.dat", "ab\xff\xfecd", ""},
+		{"art.31 none for a picture", "a.png", "text", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := New(t.TempDir())
+			if _, err := a.Add(1, "7", c.file, strings.NewReader(c.body)); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.Peek(1, c.file); got != c.want {
+				t.Errorf("Peek = %q, want %q", got, c.want)
+			}
+		})
+	}
+	t.Run("art.31 none for a link out of the folder", func(t *testing.T) {
+		a := New(t.TempDir())
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(t.TempDir(), "secret")
+		if err := os.WriteFile(out, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(out, filepath.Join(a.Dir(1), "a.md")); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Peek(1, "a.md"); got != "" {
+			t.Errorf("Peek = %q, want none", got)
+		}
+	})
+}

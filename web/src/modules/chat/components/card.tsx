@@ -534,38 +534,37 @@ function Card({
           >
             {wait || (job?.job ? "Send" : accept[card.kind as keyof typeof accept])}
           </Button>
-          {!asked &&
-            (editing ? (
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={busy}
-                onClick={() => setEdit(undefined)}
-              >
-                Cancel
-              </button>
-            ) : (
-              <>
-                {card.kind !== CardFollowup && !job && !r?.remove && (
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={busy}
-                    onClick={() => setEdit(card.text)}
-                  >
-                    {r || sk ? "Edit first" : "Edit"}
-                  </button>
-                )}
+          {editing ? (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={busy || asked}
+              onClick={() => setEdit(undefined)}
+            >
+              Cancel
+            </button>
+          ) : (
+            <>
+              {card.kind !== CardFollowup && !job && !r?.remove && (
                 <button
                   type="button"
                   className={secondaryButton}
-                  disabled={busy}
-                  onClick={() => answer.mutate({ accept: false })}
+                  disabled={busy || asked}
+                  onClick={() => setEdit(card.text)}
                 >
-                  Discard
+                  {r || sk ? "Edit first" : "Edit"}
                 </button>
-              </>
-            ))}
+              )}
+              <button
+                type="button"
+                className={secondaryButton}
+                disabled={busy || asked}
+                onClick={() => answer.mutate({ accept: false })}
+              >
+                Discard
+              </button>
+            </>
+          )}
         </div>
       ) : null}
     </article>

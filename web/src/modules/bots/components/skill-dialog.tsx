@@ -152,7 +152,7 @@ export function SkillDialog({
           <Labelled
             label="How to do it"
             hint={
-              <span className={`tabular-nums ${count > limit ? "text-danger" : ""}`}>
+              <span className={`tabular-nums ${count > limit ? "text-del" : ""}`}>
                 {count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
               </span>
             }
@@ -170,7 +170,7 @@ export function SkillDialog({
             )}
           </Labelled>
           {error && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-sm text-del">
               {save.error instanceof RequestError && refused(save.error)
                 ? save.error.reason || error.message
                 : error.message}

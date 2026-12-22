@@ -177,6 +177,8 @@ export function CodingAgent() {
                   items={[
                     {
                       label: "Remove",
+                      icon: "trash",
+                      danger: true,
                       disabled: remove.isPending,
                       onSelect: () => remove.mutate(r.id),
                     },

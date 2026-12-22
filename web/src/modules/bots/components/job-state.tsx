@@ -18,7 +18,7 @@ const tones: Record<string, "ok" | "warn" | "bad" | "run" | "plain"> = {
   [JobNeedsInput]: "warn",
   [JobDone]: "ok",
   [JobFailed]: "bad",
-  [JobStuck]: "bad",
+  [JobStuck]: "warn",
   [JobLimited]: "bad",
   [JobInterrupted]: "plain",
   [JobStopped]: "plain",

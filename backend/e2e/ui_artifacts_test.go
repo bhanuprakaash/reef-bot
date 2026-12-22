@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"reefbot/artifacts"
@@ -36,6 +37,11 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.28": manyArtifacts(60),
 	"art.29": {{"fares.csv", "city,fare\nLima,410\n"}},
 	"art.30": {{"fares.csv", "city,fare\nLima,410\n"}},
+	"art.31": {
+		{"offers.xlsx", "PK\x03\x04\x00\x00"},
+		{"job-hunt.md", "# Job hunt\n\nAcme: applied\nStripe: final round\nZerodha: screen\n"},
+	},
+	"art.32": {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
 
 // manyArtifacts are n small notes, note-00.md on.

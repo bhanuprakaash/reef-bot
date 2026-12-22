@@ -128,6 +128,7 @@ func TestUI(t *testing.T) {
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
 		"cards.3":  func(*testing.T, *fakeslack.Server) {},
 		"cards.45": func(*testing.T, *fakeslack.Server) {},
+		"cards.46": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -210,6 +211,7 @@ func TestUI(t *testing.T) {
 		{"profile.11", nil},
 		{"profile.3", nil},
 		{"profile.12", nil},
+		{"profile.13", nil},
 		{"profile.5", nil},
 		{"profile.6", nil},
 		{"profile.7", nil},
@@ -355,6 +357,11 @@ func TestUI(t *testing.T) {
 			out[1].Pause = release
 			return out
 		}},
+		{"cards.46", func(release chan struct{}) []fakeapi.Reply {
+			sent := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
+				Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
+			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
+		}},
 		{"cards.21", stack},
 		{"cards.22", stack},
 		{"cards.23", stack},
@@ -482,6 +489,7 @@ func TestUI(t *testing.T) {
 		{"setup.20", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.27", asks(write, voice)},
+		{"setup.28", asks(write)},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"setup.22", func(release chan struct{}) []fakeapi.Reply {
@@ -514,6 +522,8 @@ func TestUI(t *testing.T) {
 		{"art.28", nil},
 		{"art.29", nil},
 		{"art.30", nil},
+		{"art.31", nil},
+		{"art.32", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},

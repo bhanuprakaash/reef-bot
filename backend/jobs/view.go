@@ -34,9 +34,17 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 	case !ok:
 		return api.JobDetail{}, ErrNoJob
 	}
+	model := j.Model
+	if j.State == store.JobQueued {
+		set, err := r.st.CodingSettings(ctx)
+		if err != nil {
+			return api.JobDetail{}, err
+		}
+		model = set.JobModel
+	}
 	return api.JobDetail{
 		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
-		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo,
+		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo, Model: model,
 	}, nil
 }
 

@@ -164,7 +164,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
-- `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you": while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
+- `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you", and its name in medium weight: while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload.
 - `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
 - `bots.39` Two bots can't have the same name, in any case: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
@@ -198,3 +198,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.25` In setup `set_persona` is refused, with a reason the model can act on and no card, when its text doesn't begin with "You" or has he, she, his, her, him, hers, himself or herself (whole words, any case) that the owner didn't write in their last 20 exchanges or this run's message.
 - `setup.26` Skip on a setup question that isn't the last tells the run to ask the next question and write no brief yet; on the last one, to write the brief. The chat keeps the word "Skip" alone, and "Skip" said when no question is open adds nothing.
 - `setup.27` On a setup question the number keys pick an option also after one was clicked, and Enter then sends the one picked last.
+- `setup.28` A bot whose last word is a setup question shows that question as its line in the sidebar, not "No messages yet".

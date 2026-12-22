@@ -6,6 +6,7 @@
 package artifacts
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"reefbot/api"
 )
@@ -224,6 +226,39 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 		d.Created, d.Updated = info.ModTime().UnixMilli(), info.ModTime().UnixMilli()
 	}
 	return d, nil
+}
+
+// _peek is how many of a file's first bytes Peek reads: more than its card has room for.
+const _peek = 400
+
+// Peek is the start of the artifact as it is now, up to four lines; "" when it is no text or can't be
+// read, for a card without one beats a list that fails.
+func (a *Artifacts) Peek(botID int64, name string) string {
+	dir := a.Dir(botID)
+	if k := Kind(name); k == "image" || k == "pdf" {
+		return ""
+	}
+	if _, err := a.file(dir, name); err != nil {
+		return ""
+	}
+	f, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	head, err := io.ReadAll(io.LimitReader(f, _peek))
+	if err != nil || bytes.IndexByte(head, 0) >= 0 {
+		return ""
+	}
+	// The cut can fall inside a character of up to four bytes.
+	for i := 0; i < utf8.UTFMax-1 && len(head) == _peek-i && !utf8.Valid(head); i++ {
+		head = head[:len(head)-1]
+	}
+	if !utf8.Valid(head) {
+		return ""
+	}
+	lines := strings.SplitN(strings.TrimSpace(strings.ReplaceAll(string(head), "\r\n", "\n")), "\n", 5)
+	return strings.Join(lines[:min(len(lines), 4)], "\n")
 }
 
 // Content is the artifact's bytes as they are now, or as the change version made them. ErrNoArtifact

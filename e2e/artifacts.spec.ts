@@ -10,6 +10,8 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.23: job-hunt.md; the folder's git is locked, so the model's first call, which writes
 //     report.md, can't commit it.
 //   art.26: job-hunt.md, fares.csv and dashboard.html, in that order.
+//   art.31: offers.xlsx, no text, and job-hunt.md, five lines.
+//   art.32: "quarterly-" 14 times over and ".md".
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
@@ -63,11 +65,11 @@ test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the si
   );
   const tiles = page.getByRole("tabpanel").getByRole("link");
   await expect(tiles).toHaveText([
-    /^Markdownreport\.mdtoday \d+:\d\d$/,
-    /^SVGlogo\.svgtoday \d+:\d\d$/,
-    /^HTMLdashboard\.htmltoday \d+:\d\d$/,
-    /^CSVfares\.csvtoday \d+:\d\d$/,
-    /^Markdownjob-hunt\.mdtoday \d+:\d\d$/,
+    /report\.mdMarkdown · today \d+:\d\d$/,
+    /logo\.svgSVG · today \d+:\d\d$/,
+    /dashboard\.htmlHTML · today \d+:\d\d$/,
+    /fares\.csvCSV · today \d+:\d\d$/,
+    /job-hunt\.mdMarkdown · today \d+:\d\d$/,
   ]);
 
   await page.goBack();
@@ -301,4 +303,52 @@ test("art.30 an artifact that didn't open can be tried again; one that is gone s
   await link.click();
   await expect(dialog.getByRole("alert")).toHaveText("Couldn't open fares.csv. It may be gone.");
   await expect(again).toHaveCount(0);
+});
+
+test("art.31 an artifact's card shows how the file begins, or its extension when it is no text", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const peek = (name: RegExp) =>
+    page.getByRole("tabpanel").getByRole("link", { name }).locator("[data-peek]");
+  // The name a screen reader is given stays the file's, not its text.
+  const hunt = peek(/^job-hunt\.md Markdown · today/);
+  await expect(hunt).toHaveText("# Job hunt\n\nAcme: applied\nStripe: final round", {
+    useInnerText: true,
+  });
+  await expect(hunt).toHaveCSS("font-size", "11px");
+  await expect(peek(/offers\.xlsx/)).toHaveText("XLSX");
+  await page.screenshot({ path: "test-results/artifact-cards.png" });
+});
+
+test("art.32 a very long name leaves the title its room and Delete clear of Close, also while it asks", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await open(page, reef);
+  const name = `${"quarterly-".repeat(14)}.md`;
+  await toArtifact(page, name);
+  const dialog = page.getByRole("dialog", { name });
+  const fits = async () => {
+    const close = await dialog.getByRole("button", { name: "Close" }).boundingBox();
+    const remove = await dialog
+      .getByRole("button", { name: /^Delete/ })
+      .last()
+      .boundingBox();
+    const title = await dialog.getByRole("heading", { name }).boundingBox();
+    expect((remove?.x ?? 0) + (remove?.width ?? 0)).toBeLessThanOrEqual(close?.x ?? 0);
+    expect(title?.width ?? 0).toBeGreaterThan(150);
+    expect(
+      await dialog.evaluate((el) => Math.max(...[el, ...el.children].map((e) => e.scrollLeft))),
+    ).toBe(0);
+  };
+  await fits();
+  await dialog.getByRole("button", { name: `Delete ${name}` }).click();
+  await expect(dialog.getByText(`Delete ${name}?`)).toBeVisible();
+  await fits();
+  await page.screenshot({ path: "test-results/artifact-long-name.png" });
 });

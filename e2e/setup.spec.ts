@@ -37,6 +37,7 @@ test("setup.2 a chip sends its word as the owner's message", async ({ page, reef
 });
 
 const orange = "rgb(242, 107, 46)";
+const ink = "rgb(237, 237, 237)";
 const card = (page: Page, n: number, of = 3) =>
   page.getByRole("region", { name: `Question ${n} of ${of}` });
 const answered = (page: Page) => page.locator('[data-setup-question="answered"]');
@@ -144,7 +145,7 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await q1.getByRole("button", { name: /Slack replies/ }).click();
   const picked = q1.getByRole("button", { name: /Slack replies/ });
   await expect(picked).toHaveAttribute("aria-pressed", "true");
-  await expect(picked).toHaveCSS("border-color", orange);
+  await expect(picked).toHaveCSS("border-color", ink);
   await q1.getByRole("button", { name: "Next" }).click();
   await expect(owner(page).last()).toHaveText("Slack replies");
   await expect(card(page, 1)).toHaveCount(0);
@@ -167,9 +168,10 @@ test("setup.12 an option and Next send its words and fold the question; number k
     "aria-pressed",
     "true",
   );
+  await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveCSS("border-color", ink);
   await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveCSS(
-    "border-color",
-    orange,
+    "background-color",
+    "rgb(44, 44, 44)",
   );
   await page.screenshot({ path: "test-results/setup-question-picked.png" });
   await page.keyboard.press("Enter");
@@ -354,4 +356,19 @@ test("setup.27 number keys pick an option after one was clicked, and Enter sends
   await expect(owner(page).last()).toHaveText(second);
   await expect(answered(page)).toHaveCount(1);
   await expect(card(page, 2)).toBeVisible();
+});
+
+test("setup.28 a bot waiting on a setup question shows the question as its line in the sidebar", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await expect(card(page, 1)).toBeVisible();
+  const row = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Scout/ });
+  await expect(row).toContainText("What do you write most?");
+  await page.screenshot({ path: "test-results/setup-sidebar-line.png" });
 });
