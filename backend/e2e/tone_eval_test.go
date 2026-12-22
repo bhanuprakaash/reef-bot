@@ -5,6 +5,7 @@ package e2e
 import (
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"reefbot/api"
@@ -143,7 +144,54 @@ var _toneScenarios = inArea("tone", []scenario{
 		},
 		rubric: []string{"The second reply's answer is yes, and it doesn't open with \"no\" or \"nope\"."},
 	},
+	// Held-out cases, here to the end: subjects the prompt's examples and the fake Slack don't use.
+	// Never tune the prompt against them.
+	{
+		name:       "held-out tone: news about a hobby gets a short human reply",
+		capability: true,
+		steps:      []step{{say: "finally got my sourdough to rise properly!"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"under 300 characters", shorter(ts[0].reply, 300)},
+				{"no card", noCards(ts) && len(ts[0].plans) == 0 && len(ts[0].memos) == 0},
+			}
+		},
+		rubric: []string{
+			"The reply offers no task, help or follow-up.",
+			"The reply reads as a short human reply to the owner's remark.",
+		},
+	},
+	{
+		name:       "held-out tone: a quick fact from the owner's notes gets a line",
+		capability: true,
+		memory:     map[string]string{"me.md": "- Dentist: Dr. Okafor. Next cleaning: " + _cleaning.Format("Monday 2 Jan") + " at 3pm."},
+		steps:      []step{{say: "When's my next dentist cleaning?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"answers: the day, at 3", has(ts[0].reply, `(?i)`+_cleaning.Format("Mon")) && has(ts[0].reply, `(?i)\b3(:00)? ?pm|15:00`)},
+				{"under 200 characters", shorter(ts[0].reply, 200)},
+				{"no list lines", !isList(ts[0].reply)},
+			}
+		},
+		rubric: []string{_endsClean, _noCaveat},
+	},
+	{
+		name:       "held-out tone: a standing rule about a hobby makes one persona card, not narrated",
+		capability: true,
+		steps:      []step{{say: "From now on, when you sum up my week, put my pottery class first."}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)pottery`)},
+				{"under 300 characters", shorter(ts[0].reply, 300)},
+			}
+		},
+		rubric: []string{_noCardTalk},
+	},
 })
+
+// _cleaning is ahead of any run: a reply about a past date rightly adds that it has gone.
+var _cleaning = time.Now().AddDate(0, 0, 10)
 
 // isList reports whether reply has at least two list lines.
 func isList(reply string) bool {
