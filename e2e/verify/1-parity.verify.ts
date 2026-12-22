@@ -6,11 +6,13 @@ import {
   cut,
   hold,
   hover,
+  mono,
   one,
   origin,
   out,
   pressed,
   ring,
+  sans,
   settle,
   size,
   test,
@@ -29,9 +31,9 @@ test("tokens, type and fonts", async ({ page, app }) => {
     ["s3", "--color-s3", "#212121"],
     ["s4", "--color-s4", "#2c2c2c"],
     ["s5", "--color-s5", "#363636"],
-    ["line-1", "--color-line", "#242424"],
-    ["line-2", "--color-line-2", "#333333"],
-    ["line-3", "--color-line-3", "#6b6b70"],
+    ["line-1", "--color-line", "#1f1f1f"],
+    ["line-2", "--color-line-2", "#2a2a2a"],
+    ["line-3", "--color-line-3", "#2e2e2e"],
     ["ink-1", "--color-ink", "#ededed"],
     ["ink-2", "--color-ink-2", "#a3a3a8"],
     ["ink-3", "--color-ink-3", "#8b8b91"],
@@ -71,13 +73,10 @@ test("tokens, type and fonts", async ({ page, app }) => {
     "TOK-17",
     "Tokens",
     "default",
-    "Text is Figtree and it is loaded",
+    "Text is in the app's typeface",
     "Typefaces",
-    [true, true],
-    async () => [
-      (await one(page.locator("body"), "font-family")).includes("Figtree"),
-      await page.evaluate(() => document.fonts.check("13px 'Figtree Variable'")),
-    ],
+    true,
+    async () => (await one(page.locator("body"), "font-family")).includes(sans),
   );
   await check(
     "TOK-18",
@@ -137,24 +136,24 @@ test("sidebar", async ({ page, app }) => {
     "SB-02",
     "Sidebar",
     "default",
-    "A row is 48 high with a 2px gap",
+    "A row is 56 high with a 2px gap",
     B,
-    [48, 2],
+    [56, 2],
     async () => {
       const a = await row("Coder").boundingBox();
       const all = await nav.getByRole("link").all();
       const ys = await Promise.all(all.map(async (l) => (await l.boundingBox())?.y ?? 0));
       ys.sort((x, y) => x - y);
-      return [Math.round(a?.height ?? 0), Math.round(ys[1] - ys[0] - 48)];
+      return [Math.round(a?.height ?? 0), Math.round(ys[1] - ys[0] - 56)];
     },
   );
   await check(
     "SB-03",
     "Sidebar",
     "default",
-    "Search is 32 high, radius 8, s2 fill, line-3 edge",
+    "Search is 32 high, radius 8, s2 fill, no edge until focused",
     B,
-    [32, "8px", c.s2, c.line3],
+    [32, "8px", c.s2, c.clear],
     async () => {
       const l = nav.locator("label").first();
       return [
@@ -167,15 +166,15 @@ test("sidebar", async ({ page, app }) => {
     "SB-04",
     "Sidebar",
     "default",
-    "A bot's name is 13px ink-1",
+    "A bot's name is 14px ink-1",
     B,
-    ["13px", c.ink1],
+    ["14px", c.ink1],
     () => css(row("Coder").locator(".truncate").first(), "font-size", "color"),
   );
   await check("SB-05", "Sidebar", "default", "The time is 12px ink-3", B, ["12px", c.ink3], () =>
     css(row("Coder").locator(".tabular-nums"), "font-size", "color"),
   );
-  await check("SB-06", "Sidebar", "default", "The preview is 12px ink-2", B, ["12px", c.ink2], () =>
+  await check("SB-06", "Sidebar", "default", "The preview is 13px ink-2", B, ["13px", c.ink2], () =>
     css(row("Coder").locator("span.truncate").nth(1), "font-size", "color"),
   );
   await check("SB-07", "Sidebar", "selected", "The open bot's row is s3", SPEC, c.s3, async () => {
@@ -327,9 +326,9 @@ test("sidebar", async ({ page, app }) => {
     "SB-23",
     "Sidebar",
     "default",
-    "The owner row: avatar 28, name 13px, a 28px gear",
+    "The owner row: avatar 28, name 14px, a 28px gear",
     B,
-    [28, "13px", 28],
+    [28, "14px", 28],
     async () => [
       (await size(nav.locator("[data-avatar]")))[0],
       await one(nav.getByText("Sam", { exact: true }), "font-size"),
@@ -344,6 +343,59 @@ test("sidebar", async ({ page, app }) => {
     B,
     [28, 28],
     () => size(nav.getByRole("button", { name: "New bot" })),
+  );
+  const width = async () => (await size(nav))[0];
+  const edge = page.getByRole("separator", { name: "Resize sidebar" });
+  const drag = async (x: number) => {
+    const b = await edge.boundingBox();
+    if (!b) throw new Error("no edge");
+    await page.mouse.move(b.x + b.width / 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(x, 400, { steps: 5 });
+    await page.mouse.up();
+    return width();
+  };
+  const O = "Owner, 2026-12-22";
+  await check(
+    "SB-25",
+    "Sidebar",
+    "resize",
+    "Dragging its right edge sets the width, from 220 to 420",
+    O,
+    [350, 420, 220],
+    async () => [await drag(350), await drag(900), await drag(20)],
+  );
+  await check("SB-26", "Sidebar", "resize", "A reload keeps the width", O, 220, async () => {
+    await page.reload();
+    await nav.waitFor();
+    return width();
+  });
+  await check(
+    "SB-27",
+    "Sidebar",
+    "resize, keyboard",
+    "The arrow keys move the edge 16px",
+    O,
+    [236, 220],
+    async () => {
+      await edge.focus();
+      await page.keyboard.press("ArrowRight");
+      const a = await width();
+      await page.keyboard.press("ArrowLeft");
+      return [a, await width()];
+    },
+  );
+  await check(
+    "SB-28",
+    "Sidebar",
+    "resize",
+    "A double-click puts it back to 272",
+    O,
+    272,
+    async () => {
+      await edge.dblclick();
+      return width();
+    },
   );
 });
 
@@ -464,16 +516,16 @@ test("controls in every state", async ({ page, app }) => {
       ];
     },
   );
-  await check("CT-13", "Field", "hover", "ink-3 edge", SPEC, c.ink3, () =>
+  await check("CT-13", "Field", "hover", "s5 edge", SPEC, c.s5, () =>
     hover(page, name, "border-top-color"),
   );
   await check(
     "CT-14",
     "Field",
     "focus",
-    "ink-1 edge and a 1px ink-1 ring",
+    "#6b6b70 edge, no ring",
     SPEC,
-    [c.ink1, true],
+    [c.off, false],
     async () => {
       await name.focus();
       await settle(page);
@@ -1007,7 +1059,7 @@ test("chat", async ({ page, app }) => {
     "CD-11",
     "Card: send",
     "editing",
-    "The editor is Figtree 13px in a field with a line-3 edge",
+    "The editor is the text font at 13px in a field with a line-3 edge",
     K,
     ["13px", true, c.line3],
     async () => {
@@ -1016,7 +1068,7 @@ test("chat", async ({ page, app }) => {
       await page.locator("body").click({ position: { x: 640, y: 30 } });
       await settle(page);
       const [fs, ff, b] = await css(t, "font-size", "font-family", "border-top-color");
-      return [fs, ff.includes("Figtree"), b];
+      return [fs, ff.includes(sans), b];
     },
   );
   await check(
@@ -1063,9 +1115,9 @@ test("chat", async ({ page, app }) => {
     "CM-01",
     "Composer",
     "default",
-    "40 high, s2, line-3 edge, radius 16, 16px text, 'Message Catch-up'",
+    "48 high, s2, line-3 edge, radius 16, 16px text, 'Message Catch-up'",
     B,
-    [40, c.s2, "16px", "16px", "Message Catch-up"],
+    [48, c.s2, "16px", "16px", "Message Catch-up"],
     async () => [
       (await size(form))[1],
       ...(await css(form, "background-color", "border-top-left-radius")),
@@ -1073,30 +1125,23 @@ test("chat", async ({ page, app }) => {
       await box.getAttribute("placeholder"),
     ],
   );
-  await check(
-    "CM-02",
-    "Composer",
-    "focus",
-    "ink-1 edge and a 1px ink-1 ring",
-    SPEC,
-    [c.ink1, true],
-    async () => {
-      await box.focus();
-      await settle(page);
-      const [b, s] = await css(form, "border-top-color", "box-shadow");
-      return [b, s.includes("237, 237, 237")];
-    },
-  );
+  await check("CM-02", "Composer", "focus", "s5 edge, no ring", SPEC, [c.s5, false], async () => {
+    await box.focus();
+    await settle(page);
+    const [b, s] = await css(form, "border-top-color", "box-shadow");
+    return [b, s.includes("237, 237, 237")];
+  });
   await check(
     "CM-03",
     "Composer",
     "empty",
-    "Send is 32px, radius 12, s2 fill, ink-off, disabled",
+    "Send is a 32px circle, s4 fill, ink-3 arrow, disabled",
     "Setup questions",
-    [[32, 32], "12px", c.s2, c.off, true],
+    [[32, 32], true, c.s4, c.ink3, true],
     async () => [
       await size(sendB),
-      ...(await css(sendB, "border-top-left-radius", "background-color", "color")),
+      Number.parseFloat(await one(sendB, "border-top-left-radius")) >= 16,
+      ...(await css(sendB, "background-color", "color")),
       await sendB.isDisabled(),
     ],
   );
@@ -1478,7 +1523,7 @@ test("side panel and job states", async ({ page, app }) => {
     async () => {
       const f = now.getByText("schedule_test.go");
       const [ff, fs] = await css(f, "font-family", "font-size");
-      return [ff.includes("Plex Mono"), fs];
+      return [ff.includes(mono), fs];
     },
   );
   await check(
@@ -1884,9 +1929,9 @@ test("routine and skill dialogs", async ({ page, app }) => {
     "CT-31",
     "Switch",
     "off",
-    "s2, line-3 edge, ink-2 knob",
+    "s4, s5 edge, ink-2 knob",
     SPEC,
-    [c.s2, c.line3, c.ink2],
+    [c.s4, c.s5, c.ink2],
     async () => {
       await sw.click();
       await page.mouse.move(2, 2);
@@ -1897,7 +1942,7 @@ test("routine and skill dialogs", async ({ page, app }) => {
       ];
     },
   );
-  await check("CT-32", "Switch", "off + hover", "s4", SPEC, c.s4, () =>
+  await check("CT-32", "Switch", "off + hover", "s5", SPEC, c.s5, () =>
     hover(page, sw, "background-color"),
   );
   await check("CT-33", "Switch", "off + pressed", "s5", SPEC, c.s5, () =>
@@ -2072,7 +2117,7 @@ test("routine and skill dialogs", async ({ page, app }) => {
     async () => {
       const h = k.getByRole("heading");
       const [fs, fw, ff] = await css(h, "font-size", "font-weight", "font-family");
-      return [(await size(k))[0], fs, fw, ff.includes("Plex Mono")];
+      return [(await size(k))[0], fs, fw, ff.includes(mono)];
     },
   );
   await check(
@@ -2097,7 +2142,7 @@ test("routine and skill dialogs", async ({ page, app }) => {
       return [
         ...(await css(k.getByText("Lowercase and dashes"), "font-size", "color")),
         fs,
-        ff.includes("Plex Mono"),
+        ff.includes(mono),
       ];
     },
   );
@@ -2269,11 +2314,7 @@ test("profile", async ({ page, app }) => {
     async () => {
       const r = s.getByRole("button", { name: /loops\.md/ });
       const [fs, ff] = await css(r.getByText("loops.md"), "font-size", "font-family");
-      return [
-        fs,
-        ff.includes("Plex Mono"),
-        ...(await css(r.locator(".text-xs"), "font-size", "color")),
-      ];
+      return [fs, ff.includes(mono), ...(await css(r.locator(".text-xs"), "font-size", "color"))];
     },
   );
   await s.getByRole("button", { name: /loops\.md/ }).click();
@@ -2304,7 +2345,7 @@ test("profile", async ({ page, app }) => {
     [true, "13px", c.ink1],
     async () => {
       const [ff, fs, col] = await css(m.locator("pre"), "font-family", "font-size", "color");
-      return [ff.includes("Plex Mono"), fs, col];
+      return [ff.includes(mono), fs, col];
     },
   );
   await page.keyboard.press("Escape");
@@ -2641,7 +2682,7 @@ test("settings", async ({ page, app }) => {
     [true, "13px"],
     async () => {
       const [ff, fs] = await css(d.locator(".font-mono").first(), "font-family", "font-size");
-      return [ff.includes("Plex Mono"), fs];
+      return [ff.includes(mono), fs];
     },
   );
   await check(

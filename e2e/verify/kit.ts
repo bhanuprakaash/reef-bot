@@ -5,7 +5,8 @@ export const origin = process.env.VERIFY_ORIGIN ?? "http://127.0.0.1:7801";
 export const out = process.env.VERIFY_OUT ?? "verify-out";
 mkdirSync(`${out}/shots`, { recursive: true });
 
-// The "Tokens and states" board, as the browser reports the colours.
+// The "Tokens and states" board, as the browser reports the colours, with the edges the owner asked
+// for on 2026-12-22 (softer than the board's).
 export const c = {
   s0: "rgb(0, 0, 0)",
   s1: "rgb(13, 13, 13)",
@@ -13,9 +14,9 @@ export const c = {
   s3: "rgb(33, 33, 33)",
   s4: "rgb(44, 44, 44)",
   s5: "rgb(54, 54, 54)",
-  line1: "rgb(36, 36, 36)",
-  line2: "rgb(51, 51, 51)",
-  line3: "rgb(107, 107, 112)",
+  line1: "rgb(31, 31, 31)",
+  line2: "rgb(42, 42, 42)",
+  line3: "rgb(46, 46, 46)",
   ink1: "rgb(237, 237, 237)",
   ink2: "rgb(163, 163, 168)",
   ink3: "rgb(139, 139, 145)",
@@ -30,6 +31,10 @@ export const c = {
   clear: "rgba(0, 0, 0, 0)",
   onDelete: "rgb(42, 18, 19)",
 };
+
+// The typefaces: the Mac's own, until the owner picks one.
+export const sans = "-apple-system";
+export const mono = "ui-monospace";
 
 export type Row = {
   id: string;
