@@ -33,17 +33,11 @@ nothing, a Back that takes two steps, neighbours of unequal height, content that
 stray scrollbars, a composer out of its column, a dialog that moves. The other specs are one rule each,
 for a short trace.
 
-## State on 81107b1
+## State on 0c6c843
 
-`baseline-81107b1.txt` is the last complete run of the four files. Fixed since 0734fbe: the window's
-scrollbars while the side panel slides in, the uneven Slack and GitHub, and New bot and Edit routine moving.
-`6-switching` finds nothing that moves when bots are switched with the side panel open. Still failing:
+`baseline-0c6c843.txt` is the last complete run of the four files. `5-feedback`, `6-switching` and
+`4-regressions` pass, and `kinds` finds nothing in 4 minutes. Still failing:
 
-- `composerInColumn`: with scrollbars that take space, the composer is 10 px off the chat's column.
-- `dialogStaysPut`: New routine jumps up 15 px when Create with an empty field shows its error.
-- `7-by-eye`: five things seen by looking at every screen, each named in its test.
-- `staysAtEnd`: opening the side panel or narrowing the window leaves the newest message out of view.
-
-## Known faults of the harness
-
-- The seven cases in `4-regressions` fail until their bugs are fixed, on purpose.
+- `longArtifactName`: a file name of about 145 characters with no space pushes the title, Delete and Close
+  out of the artifact dialog's header. One of about 50 characters is fine.
+- The rows of the baseline marked `fail`: differences from the boards, most of them small.

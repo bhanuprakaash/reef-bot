@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { botId, expect, origin, test, withScrollbars } from "./kit";
 
-// What looking at every screen of 81107b1 showed, one case each. They fail until it is fixed.
+// What looking at every screen showed, one case each. They fail until it is fixed.
 test.use({ launchOptions: withScrollbars });
 const box = async (l: Locator) => {
   const b = await l.boundingBox();
@@ -81,3 +81,44 @@ test("dialogStaysPut: an error in New routine does not move the dialog", async (
   await expect(d.getByText(/^Couldn't save/)).toBeVisible();
   expect(await box(d)).toEqual(before);
 });
+
+for (const [kind, name] of [
+  ["an ordinary long name", "Quarterly review of every offer and who answered.md"],
+  ["a name with no space", `${"offers-".repeat(20)}.md`],
+])
+  test(`longArtifactName: ${kind} leaves the title, Delete and Close in the dialog`, async ({
+    page,
+    app,
+  }) => {
+    await app();
+    const id = await botId(page, "Catch-up");
+    await page.route(/\/artifacts\/job-hunt\.md$/, async (r) => {
+      if (r.request().resourceType() === "document") return r.fallback();
+      const real = await r.fetch();
+      await r.fulfill({ response: real, json: { ...(await real.json()), name } });
+    });
+    await page.goto(`${origin}/bots/${id}/artifacts/job-hunt.md`);
+    const d = page.getByRole("dialog");
+    const inside = async () => {
+      const box = await d.boundingBox();
+      const close = await d.getByRole("button", { name: "Close" }).boundingBox();
+      const del = await d
+        .getByRole("button", { name: /^Delete/ })
+        .last()
+        .boundingBox();
+      if (!box || !close || !del) throw new Error("no dialog");
+      expect(del.x + del.width, "Delete ends before Close").toBeLessThanOrEqual(close.x);
+      expect(
+        await d.evaluate((e) => Math.max(...[e, ...e.children].map((x) => x.scrollLeft))),
+        "the dialog did not scroll sideways",
+      ).toBe(0);
+    };
+    const title = await d.getByRole("heading", { name }).first().boundingBox();
+    expect(title?.width ?? 0, "room for the title").toBeGreaterThan(150);
+    await inside();
+    await d
+      .getByRole("button", { name: /^Delete/ })
+      .first()
+      .click();
+    await inside();
+  });

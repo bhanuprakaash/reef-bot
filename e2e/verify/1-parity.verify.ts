@@ -178,7 +178,7 @@ test("sidebar", async ({ page, app }) => {
     () => css(row("Coder").locator(".truncate").first(), "font-size", "color"),
   );
   await check("SB-05", "Sidebar", "default", "The time is 12px ink-3", B, ["12px", c.ink3], () =>
-    css(row("Coder").locator(".tabular-nums"), "font-size", "color"),
+    css(row("Coder").locator(".text-meta").first(), "font-size", "color"),
   );
   await check("SB-06", "Sidebar", "default", "The preview is 13px ink-2", B, ["13px", c.ink2], () =>
     css(row("Coder").locator("span.truncate").nth(1), "font-size", "color"),
@@ -260,7 +260,10 @@ test("sidebar", async ({ page, app }) => {
     true,
     async () => {
       const r = await row("A bot with a very long name").boundingBox();
-      const t = await row("A bot with a very long name").locator(".tabular-nums").boundingBox();
+      const t = await row("A bot with a very long name")
+        .locator(".text-meta")
+        .first()
+        .boundingBox();
       return !!r && !!t && t.x + t.width <= r.x + r.width && t.width > 0;
     },
   );
@@ -546,9 +549,9 @@ test("controls in every state", async ({ page, app }) => {
     "CT-16",
     "New bot",
     "error",
-    "A name already in use shows 'That name is taken. Pick another.' and makes no second bot",
+    "A name already in use is refused, says to choose another, and makes no second bot",
     "New bot and Change look",
-    ["That name is taken. Pick another.", 1],
+    ["Couldn't create: Another bot has that name. Choose another name.", 1],
     async () => {
       await name.fill("Coder");
       await create.click();
@@ -871,9 +874,9 @@ test("chat", async ({ page, app }) => {
     "CH-06",
     "Notice",
     "default",
-    "24 high, 12px ink-2, centred",
+    "24 high, 12px ink-3, centred",
     N,
-    [24, "12px", c.ink2],
+    [24, "12px", c.ink3],
     async () => [(await size(notice))[1], ...(await css(notice, "font-size", "color"))],
   );
   await check("CH-07", "Notice", "hover", "s2 with ink-1", N, [c.s2, c.ink1], async () => [
@@ -909,9 +912,9 @@ test("chat", async ({ page, app }) => {
     "CH-10",
     "Brief",
     "half read",
-    "The status line sits above the text, 12px ink-2",
+    "The status line sits above the text, 12px ink-3",
     N,
-    ["12px", c.ink2],
+    ["12px", c.ink3],
     () => css(log.getByText(/^Late: ran at/).first(), "font-size", "color"),
   );
   await check(
@@ -977,7 +980,7 @@ test("chat", async ({ page, app }) => {
     ["12px", c.needsYou],
     () => css(send.getByText("Needs your OK"), "font-size", "color"),
   );
-  await check("CD-03", "Card", "pending", "Title 14/400", K, ["14px", "400"], () =>
+  await check("CD-03", "Card", "pending", "Title 14/500", K, ["14px", "500"], () =>
     css(send.getByText("Slack message"), "font-size", "font-weight"),
   );
   await check(
@@ -1096,9 +1099,9 @@ test("chat", async ({ page, app }) => {
     "CD-14",
     "Card: send",
     "error",
-    "A click that fails: a red 12px line above the buttons; the card stays",
+    "A click that fails: a red 13px line above the buttons; the card stays",
     O,
-    ["Couldn't send: Reef lost its connection. Try again.", "12px", c.failed, 1],
+    ["Couldn't send: Reef lost its connection. Try again.", "13px", c.failed, 1],
     async () => {
       await page.route("**/cards/*", (r) => r.abort());
       await send.getByRole("button", { name: "Send" }).click();
@@ -1437,9 +1440,9 @@ test("setup questions and chips", async ({ page, app }) => {
     "SQ-12",
     "New bot's chat",
     "empty",
-    "Five chips, 28 high, s3, 12/500",
+    "Five chips, 28 high, s3, 13/500",
     "Empty states",
-    [["Writing", "Engineering", "Catch-up", "Planning", "Something else"], 28, c.s3, "12px", "500"],
+    [["Writing", "Engineering", "Catch-up", "Planning", "Something else"], 28, c.s3, "13px", "500"],
     async () => [
       await chips.allTextContents(),
       (await size(chips.first()))[1],
@@ -1472,9 +1475,9 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-02",
     "Side panel",
     "open",
-    "Bot name 16/500 with 'View profile' 12px ink-2 under it",
+    "Bot name 14/500 with 'View profile' 12px ink-2 under it",
     P,
-    ["16px", "500", "12px", c.ink2],
+    ["14px", "500", "12px", c.ink2],
     async () => [
       ...(await css(
         p.locator("header").getByText("Catch-up", { exact: true }),
@@ -1488,9 +1491,9 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-03",
     "Side panel",
     "open",
-    "Section titles 12/500 ink-2, counts 12/400 ink-3",
+    "Section titles 13/500 ink-2, counts 12/400 ink-3",
     P,
-    ["12px", "500", c.ink2, "400", c.ink3],
+    ["13px", "500", c.ink2, "400", c.ink3],
     async () => [
       ...(await css(sec("Routines").getByRole("heading"), "font-size", "font-weight", "color")),
       ...(await css(sec("Routines").getByRole("heading").locator("span"), "font-weight", "color")),
@@ -1523,9 +1526,9 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-06",
     "Now",
     "running",
-    "The step: 'Reading schedule_test.go', the file in mono 12px",
+    "The step: 'Reading schedule_test.go', the file in mono 13px",
     P,
-    [true, "12px"],
+    [true, "13px"],
     async () => {
       const f = now.getByText("schedule_test.go");
       const [ff, fs] = await css(f, "font-family", "font-size");
@@ -1539,7 +1542,7 @@ test("side panel and job states", async ({ page, app }) => {
     "Repo and kind left, the time right ('3 min')",
     P,
     true,
-    async () => /^\d+ min$/.test((await now.locator(".tabular-nums").textContent()) ?? ""),
+    async () => /^\d+ min$/.test((await now.locator(".text-meta span").last().textContent()) ?? ""),
   );
   await check("SP-08", "Now", "hover", "The card hovered is s2", P, c.s2, () =>
     hover(page, now, "background-color"),
@@ -1563,9 +1566,9 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-10",
     "Routines",
     "default",
-    "Rows of two lines, 48 high, 13px, the clock in the bot's colour, the time 12px ink-2",
+    "Rows of two lines, 48 high, 13px, the clock in the bot's colour, the time 12px ink-3",
     P,
-    [48, "13px", "rgb(242, 107, 46)", "12px", c.ink2],
+    [48, "13px", "rgb(242, 107, 46)", "12px", c.ink3],
     async () => [
       (await size(brief))[1],
       await one(brief, "font-size"),
@@ -1577,15 +1580,14 @@ test("side panel and job states", async ({ page, app }) => {
     "SP-11",
     "Routines",
     "default",
-    "A weekly routine reads 'Fri 17:00'",
+    "A weekly routine says its day and time",
     P,
-    "Fri 17:00",
+    1,
     async () =>
       p
         .getByRole("button", { name: /Weekly review/ })
-        .locator("span")
-        .last()
-        .textContent(),
+        .getByText(/^Fri(days)? 17:00$/)
+        .count(),
   );
   await check(
     "SP-12",
@@ -1702,7 +1704,7 @@ test("side panel and job states", async ({ page, app }) => {
       J,
       [line, "12px", col],
       async () => {
-        const l = job.locator(".text-ui, .text-meta").first();
+        const l = job.locator(".text-meta").first();
         return [await l.textContent(), ...(await css(l, "font-size", "color"))];
       },
     );
@@ -2368,13 +2370,34 @@ test("profile", async ({ page, app }) => {
     M,
     [1, 1],
     async () => {
-      await page.route("**/memory?file=*", (r) => r.fulfill({ status: 404, body: "{}" }));
+      await page.route("**/memory?file=*", (r) => r.fulfill({ status: 500, body: "{}" }));
       await s.getByRole("button", { name: /done\.md/ }).click();
       const x = page.getByRole("dialog", { name: "done.md" });
       await x.getByRole("alert").waitFor({ timeout: 20000 });
       await shot(page, "memory-file-error");
       return [
         await x.getByText(/Couldn't open done\.md/).count(),
+        await x.getByRole("button", { name: "Try again" }).count(),
+      ];
+    },
+  );
+  await page.keyboard.press("Escape");
+  await page.unroute("**/memory?file=*");
+  await check(
+    "MF-04",
+    "Memory file",
+    "gone",
+    "A file that is gone says so, with no Try again: asking again can't help",
+    M,
+    [1, 0],
+    async () => {
+      await page.route("**/memory?file=*", (r) => r.fulfill({ status: 404, body: "{}" }));
+      await s.getByRole("button", { name: /loops\.md/ }).click();
+      const x = page.getByRole("dialog", { name: "loops.md" });
+      await x.getByRole("alert").waitFor({ timeout: 20000 });
+      await shot(page, "memory-file-gone");
+      return [
+        await x.getByText("Couldn't open loops.md. It may be gone.").count(),
         await x.getByRole("button", { name: "Try again" }).count(),
       ];
     },
@@ -2539,7 +2562,9 @@ test("profile", async ({ page, app }) => {
   await check("AR-05", "Artifact page", "any other file", "A card with Show in Finder", A, 1, () =>
     page.getByRole("button", { name: "Show in Finder" }).count(),
   );
-  await page.goto(`${origin}/bots/${id}/artifacts/none.md`);
+  const broken = `**/api/bots/${id}/artifacts/job-hunt.md`;
+  await page.route(broken, (r) => r.fulfill({ status: 500, body: "{}" }));
+  await page.goto(`${origin}/bots/${id}/artifacts/job-hunt.md`);
   await check(
     "AR-06",
     "Artifact page",
@@ -2548,11 +2573,31 @@ test("profile", async ({ page, app }) => {
     "Empty views",
     [1, 1],
     async () => {
-      await page.getByRole("alert").waitFor({ timeout: 20000 });
+      const x = page.getByRole("dialog", { name: "job-hunt.md" });
+      await x.getByRole("alert").waitFor({ timeout: 20000 });
+      await shot(page, "artifact-error");
+      return [
+        await x.getByRole("alert").count(),
+        await x.getByRole("button", { name: "Try again" }).count(),
+      ];
+    },
+  );
+  await page.unroute(broken);
+  await page.goto(`${origin}/bots/${id}/artifacts/none.md`);
+  await check(
+    "AR-07",
+    "Artifact page",
+    "gone",
+    "An artifact that is gone says so, with no Try again: asking again can't help",
+    "Empty views",
+    [1, 0],
+    async () => {
+      const x = page.getByRole("dialog", { name: "none.md" });
+      await x.getByText("Couldn't open none.md. It may be gone.").waitFor({ timeout: 20000 });
       await shot(page, "artifact-missing");
       return [
-        await page.getByRole("alert").count(),
-        await page.getByRole("button", { name: "Try again" }).count(),
+        await x.getByRole("alert").count(),
+        await x.getByRole("button", { name: "Try again" }).count(),
       ];
     },
   );
