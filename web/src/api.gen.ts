@@ -585,7 +585,7 @@ export interface Artifact {
   updated: number /* int64 */; // unix ms of its last change
   job: string; // the id of the job that made it, "" when the bot did
   /**
-   * Peek is how a markdown or CSV file begins, up to 2 KB, for its card in the profile: only the
+   * Peek is how a markdown, CSV or plain text file begins, up to 2 KB, for its card in the profile: only the
    * list route reads it, and it is "" for any other kind or one that is no text.
    */
   peek: string;

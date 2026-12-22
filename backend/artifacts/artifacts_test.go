@@ -555,7 +555,9 @@ func TestPeek(t *testing.T) {
 		{"art.31 a short file whole", "a.md", "# A\r\n\r\none\r\n", "# A\r\n\r\none"},
 		{"art.31 a long file ends at a whole line", "a.csv", strings.Repeat("Lima,410\n", 500), strings.TrimSpace(strings.Repeat("Lima,410\n", 227))},
 		{"art.31 a line cut inside a character drops what is left of it", "a.csv", strings.Repeat("▇", 1000), strings.Repeat("▇", 682)},
-		{"art.31 none for a kind with nothing to draw from text", "a.txt", "plain\n", ""},
+		{"art.31 a plain text file", "a.TXT", "plain\nwords\n", "plain\nwords"},
+		{"art.31 none for a kind with nothing to draw from text", "a.html", "<p>page</p>\n", ""},
+		{"art.31 none for a text file that is no text", "a.txt", "PK\x03\x04\x00", ""},
 		{"art.31 none for a file that is no text", "a.csv", "PK\x03\x04\x00", ""},
 		{"art.31 none for bytes that are no characters", "a.md", "ab\xff\xfecd", ""},
 	} {

@@ -39,7 +39,8 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.30": {{"fares.csv", "city,fare\nLima,410\n"}},
 	"art.31": {
 		{"offers.xlsx", "PK\x03\x04\x00\x00"},
-		{"notes.txt", "plain words\n"},
+		{"notes.txt", "plain words\n  <b>as they are</b>\n"},
+		{"empty.txt", ""},
 		{"broken.png", "no picture"},
 		{"logo.svg", `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="teal"/></svg>`},
 		{"huge.html", "<h1>Huge</h1>" + strings.Repeat("<p>line</p>\n", 30_000)},
