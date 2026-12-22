@@ -17,7 +17,7 @@ CD-09 pass
 CD-10 fail
 CD-11 fail
 CD-12 pass
-CD-13 fail
+CD-13 pass
 CD-14 pass
 CH-01 pass
 CH-02 pass
@@ -135,7 +135,7 @@ FL-24 pass
 FL-25 pass
 FL-26 pass
 FL-27 pass
-FL-28 fail
+FL-28 pass
 FL-29 pass
 FL-30 pass
 FL-31 pass
@@ -157,7 +157,7 @@ FR-13 pass
 FR-8 pass
 FR-9 pass
 JB-01 pass
-JB-02 fail
+JB-02 pass
 JB-03 pass
 JB-04 pass
 JB-05 pass
@@ -165,7 +165,7 @@ JB-06 fail
 JB-07 pass
 JB-08 pass
 JB-09 pass
-JB-10 fail
+JB-10 pass
 JB-11 fail
 JB-12 pass
 JB-13 pass
@@ -198,7 +198,7 @@ PR-01 pass
 PR-02 fail
 PR-03 pass
 PR-04 pass
-PR-05 fail
+PR-05 pass
 PR-06 pass
 PR-07 pass
 PR-08 fail
@@ -207,10 +207,10 @@ PR-10 pass
 PR-11 pass
 PR-12 pass
 PR-13 pass
-PR-14 fail
+PR-14 pass
 PR-15 pass
 PR-16 pass
-PR-17 fail
+PR-17 pass
 PR-18 pass
 RD-01 pass
 RD-02 fail
@@ -249,7 +249,7 @@ RU-06c fail
 RU-06d pass
 RU-07a pass
 RU-07b pass
-RU-07c fail
+RU-07c pass
 RU-07d pass
 RU-08a pass
 RU-08b pass
@@ -304,7 +304,7 @@ SB-10 pass
 SB-11 pass
 SB-12 pass
 SB-13 pass
-SB-14 fail
+SB-14 pass
 SB-15 pass
 SB-16 pass
 SB-17 pass
@@ -322,7 +322,7 @@ SB-28 pass
 SK-01 pass
 SK-02 pass
 SK-03 pass
-SK-04 fail
+SK-04 pass
 SP-01 pass
 SP-02 pass
 SP-03 pass
@@ -347,11 +347,11 @@ SQ-02 pass
 SQ-03 pass
 SQ-04 pass
 SQ-05 pass
-SQ-06 fail
+SQ-06 pass
 SQ-07 pass
-SQ-08 fail
+SQ-08 pass
 SQ-09 pass
-SQ-10 fail
+SQ-10 pass
 SQ-11 pass
 SQ-12 pass
 ST-01 pass
@@ -368,7 +368,7 @@ ST-11 pass
 ST-12 fail
 ST-13 fail
 ST-14 pass
-ST-15 fail
+ST-15 pass
 ST-16 pass
 ST-17 pass
 ST-18 pass

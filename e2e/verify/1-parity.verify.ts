@@ -1407,15 +1407,6 @@ test("setup questions and chips", async ({ page, app }) => {
     },
   );
   await check(
-    "SQ-10",
-    "Setup question",
-    "typed",
-    "'Something else' is a field: s2 with a line-3 solid edge",
-    S,
-    [c.s2, c.line3, "solid"],
-    () => css(q.locator("label"), "background-color", "border-top-color", "border-top-style"),
-  );
-  await check(
     "SQ-11",
     "Setup question",
     "typed",
@@ -1429,6 +1420,15 @@ test("setup questions and chips", async ({ page, app }) => {
         await q.getByRole("button", { name: "Next" }).isDisabled(),
       ];
     },
+  );
+  await check(
+    "SQ-10",
+    "Setup question",
+    "typed",
+    "'Something else' is a field: s2 with a line-3 solid edge",
+    S,
+    [c.s2, c.line3, "solid"],
+    () => css(q.locator("label"), "background-color", "border-top-color", "border-top-style"),
   );
   await page.goto(`${origin}/bots/${await botId(page, "Travel")}`);
   const chips = page
@@ -2229,6 +2229,9 @@ test("profile", async ({ page, app }) => {
       return page.evaluate(() => document.activeElement?.textContent);
     },
   );
+  // The arrow opens the tab it reaches, and the next checks read General.
+  await s.getByRole("tab", { name: "General" }).click();
+  await settle(page);
   await check(
     "PR-06",
     "Profile",
@@ -2428,9 +2431,15 @@ test("profile", async ({ page, app }) => {
     "default",
     "A grid of cards, each with a peek at its content in mono 11px",
     A,
-    true,
-    async () =>
-      (await s.locator('a[href*="/artifacts/"]').first().locator(".text-2xs").count()) > 0,
+    ["11px", true, true],
+    async () => {
+      const k = s.getByRole("link", { name: /job-hunt\.md/ }).locator("[data-peek]");
+      return [
+        await one(k, "font-size"),
+        /mono/i.test(await one(k, "font-family")),
+        (await k.textContent())?.startsWith("# Job hunt"),
+      ];
+    },
   );
   await check(
     "PR-15",

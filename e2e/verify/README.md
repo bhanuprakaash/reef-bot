@@ -33,11 +33,9 @@ nothing, a Back that takes two steps, neighbours of unequal height, content that
 stray scrollbars, a composer out of its column, a dialog that moves. The other specs are one rule each,
 for a short trace.
 
-## State on 0c6c843
+## State on 7075666
 
-`baseline-0c6c843.txt` is the last complete run of the four files. `5-feedback`, `6-switching` and
-`4-regressions` pass, and `kinds` finds nothing in 4 minutes. Still failing:
-
-- `longArtifactName`: a file name of about 145 characters with no space pushes the title, Delete and Close
-  out of the artifact dialog's header. One of about 50 characters is fine.
-- The rows of the baseline marked `fail`: differences from the boards, most of them small.
+`baseline-7075666.txt` is the last complete run of the four files. `4-regressions`, `5-feedback`,
+`6-switching` and `7-by-eye` pass, and `kinds` finds nothing in 4 minutes. The rows of the baseline marked
+`fail` are the differences from the boards that are left: some by the owner's choice, some because a rule in
+`behaviours.md` says otherwise, the rest small.
