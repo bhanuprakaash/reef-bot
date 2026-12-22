@@ -184,6 +184,10 @@ test("art.9 an HTML artifact runs in a sealed frame with no network and no acces
     "Content-Security-Policy",
   );
 
+  // The dialog opens from a scale of .98; measure it once open.
+  await page
+    .getByRole("dialog", { name: "dashboard.html" })
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const title = page.getByRole("heading", { name: "dashboard.html" });
   const before = await title.boundingBox();
   const size = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
