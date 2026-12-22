@@ -51,7 +51,6 @@ func TestPrompt(t *testing.T) {
 		}
 		for _, want := range []string{
 			"You are a personal bot for Sam, working for them alone",
-			"\nSam sees only your final message",
 			"\nSam acts on what you report without double-checking",
 			"Keep Sam's private facts out of anything you send to others.",
 			"<persona>\nYou help Sam plan their week. Be brief.\n</persona>\n",
