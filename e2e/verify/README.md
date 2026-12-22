@@ -36,9 +36,9 @@ nothing, a Back that takes two steps, neighbours of unequal height, content that
 stray scrollbars, a composer out of its column, a dialog that moves. The other specs are one rule each,
 for a short trace.
 
-## State on 2701b69
+## State on 101db0d
 
-`baseline-2701b69.txt` is the last complete run of the four files. `4-regressions`, `5-feedback`,
-`6-switching` and `7-by-eye` pass, and `kinds` finds nothing in 4 minutes. The rows of the baseline marked
-`fail` are the differences from the boards that are left: 7 by the owner's choice, 13 because a rule in
-`behaviours.md` says otherwise, and the Model button's weight (CT-25).
+`baseline-101db0d.txt` is the last complete run of the four files. `4-regressions`, `5-feedback`,
+`6-switching` and `7-by-eye` pass, and `kinds` finds nothing in 4 minutes (those last ran on 2701b69). The rows of the baseline marked
+`fail` are the differences from the boards that are left: 8 by the owner's choice and 13 because a rule in
+`behaviours.md` says otherwise.
