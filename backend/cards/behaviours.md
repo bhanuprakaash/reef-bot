@@ -5,7 +5,7 @@ lives with the evals, not here.
 
 - `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.
 - `cards.2` Send it posts the card's text to its channel or thread once; a second click changes nothing.
-- `cards.3` Edit first sends the edited text, and the card shows "Edited and sent".
+- `cards.3` Edit first sends the edited text, and the card shows "Edited and sent". The text is 14 px, and it keeps its size and font while it is edited.
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
 - `cards.5` reefd killed between answered and done: after the restart the card shows "May have been sent — check Slack" and is never sent.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.

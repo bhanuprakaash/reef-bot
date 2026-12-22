@@ -149,7 +149,7 @@ function Line({ label, first, children }: { label: string; first?: boolean; chil
   );
 }
 
-const body = "px-3 py-2.5 leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]";
+const body = "px-3 py-2.5 text-body whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 // What a routine or follow-up card sets.
 function Proposal({ card, zone }: { card: CardData; zone: string }) {
@@ -195,7 +195,7 @@ function Proposal({ card, zone }: { card: CardData; zone: string }) {
           {r?.old?.prompt === shown ? (
             <span className="text-ink-2">Instruction unchanged.</span>
           ) : (
-            `“${shown}”`
+            <span className="text-body">“{shown}”</span>
           )}
         </Line>
       )}
@@ -214,7 +214,7 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
   const lines: DiffLine[] = old
     ? diffLines(old, shown.trim())
     : shown.split("\n").map((text) => ({ text }));
-  const line = "flex gap-2 px-3 py-px font-mono text-xs";
+  const line = "flex gap-2 px-3 py-px font-mono text-code";
   return (
     <div className="flex flex-col border-t border-line py-2">
       {lines.map(({ text, mark }, i) =>
@@ -258,10 +258,10 @@ function Head({
   return (
     <div className="flex min-h-6 items-center gap-2 px-0.5">
       <span className="flex flex-none">{icon}</span>
-      <span className="min-w-0 flex-1 text-sm">{title}</span>
+      <span className="min-w-0 flex-1 text-title">{title}</span>
       {stand && (
         <span
-          className={`flex h-6 flex-none items-center gap-1.5 text-xs ${asks ? "text-warn" : "text-ink-2"}`}
+          className={`flex h-6 flex-none items-center gap-1.5 text-meta ${asks ? "text-warn" : "text-ink-2"}`}
         >
           {asks && <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />}
           {stand}
@@ -376,9 +376,9 @@ function Card({
   const editor = (
     <div className="border-t border-line p-2">
       <TextArea
+        variant={sk ? "mono" : "body"}
         aria-label="Card text"
         rows={4}
-        className="font-mono text-xs"
         value={edit}
         onChange={(e) => setEdit(e.target.value)}
       />
@@ -391,7 +391,7 @@ function Card({
         <div
           data-card
           data-state={card.state}
-          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-13 ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
           <span className="min-w-0">{ended.words}</span>
@@ -400,14 +400,14 @@ function Card({
               type="button"
               disabled={redraft.isPending || redraft.isSuccess}
               onClick={() => redraft.mutate()}
-              className={`${link} ml-auto flex-none text-xs`}
+              className={`${link} ml-auto flex-none`}
             >
               Redraft
             </button>
           )}
         </div>
         {redraft.error && (
-          <small role="alert" className="self-center text-xs text-del">
+          <small role="alert" className="self-center text-ui text-del">
             {redraft.error.message}
           </small>
         )}
@@ -419,10 +419,10 @@ function Card({
     <article
       data-card
       data-state={card.state}
-      className="flex w-110 max-w-full flex-col gap-2 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-sm"
+      className="flex w-110 max-w-full flex-col gap-2 self-start rounded-2xl border border-line-2 bg-s1 p-3 text-body"
     >
       <Head icon={icon} title={title} stand={stand} asks={pending && !editing && !wait} />
-      <div className="overflow-hidden rounded-lg border border-line bg-s2 text-13">
+      <div className="overflow-hidden rounded-lg border border-line bg-s2 text-ui">
         {timer ? (
           <>
             <Proposal card={card} zone={zone} />
@@ -471,7 +471,7 @@ function Card({
               <p className={`${body} ${job?.repo ? "border-t border-line" : ""}`}>{shown}</p>
             )}
             {card.kind === CardMemory && card.old && (
-              <p className="border-t border-line px-3 py-2 text-xs text-ink-2">
+              <p className="border-t border-line px-3 py-2 text-meta text-ink-2">
                 Replaces: <s className="text-ink-3">{card.old}</s>
               </p>
             )}
@@ -479,7 +479,7 @@ function Card({
         )}
       </div>
       {answer.isError && (
-        <small role="alert" className="text-xs text-del">
+        <small role="alert" className="text-ui text-del">
           Couldn't {card.kind === CardSend ? "send" : "do that"}: {answer.error.message}
         </small>
       )}
@@ -494,7 +494,7 @@ function Card({
             <Icon name="chevronLeft" size={15} />
             Back
           </button>
-          <span className="text-13 text-ink-2">
+          <span className="text-ui text-ink-2 tabular-nums">
             {stack.at + 1} of {stack.of}
           </span>
           <button
@@ -647,7 +647,7 @@ export function Cards({
     const error = allOf(c)?.error;
     return (
       error && (
-        <small role="alert" className="text-xs text-del">
+        <small role="alert" className="text-ui text-del">
           Couldn't do that: {error}
         </small>
       )

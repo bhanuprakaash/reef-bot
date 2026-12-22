@@ -154,7 +154,7 @@ test("setup.12 an option and Next send its words and fold the question; number k
   const change = answered(page).getByRole("button", { name: "Change" });
   await expect(change).toBeVisible();
   await expect(change).toHaveCSS("height", "28px");
-  await expect(change).toHaveCSS("font-size", "12px");
+  await expect(change).toHaveCSS("font-size", "13px");
   await expect(change).toHaveCSS("color", "rgb(163, 163, 168)");
 
   const q2 = card(page, 2);

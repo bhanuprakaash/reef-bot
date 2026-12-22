@@ -24,7 +24,7 @@ export function BotHeader({
         className={`group motion-press flex h-9 min-w-0 items-center gap-2 rounded-full border border-line-2 bg-s3 pr-3 pl-2 hover:bg-s4 active:bg-s5`}
       >
         <BotCreature bot={bot} size={22} />
-        <span className="min-w-0 truncate text-sm font-medium">{bot.name}</span>
+        <span className="min-w-0 truncate text-title">{bot.name}</span>
         <span
           data-arrow
           aria-hidden="true"

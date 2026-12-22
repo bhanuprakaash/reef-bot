@@ -153,8 +153,9 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
       {editing ? (
         <TextArea
           ref={field}
+          variant="body"
           aria-label="Job and voice"
-          className="field-sizing-content min-h-24 text-sm leading-[1.65]"
+          className="field-sizing-content min-h-24 leading-[1.65]"
           {...persona}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;

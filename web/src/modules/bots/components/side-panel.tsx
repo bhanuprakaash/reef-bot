@@ -26,8 +26,8 @@ import { took } from "@/utils/job";
 import { describeSchedule } from "@/utils/schedule";
 import { past, stamp, when } from "@/utils/time";
 
-const line = `${row} flex h-8 w-full items-center gap-2 px-2 text-left text-13`;
-const back = `${iconButton} h-7 gap-1 pr-2 pl-1 text-13`;
+const line = `${row} flex h-8 w-full items-center gap-2 px-2 text-left text-ui`;
+const back = `${iconButton} h-7 gap-1 pr-2 pl-1 text-ui`;
 
 function Section({
   title,
@@ -43,11 +43,9 @@ function Section({
   return (
     <section aria-label={title}>
       <div className="mx-0.5 mt-6 mb-1.5 flex h-7 items-center">
-        <h2 className="flex-1 text-xs font-medium text-ink-2">
+        <h2 className="flex-1 text-ui font-medium text-ink-2">
           {title}
-          {count ? (
-            <span className="ml-1.5 font-normal text-ink-3 tabular-nums">{count}</span>
-          ) : null}
+          {count ? <span className="ml-1.5 text-meta font-normal text-ink-3">{count}</span> : null}
         </h2>
         {action}
       </div>
@@ -73,7 +71,7 @@ function Step({ step, kind }: { step: string; kind: string }) {
   return (
     <>
       <span className="tide">{verb}</span>{" "}
-      <span className="font-mono text-xs">{rest.join(" ")}</span>
+      <span className="font-mono text-code">{rest.join(" ")}</span>
     </>
   );
 }
@@ -95,7 +93,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
                 type="button"
                 aria-label={`Open job ${j.goal}`}
                 onClick={() => onJob(j.id)}
-                className="min-w-0 flex-1 truncate text-left text-sm font-medium after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
+                className="min-w-0 flex-1 truncate text-left text-title after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
               >
                 {j.goal}
               </button>
@@ -110,7 +108,7 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
               </button>
             </div>
             {j.step && (
-              <p className="mt-0.5 ml-6 truncate text-13/5 text-ink-2">
+              <p className="mt-0.5 ml-6 truncate text-ui text-ink-2">
                 {stop.isPending && stop.variables === j.id ? (
                   "Stopping…"
                 ) : (
@@ -118,17 +116,17 @@ function Now({ bot, jobs, onJob }: { bot: Bot; jobs: Job[]; onJob: (id: string) 
                 )}
               </p>
             )}
-            <p className="mt-2 ml-6 flex gap-2 text-xs/4 text-ink-2">
+            <p className="mt-2 ml-6 flex gap-2 text-meta text-ink-3">
               <span className="min-w-0 flex-1 truncate">
                 {[j.repo, j.kind].filter(Boolean).join(" · ")}
               </span>
-              <span className="tabular-nums">{took(now - j.started)}</span>
+              <span>{took(now - j.started)}</span>
             </p>
           </div>
         ))}
       </div>
       {stop.error && (
-        <p role="alert" className="mt-1.5 text-xs text-del">
+        <p role="alert" className="mt-1.5 text-ui text-del">
           {stop.error.message}
         </p>
       )}
@@ -144,7 +142,7 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
       <div className={`${line} cursor-default`}>
         <RowIcon name="timer" className="text-ink-2" />
         <span className="min-w-0 flex-1 truncate">{timer.name}</span>
-        <span className="flex-none text-xs text-ink-2 group-focus-within:opacity-0 group-hover:opacity-0">
+        <span className="flex-none text-meta text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
           {timer.next ? when(timer.next, bot.timezone) : ""}
         </span>
       </div>
@@ -169,7 +167,7 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
         />
       )}
       {cancel.error && (
-        <p role="alert" className="px-2 text-xs text-del">
+        <p role="alert" className="px-2 text-ui text-del">
           {cancel.error.message}
         </p>
       )}
@@ -238,9 +236,9 @@ function JobsList({
               className={`${line} h-auto! py-1.5`}
             >
               <RowIcon name="code" className="text-ink-2" />
-              <span className="flex min-w-0 flex-1 flex-col leading-[1.35]">
+              <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{j.goal}</span>
-                <span className="truncate text-xs text-ink-2">
+                <span className="truncate text-meta text-ink-3">
                   {[j.repo, j.kind, stamp(j.ended || j.created)].filter(Boolean).join(" · ")}
                 </span>
               </span>
@@ -358,8 +356,8 @@ export function SidePanel({
             >
               <BotCreature bot={bot} size={40} />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-base/5.5 font-medium">{bot.name}</span>
-                <span className="flex items-center gap-0.5 text-xs/4.5 text-ink-2">
+                <span className="truncate text-title">{bot.name}</span>
+                <span className="flex items-center gap-0.5 text-meta text-ink-2">
                   View profile
                   <Icon name="chevronRight" size={12} />
                 </span>
@@ -381,7 +379,7 @@ export function SidePanel({
                 <button
                   type="button"
                   onClick={() => onAll(true)}
-                  className={`${quiet} mx-0.5 self-start text-xs! ${running.length === 0 ? "mt-6" : "mt-2"}`}
+                  className={`${quiet} mx-0.5 self-start text-meta! ${running.length === 0 ? "mt-6" : "mt-2"}`}
                 >
                   View all jobs ({jobCount}) →
                 </button>
@@ -422,7 +420,7 @@ export function SidePanel({
                         )}
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate">{t.name}</span>
-                          <span className="flex min-w-0 gap-1 text-xs/4.5 text-ink-2">
+                          <span className="flex min-w-0 gap-1 text-meta text-ink-3">
                             <span className="flex-none">
                               {t.running
                                 ? "Running"
@@ -448,7 +446,7 @@ export function SidePanel({
                     ))}
                   </div>
                 ) : (
-                  <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-13 text-ink-2">
+                  <div className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed border-line-2 px-2.5 text-ui text-ink-2">
                     <Icon name="clock" size={15} />
                     <span className="flex-1">No routines yet</span>
                     <button
@@ -468,7 +466,7 @@ export function SidePanel({
                       <button key={j.id} type="button" onClick={() => onJob(j.id)} className={line}>
                         <RowIcon name="code" className="text-ink-2" />
                         <span className="min-w-0 flex-1 truncate">{j.goal}</span>
-                        <span className="flex-none text-xs text-ink-2">Queued</span>
+                        <span className="flex-none text-meta text-ink-3">Queued</span>
                       </button>
                     ))}
                     {followups.map((t) => (
@@ -476,7 +474,7 @@ export function SidePanel({
                     ))}
                   </div>
                 ) : (
-                  <p className="px-0.5 text-xs text-ink-3">
+                  <p className="px-0.5 text-meta text-ink-3">
                     Nothing scheduled. Ask {bot.name} in the chat to remind you of something.
                   </p>
                 )}
@@ -485,7 +483,7 @@ export function SidePanel({
                 <Section
                   title="Artifacts"
                   action={
-                    <Link to={artifactsTab(bot.id)} className={`${quiet} text-xs!`}>
+                    <Link to={artifactsTab(bot.id)} className={`${quiet} text-meta!`}>
                       View all
                     </Link>
                   }
@@ -500,7 +498,7 @@ export function SidePanel({
                       >
                         <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
                         <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                        <span className="flex-none text-xs text-ink-2">
+                        <span className="flex-none text-meta text-ink-3">
                           {past(a.updated, bot.timezone)}
                         </span>
                       </Link>

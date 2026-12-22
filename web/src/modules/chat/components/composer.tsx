@@ -113,7 +113,7 @@ export function Composer({
               type="button"
               disabled={sending}
               onClick={() => send(c)}
-              className="motion-state h-7 flex-none rounded-full bg-s3 px-3 text-xs font-medium not-disabled:hover:bg-s4 not-disabled:active:bg-s5 disabled:bg-s2 disabled:text-ink-off"
+              className="motion-state h-7 flex-none rounded-full bg-s3 px-3 text-ui font-medium not-disabled:hover:bg-s4 not-disabled:active:bg-s5 disabled:bg-s2 disabled:text-ink-off"
             >
               {c}
             </button>
@@ -150,7 +150,7 @@ export function Composer({
                 void submit();
               } else if (continueList(el)) e.preventDefault();
             }}
-            className="block max-h-50 overflow-y-auto py-1 text-base placeholder:text-ink-3 placeholder-shown:truncate"
+            className="block max-h-50 overflow-y-auto py-1 text-chat placeholder:text-ink-3 placeholder-shown:truncate"
           />
         </div>
         {runId !== undefined && (
@@ -168,7 +168,7 @@ export function Composer({
         </button>
       </form>
       {problem && (
-        <p role="alert" className="px-2 text-sm text-danger">
+        <p role="alert" className="px-2 text-ui text-del">
           {problem}
         </p>
       )}

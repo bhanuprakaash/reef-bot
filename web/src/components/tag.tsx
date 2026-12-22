@@ -17,6 +17,8 @@ export function Tag({
   children: ReactNode;
 }) {
   return (
-    <span className={`flex-none rounded-full px-2 py-0.5 text-xs ${tones[tone]}`}>{children}</span>
+    <span className={`flex-none rounded-full px-2 py-0.5 text-meta ${tones[tone]}`}>
+      {children}
+    </span>
   );
 }

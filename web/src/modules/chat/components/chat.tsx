@@ -41,7 +41,7 @@ const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
 const notice =
-  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-ink-2";
+  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
 // for the persona, the file for a memory file, the page of an artifact; a progress item and a
@@ -99,7 +99,7 @@ function Unsent({ m }: { m: Message }) {
   const line = [failed && `Not sent: ${failed}`, wait].filter(Boolean).join(" · ");
   if (!line) return null;
   return (
-    <small className={`px-0.5 text-xs ${failed ? "text-del" : "text-ink-2"}`}>
+    <small className={`px-0.5 ${failed ? "text-ui text-del" : "text-meta text-ink-3"}`}>
       {line[0].toUpperCase() + line.slice(1)}
     </small>
   );
@@ -423,7 +423,7 @@ export function Chat({
           )}
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
-              <div role="status" className="flex items-center gap-2 text-13">
+              <div role="status" className="flex items-center gap-2 text-ui">
                 <Wave />
                 <span key={running.status} className="tide motion-fade">
                   {running.status}
