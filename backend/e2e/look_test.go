@@ -71,7 +71,6 @@ func TestLook(t *testing.T) {
 			"modules/chat/components/composer.tsx":        1, // chip under the greeting
 			"modules/chat/components/setup-question.tsx":  3, // check circles
 			"modules/onboarding/components/first-run.tsx": 1, // step dots
-			"modules/settings/components/connections.tsx": 1, // GitHub's state dot
 			"modules/settings/components/page.tsx":        2, // state pill and its dot
 		}
 		got := map[string]int{}

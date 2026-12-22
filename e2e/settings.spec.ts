@@ -833,6 +833,15 @@ test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and
   await page.keyboard.press("Escape");
   await expect(menus).toHaveCount(0);
   await expect(dialog).toBeVisible();
+  // With the keyboard too: the focus going to another repo closes the menu it leaves.
+  await dialog.getByRole("button", { name: "More for reef-app" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(menus).toHaveCount(1);
+  await dialog.getByRole("button", { name: "More for reef-site" }).focus();
+  await expect(menus).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("menu", { name: "More for reef-site" })).toBeVisible();
+  await expect(menus).toHaveCount(1);
 });
 
 test("settings.31 the last repo's menu opens upwards where it would run past the end of the page", async ({

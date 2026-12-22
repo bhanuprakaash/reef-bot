@@ -306,13 +306,15 @@ export function Chat({
   }, [messages, notices, cards, questions, running, owner]);
   // The side panel opening or a smaller window wraps the messages over more lines: a log that was at
   // its end stays there. gutter is the room its scrollbar keeps on each side, which the composer
-  // leaves too.
+  // leaves too. It is measured before the first paint, or the composer jumps on each bot switch.
   const [gutter, setGutter] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = log.current;
     if (!el) return;
+    const measure = () => setGutter((el.offsetWidth - el.clientWidth) / 2);
+    measure();
     const sized = new ResizeObserver(() => {
-      setGutter((el.offsetWidth - el.clientWidth) / 2);
+      measure();
       if (near.current) el.scrollTop = el.scrollHeight;
     });
     sized.observe(el);

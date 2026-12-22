@@ -1220,3 +1220,47 @@ test("chat.80 a chat at its end stays there when it narrows, and the message box
   await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
   await browser.close();
 });
+
+test("chat.81 switching bots with the side panel open moves the message box and the panel in no frame", async ({
+  reef,
+}) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await open(page, reef);
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await nav.getByRole("link", { name: /Scout/ }).click();
+  await expect(page.getByRole("complementary", { name: "Scout's work" })).toBeVisible();
+  await page.waitForTimeout(600);
+  const frames = page.evaluate(
+    () =>
+      new Promise<{ path: string; box: string; panel: string }[]>((done) => {
+        const seen: { path: string; box: string; panel: string }[] = [];
+        const across = (el: Element | null | undefined) => {
+          const r = el?.getBoundingClientRect();
+          return r ? `${r.left} ${r.width}` : "none";
+        };
+        const until = performance.now() + 3000;
+        const step = () => {
+          seen.push({
+            path: location.pathname,
+            box: across(document.querySelector("form:has(textarea)")),
+            panel: across(document.querySelector('aside[aria-label$="work"]')),
+          });
+          if (performance.now() < until) requestAnimationFrame(step);
+          else done(seen);
+        };
+        step();
+      }),
+  );
+  for (const name of [/Reef/, /Scout/, /Reef/, /Scout/]) {
+    await nav.getByRole("link", { name }).click();
+    await page.waitForTimeout(400);
+  }
+  const seen = await frames;
+  expect(new Set(seen.map((f) => f.path)).size).toBe(2);
+  expect([...new Set(seen.map((f) => f.box))]).toHaveLength(1);
+  expect([...new Set(seen.map((f) => f.panel))]).toHaveLength(1);
+  await browser.close();
+});

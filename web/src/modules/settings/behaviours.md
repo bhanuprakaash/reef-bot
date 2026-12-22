@@ -34,7 +34,7 @@ lives with the evals, not here.
 - `settings.27` Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, showing the saved limit ($5, $2, $1 and $2 at first).
 - `settings.28` Leaving a budget field, or Enter in it, saves it and a reload shows it; a field left empty or at zero shows the saved value again.
 - `settings.29` Reef agent and Shared memory each say what they couldn't load and why, with a Try again that loads it, not empty headings.
-- `settings.30` A repo's menu in Reef agent closes on a click elsewhere, on Escape (Settings stays open) and when another repo's menu opens.
+- `settings.30` A repo's menu in Reef agent closes on a click elsewhere, on Escape (Settings stays open) when another repo's menu opens and when the focus leaves it.
 - `settings.31` A menu that would run past the end of its page or the window opens upwards.
 - `settings.32` Every Settings page sits in the same place, also where scrollbars take space and only one page scrolls; a long repo name is cut and leaves its path room.
 - `settings.33` Connections lists Slack and GitHub from the start, each "Checking…" until the first check ends, so the list doesn't grow.
