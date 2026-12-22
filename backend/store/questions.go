@@ -54,6 +54,20 @@ func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked b
 	return answer, true, nil
 }
 
+// OpenQuestion is the place of the setup question the bot's last reply asked, n of total; 0 of 0 when
+// that reply asked none.
+func (s *Store) OpenQuestion(ctx context.Context, botID int64) (n, total int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT n, total FROM questions WHERE run_id =
+		(SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`, botID).Scan(&n, &total)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, fmt.Errorf("read open question: %w", err)
+	}
+	return n, total, nil
+}
+
 // questions reads the bot's questions whose run left a reply that is one of the messages in ids (a
 // JSON array, see idList).
 func questions(ctx context.Context, tx *sql.Tx, botID int64, ids string) ([]Question, error) {
