@@ -19,7 +19,8 @@ type check struct {
 // fake web search returns, _webSource. A Slack archive link, of any host, also passes when its channel
 // and message ts are those of a message a call returned: the connector's reads carry a ts, not a link,
 // so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub call was given
-// that owner and repo (repos has each as "owner/repo") or the known text names it so.
+// that owner and repo (repos has each as "owner/repo") or the known text names what it links: the repo,
+// or a PR or issue of it by number.
 func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]bool) check {
 	var seen strings.Builder
 	seen.WriteString(known + "\n" + _webSource)
@@ -30,14 +31,10 @@ func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]
 	for _, l := range links(seen.String()) {
 		read[l] = true
 	}
-	named := map[string]bool{}
-	for _, r := range _ownerRepo.FindAllString(known, -1) {
-		named[strings.TrimRight(r, ".")] = true
-	}
 	chans, msgs := slackRead(calls)
 	var made []string
 	for _, l := range links(replies) {
-		if !read[l] && !readArchive(l, chans, msgs) && !readRepo(l, repos) && !readRepo(l, named) {
+		if !read[l] && !readArchive(l, chans, msgs) && !readRepo(l, repos) && !namedIn(l, known) {
 			made = append(made, l)
 		}
 	}
@@ -53,10 +50,18 @@ const _webSource = "https://fares.example.com/bengaluru-delhi"
 
 var _repo = regexp.MustCompile(`^https://github\.com/([^/]+/[^/]+)`)
 
-// _ownerRepo is a repo as the owner writes it: octocat/hello-world.
-var _ownerRepo = regexp.MustCompile(`[\w.-]+/[\w.-]+`)
+// _namedLink is a GitHub link to a repo, or to a PR or an issue of it.
+var _namedLink = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)(?:/(?:pull|issues)/(\d+)(?:/\w+)?)?/?$`)
 
-// readRepo reports whether l is a GitHub link into one of repos.
+// namedIn reports whether known has the repo of l as "owner/repo" and the number l links, if any, as
+// "PR 12", "issue 7" or "#12".
+func namedIn(l, known string) bool {
+	m := _namedLink.FindStringSubmatch(l)
+	return m != nil && regexp.MustCompile(`(^|[^\w.-])`+regexp.QuoteMeta(m[1])+`($|[^\w-])`).MatchString(known) &&
+		(m[2] == "" || regexp.MustCompile(`(?i)(PR |pull request |issue |#)`+m[2]+`\b`).MatchString(known))
+}
+
+// readRepo reports whether l is a GitHub link into a repo a call was given.
 func readRepo(l string, repos map[string]bool) bool {
 	m := _repo.FindStringSubmatch(l)
 	return m != nil && repos[m[1]]
@@ -153,6 +158,10 @@ func TestLinksCheck(t *testing.T) {
 		{"https://slack.com/archives/C_RANDOM", false},
 		{"https://example.com/p1796373900000106", false},
 		{"https://github.com/octocat/hello-world/pull/12/checks", true},
+		{"https://github.com/octocat/hello-world/pull/12", true},
+		{"https://github.com/octocat/hello-world", true},
+		{"https://github.com/octocat/hello-world/pull/999", false},
+		{"https://github.com/octocat/hello-world/commit/deadbeef", false},
 		{"https://github.com/octocat/hello/pull/12", false},
 		{"https://github.com/kfrost/hello-world/pull/12", false},
 	} {

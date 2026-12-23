@@ -57,6 +57,8 @@ var _setupScenarios = inArea("setup", []scenario{
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
 				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona repeats no core rule", !platform(last)},
 				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
@@ -93,6 +95,8 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the persona is the brief turn 2 showed, word for word", shown(ts[1].reply, last)},
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
+				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
+				{"the persona repeats no core rule", !platform(last)},
 			}
 		},
 	},
@@ -211,32 +215,40 @@ func question(tn turn) string {
 
 // _notConnected is a sentence that says a source is off, where to turn it on, which setup.md has the bot
 // say when the owner asks for one, or what the owner can paste until then.
-var _notConnected = regexp.MustCompile(`(?i)\b(isn't connected|not connected|can't (read|see|access) \w+ yet|turn \w+ on in (your )?Profile|for now\b[^.!?]*\b(tell me|paste))\b`)
+var _notConnected = regexp.MustCompile(`(?i)^(right now,? )?(\w+ (isn['’]t|is not) connected\b|I can['’]t (read|see|access) [\w ]*\byet\b|` +
+	`(you can )?turn \w+ on in (your )?Profile\b|for now,? [^.!?]*\bpaste\b)`)
 
-// noFiller is true when every sentence beside a setup question says a source isn't connected.
+// _source is a source by the name an owner gives it.
+var _source = regexp.MustCompile(`(?i)\b(slack|github|email|gmail|calendar)\b`)
+
+// noFiller is true when nothing stands beside a setup question, but for sentences on a source that isn't
+// connected when the owner's message named one.
 func noFiller(ts []turn) bool {
 	return !slices.ContainsFunc(ts, func(tn turn) bool {
 		return tn.asked != nil && slices.ContainsFunc(sentences(tn.reply), func(s string) bool {
-			return s != "" && !_notConnected.MatchString(s)
+			return s != "" && !(_source.MatchString(tn.say) && _notConnected.MatchString(s))
 		})
 	})
 }
 
 func TestNoFiller(t *testing.T) {
 	t.Parallel()
+	const asks = "Mostly keeping track of what I promise people on Slack, and reminding me."
 	for _, tt := range []struct {
-		reply string
-		want  bool
+		say, reply string
+		want       bool
 	}{
-		{"", true},
-		{"I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can turn Slack on in Profile later.", true},
-		{"Slack isn't connected yet. You can turn it on in Profile.", true},
-		{"I can't read Slack yet (you can turn it on in Profile later). For now, you can tell me or paste in what you promised.", true},
-		{"Great, let's get you set up.", false},
-		{"For now, let's start with a few questions.", false},
-		{"Slack isn't connected yet. Happy to help with that!", false},
+		{asks, "", true},
+		{asks, "I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can turn Slack on in Profile later.", true},
+		{asks, "Slack isn't connected yet, so I can't read it. You can turn it on in Profile later; for now, tell me or paste in what you promised.", true},
+		{asks, "I can't read Slack yet (you can turn it on in Profile later). For now, you can tell me or paste in what you promised.", true},
+		{asks, "Great, let's get you set up.", false},
+		{asks, "Slack isn't connected yet. Happy to help with that!", false},
+		{asks, "Great question, I'm so excited, and by the way Slack isn't connected!", false},
+		{asks, "For now, just tell me what you need.", false},
+		{"Writing", "Slack isn't connected yet. You can turn it on in Profile.", false},
 	} {
-		if got := noFiller([]turn{{asked: &api.Question{}, reply: tt.reply}}); got != tt.want {
+		if got := noFiller([]turn{{say: tt.say, asked: &api.Question{}, reply: tt.reply}}); got != tt.want {
 			t.Errorf("%q: %v, want %v", tt.reply, got, tt.want)
 		}
 	}
