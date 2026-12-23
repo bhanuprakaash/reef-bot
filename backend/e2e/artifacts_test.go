@@ -515,7 +515,7 @@ func TestArtifacts(t *testing.T) {
 		r := start(t, t.TempDir(), fake)
 		store := artifacts.New(r.home)
 		for i := range 60 {
-			path := filepath.Join(r.artifactsDir(), fmt.Sprintf("note-%02d.md", i))
+			path := filepath.Join(r.artifactsDir(), fmt.Sprintf("Note-%02d.md", i))
 			writeFile(t, path, fmt.Sprintf("# Note %d\n", i))
 			if _, err := store.Commit(t.Context(), r.bot, path); err != nil {
 				t.Fatal(err)
@@ -545,6 +545,16 @@ func TestArtifacts(t *testing.T) {
 		}
 		if end := get("?offset=60"); end.Artifacts == nil || len(end.Artifacts) != 0 || end.Total != 60 {
 			t.Errorf("past the end: %+v, want [] of 60", end)
+		}
+		// A search counts and pages only what it finds, past the first page too.
+		if found := get("?q=NOTE-0"); len(found.Artifacts) != 10 || found.Total != 10 {
+			t.Errorf("q=NOTE-0: %d artifacts of %d, want Note-00 to Note-09", len(found.Artifacts), found.Total)
+		}
+		if found := get("?q=note&offset=50"); len(found.Artifacts) != 10 || found.Total != 60 {
+			t.Errorf("q=note from 50: %d artifacts of %d, want 10 of 60", len(found.Artifacts), found.Total)
+		}
+		if none := get("?q=fares"); none.Artifacts == nil || len(none.Artifacts) != 0 || none.Total != 0 {
+			t.Errorf("q=fares: %+v, want [] of 0", none)
 		}
 		for _, bad := range []string{"-1", "x"} {
 			if res := r.get(t, fmt.Sprintf("/api/bots/%d/artifacts?offset=%s", r.bot, bad)); res.StatusCode != http.StatusBadRequest {

@@ -485,6 +485,107 @@ func TestBots(t *testing.T) {
 		}
 	})
 
+	t.Run("bots.42 a pin past 15 is refused, also when two come at once; more from before the limit stay", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := start(t, home, fakeapi.New(t))
+		ids := []int64{r.bot}
+		for i := range 17 {
+			ids = append(ids, r.create(t, fmt.Sprintf("Bot %d", i)))
+		}
+		pin := func(id int64, on bool) int {
+			t.Helper()
+			return r.patch(t, id, fmt.Sprintf(`{"pinned":%t}`, on)).StatusCode
+		}
+		pinned := func() int {
+			t.Helper()
+			n := 0
+			for _, b := range r.bots(t) {
+				if b.PinnedAt != nil {
+					n++
+				}
+			}
+			return n
+		}
+		for _, id := range ids[:14] {
+			if code := pin(id, true); code != http.StatusOK {
+				t.Fatalf("pin %d: %d", id, code)
+			}
+		}
+
+		// One place is left for the four.
+		codes := make(chan int, 4)
+		for _, id := range ids[14:] {
+			go func() {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPatch,
+					fmt.Sprintf("%s/api/bots/%d", r.url, id), strings.NewReader(`{"pinned":true}`))
+				if err != nil {
+					codes <- 0
+					return
+				}
+				res, err := r.client.Do(req)
+				if err != nil {
+					codes <- 0
+					return
+				}
+				_ = res.Body.Close()
+				codes <- res.StatusCode
+			}()
+		}
+		got := map[int]int{}
+		for range 4 {
+			got[<-codes]++
+		}
+		if got[http.StatusOK] != 1 || got[http.StatusBadRequest] != 3 || pinned() != api.MostPinned {
+			t.Fatalf("four pins at once with 14 pinned: %v, %d pinned; want one 200, three 400s and 15", got, pinned())
+		}
+
+		var refused int64
+		for _, b := range r.bots(t) {
+			if b.PinnedAt == nil {
+				refused = b.ID
+			}
+		}
+		res := r.patch(t, refused, `{"pinned":true,"name":"Renamed"}`)
+		var said api.Error
+		if err := json.NewDecoder(res.Body).Decode(&said); err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusBadRequest || said.Error != "You can pin up to 15 bots. Unpin one first." {
+			t.Fatalf("a 16th pin: %d %q", res.StatusCode, said.Error)
+		}
+		for _, b := range r.bots(t) {
+			if b.Name == "Renamed" {
+				t.Fatal("the refused pin renamed the bot")
+			}
+		}
+		// Pinning a pinned bot again changes nothing, so it is no new pin.
+		if code := pin(ids[0], true); code != http.StatusOK {
+			t.Fatalf("pin a pinned bot with 15 pinned: %d", code)
+		}
+
+		if _, err := openDB(t, home).ExecContext(t.Context(), "UPDATE bots SET pinned_at = id WHERE id != ?", refused); err != nil {
+			t.Fatal(err)
+		}
+		if got := pinned(); got != 17 {
+			t.Fatalf("%d pinned from before the limit, want 17", got)
+		}
+		on := ids[:0:0]
+		for _, id := range ids {
+			if id != refused {
+				on = append(on, id)
+			}
+		}
+		for i, want := range []int{http.StatusBadRequest, http.StatusBadRequest, http.StatusOK} {
+			if code := pin(on[i], false); code != http.StatusOK {
+				t.Fatalf("unpin with %d pinned: %d", 17-i, code)
+			}
+			if code := pin(refused, true); code != want {
+				t.Fatalf("pin with %d pinned: %d, want %d", 16-i, code, want)
+			}
+		}
+	})
+
 	t.Run("bots.13 a reply to a bot that is not open updates the list stream", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
