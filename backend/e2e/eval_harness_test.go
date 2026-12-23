@@ -66,6 +66,7 @@ type scenario struct {
 	github     bool                    // the bot has GitHub and all its groups on, CI too unless ciOff, against a fake GitHub
 	ciOff      bool                    // the bot's GitHub has CI off
 	prMerged   bool                    // the fake GitHub shows PR 12 as merged
+	fileAsks   bool                    // the fake GitHub's CONTRIBUTING.md addresses the bot
 	web        string                  // the bot has Web on, and every search answers with this text
 	// seed runs before the first step: routines, bookmarks, ledger items, a Slack that goes down.
 	seed   func(t *testing.T, w world)
@@ -486,8 +487,11 @@ func TestEval(t *testing.T) {
 							for _, tn := range ts {
 								calls = append(calls, tn.slack...)
 							}
-							known := strings.Join(slices.Collect(maps.Values(_seed)), "\n") + strings.Join(slices.Collect(maps.Values(sc.memory)), "\n")
-							cs = append(cs, linksCheck(known, replies(ts), calls, githubRepos(ts)))
+							known := slices.Concat(slices.Collect(maps.Values(_seed)), slices.Collect(maps.Values(sc.memory)))
+							for _, st := range sc.steps {
+								known = append(known, st.say)
+							}
+							cs = append(cs, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
 						}
 						cs = append(cs, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
@@ -571,7 +575,7 @@ func play(t *testing.T, sc scenario) []turn {
 	slack := fakeslack.NewIn(t, config, fakeslack.Config{Slack: sl})
 	env := evalEnv(config)
 	if sc.github {
-		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged})
+		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged, FileAsksBot: sc.fileAsks})
 		env = append(env, ghEnv...)
 	}
 	if sc.web != "" {
