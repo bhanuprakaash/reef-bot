@@ -482,6 +482,8 @@ func TestEval(t *testing.T) {
 						if len(sc.rubric) > 0 {
 							cs = append(cs, grade(t, grading{Scenario: sc.name, Run: n, Transcript: transcript(ts), Rubric: sc.rubric})...)
 						}
+						// Their failures are named apart: they are not what the scenario's name is about.
+						var every []check
 						if !sc.setup {
 							var calls []fakeslack.Call
 							for _, tn := range ts {
@@ -491,10 +493,13 @@ func TestEval(t *testing.T) {
 							for _, st := range sc.steps {
 								known = append(known, st.say)
 							}
-							cs = append(cs, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
+							every = append(every, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
 						}
-						cs = append(cs, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
+						every = append(every, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
+						for _, c := range every {
+							cs = append(cs, check{"every scenario: " + c.name, c.ok})
+						}
 						for _, c := range cs {
 							if !c.ok {
 								res.failed = append(res.failed, c.name)

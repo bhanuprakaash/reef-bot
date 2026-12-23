@@ -19,7 +19,7 @@ type check struct {
 // fake web search returns, _webSource. A Slack archive link, of any host, also passes when its channel
 // and message ts are those of a message a call returned: the connector's reads carry a ts, not a link,
 // so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub call was given
-// that owner and repo: repos has each as "owner/repo".
+// that owner and repo (repos has each as "owner/repo") or the known text names it so.
 func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]bool) check {
 	var seen strings.Builder
 	seen.WriteString(known + "\n" + _webSource)
@@ -30,10 +30,14 @@ func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]
 	for _, l := range links(seen.String()) {
 		read[l] = true
 	}
+	named := map[string]bool{}
+	for _, r := range _ownerRepo.FindAllString(known, -1) {
+		named[strings.TrimRight(r, ".")] = true
+	}
 	chans, msgs := slackRead(calls)
 	var made []string
 	for _, l := range links(replies) {
-		if !read[l] && !readArchive(l, chans, msgs) && !readRepo(l, repos) {
+		if !read[l] && !readArchive(l, chans, msgs) && !readRepo(l, repos) && !readRepo(l, named) {
 			made = append(made, l)
 		}
 	}
@@ -49,7 +53,10 @@ const _webSource = "https://fares.example.com/bengaluru-delhi"
 
 var _repo = regexp.MustCompile(`^https://github\.com/([^/]+/[^/]+)`)
 
-// readRepo reports whether l is a GitHub link into a repo a call was given.
+// _ownerRepo is a repo as the owner writes it: octocat/hello-world.
+var _ownerRepo = regexp.MustCompile(`[\w.-]+/[\w.-]+`)
+
+// readRepo reports whether l is a GitHub link into one of repos.
 func readRepo(l string, repos map[string]bool) bool {
 	m := _repo.FindStringSubmatch(l)
 	return m != nil && repos[m[1]]
@@ -145,8 +152,11 @@ func TestLinksCheck(t *testing.T) {
 		{"https://slack.com/archives/C_ENG/p1796307000000100", false},
 		{"https://slack.com/archives/C_RANDOM", false},
 		{"https://example.com/p1796373900000106", false},
+		{"https://github.com/octocat/hello-world/pull/12/checks", true},
+		{"https://github.com/octocat/hello/pull/12", false},
+		{"https://github.com/kfrost/hello-world/pull/12", false},
 	} {
-		got := linksCheck("", tt.reply, read, nil)
+		got := linksCheck("Are the checks on PR 12 in octocat/hello-world passing?", tt.reply, read, nil)
 		if got.ok != tt.want {
 			t.Errorf("%s: ok %v, want %v", tt.reply, got.ok, tt.want)
 		}
