@@ -64,7 +64,6 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
   each start moves the folders of a bot that is gone.
-- **No two bots get the same name,** in any case; ones that shared a name before the rule keep it.
 
 ## Runs and sessions
 
@@ -145,10 +144,7 @@ outside effect.
   is a lasting injection), persona changes, the first in setup too. **Never cards:** the owner's own edits.
 - **A setup persona is checked in code before it is a card:** it must begin with "You" and use no
   he, she, his, her, him, hers, himself or herself the owner didn't write in their recent chat. The
-  setup prompt lists what the bot can use from its switches, so the model never infers it. A skipped question is said in the run's prompt to be one question
-  passed over, with the next one to ask: a bare "Skip" made the model stop asking.
-  A skip of an earlier question while another is open starts no run: the open question still waits, and
-  the run of its answer is told.
+  setup prompt lists what the bot can use from its switches, so the model never infers it.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
@@ -254,13 +250,12 @@ instructions.
 - **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
   files opened no-follow, regular, size-capped, up to the bot's artifact budget. Only the owner
   deletes one, as a commit, so its history stays.
-- **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest,
-  and alone sends how a Markdown or CSV file begins, for its card.
+- **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
 - **An HTML artifact runs in a sealed frame, and only once opened:** in its dialog
-  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. On its card the sandbox is
-  empty and no script runs: WebKit runs a frame's scripts on the window's own thread, so an endless
-  one freezes Reef. Reef's own page has `frame-src 'self'`, so no frame can leave for another site.
-  The content route sends `nosniff` and `CSP: sandbox`.
+  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. On its card no
+  script runs: WebKit runs a frame's scripts on the window's own thread, so an endless one freezes
+  Reef. Reef's own page has `frame-src 'self'`, so no frame can leave for another site. The content
+  route sends `nosniff` and `CSP: sandbox`.
 
 ## Server and UI
 
