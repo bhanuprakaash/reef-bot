@@ -249,6 +249,13 @@ func TestUI(t *testing.T) {
 		{"chat.31", proposal()},
 		{"cards.27", proposal()},
 		{"chat.32", held},
+		{"chat.82", func(release chan struct{}) []fakeapi.Reply {
+			var out []fakeapi.Reply
+			for i := range 4 {
+				out = append(out, fakeapi.Reply{Match: fmt.Sprintf("zz-hold-%d", i), Text: "Done.", Pause: release})
+			}
+			return append(out, fakeapi.Reply{Match: "anything urgent?", Text: "Nothing urgent."})
+		}},
 		{"cards.19", func(release chan struct{}) []fakeapi.Reply {
 			// A third card whose click's run sends other words than the card's: Slack is not called.
 			third := fakeapi.ToolUse{ID: "toolu_7", Name: "mcp__send__send_message",

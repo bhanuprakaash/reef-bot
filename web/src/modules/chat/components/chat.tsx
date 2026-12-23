@@ -92,10 +92,12 @@ function grouped(list: Notice[], bot: string, files: MemoryFile[]) {
 // A new bot's setup offers these under its greeting; setup.md asks what fits each.
 const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
-// What an owner's message that did not go says under its bubble: why, and when it is tried again.
+// What an owner's message that did not go says under its bubble: why, and what it waits for.
 function Unsent({ m }: { m: Message }) {
   const failed = m.status === StatusFailed ? m.error : m.retryAt && m.error;
-  const wait = m.retryAt && `waiting to try again at ${time.format(m.retryAt)}`;
+  const wait = m.queued
+    ? "waiting for a free engine"
+    : m.retryAt && `waiting to try again at ${time.format(m.retryAt)}`;
   const line = [failed && `Not sent: ${failed}`, wait].filter(Boolean).join(" · ");
   if (!line) return null;
   return (

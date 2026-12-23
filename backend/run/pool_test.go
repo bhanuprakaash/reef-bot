@@ -20,7 +20,7 @@ type taker struct {
 func take(ctx context.Context, p *pool, background bool) *taker {
 	k := &taker{done: make(chan struct{})}
 	go func() {
-		k.release, k.err = p.acquire(ctx, background)
+		k.release, k.err = p.acquire(ctx, background, nil)
 		k.at = time.Now()
 		close(k.done)
 	}()

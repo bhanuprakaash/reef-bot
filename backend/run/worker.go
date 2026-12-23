@@ -129,6 +129,7 @@ type bot struct {
 	runID   int64                             // the chat run in progress, 0 when none
 	stops   map[int64]context.CancelCauseFunc // cancels each open run, a timer run too
 	status  string                            // the chat run's status sentence: the latest tool call's
+	queued  bool                              // the chat loop waits for an engine slot
 	version int64                             // bumped after every store change; watchers re-read
 	subs    map[chan struct{}]struct{}
 }
@@ -510,15 +511,19 @@ func (wk *Worker) work(ctx context.Context, b *bot) error {
 // of the claim: the store can't say first whether an event is ready.
 func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 	wake := b.chatWake
+	queued := func() { b.setQueued(true) }
 	if kind == store.KindTimer {
-		wake = b.timerWake
+		wake, queued = b.timerWake, nil
 	}
 	for {
-		release, err := wk.pool.acquire(ctx, kind == store.KindTimer)
+		release, err := wk.pool.acquire(ctx, kind == store.KindTimer, queued)
 		if err != nil {
 			return nil // ctx is done
 		}
 		c, err := wk.store.Claim(ctx, b.id, kind)
+		if kind == store.KindChat {
+			b.setQueued(false) // after the claim, so no watcher reads a claimed message as still pending
+		}
 		if ctx.Err() != nil {
 			release()
 			return nil
@@ -851,6 +856,18 @@ func (b *bot) changed() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.bump()
+}
+
+// setQueued records whether the chat loop waits for an engine slot. The bot list doesn't show it.
+func (b *bot) setQueued(queued bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.queued == queued {
+		return
+	}
+	b.queued = queued
+	b.version++
+	b.notify()
 }
 
 // update sets the status sentence for a tool call and tells watchers.
