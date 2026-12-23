@@ -51,7 +51,6 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
     const title = dialog.getByRole("heading", { name, level: 2 });
     await expect(title).toBeVisible();
-    // Beside the title there can be a tile and a pill, and nothing under it.
     await expect(title.locator("xpath=../..").locator("p")).toHaveCount(0);
     await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
     await shot(page, `settings-title-${name.replace(" ", "-").toLowerCase()}`);
@@ -831,7 +830,6 @@ test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and
   await page.keyboard.press("Escape");
   await expect(menus).toHaveCount(0);
   await expect(dialog).toBeVisible();
-  // With the keyboard too: the focus going to another repo closes the menu it leaves.
   await dialog.getByRole("button", { name: "More for reef-app" }).focus();
   await page.keyboard.press("Enter");
   await expect(menus).toHaveCount(1);
@@ -878,7 +876,6 @@ test("settings.32 every Settings page sits in the same place, also where only on
   // The dialog opens from a scale of .98; measure it once open.
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const first = await left("Reef agent");
-  // A long repo name leaves its path room.
   const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
   expect(path?.width).toBeGreaterThan(120);
   await dialog.getByRole("button", { name: "Shared memory" }).click();

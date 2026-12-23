@@ -23,7 +23,6 @@ var (
 	ErrChanged = memory.ErrChanged
 )
 
-// errNoOwnerName refuses a blank name for the owner, in words for them.
 var errNoOwnerName = ownerError("Enter your name. Your bots call you by it.")
 
 // _usageDays is how many days Usage shows, today last.

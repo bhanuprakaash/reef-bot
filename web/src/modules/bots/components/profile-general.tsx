@@ -73,7 +73,6 @@ const codings = [
   { value: CodingCode, label: "Code and explore" },
 ];
 
-// What each choice lets the bot do, which a screen reader adds to the label.
 const allows: Record<string, string> = {
   [CodingOff]: "This bot can't start code or explore jobs.",
   [CodingExplore]: "It can ask questions about a repo. It changes nothing.",

@@ -20,7 +20,6 @@ import { getJob, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
 
-// What scrolls in the side panel, under a top that stays in place.
 export const panelBody = "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5";
 
 const note = "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 whitespace-pre-wrap text-ink/85";

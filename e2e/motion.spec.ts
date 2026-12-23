@@ -275,7 +275,6 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
     ]),
   );
   expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
-  // Another bot opened with the panel open: the panel is just there.
   await page.request.post(reef.api("/api/bots"), { data: { name: "Quill", look: "octopus" } });
   await page.evaluate(() => {
     window.seen = [];

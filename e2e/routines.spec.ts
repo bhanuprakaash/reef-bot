@@ -638,7 +638,6 @@ test("timers.62 after a Claude server error the dialog says when the routine tri
   await expect(status).toHaveText(/^Claude can't run it yet\. It tries again today \d{2}:\d{2}\.$/);
   await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
   await page.screenshot({ path: "test-results/routine-dialog-retry.png" });
-  // The wait over, it runs and ends as any other run.
   await expect(status).toHaveText("Running now. You can close this.");
   await reef.release();
   await expect(status).toHaveText("Done. Its message is in the chat.");

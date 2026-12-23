@@ -9,7 +9,6 @@ import { rule, updateBot } from "@/lib/api-client";
 import { ChangeLook } from "@/modules/bots/components/change-look";
 import { useDraft } from "@/utils/use-draft";
 
-// ProfileHeader is one row: the creature, and the name with Rename and Change look.
 export function ProfileHeader({ bot }: { bot: Bot }) {
   const [changing, setChanging] = useState(false);
   const [renaming, setRenaming] = useState(false);

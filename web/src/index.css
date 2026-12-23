@@ -38,7 +38,7 @@
   --color-ink-3: #8b8b91;
   --color-ink-off: #6b6b70;
   --color-on-light: #161616;
-  --color-ink-pressed: #d4d4d4; /* the light fill, pressed */
+  --color-ink-pressed: #d4d4d4;
   --color-running: #4fb3e8;
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-kind: #a9cbff;
@@ -59,9 +59,10 @@
   --color-sleep-body: #4a4a4e;
   /* The type scale of the sidebar, the chat and the side panel, one token per role; line heights are
      whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.
-     bubble: a message's text. chat: the composer and what an empty page says. title: what a pane, card or job is called. body: bot names and
-     text to approve or edit. ui: rows, buttons, section headings, outcomes and errors. meta: times,
-     counts and other details. code: mono text. */
+     bubble: a message's text. chat: the composer, a setup question and what an empty or broken page
+     says. title: what a pane, card or job is called. body: bot names and text to approve or edit.
+     ui: rows, buttons, section headings, outcomes and errors. meta: times, counts and other details.
+     code: mono text. */
   --text-*: initial;
   --text-bubble: 15px;
   --text-bubble--line-height: 22px;

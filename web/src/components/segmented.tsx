@@ -2,13 +2,11 @@ import type { KeyboardEvent, ReactNode } from "react";
 
 export type Choice = { value: string; label: string; content?: ReactNode };
 
-// track holds the choices; choice is one of them.
 export const track =
   "inline-flex flex-none gap-0.5 rounded-lg bg-s2 p-0.5 inset-ring inset-ring-line";
 export const choice = (on: boolean) =>
   `motion-state h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap disabled:text-ink-off ${on ? "bg-s4 text-ink not-disabled:hover:bg-s5 not-disabled:active:bg-s3" : "text-ink-2 not-disabled:hover:bg-s3 not-disabled:hover:text-ink not-disabled:active:bg-s4"}`;
 
-// ring is a round choice's edge, in a dialog's colour and then the ink; dimmer when only pointed at.
 export const ring = (on: boolean) =>
   on
     ? "shadow-[0_0_0_2px_var(--color-s1),0_0_0_4px_var(--color-ink)]"

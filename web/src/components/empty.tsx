@@ -28,7 +28,6 @@ export function Empty({
   );
 }
 
-// NotLoaded is the same frame for a view that couldn't load: why, and Try again.
 export function NotLoaded({
   what,
   error,

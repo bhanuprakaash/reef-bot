@@ -75,7 +75,6 @@ func (s *Store) AskedQuestion(ctx context.Context, botID, id int64) (Question, e
 // Skips is whether an owner's message is the Skip button's: it passes over a setup question.
 func Skips(text string) bool { return strings.EqualFold(strings.TrimSpace(text), "skip") }
 
-// rower is the database or a transaction on it.
 type rower interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }

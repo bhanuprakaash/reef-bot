@@ -8,7 +8,6 @@ const tones = {
   plain: "bg-s3 text-ink-2",
 };
 
-// Tag is a state as a small pill of one word.
 export function Tag({
   tone = "plain",
   children,

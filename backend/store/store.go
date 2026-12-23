@@ -1666,7 +1666,7 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int
 	return out, nil
 }
 
-// _skips is an owner message that skips a setup question, as Skips says it.
+// _skips is an owner message that Skips and names the setup question it passes over.
 const _skips = `(lower(trim(payload->>'text')) = 'skip' AND COALESCE(payload->>'question', 0) <> 0)`
 
 // _botsQuery's ? are the bot's id twice, 0 for every bot. A run that asked a setup question ended with

@@ -48,7 +48,6 @@ export class RequestError extends Error {
 // internal error, and a 4xx's is Go's ("invalid request: …", "no such card"): neither is shown.
 const noSession = "Reef restarted. Reopen it from the app.";
 const brokeInside = "Something went wrong in Reef. Try again.";
-// lostConnection is also what a view says when its live stream is down.
 export const lostConnection = new RequestError("Reef lost its connection. Try again.", 0);
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
@@ -80,7 +79,7 @@ export const refused = (err: unknown): boolean =>
 export const missing = (err: unknown): boolean => err instanceof RequestError && err.status === 404;
 
 // rule is the server's sentence when it refused with one written for the owner, such as a name that
-// is taken. Go's own refusals start with "invalid request" and are never shown.
+// is taken. Go's own refusals start with "invalid request" or "body" and are never shown.
 export const rule = (err: unknown): string | undefined =>
   err instanceof RequestError && err.status === 400 && !/^(invalid request|body)\b/.test(err.reason)
     ? err.reason || undefined

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-// The connections as one list; every row has the same height, whatever its state.
 export function ConnectionList({ children }: { children: ReactNode }) {
   return <div className="mt-3 rounded-xl border border-line-2 bg-s1 empty:hidden">{children}</div>;
 }

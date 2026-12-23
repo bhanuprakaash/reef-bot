@@ -324,7 +324,6 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	return b, botNameError(err)
 }
 
-// botNameError is err in words for the owner when another bot has the name.
 func botNameError(err error) error {
 	if errors.Is(err, store.ErrBotName) {
 		return ownerError("Another bot has that name. Choose another name.")
