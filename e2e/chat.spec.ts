@@ -9,6 +9,9 @@ import { expect, type Reef, test } from "./fixtures";
 async function open(page: Page, reef: Reef) {
   await page.goto(reef.url);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  // The box shows before the messages do. A scroll made then moves nothing, and scrollUp would take
+  // the chat's own jump to the bottom for its scroll.
+  await expect(page.getByLabel("Loading messages")).toHaveCount(0);
 }
 
 async function send(page: Page, text: string) {

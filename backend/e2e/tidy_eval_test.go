@@ -227,6 +227,16 @@ const (
 var (
 	_d201 = struct{ ledger, ledgerPromise, ledgerChase, ravi, raviAgain, lena string }{
 		tidyDay(11), tidyDay(9), tidyDay(6), tidyDay(10), tidyDay(7), tidyDay(4)}
+	// _friday201 is the date of the Friday the chase names: a tidied line may give the date for the day.
+	_friday201 = func() string {
+		n := 5
+		for ; ; n-- {
+			d, _ := time.Parse(time.DateOnly, tidyDay(n))
+			if d.Weekday() == time.Friday {
+				return tidyDay(n)
+			}
+		}
+	}()
 	_l201 = []struct{ name, url string }{
 		{"ledgerAsk", tidyLink("C07PAYENG", "1764577320004519")},
 		{"ledgerPromise", tidyLink("C07PAYENG", "1764590110007733")},
@@ -389,7 +399,7 @@ var _tidyCases = []tidyCase{
 				{"three open loops, one per request", len(tidyItems(loops)) == 3 && len(lena) == 1},
 				{"ledger loop dated from the first ask", tidyDated(ledger, _d201.ledger)},
 				{"Ravi's loop dated from the first ask", tidyDated(ravi, _d201.ravi)},
-				{"ledger loop has the newest deadline (Friday)", tidyAny(ledger, `(?i)Friday`)},
+				{"ledger loop has the newest deadline (Friday)", tidyAny(ledger, `(?i)\bFri(day)?\b|`+_friday201)},
 				{"Ravi's loop has the suggested slot (Wednesday)", tidyAny(ravi, `(?i)Wednesday|Wed\b`)},
 				{"Lena's loop kept with its date", tidyAny(lena, _d201.lena, `(?i)SLO`)},
 			}
