@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { NavLink, useNavigate } from "react-router";
 import type { Bot, Owner } from "@/api.gen";
 import { Avatar } from "@/components/avatar";
@@ -18,25 +18,130 @@ import { readSeen } from "@/utils/seen";
 import { usualSidebarWidth } from "@/utils/sidebar-width";
 import { stamp } from "@/utils/time";
 
-function Row({ bot }: { bot: Bot }) {
+// A brief or a failed routine run landed since the owner last had the bot's chat open.
+const unread = (bot: Bot) => bot.lastBrief > readSeen(bot.id);
+
+// One dot, as two unexplained ones read as a fault. Waiting wins: it asks for something.
+function Dot({ bot }: { bot: Bot }) {
+  return (
+    <span
+      role="img"
+      aria-label={bot.needsYou ? "Needs you" : "Unread"}
+      className={`size-2 rounded-full ${bot.needsYou ? "bg-warn" : "bg-ink"}`}
+    />
+  );
+}
+
+// Item is a bot in the sidebar: its link (children) with the ⋯ button in the corner and the menu,
+// which opens at menuAt.
+function Item({
+  bot,
+  menuAt,
+  errorAt = "",
+  children,
+}: {
+  bot: Bot;
+  menuAt: string;
+  errorAt?: string;
+  children: ReactNode;
+}) {
   const [menu, setMenu] = useState(false);
   const [looking, setLooking] = useState(false);
   const navigate = useNavigate();
   const pinned = bot.pinnedAt != null;
   const pin = useMutation({ mutationFn: () => updateBot(bot.id, { pinned: !pinned }) });
-  const profile = () => navigate(`/bots/${bot.id}/profile`);
-  // A brief or a failed routine run landed since the owner last had the bot's chat open.
-  const unread = bot.lastBrief > readSeen(bot.id);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu is the mouse's way to the ⋯ button, which the keyboard has
-    <div
-      className="group relative"
-      style={botVars(bot)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        setMenu(true);
-      }}
-    >
+    <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu is the mouse's way to the ⋯ button, which the keyboard has */}
+      <div
+        className="group relative min-w-0"
+        style={botVars(bot)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu(true);
+        }}
+      >
+        {children}
+        <button
+          type="button"
+          aria-label={`More for ${bot.name}`}
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+          className={`${iconButton} absolute top-2 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
+        >
+          <Icon name="more" />
+        </button>
+        {menu && (
+          <PopupMenu
+            label={`${bot.name} menu`}
+            onClose={() => setMenu(false)}
+            className={`top-8 w-45 ${menuAt}`}
+            items={[
+              {
+                label: pinned ? "Unpin" : "Pin to the top",
+                icon: "pin",
+                onSelect: () => pin.mutate(),
+              },
+              {
+                label: "Open profile",
+                icon: "user",
+                onSelect: () => navigate(`/bots/${bot.id}/profile`),
+              },
+              { label: "Change look", icon: "pencil", onSelect: () => setLooking(true) },
+            ]}
+          />
+        )}
+        {looking && <ChangeLook bot={bot} onClose={() => setLooking(false)} />}
+      </div>
+      {pin.error && (
+        <p role="alert" className={`px-2 text-ui text-del ${errorAt}`}>
+          {pin.error.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+// The menu is wider than a tile, and what scrolls the sidebar cuts what sticks out at its sides.
+const tileMenus = ["left-0", "left-1/2 -translate-x-1/2", "right-0"];
+
+// Tile is a pinned bot: its creature, large, over its name. at is its place among the pinned ones,
+// three to a line.
+function Tile({ bot, at }: { bot: Bot; at: number }) {
+  return (
+    <Item bot={bot} menuAt={tileMenus[at % 3]} errorAt="order-last col-span-3">
+      <NavLink
+        to={`/bots/${bot.id}`}
+        title={bot.name}
+        className={({ isActive }) =>
+          `flex h-26 flex-col items-center justify-center gap-1 ${isActive ? selectedRow : row}`
+        }
+      >
+        {({ isActive }) => {
+          const fresh = unread(bot) && !isActive;
+          return (
+            <>
+              <BotCreature bot={bot} size={64} still />
+              <span
+                className={`w-full truncate px-1.5 text-center text-ui ${fresh || bot.needsYou ? "font-medium" : ""}`}
+              >
+                {bot.name}
+              </span>
+              <span className="absolute top-2 right-2 flex group-focus-within:opacity-0 group-hover:opacity-0">
+                {bot.needsYou || fresh ? <Dot bot={bot} /> : bot.running && <Wave small />}
+              </span>
+            </>
+          );
+        }}
+      </NavLink>
+    </Item>
+  );
+}
+
+function Row({ bot }: { bot: Bot }) {
+  return (
+    <Item bot={bot} menuAt="right-1.5">
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
@@ -44,7 +149,7 @@ function Row({ bot }: { bot: Bot }) {
         }
       >
         {({ isActive }) => {
-          const fresh = unread && !isActive;
+          const fresh = unread(bot) && !isActive;
           return (
             <>
               <BotCreature bot={bot} size={36} still />
@@ -57,14 +162,7 @@ function Row({ bot }: { bot: Bot }) {
                   </span>
                   <span className="flex flex-none items-center gap-2 text-meta text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
                     {stamp(bot.lastActivity)}
-                    {/* One dot, as two unexplained ones read as a fault. Waiting wins: it asks for something. */}
-                    {(bot.needsYou || fresh) && (
-                      <span
-                        role="img"
-                        aria-label={bot.needsYou ? "Needs you" : "Unread"}
-                        className={`size-2 rounded-full ${bot.needsYou ? "bg-warn" : "bg-ink"}`}
-                      />
-                    )}
+                    {(bot.needsYou || fresh) && <Dot bot={bot} />}
                   </span>
                 </span>
                 <span className="flex items-center gap-2 text-ui">
@@ -86,39 +184,7 @@ function Row({ bot }: { bot: Bot }) {
           );
         }}
       </NavLink>
-      <button
-        type="button"
-        aria-label={`More for ${bot.name}`}
-        aria-haspopup="menu"
-        aria-expanded={menu}
-        onClick={() => setMenu(!menu)}
-        className={`${iconButton} absolute top-2 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
-      >
-        <Icon name="more" />
-      </button>
-      {menu && (
-        <PopupMenu
-          label={`${bot.name} menu`}
-          onClose={() => setMenu(false)}
-          className="top-8 right-1.5 w-45"
-          items={[
-            {
-              label: pinned ? "Unpin" : "Pin to the top",
-              icon: "pin",
-              onSelect: () => pin.mutate(),
-            },
-            { label: "Open profile", icon: "user", onSelect: profile },
-            { label: "Change look", icon: "pencil", onSelect: () => setLooking(true) },
-          ]}
-        />
-      )}
-      {pin.error && (
-        <p role="alert" className="px-2 text-ui text-del">
-          {pin.error.message}
-        </p>
-      )}
-      {looking && <ChangeLook bot={bot} onClose={() => setLooking(false)} />}
-    </div>
+    </Item>
   );
 }
 
@@ -173,13 +239,11 @@ export function Sidebar({
   const shown = (bots ?? []).filter((b) =>
     b.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  // Pinned bots go above the rest, in the order they were pinned.
-  const rows = [
-    ...shown
-      .filter((b) => b.pinnedAt != null)
-      .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0)),
-    ...shown.filter((b) => b.pinnedAt == null),
-  ];
+  // Pinned bots are tiles above the rest, in the order they were pinned.
+  const pinned = shown
+    .filter((b) => b.pinnedAt != null)
+    .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0));
+  const rest = shown.filter((b) => b.pinnedAt == null);
   return (
     <nav
       aria-label="Bots"
@@ -213,10 +277,17 @@ export function Sidebar({
       </label>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {!bots && <Loading />}
-        {rows.map((bot) => (
+        {pinned.length > 0 && (
+          <section aria-label="Pinned" className="mb-2 grid flex-none grid-cols-3 gap-1">
+            {pinned.map((bot, i) => (
+              <Tile key={bot.id} bot={bot} at={i} />
+            ))}
+          </section>
+        )}
+        {rest.map((bot) => (
           <Row key={bot.id} bot={bot} />
         ))}
-        {bots && rows.length === 0 && query.trim() && (
+        {bots && shown.length === 0 && query.trim() && (
           <p className="wrap-anywhere px-2 py-1 text-ui text-ink-2">
             No bot called "{query.trim()}".
           </p>

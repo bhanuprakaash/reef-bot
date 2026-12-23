@@ -61,7 +61,7 @@ async function rowMenu(page: Page, name: string) {
   return page.getByRole("menu");
 }
 
-test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the top in pin order, and unpins it", async ({
+test("bots.23 a bot's menu in the sidebar pins it to the top in pin order, and unpins it", async ({
   page,
   reef,
 }) => {
@@ -69,7 +69,6 @@ test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the to
   await makeBot(page, reef, "Ada");
   await makeBot(page, reef, "Bo");
   await makeBot(page, reef, "Cy");
-  await expect(page.getByRole("region", { name: "Pinned" })).toHaveCount(0);
 
   let menu = await rowMenu(page, "Bo");
   await expect(menu.getByRole("menuitem")).toHaveText([
@@ -83,7 +82,6 @@ test("bots.23 the sidebar has no pinned tiles; a row's menu pins a bot to the to
   menu = await rowMenu(page, "Ada");
   await menu.getByRole("menuitem", { name: "Pin to the top" }).click();
   await expect(bots(page)).toHaveText(named("Bo", "Ada", "Cy", "Reef"));
-  await expect(page.getByRole("region", { name: "Pinned" })).toHaveCount(0);
 
   menu = await rowMenu(page, "Bo");
   await expect(menu.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
@@ -154,6 +152,15 @@ test("bots.13 a reply to a bot that is not open updates its row with no reload",
   await expect(row.getByRole("img", { name: /working/ })).toBeVisible();
   await expect(row).not.toContainText("Pong");
 
+  // Pinned, its tile has the waves in the corner until the reply is there.
+  const pin = (pinned: boolean) =>
+    page.request.patch(reef.api(`/api/bots/${quill}`), { data: { pinned } });
+  const tile = page.getByRole("region", { name: "Pinned" }).getByRole("link", { name: "Quill" });
+  await pin(true);
+  await expect(tile.locator("i")).toHaveCount(3);
+  await pin(false);
+  await expect(tile).toHaveCount(0);
+
   await reef.release();
   await expect(row).toContainText("Pong from Quill.");
   await expect(row.getByRole("img", { name: /working/ })).toBeHidden();
@@ -205,6 +212,83 @@ test("bots.25 hovering or keyboard-focusing the island shows a → after the nam
   await expect(island(page, "Reef")).toBeFocused();
   await expect(arrow).toBeVisible();
   await page.screenshot({ path: "test-results/bots-island.png" });
+});
+
+test("bots.41 pinned bots are tiles, three to a line, with the name cut, the dot in the corner and the whole menu at every sidebar width", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const tiles = page.getByRole("region", { name: "Pinned" });
+  await expect(tiles).toHaveCount(0);
+  const pin = (id: number) =>
+    page.request.patch(reef.api(`/api/bots/${id}`), { data: { pinned: true } });
+  const long = "Quarterly planning";
+  for (const name of ["Ada", long, "Bo", "Cy"]) await pin(await makeBot(page, reef, name));
+  await makeBot(page, reef, "Loose");
+  await expect(tiles.getByRole("link")).toHaveText([/^Ada$/, long, "Bo", "Cy"]);
+  await expect(bots(page)).toHaveText([/^Ada/, /^Quarterly/, /^Bo/, /^Cy/, /^Loose/, /^Reef/]);
+
+  // The open one is lit as a row is.
+  await tiles.getByRole("link", { name: "Cy" }).click();
+  await expect(island(page, "Cy")).toBeVisible();
+  await page.mouse.move(700, 300);
+  await expect(tiles.getByRole("link", { name: "Cy" })).toHaveCSS(
+    "background-color",
+    "rgb(33, 33, 33)",
+  );
+
+  const edge = page.getByRole("separator", { name: "Resize sidebar" });
+  for (const [key, width] of [
+    ["ArrowLeft", 220],
+    ["ArrowRight", 420],
+  ] as const) {
+    await edge.focus();
+    for (let i = 0; i < 13; i++) await page.keyboard.press(key);
+    await expect.poll(async () => (await nav.boundingBox())?.width).toBe(width);
+    const boxes = await Promise.all(
+      (await tiles.getByRole("link").all()).map((el) => el.boundingBox()),
+    );
+    expect(new Set(boxes.slice(0, 3).map((b) => b?.y)).size).toBe(1);
+    expect(boxes[3]?.y).toBeGreaterThan(boxes[0]?.y ?? 0);
+    expect(boxes[3]?.x).toBe(boxes[0]?.x);
+    await page.screenshot({ path: `test-results/bots-pinned-${width}.png` });
+
+    // From each place in the line, the menu stays inside the sidebar.
+    for (const name of ["Ada", long, "Bo"]) {
+      await tiles.getByRole("link", { name }).hover();
+      await page.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+      const menu = await page.getByRole("menu").boundingBox();
+      expect(menu?.x).toBeGreaterThanOrEqual(0);
+      expect((menu?.x ?? 0) + (menu?.width ?? 0)).toBeLessThanOrEqual(width);
+      expect(await page.getByRole("menuitem").allTextContents()).toEqual([
+        "Unpin",
+        "Open profile",
+        "Change look",
+      ]);
+      await page.keyboard.press("Escape");
+    }
+    if (width === 220) {
+      const cut = tiles.getByText(long, { exact: true });
+      expect(await cut.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    }
+  }
+
+  // By the keyboard: from a tile to its menu, and Unpin makes it a row again.
+  await tiles.getByRole("link", { name: "Ada" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "More for Ada" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Unpin" }).press("Enter");
+  await expect(tiles.getByRole("link")).toHaveText([long, "Bo", "Cy"]);
+  await expect(bots(page)).toHaveCount(6);
+
+  await page.getByRole("textbox", { name: "Search bots" }).fill("o");
+  await expect(tiles.getByRole("link")).toHaveText(["Bo"]);
+  await expect(bots(page)).toHaveText([/^Bo/, /^Loose/]);
+  await page.getByRole("textbox", { name: "Search bots" }).fill("loose");
+  await expect(tiles).toHaveCount(0);
 });
 
 test("bots.26 the search is always an open field; typing filters, and no match says No bot called", async ({
@@ -625,6 +709,14 @@ test("bots.36 a bot with a pending card has an amber Needs you dot in its sideba
   await expect(row.getByRole("img", { name: "Unread" })).toHaveCount(0);
   await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
   await page.screenshot({ path: "test-results/bots-needs-you-unread.png" });
+
+  // Pinned, its tile has the same one dot.
+  await page.request.patch(reef.api(`/api/bots/${id}`), { data: { pinned: true } });
+  await expect(
+    page.getByRole("region", { name: "Pinned" }).getByRole("img", { name: "Needs you" }),
+  ).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await expect(row.getByRole("img", { name: "Unread" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/bots-pinned-needs-you.png" });
   await row.click();
 
   await page.getByRole("button", { name: "Discard" }).click();
