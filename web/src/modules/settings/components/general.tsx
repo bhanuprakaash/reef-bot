@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AvatarPicker } from "@/components/avatar";
-import { secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { getHome, getOwner, setOwnerAvatar, showHome } from "@/lib/api-client";
 import { inApp } from "@/lib/tauri";
 import { NameRow } from "@/modules/settings/components/name-row";
@@ -19,7 +19,7 @@ export function General() {
   });
   const show = useMutation({ mutationFn: showHome });
   return (
-    <Page title="General" lead="Where Reef keeps your things, and how it runs.">
+    <Page title="General">
       <Section label="You">
         <div className={rows}>
           <NameRow />
@@ -38,14 +38,14 @@ export function General() {
           <Row
             label="Data folder"
             action={
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={show.isPending}
+              <Button
+                variant="secondary"
+                className="h-7!"
+                busy={show.isPending}
                 onClick={() => show.mutate()}
               >
                 Show in Finder
-              </button>
+              </Button>
             }
           >
             <span className={`${mono} truncate`}>{home?.path}</span>

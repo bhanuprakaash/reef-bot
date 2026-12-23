@@ -26,7 +26,7 @@ export function JobReply({
             onClick={() => onOpen(j.id)}
             className={badge}
           >
-            <Crab size={14} cut="color-mix(in srgb, var(--bot) 12%, var(--color-bg))" />
+            <Crab size={14} cut="color-mix(in srgb, var(--bot) 12%, var(--color-s0))" />
             {kindLabel(j.kind)} {j.id} · {stateLabel(j.state)}
           </button>
         ))}

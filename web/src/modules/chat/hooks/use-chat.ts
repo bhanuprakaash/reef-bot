@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { EventSnapshot, type Snapshot } from "@/api.gen";
 import { getHistory, streamUrl } from "@/lib/api-client";
+import { type Stream, useStream } from "@/lib/use-stream";
 import { keep } from "@/utils/keep";
 
 // itemKey names an item by its kind too: a notice, a question and a card can share an id.
@@ -28,17 +29,20 @@ function merge<T extends { id: string | number }>(before: T[], after: T[]): T[] 
 // and card it has seen, so the snapshot's sliding window of the last 40 never drops what an older
 // page loaded; old holds the keys of what came with older pages, which never animate. A caller keys
 // the hook by bot, as the state is per mount.
-export type ChatState = Snapshot & {
-  loaded: boolean;
-  more: boolean;
-  old: Set<string>;
-  older: (beforeApply: () => void) => void;
-  loadingOlder: boolean;
-  olderError: Error | null;
-};
+export type ChatState = Snapshot &
+  Stream & {
+    loaded: boolean;
+    more: boolean;
+    old: Set<string>;
+    older: (beforeApply: () => void) => void;
+    loadingOlder: boolean;
+    olderError: Error | null;
+  };
 
 export function useChat(botId: number): ChatState {
-  const [chat, setChat] = useState<Omit<ChatState, "older" | "loadingOlder" | "olderError">>({
+  const [chat, setChat] = useState<
+    Omit<ChatState, keyof Stream | "older" | "loadingOlder" | "olderError">
+  >({
     messages: [],
     notices: [],
     questions: [],
@@ -55,25 +59,21 @@ export function useChat(botId: number): ChatState {
     old: new Set(),
   });
 
-  useEffect(() => {
-    const events = new EventSource(streamUrl(botId));
-    events.addEventListener(EventSnapshot, (e) => {
-      const snap = JSON.parse(e.data) as Snapshot;
-      setChat((c) => ({
-        ...c,
-        ...snap,
-        running: snap.running, // omitted when none, which `...c` would keep
-        loaded: true,
-        more: c.loaded ? c.more : snap.more,
-        messages: merge(c.messages, snap.messages),
-        notices: merge(c.notices, snap.notices),
-        questions: merge(c.questions, snap.questions),
-        // A card the snapshot lacks stays: its message is still held, and its line shows there.
-        cards: merge(c.cards, snap.cards).sort(byId),
-      }));
-    });
-    return () => events.close();
-  }, [botId]);
+  const stream = useStream(streamUrl(botId), EventSnapshot, (data) => {
+    const snap = JSON.parse(data) as Snapshot;
+    setChat((c) => ({
+      ...c,
+      ...snap,
+      running: snap.running, // omitted when none, which `...c` would keep
+      loaded: true,
+      more: c.loaded ? c.more : snap.more,
+      messages: merge(c.messages, snap.messages),
+      notices: merge(c.notices, snap.notices),
+      questions: merge(c.questions, snap.questions),
+      // A card the snapshot lacks stays: its message is still held, and its line shows there.
+      cards: merge(c.cards, snap.cards).sort(byId),
+    }));
+  });
 
   // older asks for the page before the oldest message held, one at a time; beforeApply runs just
   // before the page joins the chat, while the log still shows what it did.
@@ -99,5 +99,11 @@ export function useChat(botId: number): ChatState {
     older.mutate({ before: first.id, beforeApply });
   }
 
-  return { ...chat, older: load, loadingOlder: older.isPending, olderError: older.error };
+  return {
+    ...chat,
+    ...stream,
+    older: load,
+    loadingOlder: older.isPending,
+    olderError: older.error,
+  };
 }

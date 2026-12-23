@@ -31,13 +31,29 @@ const allowed = [
 
 const cell = "border-b border-line px-3 py-2 text-left align-top";
 
+type Tree = { children?: Tree[] };
+
+// A line of a few thousand ">" nests as deep, which crashes the window as it is laid out. The owner
+// opens a file by choice, but a card draws by itself, so there it is an error, which costs the card its
+// preview.
+const deepest = 24;
+const shallow = () => (tree: Tree) => {
+  let level = [tree];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > deepest) throw new Error("markdown nests too deep to preview");
+    level = level.flatMap((node) => node.children ?? []);
+  }
+};
+
 // MarkdownView is a markdown artifact as a document, with tables. Raw HTML is never parsed and
-// images are never loaded, since a job's text may come from the web.
-export function MarkdownView({ text }: { text: string }) {
+// images are never loaded, since a job's text may come from the web. preview is for a card that is
+// a link itself: a link in the text is drawn as its words, and one that nests past deepest throws.
+export function MarkdownView({ text, preview }: { text: string; preview?: boolean }) {
   return (
-    <div className="flex flex-col gap-3 text-[14px] leading-relaxed">
+    <div className="flex flex-col gap-3 text-sm leading-relaxed">
       <Markdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={preview ? [shallow] : []}
         allowedElements={allowed}
         unwrapDisallowed
         urlTransform={(url) => (/^(https?|mailto):/i.test(url) ? url : null)}
@@ -48,35 +64,35 @@ export function MarkdownView({ text }: { text: string }) {
           ul: ({ node: _, ...props }) => <ul className="list-disc pl-5" {...props} />,
           ol: ({ node: _, ...props }) => <ol className="list-decimal pl-5" {...props} />,
           blockquote: ({ node: _, ...props }) => (
-            <blockquote className="border-l-2 border-outline pl-3 text-muted" {...props} />
+            <blockquote className="border-l-2 border-line-2 pl-3 text-ink-2" {...props} />
           ),
-          hr: ({ node: _, ...props }) => <hr className="my-1 border-outline" {...props} />,
+          hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-well px-3 py-2 font-mono text-[13px] [&_code]:bg-transparent [&_code]:p-0"
+              className="overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-13 [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
           code: ({ node: _, ...props }) => (
-            <code className="rounded bg-tile px-1 py-px font-mono text-[13px]" {...props} />
+            <code className="rounded bg-s3 px-1 py-px font-mono text-13" {...props} />
           ),
           table: ({ node: _, ...props }) => (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13.5px]" {...props} />
+              <table className="w-full border-collapse text-13" {...props} />
             </div>
           ),
           th: ({ node: _, ...props }) => (
-            <th className={`${cell} font-medium text-label`} {...props} />
+            <th className={`${cell} font-medium text-ink-2`} {...props} />
           ),
           td: ({ node: _, ...props }) => <td className={cell} {...props} />,
           a: ({ node: _, ...props }) =>
-            props.href === undefined ? (
+            props.href === undefined || preview ? (
               props.children
             ) : (
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="underline underline-offset-3 hover:text-muted"
+                className="underline underline-offset-3 hover:text-ink-2"
                 {...props}
               />
             ),

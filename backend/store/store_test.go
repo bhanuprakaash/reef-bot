@@ -1128,3 +1128,72 @@ func TestSlackHost_firstStays(t *testing.T) {
 		t.Errorf("SlackHost = %q, %v, want \"https://acme.slack.com\"", got, err)
 	}
 }
+
+func TestBots_needsYou(t *testing.T) {
+	t.Parallel()
+	s, bot := openBot(t)
+	needs := func(want bool, when string) {
+		t.Helper()
+		bots, err := s.Bots(t.Context())
+		if err != nil || len(bots) != 1 {
+			t.Fatalf("Bots = %+v, %v", bots, err)
+		}
+		if bots[0].NeedsYou != want {
+			t.Errorf("NeedsYou is %v %s, want %v", bots[0].NeedsYou, when, want)
+		}
+	}
+	commit := func(run int64) {
+		t.Helper()
+		if err := s.Commit(t.Context(), run, "", "Here.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("bots.36 a bot needs its owner while a card is pending, and until the owner's next message after a setup question or a job's question", func(t *testing.T) {
+		needs(false, "with nothing asked")
+
+		run := claimed(t, s, bot, "m1", "tell eng")
+		card := proposed(t, s, run.RunID, "A")
+		commit(run.RunID)
+		needs(true, "with a pending card")
+		if err := s.AddMessage(t.Context(), bot, "m2", "not yet"); err != nil {
+			t.Fatal(err)
+		}
+		needs(true, "with a card still pending after a message")
+		if _, _, err := s.MoveCard(t.Context(), bot, card.ID, "pending", "discarded", "", "", told); err != nil {
+			t.Fatal(err)
+		}
+		needs(false, "once the card is answered")
+
+		run, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddQuestion(t.Context(), run.RunID, Question{Question: "Which channel?", Options: []string{"eng"}, N: 1, Total: 2}); err != nil {
+			t.Fatal(err)
+		}
+		needs(false, "while the run that asks still works")
+		commit(run.RunID)
+		needs(true, "with an open setup question")
+		run = claimed(t, s, bot, "m3", "eng")
+		needs(false, "once the question is answered")
+		commit(run.RunID)
+
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RunJob(t.Context(), "j1"); err != nil {
+			t.Fatal(err)
+		}
+		needs(false, "while a job works")
+		if applied, err := s.EndJob(t.Context(), "j1", JobEnd{State: JobNeedsInput, Report: "which?"}, "waiting"); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+		needs(true, "with a job waiting for an answer")
+		if err := s.AddMessage(t.Context(), bot, "m4", "the first"); err != nil {
+			t.Fatal(err)
+		}
+		needs(false, "once the owner answers")
+	})
+}

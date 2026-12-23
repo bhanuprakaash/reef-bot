@@ -2,13 +2,13 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Bot } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { botColours, creatureLooks } from "@/components/creature";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
 import { Modal } from "@/components/modal";
 import { TextField } from "@/components/text-field";
-import { createBot } from "@/lib/api-client";
+import { createBot, rule } from "@/lib/api-client";
 import { BrainCard } from "@/modules/bots/components/brain-card";
 import { CreatureCarousel } from "@/modules/bots/components/creature-picker";
 
@@ -67,21 +67,17 @@ export function NewBotModal({ bots, onClose }: { bots: Bot[]; onClose: () => voi
         </div>
         <DialogFooter>
           {create.isError && (
-            <p role="alert" className="min-w-0 truncate text-[12.5px] text-del">
-              Couldn't create: {create.error.message}
+            <p role="alert" className="min-w-0 text-xs leading-4 text-del">
+              Couldn't create: {rule(create.error) ?? create.error.message}
             </p>
           )}
           <span className="flex-1" />
-          <button type="button" className={secondaryButton} onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            className={`${primaryButton} px-3.5 font-medium`}
-            disabled={create.isPending || made !== undefined}
-          >
+          </Button>
+          <Button type="submit" busy={create.isPending || made !== undefined}>
             Create
-          </button>
+          </Button>
         </DialogFooter>
       </form>
     </Modal>

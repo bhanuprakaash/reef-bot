@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
@@ -10,6 +10,9 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.23: job-hunt.md; the folder's git is locked, so the model's first call, which writes
 //     report.md, can't commit it.
 //   art.26: job-hunt.md, fares.csv and dashboard.html, in that order.
+//   art.31: one file of each kind, and some too big, broken or odd to draw.
+//   art.33: note-00.md to note-39.md over last.html, the oldest.
+//   art.32: "quarterly-" 14 times over and ".md".
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
@@ -21,8 +24,6 @@ async function open(page: Page, reef: Reef) {
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-// toArtifact opens an artifact's page the way the owner does: the profile's Artifacts tab, then its
-// tile.
 async function toArtifact(page: Page, name: string) {
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
@@ -63,11 +64,11 @@ test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the si
   );
   const tiles = page.getByRole("tabpanel").getByRole("link");
   await expect(tiles).toHaveText([
-    /^Markdownreport\.mdtoday \d+:\d\d$/,
-    /^SVGlogo\.svgtoday \d+:\d\d$/,
-    /^HTMLdashboard\.htmltoday \d+:\d\d$/,
-    /^CSVfares\.csvtoday \d+:\d\d$/,
-    /^Markdownjob-hunt\.mdtoday \d+:\d\d$/,
+    /report\.mdMarkdown · today \d+:\d\d$/,
+    /logo\.svgSVG · today \d+:\d\d$/,
+    /dashboard\.htmlHTML · today \d+:\d\d$/,
+    /fares\.csvCSV · today \d+:\d\d$/,
+    /job-hunt\.mdMarkdown · today \d+:\d\d$/,
   ]);
 
   await page.goBack();
@@ -76,7 +77,7 @@ test("art.7 Profile › Artifacts lists the bot's artifacts newest first; the si
   await expect(page.getByText("Fares are up.")).toBeVisible();
 });
 
-test("art.8 an artifact opens as its own page with its kind, times and History; an older version opens read-only", async ({
+test("art.8 an artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only", async ({
   page,
   reef,
 }) => {
@@ -108,15 +109,56 @@ test("art.8 an artifact opens as its own page with its kind, times and History; 
   await page.getByRole("button", { name: "Show in Finder" }).click();
   expect((await shown).status()).toBe(204);
 
-  await page.getByRole("link", { name: "Back to artifacts" }).click();
-  await expect(page).toHaveURL(profileTab);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
   await expect(page.getByRole("tab", { name: "Artifacts" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
 });
 
-test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside", async ({
+test("art.29 closing an artifact takes one step back to where it was opened, with the panel and the draft as they were", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  const box = page.getByRole("textbox", { name: "Message" });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await box.fill("half a thought");
+  const chat = page.url();
+
+  const link = panel.getByRole("link", { name: /fares\.csv/ });
+  for (const close of [
+    () => dialog.getByRole("button", { name: "Close" }).click(),
+    () => page.keyboard.press("Escape"),
+    () => page.mouse.click(5, 5),
+    () => page.goBack(),
+  ]) {
+    await link.click();
+    await expect(dialog.getByRole("cell").first()).toBeVisible();
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(chat);
+    await expect(panel).toBeVisible();
+    await expect(box).toHaveValue("half a thought");
+  }
+  await link.click();
+  await expect(dialog.getByRole("cell").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/artifact-dialog.png" });
+
+  const address = page.url();
+  await page.reload();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(chat);
+  await page.goto("about:blank");
+  await page.goto(address);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(chat);
+});
+
+test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside", async ({
   page,
   reef,
 }) => {
@@ -139,6 +181,10 @@ test("art.9 an HTML artifact runs in a sealed frame with no network and no acces
     "Content-Security-Policy",
   );
 
+  // The dialog opens from a scale of .98; measure it once open.
+  await page
+    .getByRole("dialog", { name: "dashboard.html" })
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const title = page.getByRole("heading", { name: "dashboard.html" });
   const before = await title.boundingBox();
   const size = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
@@ -168,7 +214,7 @@ test("art.23 a Write whose commit fails leaves a notice in chat that the file is
   await expect(page.getByRole("link", { name: "Added report.md" })).toHaveCount(0);
 });
 
-test("art.26 an artifact's page deletes it, then it is gone from Profile › Artifacts and the side panel", async ({
+test("art.26 an artifact's dialog deletes it and closes, then it is gone from Profile › Artifacts and the side panel", async ({
   page,
   reef,
 }) => {
@@ -186,7 +232,7 @@ test("art.26 an artifact's page deletes it, then it is gone from Profile › Art
 
   await page.getByRole("button", { name: "Delete fares.csv" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(profileTab);
+  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
   const tiles = page.getByRole("tabpanel").getByRole("link");
   await expect(tiles).toHaveCount(2);
   await expect(page.getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
@@ -226,4 +272,207 @@ test("art.28 Profile › Artifacts shows the total and pages with Show more; a n
   await expect(page.getByRole("heading", { name: "61 artifacts" })).toBeVisible();
   await expect(tiles).toHaveCount(61);
   await expect(page.getByRole("link", { name: /latest\.md/ })).toBeVisible();
+});
+
+test("art.30 an artifact that didn't open can be tried again; one that is gone says so", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  const again = dialog.getByRole("button", { name: "Try again" });
+  const link = page
+    .getByRole("complementary", { name: "Reef's work" })
+    .getByRole("link", { name: /fares\.csv/ });
+  for (const what of [/\/artifacts\/fares\.csv$/, /\/artifacts\/fares\.csv\/.+/]) {
+    const api = (url: URL) => url.pathname.startsWith("/api/") && what.test(url.pathname);
+    await page.route(api, (route) => route.fulfill({ status: 500 }));
+    await link.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Couldn't open fares.csv.");
+    await page.screenshot({ path: "test-results/artifact-try-again.png" });
+    await page.unroute(api);
+    await again.click();
+    await expect(dialog.getByRole("cell").first()).toBeVisible();
+    await expect(again).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.route("**/api/**/artifacts/fares.csv", (route) =>
+    route.fulfill({ status: 404, json: { error: "no such artifact" } }),
+  );
+  await link.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Couldn't open fares.csv. It may be gone.");
+  await expect(again).toHaveCount(0);
+});
+
+const previewOf = (page: Page, name: RegExp) =>
+  page.getByRole("tabpanel").getByRole("link", { name }).locator("[data-preview]");
+
+test("art.31 an artifact's card draws the file as its dialog does, or its type when it can't", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const hunt = previewOf(page, /^job-hunt\.md Markdown · today/);
+  await expect(hunt.locator("h1")).toHaveText("Job hunt");
+  await expect(hunt.locator("td")).toHaveText(["Acme", "applied"]);
+  await expect(hunt.locator("a")).toHaveCount(0);
+
+  const frame = previewOf(page, /dashboard\.html/).locator("iframe");
+  await expect(frame.contentFrame().getByRole("heading", { name: "Offers" })).toBeVisible();
+  await expect(previewOf(page, /fares\.csv/).locator("th")).toHaveText(["route", "fare"]);
+  await expect(previewOf(page, /fares\.csv/).locator("td")).toHaveText(["BLR-DEL", "4,200"]);
+  await expect(previewOf(page, /huge\.csv/).locator("tbody tr")).toHaveCount(5);
+  await expect(previewOf(page, /huge\.md/).locator("h1")).toHaveText("Huge");
+  await page.screenshot({ path: "test-results/artifact-cards.png" });
+
+  const words = previewOf(page, /notes\.txt/).locator("pre");
+  expect(await words.textContent()).toBe("plain words\n  <b>as they are</b>");
+
+  const svg = previewOf(page, /logo\.svg/);
+  await svg.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => svg.locator("img").evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBe(80);
+  for (const [name, type] of [
+    [/huge\.html/, "HTML"],
+    [/chart\.html/, "HTML"],
+    [/blank\.html/, "HTML"],
+    [/deep\.md/, "MD"],
+    [/broken\.png/, "PNG"],
+    [/empty\.txt/, "TXT"],
+    [/offers\.xlsx/, "XLSX"],
+  ] as const) {
+    await previewOf(page, name).scrollIntoViewIfNeeded();
+    await expect(previewOf(page, name)).toHaveText(type);
+  }
+  await page.screenshot({ path: "test-results/artifact-cards-tiles.png" });
+  const tiles = await page.getByRole("tabpanel").getByRole("link").all();
+  expect(tiles).toHaveLength(15);
+  const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
+  expect(new Set(heights).size).toBe(1);
+
+  await previewOf(page, /dashboard\.html/).scrollIntoViewIfNeeded();
+  const box = await previewOf(page, /dashboard\.html/).boundingBox();
+  await page.mouse.click((box?.x ?? 0) + 20, (box?.y ?? 0) + 20);
+  await expect(page).toHaveURL(pageUrl("dashboard.html"));
+
+  // Scrollbars that always show, as a Mac's do with a mouse: the page on a card has none.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const wide = await browser.newPage();
+  await open(wide, reef);
+  await wide.getByRole("link", { name: "Open Reef's profile" }).click();
+  await wide.getByRole("tab", { name: "Artifacts" }).click();
+  const tall = previewOf(wide, /tall\.html/);
+  await tall.scrollIntoViewIfNeeded();
+  await expect(tall.locator("iframe")).toBeVisible();
+  const root = tall.locator("iframe").contentFrame().locator("html");
+  await expect(root.locator("p").first()).toBeVisible();
+  expect(await root.evaluate((el) => innerWidth - el.clientWidth)).toBe(0);
+  await browser.close();
+});
+
+test("art.33 a page on a card loads only while the card is on screen", async ({ page, reef }) => {
+  const loaded: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/content")) loaded.push(r.url());
+  });
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(previewOf(page, /note-39\.md/).locator("h1")).toHaveText("Note 39");
+  expect(loaded).toEqual([]);
+  const last = previewOf(page, /last\.html/);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.locator("iframe")).toHaveCount(1);
+  expect(loaded).toHaveLength(1);
+  await previewOf(page, /note-39\.md/).scrollIntoViewIfNeeded();
+  await expect(last.locator("iframe")).toHaveCount(0);
+});
+
+test("art.32 a very long name leaves the title its room and Delete clear of Close, also while it asks", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await open(page, reef);
+  const name = `${"quarterly-".repeat(14)}.md`;
+  await toArtifact(page, name);
+  const dialog = page.getByRole("dialog", { name });
+  const fits = async () => {
+    const close = await dialog.getByRole("button", { name: "Close" }).boundingBox();
+    const remove = await dialog
+      .getByRole("button", { name: /^Delete/ })
+      .last()
+      .boundingBox();
+    const title = await dialog.getByRole("heading", { name }).boundingBox();
+    expect((remove?.x ?? 0) + (remove?.width ?? 0)).toBeLessThanOrEqual(close?.x ?? 0);
+    expect(title?.width ?? 0).toBeGreaterThan(150);
+    expect(
+      await dialog.evaluate((el) => Math.max(...[el, ...el.children].map((e) => e.scrollLeft))),
+    ).toBe(0);
+  };
+  await fits();
+  await dialog.getByRole("button", { name: `Delete ${name}` }).click();
+  await expect(dialog.getByText(`Delete ${name}?`)).toBeVisible();
+  await fits();
+  await page.screenshot({ path: "test-results/artifact-long-name.png" });
+});
+
+test("art.34 a page on a card never runs its scripts, and Reef stays usable", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const frame = previewOf(page, /endless\.html/).locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "");
+  await expect(frame).toHaveAttribute("srcdoc", /script-src 'none'/);
+  const body = frame.contentFrame().locator("body");
+  await expect(body).toContainText("Offers");
+  await expect(body.getByText("ran", { exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Memory" }).click();
+  await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("art.35 an opened page can't take its frame to another site", async ({ page, reef }) => {
+  const asked: string[] = [];
+  await page.route("http://elsewhere.example/**", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ body: "elsewhere" });
+  });
+  await open(page, reef);
+  const refused = page.waitForEvent("console", (m) => /frame-src/.test(m.text()));
+  await toArtifact(page, "leaves.html");
+  await refused;
+  expect(asked).toEqual([]);
+});
+
+test("art.36 Escape while an artifact is being deleted goes back one page, and it is deleted", async ({
+  page,
+  reef,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/bots/*/artifacts/fares.csv", async (route) => {
+    if (route.request().method() === "DELETE") await held;
+    await route.fallback();
+  });
+  await open(page, reef);
+  await toArtifact(page, "fares.csv");
+  const dialog = page.getByRole("dialog", { name: "fares.csv" });
+  await dialog.getByRole("button", { name: "Delete fares.csv" }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/profile$/);
+  release();
+  await expect(page.getByRole("tabpanel").getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/profile$/);
 });

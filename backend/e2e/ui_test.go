@@ -78,6 +78,7 @@ func TestUI(t *testing.T) {
 	const (
 		write  = `{"question":"What do you write most?","options":["Emails","Slack replies","Docs"],"n":1,"of":3}`
 		voice  = `{"question":"How should you sound?","options":["Short and warm","Formal"],"n":2,"of":3}`
+		sound  = `{"question":"How should you sound, then?","options":["Short and warm","Formal"],"n":2,"of":3}`
 		remind = `{"question":"How often should I remind you?","options":["Each morning","Morning and evening",` +
 			`"Only when something is due"],"n":3,"of":3}`
 		more = `{"question":"Anything else?","options":["No","Yes"],"n":3,"of":3}`
@@ -126,7 +127,9 @@ func TestUI(t *testing.T) {
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
-		"cards.3": func(*testing.T, *fakeslack.Server) {},
+		"cards.3":  func(*testing.T, *fakeslack.Server) {},
+		"cards.45": func(*testing.T, *fakeslack.Server) {},
+		"cards.46": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -152,6 +155,9 @@ func TestUI(t *testing.T) {
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
+		"timers.58": func(*testing.T, *fakeslack.Server) {},
+		"timers.62": func(*testing.T, *fakeslack.Server) {},
+		"timers.64": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
@@ -170,7 +176,7 @@ func TestUI(t *testing.T) {
 		replies func(release chan struct{}) []fakeapi.Reply
 	}
 	// An id whose tests don't all use its replies: only the test whose title starts with this gets them.
-	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands"}
+	repliesFor := map[string]string{"chat.40": "chat.40 a reply that lands", "chat.78": "chat.78 with the live"}
 	flows := []flow{
 		{"chat.28", func(release chan struct{}) []fakeapi.Reply {
 			look := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`}
@@ -182,6 +188,7 @@ func TestUI(t *testing.T) {
 		{"chat.72", held},
 		{"chat.12", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Kept."}} }},
 		{"chat.35", nil},
+		{"chat.79", nil},
 		{"chat.48", nil},
 		{"chat.26", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Status: http.StatusInternalServerError}, {Text: "Back."}}
@@ -205,9 +212,11 @@ func TestUI(t *testing.T) {
 		{"profile.1", nil},
 		{"profile.10", nil},
 		{"profile.11", nil},
-		{"profile.2", nil},
 		{"profile.3", nil},
-		{"profile.4", nil},
+		{"profile.12", nil},
+		{"profile.13", nil},
+		{"profile.14", nil},
+		{"profile.15", nil},
 		{"profile.5", nil},
 		{"profile.6", nil},
 		{"profile.7", nil},
@@ -230,6 +239,9 @@ func TestUI(t *testing.T) {
 		{"bots.26", nil},
 		{"bots.27", nil},
 		{"bots.28", nil},
+		{"bots.37", nil},
+		{"bots.39", nil},
+		{"bots.40", nil},
 		{"bots.30", nil},
 		{"bots.31", nil},
 		{"chat.31", proposal()},
@@ -293,8 +305,11 @@ func TestUI(t *testing.T) {
 		}},
 		{"chat.36", nil},
 		{"chat.49", nil},
+		{"chat.80", nil},
+		{"chat.81", nil},
 		{"chat.50", nil},
 		{"chat.51", nil},
+		{"chat.78", func(chan struct{}) []fakeapi.Reply { return []fakeapi.Reply{{Text: "Hi."}} }},
 		{"chat.37", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it.", Pause: release}}
 		}},
@@ -331,6 +346,7 @@ func TestUI(t *testing.T) {
 		{"panel.2", nil},
 		{"panel.3", nil},
 		{"panel.4", nil},
+		{"panel.6", nil},
 		{"jobs.82", nil},
 		{"panel.5", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
@@ -340,8 +356,19 @@ func TestUI(t *testing.T) {
 		}},
 		{"claude.9", nil},
 		{"bots.20", nil},
+		{"bots.38", nil},
 		{"cards.3", proposal(fakeapi.Reply{Tool: &edited}, fakeapi.Reply{Text: "Sent."})},
 		{"cards.11", proposal()},
+		{"cards.45", func(release chan struct{}) []fakeapi.Reply {
+			out := proposal()(release)
+			out[1].Pause = release
+			return out
+		}},
+		{"cards.46", func(release chan struct{}) []fakeapi.Reply {
+			sent := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
+				Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
+			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
+		}},
 		{"cards.21", stack},
 		{"cards.22", stack},
 		{"cards.23", stack},
@@ -388,6 +415,15 @@ func TestUI(t *testing.T) {
 		{"motion.7", nil},
 		{"look.1", nil},
 		{"look.4", nil},
+		{"look.7", nil},
+		{"look.8", nil},
+		{"look.5", nil},
+		{"look.6", nil},
+		{"bots.36", func(chan struct{}) []fakeapi.Reply {
+			c := remember("me.md", "Likes oat milk")
+			return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Card's up."},
+				{Status: http.StatusForbidden}}
+		}},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
@@ -420,10 +456,20 @@ func TestUI(t *testing.T) {
 		{"timers.45", nil},
 		{"timers.46", nil},
 		{"timers.28", brief},
+		{"timers.58", brief},
 		{"timers.29", nil},
 		{"timers.38", nil},
 		{"timers.39", nil},
 		{"timers.40", nil},
+		{"timers.59", nil},
+		{"timers.60", nil},
+		{"timers.61", nil},
+		{"timers.62", func(release chan struct{}) []fakeapi.Reply {
+			return append([]fakeapi.Reply{{Status: http.StatusInternalServerError}}, brief(release)...)
+		}},
+		{"timers.64", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{rateLimited(time.Hour)}
+		}},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
@@ -457,6 +503,19 @@ func TestUI(t *testing.T) {
 		{"setup.11", asks(write)},
 		{"setup.20", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
+		{"setup.27", asks(write, voice)},
+		{"setup.28", asks(write)},
+		{"setup.29", asks(write, voice)},
+		{"setup.30", func(release chan struct{}) []fakeapi.Reply {
+			return append(asks(write, voice)(release), fakeapi.Reply{Text: "You draft Sam's emails. Right?"})
+		}},
+		{"setup.31", func(release chan struct{}) []fakeapi.Reply {
+			held := fakeapi.Reply{Text: "Noted.", Pause: release}
+			return append(asks(write)(release), held, fakeapi.Reply{Text: "Noted."}, held, held)
+		}},
+		{"dialog.2", nil},
+		{"motion.8", nil},
+		{"motion.9", nil},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"setup.22", func(release chan struct{}) []fakeapi.Reply {
@@ -472,6 +531,14 @@ func TestUI(t *testing.T) {
 		{"jobs.85", nil},
 		{"jobs.58", nil},
 		{"settings.18", nil},
+		{"settings.29", nil},
+		{"settings.30", nil},
+		{"settings.31", nil},
+		{"settings.32", nil},
+		{"settings.33", nil},
+		{"settings.34", nil},
+		{"settings.35", nil},
+		{"settings.36", nil},
 		{"settings.27", nil},
 		{"settings.28", nil},
 		{"art.7", nil},
@@ -480,6 +547,14 @@ func TestUI(t *testing.T) {
 		{"art.23", nil},
 		{"art.26", nil},
 		{"art.28", nil},
+		{"art.29", nil},
+		{"art.30", nil},
+		{"art.31", nil},
+		{"art.32", nil},
+		{"art.33", nil},
+		{"art.34", nil},
+		{"art.35", nil},
+		{"art.36", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
@@ -523,7 +598,8 @@ func TestUI(t *testing.T) {
 			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
 		}
 		// chat.26 needs a wait long enough to see.
-		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"}}
+		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"},
+			"timers.62": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=8s"}, "timers.64": {"CLAUDE_CODE_MAX_RETRIES=0"}}
 		var fc *fakeClaude
 		if state, ok := claudeFlows[f.id]; ok {
 			fc = newFakeClaude(t, "2.1.340", _signedIn)

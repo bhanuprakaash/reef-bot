@@ -105,6 +105,16 @@ func (p *pool) cool(until time.Time) {
 	}
 }
 
+// cooldown is when the cooldown ends, zero when there is none.
+func (p *pool) cooldown() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !time.Now().Before(p.cooling) {
+		return time.Time{}
+	}
+	return p.cooling
+}
+
 // give gives an engine slot back. pool.mu is held.
 func (p *pool) give(background bool) {
 	p.total--

@@ -1,5 +1,5 @@
-import type { Locator, Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import { chromium, type Locator, type Page } from "@playwright/test";
+import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that reef.hook(state) makes missing, signed out, too old, unchecked or working;
@@ -20,6 +20,7 @@ async function settings(page: Page, reef: Reef, section?: string): Promise<Locat
   await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  await opened(dialog);
   if (section) {
     await dialog
       .getByRole("navigation", { name: "Settings sections" })
@@ -35,8 +36,6 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   reef,
 }) => {
   const dialog = await settings(page, reef);
-  // The dialog opens from a scale of .98; measure it once open.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await dialog.boundingBox();
   expect(box?.width).toBe(1040);
   expect(box?.height).toBe(760);
@@ -49,8 +48,11 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   for (const name of names) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
-    await expect(dialog.getByRole("heading", { name, level: 2 })).toBeVisible();
+    const title = dialog.getByRole("heading", { name, level: 2 });
+    await expect(title).toBeVisible();
+    await expect(title.locator("xpath=../..").locator("p")).toHaveCount(0);
     await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
+    await shot(page, `settings-title-${name.replace(" ", "-").toLowerCase()}`);
   }
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await expect(dialog).toBeHidden();
@@ -378,7 +380,7 @@ test("settings.12 closing Settings with the name field focused renames the perso
   await expect.poll(() => persona(page, reef)).toBe("You help Alex. Alex's week first.");
 });
 
-test("settings.17 Connections shows Slack as a card with its logo, what it reads and its state; Check again shows the new state", async ({
+test("settings.17 Connections lists Slack in a 64 px row with its logo, what it reads and its state; Check again shows the new state", async ({
   page,
   reef,
 }) => {
@@ -386,12 +388,14 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   const card = dialog.getByRole("region", { name: "Slack" });
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
-  await expect(card.getByText("Borrowed from Claude")).toBeVisible();
   await expect(dialog.getByRole("region")).toHaveCount(2);
   const check = card.getByRole("button", { name: "Check Slack again" });
+  const height = async () => (await card.boundingBox())?.height;
+  expect(await height()).toBe(64);
 
   await check.click();
   await expect(card.getByText("Sign in again in Claude Code (/mcp)")).toBeVisible();
+  expect(await height()).toBe(64);
   await shot(page, "connections-signed-out");
 
   // Checking… lasts as long as the page's request is held.
@@ -407,6 +411,7 @@ test("settings.17 Connections shows Slack as a card with its logo, what it reads
   await check.click();
   await expect(card.getByText("Checking…")).toBeVisible();
   await expect(check).toHaveCount(0);
+  expect(await height()).toBe(64);
   await shot(page, "connections-checking");
   open();
   await expect(card.getByText("Connected", { exact: true })).toBeVisible();
@@ -479,7 +484,7 @@ test("settings.9 Shared memory opens me.md and people.md in the editor; Save wri
   );
   await editor.getByRole("button", { name: "Cancel" }).click();
   await page.keyboard.press("Escape");
-  await expect(page.getByText("Reef wants")).toHaveCount(0);
+  await expect(page.getByText("Wants to")).toHaveCount(0);
 });
 
 test("memory.26 me.md opens to edit, saying who shares it and that Save leaves no card", async ({
@@ -545,7 +550,7 @@ test("settings.10 the Daily tidy row shows its time and that it hasn't run yet",
 }) => {
   const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("Daily tidy")).toBeVisible();
-  await expect(dialog.getByText("Every night at 03:00 · Not run yet")).toBeVisible();
+  await expect(dialog.getByText("Every night at 3:00 · Not run yet")).toBeVisible();
   await shot(page, "memory");
 });
 
@@ -555,17 +560,17 @@ test("settings.24 the Daily tidy row names the bot whose latest tidy failed, wit
 }) => {
   const dialog = await settings(page, reef, "Shared memory");
   await expect(dialog.getByText("Scout's last tidy failed: took too long")).toBeVisible();
-  await expect(dialog.getByText(/Every night at 03:00 · last ran/)).toBeVisible();
+  await expect(dialog.getByText(/Every night at 3:00 · last ran/)).toBeVisible();
   await expect(dialog.getByText("Ada")).toHaveCount(0);
   await expect(dialog.getByText("Not run yet")).toHaveCount(0);
 });
 
-test("settings.27 Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, at $5, $2, $1 and $2 at first", async ({
+test("settings.27 Reef agent has a Default budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, at $5, $2, $1 and $2 at first", async ({
   page,
   reef,
 }) => {
   const dialog = await settings(page, reef, "Reef agent");
-  await expect(dialog.getByText("Budgets", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Default budgets", { exact: true })).toBeVisible();
   const fields = [
     ["Code job", "5"],
     ["Explore job", "2"],
@@ -621,7 +626,6 @@ test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, 
   await expect(dialog.getByText("Signed in · API key")).toBeVisible();
   await expect(dialog.getByText("Ready")).toBeVisible();
   await expect(dialog.getByText("2.1.340")).toBeVisible();
-  await expect(dialog.getByText("Needs 2.1.332 or newer")).toBeVisible();
   await expect(dialog.getByText(/\/claude$/)).toBeVisible();
   await expect(dialog.getByRole("radio")).toHaveCount(0);
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
@@ -719,19 +723,15 @@ test("claude.10 Settings › Claude has Ready or Needs you beside its title, Che
   await shot(page, "claude-problem");
 });
 
-test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({
+test("usage.1 Usage says its costs are priced as API use, with its tiles, days and bots", async ({
   page,
   reef,
 }) => {
   const dialog = await settings(page, reef, "Usage");
   await expect(
-    dialog.getByText(
-      "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay.",
-    ),
+    dialog.getByText("Priced as API use. On a subscription, this isn't what you pay."),
   ).toBeVisible();
-  for (const tile of ["Today", "Last 7 days", "Jobs"]) {
-    await expect(dialog.getByRole("term").filter({ hasText: tile })).toBeVisible();
-  }
+  await expect(dialog.getByRole("term")).toHaveText(["Today", "Last 7 days", "Jobs, last 7 days"]);
   await expect(
     dialog.getByRole("list", { name: "Cost per day" }).getByRole("listitem"),
   ).toHaveCount(7);
@@ -782,4 +782,199 @@ test("chat.70 a failed Open at login shows its sentence in its row", async ({ pa
     "aria-checked",
     "false",
   );
+});
+
+test("settings.29 Reef agent and Shared memory say why they couldn't load, with a Try again that loads them", async ({
+  page,
+  reef,
+}) => {
+  const urls = ["**/api/coding", "**/api/repos", "**/api/shared-memory"];
+  for (const url of urls)
+    await page.route(url, (route) => route.fulfill({ status: 500, json: { error: "locked" } }));
+  const dialog = await settings(page, reef, "Reef agent");
+  for (const what of ["the models and budgets", "the repos"])
+    await expect(dialog.getByText(`Couldn't load ${what}`)).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: "test-results/settings-not-loaded.png" });
+  await dialog.getByRole("button", { name: "Shared memory" }).click();
+  await expect(dialog.getByText("Couldn't load shared memory")).toBeVisible({ timeout: 20_000 });
+  for (const url of urls) await page.unroute(url);
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByRole("button", { name: "Edit me.md" })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+test("settings.30 a repo's menu closes on a click elsewhere, on Escape alone and when another opens", async ({
+  page,
+  reef,
+}) => {
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({
+      json: [
+        { id: 1, name: "reef-app", path: "/tmp/reef-app" },
+        { id: 2, name: "reef-site", path: "/tmp/reef-site" },
+        { id: 3, name: "payments", path: "/tmp/payments" },
+      ],
+    }),
+  );
+  const dialog = await settings(page, reef, "Reef agent");
+  const menus = dialog.getByRole("menu");
+  await dialog.getByRole("button", { name: "More for payments" }).click();
+  await expect(menus).toHaveCount(1);
+  await dialog.getByRole("button", { name: "More for reef-app" }).click();
+  await expect(menus).toHaveCount(1);
+  await expect(dialog.getByRole("menu", { name: "More for reef-app" })).toBeVisible();
+  await dialog.getByRole("heading", { name: "Reef agent" }).click();
+  await expect(menus).toHaveCount(0);
+  await dialog.getByRole("button", { name: "More for payments" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menus).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "More for reef-app" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(menus).toHaveCount(1);
+  await dialog.getByRole("button", { name: "More for reef-site" }).focus();
+  await expect(menus).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("menu", { name: "More for reef-site" })).toBeVisible();
+  await expect(menus).toHaveCount(1);
+});
+
+test("settings.31 the last repo's menu opens upwards where it would run past the end of the page", async ({
+  page,
+  reef,
+}) => {
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({
+      json: Array.from({ length: 3 }, (_, i) => ({ id: i + 1, name: `repo-${i}`, path: "/tmp" })),
+    }),
+  );
+  await page.setViewportSize({ width: 1032, height: 744 });
+  const dialog = await settings(page, reef, "Reef agent");
+  const button = dialog.getByRole("button", { name: "More for repo-2" });
+  await button.click();
+  const menu = await dialog.getByRole("menu").boundingBox();
+  const box = await dialog.boundingBox();
+  if (!menu || !box) throw new Error("no menu");
+  expect(menu.y + menu.height).toBeLessThanOrEqual(box.y + box.height);
+  expect(menu.y + menu.height).toBeLessThanOrEqual((await button.boundingBox())?.y ?? 0);
+});
+
+test("settings.32 every Settings page sits in the same place, also where only one of them scrolls", async ({
+  reef,
+}) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 560 } });
+  const long = `repo-${"x".repeat(120)}`;
+  await page.route("**/api/repos", (route) =>
+    route.fulfill({ json: [{ id: 1, name: long, path: "/Users/sam/code/long" }] }),
+  );
+  const dialog = await settings(page, reef, "Reef agent");
+  // Where the page's top and what scrolls under it sit, which must line up.
+  const place = async () => {
+    const [top, body] = await Promise.all(
+      [
+        dialog.getByRole("heading", { level: 2 }).locator("xpath=../.."),
+        dialog.locator("[data-scrolls] > div"),
+      ].map((el) => el.boundingBox()),
+    );
+    expect([top?.x, top?.width]).toEqual([body?.x, body?.width]);
+    return body?.x;
+  };
+  const first = await place();
+  const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
+  expect(path?.width).toBeGreaterThan(120);
+  const scrolls = () =>
+    dialog.locator("[data-scrolls]").evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(await scrolls()).toBe(true);
+  await dialog.getByRole("button", { name: "Shared memory" }).click();
+  await expect(dialog.getByRole("heading", { name: "Files" })).toBeVisible();
+  expect(await scrolls()).toBe(false);
+  expect(await place()).toBe(first);
+  await browser.close();
+});
+
+test("settings.33 Connections lists Slack and GitHub from the first check on", async ({
+  page,
+  reef,
+}) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route("**/api/connections", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const dialog = await settings(page, reef, "Connections");
+  for (const name of ["Slack", "GitHub"])
+    await expect(dialog.getByRole("region", { name }).getByText("Checking…")).toBeVisible();
+  const list = async () => (await dialog.getByRole("region", { name: "GitHub" }).boundingBox())?.y;
+  const at = await list();
+  go();
+  await expect(dialog.getByRole("button", { name: "Connect GitHub" })).toBeVisible();
+  expect(await list()).toBe(at);
+});
+
+test("settings.34 a shared file that is gone says so at once, and one still loading shows its shape", async ({
+  page,
+  reef,
+}) => {
+  let asked = 0;
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route("**/api/shared-memory/me.md", async (route) => {
+    asked++;
+    await held;
+    await route.fulfill({ status: 404, json: { error: "no such file" } });
+  });
+  const dialog = await settings(page, reef, "Shared memory");
+  await dialog.getByRole("button", { name: "Edit me.md" }).click();
+  await expect(page.getByRole("status", { name: "Loading me.md" })).toBeVisible();
+  go();
+  await expect(page.getByRole("alert")).toHaveText("Couldn't open me.md. It may be gone.", {
+    timeout: 900,
+  });
+  expect(asked).toBe(1);
+});
+
+test("settings.35 a blank name for the owner stays in its field with what to do, and is never sent", async ({
+  page,
+  reef,
+}) => {
+  const sent: { name: string; from: string }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && r.url().endsWith("/api/owner")) sent.push(r.postDataJSON());
+  });
+  const dialog = await settings(page, reef);
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  const field = dialog.getByRole("textbox", { name: "Your name" });
+  await field.fill(" ");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText("Enter your name. Your bots call you by it.");
+  await expect(field).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(sent).toEqual([]);
+  await page.screenshot({ path: "test-results/owner-blank.png" });
+  await field.fill("Kim");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => sent.at(-1)).toEqual({ name: "Kim", from: "Sam" });
+});
+
+test("settings.36 Connections shows Slack's error and GitHub's", async ({ page, reef }) => {
+  await page.route("**/api/connections", (route) =>
+    route.fulfill({
+      json: [
+        { name: "slack", status: "failed", error: "Claude Code did not answer." },
+        { name: "github", status: "missing", error: "GitHub's code ran out." },
+      ],
+    }),
+  );
+  const dialog = await settings(page, reef, "Connections");
+  const problem = dialog.getByRole("alert");
+  await expect(problem).toContainText("Claude Code did not answer.");
+  await expect(problem).toContainText("GitHub's code ran out.");
 });

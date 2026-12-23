@@ -5,7 +5,7 @@ lives with the evals, not here.
 
 - `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.
 - `cards.2` Send it posts the card's text to its channel or thread once; a second click changes nothing.
-- `cards.3` Edit first sends the edited text, and the card shows "Edited and sent".
+- `cards.3` Edit first sends the edited text, and the card shows "Edited and sent". The text is 14 px, and it keeps its size and font while it is edited.
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
 - `cards.5` reefd killed between answered and done: after the restart the card shows "May have been sent — check Slack" and is never sent.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
@@ -43,3 +43,5 @@ lives with the evals, not here.
 - `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.
 - `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job; a card already waiting, one declined and one already proposed keep their sentences.
 - `cards.44` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.
+- `cards.45` A card shows under the reply of the run that made it, not above it; while that run works it shows under the owner's message, and a card being edited when the reply arrives stays open with its text.
+- `cards.46` While a card's answer is on its way its other buttons stay in place, disabled, so the row doesn't change under the pointer.

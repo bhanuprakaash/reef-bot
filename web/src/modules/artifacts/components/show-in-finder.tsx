@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { showArtifact } from "@/lib/api-client";
 
@@ -16,15 +16,15 @@ export function ShowInFinder({
   const show = useMutation({ mutationFn: () => showArtifact(botId, name) });
   return (
     <>
-      <button
-        type="button"
-        className={`${secondaryButton} ${full ? "w-full" : ""}`}
-        disabled={show.isPending}
+      <Button
+        variant="secondary"
+        className={full ? "w-full" : ""}
+        busy={show.isPending}
         onClick={() => show.mutate()}
       >
-        <Icon name="folder" size={14} />
+        {!show.isPending && <Icon name="folder" size={14} />}
         Show in Finder
-      </button>
+      </Button>
       {show.error && (
         <p role="alert" className="text-xs text-del">
           {show.error.message}

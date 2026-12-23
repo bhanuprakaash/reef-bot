@@ -37,6 +37,7 @@ test("setup.2 a chip sends its word as the owner's message", async ({ page, reef
 });
 
 const orange = "rgb(242, 107, 46)";
+const ink = "rgb(237, 237, 237)";
 const card = (page: Page, n: number, of = 3) =>
   page.getByRole("region", { name: `Question ${n} of ${of}` });
 const answered = (page: Page) => page.locator('[data-setup-question="answered"]');
@@ -93,8 +94,8 @@ test("setup.11 an ask shows as a setup question under the bot's message, also af
     const pips = q.locator("[aria-hidden='true'] > span");
     await expect(pips).toHaveCount(3);
     await expect(pips.nth(0)).toHaveCSS("background-color", orange);
-    await expect(pips.nth(1)).toHaveCSS("background-color", "rgb(51, 51, 51)");
-    await expect(pips.nth(2)).toHaveCSS("background-color", "rgb(51, 51, 51)");
+    await expect(pips.nth(1)).toHaveCSS("background-color", "rgb(44, 44, 44)");
+    await expect(pips.nth(2)).toHaveCSS("background-color", "rgb(44, 44, 44)");
     const options = q.locator("button[aria-pressed]");
     await expect(options).toHaveCount(3);
     for (const [i, name] of ["Emails", "Slack replies", "Docs"].entries()) {
@@ -121,7 +122,7 @@ test("setup.20 while a setup question is open, keys typed in a dialog stay in it
   await page.getByRole("button", { name: "Show side panel" }).click();
   await page
     .getByRole("complementary", { name: "Scout's work" })
-    .getByRole("button", { name: "Routine", exact: true })
+    .getByRole("button", { name: "New routine", exact: true })
     .click();
   const what = page.getByRole("dialog").getByRole("textbox", { name: "What to do" });
   await what.click();
@@ -144,7 +145,7 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await q1.getByRole("button", { name: /Slack replies/ }).click();
   const picked = q1.getByRole("button", { name: /Slack replies/ });
   await expect(picked).toHaveAttribute("aria-pressed", "true");
-  await expect(picked).toHaveCSS("border-color", orange);
+  await expect(picked).toHaveCSS("border-color", ink);
   await q1.getByRole("button", { name: "Next" }).click();
   await expect(owner(page).last()).toHaveText("Slack replies");
   await expect(card(page, 1)).toHaveCount(0);
@@ -153,9 +154,9 @@ test("setup.12 an option and Next send its words and fold the question; number k
   await expect(answered(page)).toContainText("Slack replies");
   const change = answered(page).getByRole("button", { name: "Change" });
   await expect(change).toBeVisible();
-  await expect(change).toHaveCSS("height", "26px");
-  await expect(change).toHaveCSS("font-size", "12.5px");
-  await expect(change).toHaveCSS("color", "rgb(142, 142, 147)");
+  await expect(change).toHaveCSS("height", "28px");
+  await expect(change).toHaveCSS("font-size", "13px");
+  await expect(change).toHaveCSS("color", "rgb(163, 163, 168)");
 
   const q2 = card(page, 2);
   await expect(q2).toBeVisible();
@@ -167,9 +168,10 @@ test("setup.12 an option and Next send its words and fold the question; number k
     "aria-pressed",
     "true",
   );
+  await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveCSS("border-color", ink);
   await expect(q2.getByRole("button", { name: /Short and warm/ })).toHaveCSS(
-    "border-color",
-    orange,
+    "background-color",
+    "rgb(44, 44, 44)",
   );
   await page.screenshot({ path: "test-results/setup-question-picked.png" });
   await page.keyboard.press("Enter");
@@ -336,4 +338,155 @@ test("setup.22 a setup answer whose send fails after switching bots is picked ag
   await q.getByRole("button", { name: "Next" }).click();
   await expect(owner(page).last()).toHaveText("Emails");
   await expect(log(page)).toContainText("Noted.");
+});
+
+test("setup.27 number keys pick an option after one was clicked, and Enter sends the last picked", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  const options = card(page, 1).locator("button[aria-pressed]");
+  await options.nth(0).click();
+  const second = (await options.nth(1).locator("span").nth(1).textContent()) ?? "";
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(options.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Enter");
+  await expect(owner(page).last()).toHaveText(second);
+  await expect(answered(page)).toHaveCount(1);
+  await expect(card(page, 2)).toBeVisible();
+});
+
+test("setup.28 a bot waiting on a setup question shows the question as its line in the sidebar", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await expect(card(page, 1)).toBeVisible();
+  const row = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Scout/ });
+  await expect(row).toContainText("What do you write most?");
+  await page.screenshot({ path: "test-results/setup-sidebar-line.png" });
+});
+
+const sends = (page: Page) => {
+  const bodies: { text: string; question?: number }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/messages")) bodies.push(r.postDataJSON());
+  });
+  return bodies;
+};
+
+test("setup.29 Skip on a question gone back to shows the open one again, with no run, also after a reload", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(card(page, 2)).toBeVisible();
+  const sent = sends(page);
+  await card(page, 2).getByRole("button", { name: "Back" }).click();
+  await card(page, 1).getByRole("button", { name: "Skip" }).click();
+  // The app's own first question is the oldest the bot asked. The model has no reply left to give.
+  const first = answered(page).filter({ hasText: "What do you write most?" });
+  await expect.poll(() => sent.map((s) => [s.text, s.question])).toEqual([["Skip", 1]]);
+  const row = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Scout/ });
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(first).toContainText("Skip");
+    await expect(card(page, 2).getByRole("heading")).toHaveText("How should you sound?");
+    await expect(page.locator("[data-setup-question]")).toHaveCount(2);
+    await expect(row).toContainText("How should you sound?");
+    await expect(row.getByRole("img", { name: "Needs you" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  }
+});
+
+test("setup.30 answering a question as it was answered sends nothing, also after the brief and a reload", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await card(page, 2).getByRole("button", { name: "Skip" }).click();
+  await expect(log(page)).toContainText("You draft Sam's emails. Right?");
+  const sent = sends(page);
+  const change = (question: string) =>
+    answered(page).filter({ hasText: question }).getByRole("button", { name: "Change" }).click();
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    for (let press = 0; press < 3; press++) {
+      await change("How should you sound?");
+      await card(page, 2).getByRole("button", { name: "Skip" }).click();
+      await expect(card(page, 2)).toHaveCount(0);
+      await expect(answered(page)).toHaveCount(2);
+    }
+    await change("What do you write most?");
+    await card(page, 1).getByRole("button", { name: "Next" }).click();
+    await expect(answered(page)).toHaveCount(2);
+  }
+  expect(sent).toEqual([]);
+  await expect(owner(page)).toHaveText(["Writing", "Emails", "Skip"]);
+});
+
+test("setup.31 a setup question takes no answer while the bot works, and one whose answer was stopped opens again, also after Change", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1).getByRole("button", { name: "Skip" }).click();
+  // The app's third model call: the first two asked the question.
+  await reef.answering(3);
+  await expect(answered(page).getByRole("button", { name: "Change" })).toBeDisabled();
+  await page.getByRole("button", { name: "Stop" }).click();
+  const skip = card(page, 1).getByRole("button", { name: "Skip" });
+  const next = card(page, 1).getByRole("button", { name: "Next" });
+  await expect(skip).toBeEnabled();
+  await expect(answered(page)).toHaveCount(0);
+
+  // Reopened, it stays on screen, taking no answer, while a run about something else works.
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await next.click();
+  await expect(log(page)).toContainText("Noted.");
+  await answered(page).getByRole("button", { name: "Change" }).click();
+  // Sent elsewhere: text typed here would answer the question.
+  const bot = new URL(page.url()).pathname.split("/")[2];
+  await page.request.post(reef.api(`/api/bots/${bot}/messages`), {
+    data: { id: "elsewhere", text: "One moment" },
+  });
+  await reef.answering(5);
+  await card(page, 1).getByRole("button", { name: /Docs/ }).click();
+  await expect(skip).toBeDisabled();
+  await expect(next).toBeDisabled();
+  const sent = sends(page);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Stop" }).click();
+
+  // The answer whose run was stopped is not taken for sent, though an earlier one was.
+  await next.click();
+  await reef.answering(6);
+  await expect(card(page, 1)).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(next).toBeEnabled();
+  await expect(answered(page)).toHaveCount(0);
 });

@@ -214,13 +214,25 @@ test("bots.26 the search is always an open field; typing filters, and no match s
   await open(page, reef);
   const search = page.getByRole("textbox", { name: "Search bots" });
   await expect(search).toBeVisible();
-  expect((await search.locator("xpath=..").boundingBox())?.height).toBe(34);
+  expect((await search.locator("xpath=..").boundingBox())?.height).toBe(32);
 
   await search.fill("xyz");
   await expect(page.getByText('No bot called "xyz".')).toBeVisible();
   await page.screenshot({ path: "test-results/bots-search.png" });
   await search.fill("");
   await expect(page.getByText("No bot called")).toBeHidden();
+
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await page.getByRole("textbox", { name: "Search bots" }).fill("x".repeat(80));
+  const none = nav.getByText("No bot called");
+  await expect(none).toBeVisible();
+  expect(await none.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByRole("textbox", { name: "Search bots" }).fill("");
+  for (const b of await (await page.request.get(reef.api("/api/bots"))).json()) {
+    await page.request.delete(reef.api(`/api/bots/${b.id}`));
+  }
+  await expect(page.getByRole("heading", { name: "No bots yet" })).toBeVisible();
+  await expect(none).toHaveCount(0);
 });
 
 test("bots.27 tabbing through the sidebar shows a visible focus ring on each row", async ({
@@ -245,11 +257,11 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
     if (ring) rings.push(ring);
   }
   expect(rings).toHaveLength(3);
-  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px rgb\(79, 179, 232\)$/);
+  for (const ring of rings) expect(ring).toMatch(/ solid [1-9]\d*(\.\d+)?px rgb\(237, 237, 237\)$/);
   await page.screenshot({ path: "test-results/bots-focus.png" });
 });
 
-test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 46 px high with radius 16 on #1c1c1c", async ({
+test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at most 760 px, and the composer 48 px high with radius 16 on #161616", async ({
   page,
   reef,
 }) => {
@@ -263,10 +275,68 @@ test("bots.28 in a 1440 px window the sidebar is 272 px wide, the chat column at
     .boundingBox();
   expect(column?.width).toBe(760);
   const composer = page.getByRole("textbox", { name: "Message" }).locator("xpath=ancestor::form");
-  expect((await composer.boundingBox())?.height).toBe(46);
+  expect((await composer.boundingBox())?.height).toBe(48);
   await expect(composer).toHaveCSS("border-radius", "16px");
-  await expect(composer).toHaveCSS("background-color", "rgb(28, 28, 28)");
+  await expect(composer).toHaveCSS("background-color", "rgb(22, 22, 22)");
   await page.screenshot({ path: "test-results/bots-layout.png" });
+});
+
+test("bots.37 the sidebar's edge drags between 220 and 420 px, moves by arrow keys, resets on a double-click, and keeps its width after a reload", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, reef);
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const edge = nav.getByRole("separator", { name: "Resize sidebar" });
+  const width = async () => (await nav.boundingBox())?.width;
+  const drag = async (to: number) => {
+    await edge.hover();
+    await page.mouse.down();
+    await page.mouse.move(to, 300, { steps: 4 });
+    await page.mouse.up();
+  };
+  const saves: number[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/owner/sidebar")) saves.push(r.postDataJSON().width);
+  });
+  const saved = (px: number) =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/owner/sidebar") && r.request().postDataJSON().width === px && r.ok(),
+    );
+  const wide = saved(350);
+  await drag(350);
+  expect(await width()).toBe(350);
+  await wide;
+  await page.screenshot({ path: "test-results/bots-wide.png" });
+  // A new launch is a new port, so the browser holds nothing of the last one.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(edge).toHaveAttribute("aria-valuenow", "350");
+  expect(await width()).toBe(350);
+
+  await edge.focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await width()).toBe(366);
+  await page.keyboard.press("ArrowLeft");
+  expect(await width()).toBe(350);
+
+  await drag(900);
+  expect(await width()).toBe(420);
+  const least = saved(220);
+  await drag(20);
+  expect(await width()).toBe(220);
+  await least;
+  saves.length = 0;
+  const usual = saved(272);
+  await edge.dblclick();
+  expect(await width()).toBe(272);
+  await usual;
+  // The two clicks move nothing, so they save nothing: a queue of saves is lost if the app closes.
+  expect(saves).toEqual([272]);
+  await page.reload();
+  await expect(edge).toHaveAttribute("aria-valuenow", "272");
 });
 
 test("bots.30 with no bots the whole window, sidebar too, says No bots yet with New bot", async ({
@@ -405,7 +475,7 @@ test("profile.9 Change look opens the picker on the bot's look and colour; Save 
   await page.getByRole("button", { name: "Change look" }).click();
   await expect(dialog.getByText("Reef", { exact: true })).toBeVisible();
   await expect(picked("Creature")).toHaveAccessibleName(label(before.look));
-  await expect(picked("Colour")).toHaveAccessibleName(label(before.colour));
+  await expect(picked("Colour")).toHaveAccessibleName("Violet");
   await settled(dialog);
   await page.screenshot({ path: "test-results/change-look.png" });
   await dialog.getByRole("radio", { name: label(other) }).click();
@@ -519,4 +589,103 @@ test("bots.20 the time zone defaults to this Mac's, saves at once, and survives 
 
   await page.reload();
   await expect(zone).toHaveValue("Pacific/Auckland");
+});
+
+test("bots.36 a bot with a pending card has an amber Needs you dot in its sidebar row, gone with no reload once the card is answered", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const dot = bots(page).filter({ hasText: /^Reef/ }).getByRole("img", { name: "Needs you" });
+  await expect(dot).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Message" }).fill("I like oat milk");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator("article[data-card]")).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await expect(
+    bots(page).filter({ hasText: /^Reef/ }).getByText("Reef", { exact: true }),
+  ).toHaveCSS("font-weight", "500");
+  await page.screenshot({ path: "test-results/bots-needs-you.png" });
+
+  // A failed routine run makes the bot unread too, once another bot is open.
+  const made = await page.request.post(reef.api("/api/bots"), { data: { name: "Ada" } });
+  expect(made.ok()).toBe(true);
+  const all = await (await page.request.get(reef.api("/api/bots"))).json();
+  const id = all.find((b: { name: string }) => b.name === "Reef").id;
+  const routine = await page.request.post(reef.api(`/api/bots/${id}/timers`), {
+    data: { name: "Morning brief", schedule: "weekdays 08:30", prompt: "Say hello", paused: false },
+  });
+  expect(routine.ok()).toBe(true);
+  await bots(page).filter({ hasText: /^Ada/ }).click();
+  await expect(page.getByRole("link", { name: "Open Ada's profile" })).toBeVisible();
+  const timer = (await routine.json()).id;
+  await page.request.post(reef.api(`/api/bots/${id}/timers/${timer}/run`));
+  const row = bots(page).filter({ hasText: /^Reef/ });
+  await expect(row).toContainText("Couldn't run");
+  await expect(row.getByRole("img", { name: "Unread" })).toHaveCount(0);
+  await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await page.screenshot({ path: "test-results/bots-needs-you-unread.png" });
+  await row.click();
+
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(dot).toHaveCount(0);
+});
+
+test("bots.40 a sidebar row's last message is its words on one line, without the marks of its Markdown, and one of marks alone stays", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const row = bots(page).filter({ hasText: /^Reef/ });
+  await expect(row).toContainText(
+    "Today See the Slack message and main: one two a b 2 * 3 snake_case <b>",
+  );
+  await page.screenshot({ path: "test-results/bots-preview.png" });
+  await reef.hook();
+  await expect(row).toContainText("---");
+
+  // From another bot's chat: thousands of nested quotes in a row don't take the window down, and a
+  // link cut short shows no marks.
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  await bots(page)
+    .filter({ hasText: /^Scout/ })
+    .click();
+  await expect(page.getByRole("link", { name: "Open Scout's profile" })).toBeVisible();
+  await reef.hook("long");
+  await expect(row).toContainText(">>>>");
+  await reef.hook("link");
+  await expect(row).toContainText("the report");
+  await expect(row).not.toContainText("https");
+});
+
+test("bots.39 a name another bot has is refused with what to change, in New bot and in Rename", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  await page.getByRole("button", { name: "New bot" }).click();
+  await modal(page).getByRole("textbox", { name: "Name" }).fill("scout ");
+  await settled(modal(page));
+  const before = await modal(page).boundingBox();
+  await modal(page).getByRole("button", { name: "Create" }).click();
+  const taken = "Another bot has that name. Choose another name.";
+  await expect(modal(page).getByRole("alert")).toHaveText(`Couldn't create: ${taken}`);
+  expect(await modal(page).boundingBox()).toEqual(before);
+  expect(await saved(page, reef)).toHaveLength(2);
+  await page.screenshot({ path: "test-results/new-bot-name-taken.png" });
+  await modal(page).getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await field.fill("Scout");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(taken);
+  await expect(field).toHaveValue("Scout");
+  await page.screenshot({ path: "test-results/rename-taken.png" });
+  await field.fill("Marlin");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Marlin", level: 1 })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

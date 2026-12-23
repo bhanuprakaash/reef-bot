@@ -1,44 +1,44 @@
 import type { ReactNode } from "react";
+import { Pinned } from "@/components/pinned";
 
-// One Settings page: its title and one line on what it is for, with an optional tile before the
-// title, a pill beside it and an action at the right; then its sections.
+// One Settings page: its title, which stays in place, with an optional tile before it, a pill beside it and an action at the
+// right; then its sections.
 export function Page({
   title,
-  lead,
   tile,
   pill,
   action,
   children,
 }: {
   title: string;
-  lead: string;
   tile?: ReactNode;
   pill?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-160 px-10 pt-8 pb-7">
-      <div className="flex items-center gap-4.5">
-        {tile}
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex items-center gap-2.5">
+    <Pinned
+      page={title}
+      top={
+        <div className="mx-auto flex max-w-180 items-center gap-4.5 px-10 pt-8 pb-3">
+          {tile}
+          <div className="flex min-w-0 items-center gap-2.5">
             <h2 className="text-xl font-medium">{title}</h2>
             {pill}
           </div>
-          <p className="text-[13px] text-label">{lead}</p>
+          <span className="flex-1" />
+          {action}
         </div>
-        <span className="flex-1" />
-        {action}
-      </div>
-      {children}
-    </div>
+      }
+    >
+      <div className="mx-auto max-w-180 px-10 pb-7">{children}</div>
+    </Pinned>
   );
 }
 
 // PageTile is the 52px tile before a page's title.
 export function PageTile({
-  className = "bg-box",
+  className = "bg-s3",
   children,
 }: {
   className?: string;
@@ -61,10 +61,10 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section>
-      <h3 className="mt-7 mb-0.5 flex h-7.5 items-center text-[12.5px] font-medium text-label">
+    <section className="mt-7 first:mt-3">
+      <h3 className="mb-0.5 flex h-8 items-center text-xs font-medium text-ink-2">
         {label}
-        {count !== undefined && <span className="ml-1.5 font-normal text-hint">{count}</span>}
+        {count !== undefined && <span className="ml-1.5 font-normal text-ink-3">{count}</span>}
       </h3>
       {children}
     </section>
@@ -86,7 +86,7 @@ export function Row({
 }) {
   return (
     <div className="flex min-h-13 items-center gap-3 py-1.5">
-      <span className="w-37.5 flex-none text-[13.5px] text-muted">{label}</span>
+      <span className="w-37.5 flex-none text-13 text-ink-2">{label}</span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">{children}</span>
       {action}
     </div>
@@ -97,7 +97,7 @@ export function Row({
 export function Pill({ tone, children }: { tone: "ok" | "warn"; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 text-[12.5px] ${tone === "ok" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}
+      className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 text-xs ${tone === "ok" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}
     >
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {children}
@@ -105,5 +105,5 @@ export function Pill({ tone, children }: { tone: "ok" | "warn"; children: ReactN
   );
 }
 
-export const mono = "font-mono text-[13px]";
-export const sub = "text-[12.5px] text-label";
+export const mono = "font-mono text-13";
+export const sub = "text-xs text-ink-2";

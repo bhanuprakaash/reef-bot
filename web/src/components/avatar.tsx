@@ -1,4 +1,4 @@
-import { Segmented } from "@/components/segmented";
+import { ring, Segmented } from "@/components/segmented";
 
 // The owner's 12 avatars, in the order the picker shows them: a line icon in a bot colour on a
 // circle of that colour over the ground.
@@ -67,7 +67,7 @@ export function Avatar({ name, size }: { name: string; size: number }) {
       style={{
         width: size,
         height: size,
-        background: "color-mix(in srgb, currentColor 22%, var(--color-bg))",
+        background: "color-mix(in srgb, currentColor 22%, var(--color-s0))",
       }}
     >
       <svg
@@ -100,9 +100,7 @@ export function AvatarPicker({ value, onPick }: { value: string; onPick: (name: 
       }))}
       onChange={onPick}
       className="flex flex-wrap gap-2"
-      choiceClass={(on) =>
-        `rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-dialog),0_0_0_4px_var(--color-ink)]" : ""}`
-      }
+      choiceClass={(on) => `motion-state rounded-full ${ring(on)}`}
     />
   );
 }

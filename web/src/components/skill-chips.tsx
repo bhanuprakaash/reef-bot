@@ -1,5 +1,5 @@
 export const skillChip =
-  "inline-flex h-6 items-center rounded-full border border-claude/50 bg-claude-bg px-2.5 text-xs text-claude";
+  "inline-flex h-6 items-center rounded-full border border-claude/50 bg-claude-bg px-2.5 text-meta text-claude";
 
 export function SkillChips({
   label,
@@ -13,7 +13,7 @@ export function SkillChips({
   if (names.length === 0 && removed.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs text-label">{label}</span>
+      <span className="text-meta text-ink-2">{label}</span>
       {removed.map((name) => (
         <s key={name} className={`${skillChip} opacity-60`}>
           {name}

@@ -1,14 +1,10 @@
 import { useState } from "react";
+import { iconButton } from "@/components/button";
 import { Icon } from "@/components/icons";
+import { type PopupItem, PopupMenu } from "@/components/popup-menu";
 
 // A three-dots button whose menu holds actions; the menu closes after one is chosen.
-export function MoreMenu({
-  label,
-  items,
-}: {
-  label: string;
-  items: { label: string; onSelect: () => void; disabled?: boolean }[];
-}) {
+export function MoreMenu({ label, items }: { label: string; items: PopupItem[] }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="relative flex-none">
@@ -18,31 +14,17 @@ export function MoreMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="motion-state flex size-7 items-center justify-center rounded-lg text-muted hover:bg-button hover:text-ink"
+        className={`${iconButton} size-7`}
       >
         <Icon name="more" />
       </button>
       {open && (
-        <div
-          role="menu"
-          className="absolute top-8 right-0 z-10 min-w-36 rounded-lg border border-button bg-dialog p-1 shadow-[0_12px_32px_rgba(0,0,0,.45)]"
-        >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className="motion-state block w-full rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-button disabled:opacity-50"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <PopupMenu
+          label={label}
+          items={items}
+          onClose={() => setOpen(false)}
+          className="top-8 right-0 min-w-36"
+        />
       )}
     </span>
   );

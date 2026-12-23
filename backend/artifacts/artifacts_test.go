@@ -549,3 +549,42 @@ func TestDelete(t *testing.T) {
 		}
 	})
 }
+
+func TestPeek(t *testing.T) {
+	for _, c := range []struct{ name, file, body, want string }{
+		{"art.31 a short file whole", "a.md", "# A\r\n\r\none\r\n", "# A\r\n\r\none"},
+		{"art.31 a long file ends at a whole line", "a.csv", strings.Repeat("Lima,410\n", 500), strings.TrimSpace(strings.Repeat("Lima,410\n", 227))},
+		{"art.31 a line cut inside a character drops what is left of it", "a.csv", strings.Repeat("▇", 1000), strings.Repeat("▇", 682)},
+		{"art.31 a plain text file", "a.TXT", "plain\nwords\n", "plain\nwords"},
+		{"art.31 none for a kind with nothing to draw from text", "a.html", "<p>page</p>\n", ""},
+		{"art.31 none for a text file that is no text", "a.txt", "PK\x03\x04\x00", ""},
+		{"art.31 none for a file that is no text", "a.csv", "PK\x03\x04\x00", ""},
+		{"art.31 none for bytes that are no characters", "a.md", "ab\xff\xfecd", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := New(t.TempDir())
+			if _, err := a.Add(1, "7", c.file, strings.NewReader(c.body)); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.Peek(1, c.file); got != c.want {
+				t.Errorf("Peek = %q, want %q", got, c.want)
+			}
+		})
+	}
+	t.Run("art.31 none for a link out of the folder", func(t *testing.T) {
+		a := New(t.TempDir())
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(t.TempDir(), "secret")
+		if err := os.WriteFile(out, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(out, filepath.Join(a.Dir(1), "a.md")); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Peek(1, "a.md"); got != "" {
+			t.Errorf("Peek = %q, want none", got)
+		}
+	})
+}

@@ -32,7 +32,7 @@ import type {
 } from "@/api.gen";
 
 // RequestError's message is what the owner may see. reason is the server's own text for a 4xx, shown
-// only where the server wrote it for the owner (a skill's rule).
+// only where the server wrote it for the owner (a skill's rule, a name that is taken).
 export class RequestError extends Error {
   status: number;
   reason: string;
@@ -48,7 +48,7 @@ export class RequestError extends Error {
 // internal error, and a 4xx's is Go's ("invalid request: …", "no such card"): neither is shown.
 const noSession = "Reef restarted. Reopen it from the app.";
 const brokeInside = "Something went wrong in Reef. Try again.";
-const lostConnection = "Reef lost its connection. Try again.";
+export const lostConnection = new RequestError("Reef lost its connection. Try again.", 0);
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response;
@@ -59,7 +59,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new RequestError(lostConnection, 0);
+    throw lostConnection;
   }
   if (res.status === 401) throw new RequestError(noSession, 401);
   if (res.status >= 500) throw new RequestError(brokeInside, res.status);
@@ -75,6 +75,16 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
 export const refused = (err: unknown): boolean =>
   err instanceof RequestError && err.status >= 400 && err.status < 500 && err.status !== 401;
 
+// missing says the server has no such thing, so asking again can't help.
+export const missing = (err: unknown): boolean => err instanceof RequestError && err.status === 404;
+
+// rule is the server's sentence when it refused with one written for the owner, such as a name that
+// is taken. Go's own refusals start with "invalid request" or "body" and are never shown.
+export const rule = (err: unknown): string | undefined =>
+  err instanceof RequestError && err.status === 400 && !/^(invalid request|body)\b/.test(err.reason)
+    ? err.reason || undefined
+    : undefined;
+
 // said is what a failed request tells the owner; an error from anywhere else is not shown as is.
 export const said = (err: unknown): string =>
   err instanceof RequestError ? err.message : brokeInside;
@@ -89,6 +99,10 @@ export async function setOwner(req: OwnerEdit): Promise<void> {
 
 export async function setOwnerAvatar(avatar: string): Promise<void> {
   await request("PUT", "/api/owner/avatar", { avatar });
+}
+
+export async function setSidebarWidth(width: number): Promise<void> {
+  await request("PUT", "/api/owner/sidebar", { width });
 }
 
 export async function getHome(): Promise<Home> {

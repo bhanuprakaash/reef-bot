@@ -8,24 +8,26 @@ import {
   ConnectionNeedsAuth,
   ConnectionSigningIn,
 } from "@/api.gen";
-import { Button } from "@/components/button";
-import { CardBody, ConnectionCard } from "@/components/connection-card";
+import { Button, iconButton, link } from "@/components/button";
+import { ConnectionList, ConnectionRow } from "@/components/connection-row";
+import { Empty } from "@/components/empty";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
+import { MoreMenu } from "@/components/more-menu";
 import { connectionsKey } from "@/components/slack-status";
-import { TextField } from "@/components/text-field";
+import { fieldBox, TextField } from "@/components/text-field";
 import { getConnections, refreshConnections, signInGitHub, signOutGitHub } from "@/lib/api-client";
 import { Page } from "@/modules/settings/components/page";
 
-// The card says what to do in Claude Code; a bot's profile points here instead.
+// The row says what to do in Claude Code; a bot's profile points here instead.
 const states: Record<string, { words: string; tone: string }> = {
   [ConnectionConnected]: { words: "Connected", tone: "text-ok" },
   [ConnectionNeedsAuth]: { words: "Sign in again in Claude Code (/mcp)", tone: "text-warn" },
-  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-muted" },
+  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-ink-2" },
   [ConnectionFailed]: { words: "Couldn't reach Slack", tone: "text-del" },
 };
 
-// What bots can read, as cards in a grid that more connections join. Slack is borrowed from Claude
+// What bots can read, as a list that more connections join. Slack is borrowed from Claude
 // Code, which keeps its sign-in; GitHub is provided by Reef, which signs in and keeps the token.
 export function Connections() {
   const queryClient = useQueryClient();
@@ -44,16 +46,16 @@ export function Connections() {
   const slack = data?.find((c) => c.name === "slack");
   const github = data?.find((c) => c.name === "github");
   const state = slack && states[slack.status];
-  const problem = check.error?.message ?? error?.message ?? slack?.error;
+  // A check that failed says nothing of either; one that came back may give a reason for each.
+  const failed = (check.error ?? error)?.message;
+  const problems = failed ? [failed] : [slack?.error, github?.error].filter((p) => p);
   const checking = check.isPending || (!data && !error);
   const wanted = search.trim().toLowerCase();
   const shown = "slack".includes(wanted);
+  const none = !shown && !"github".includes(wanted);
   return (
-    <Page
-      title="Connections"
-      lead="What your bots can read. Anything that reaches other people still asks you first."
-    >
-      <div className="mt-5 flex h-9.5 items-center gap-2 rounded-lg bg-field px-3 text-label">
+    <Page title="Connections">
+      <div className={`${fieldBox} mt-3 flex h-10 items-center gap-2 px-3 text-ink-2`}>
         <Icon name="search" />
         <TextField
           size="bare"
@@ -64,154 +66,148 @@ export function Connections() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      <div className="mt-3 grid grid-cols-2 items-start gap-2.5">
+      {none && (
+        <Empty
+          icon="search"
+          title={`No connection called "${search.trim()}"`}
+          detail="Slack and GitHub are the ones Reef has."
+        >
+          <Button variant="secondary" onClick={() => setSearch("")}>
+            Clear search
+          </Button>
+        </Empty>
+      )}
+      <ConnectionList>
         {shown && (
-          <ConnectionCard
+          <ConnectionRow
             name="Slack"
-            logo={<SlackLogo size={24} />}
-            detail="Channels, DMs, threads"
+            logo={<SlackLogo size={20} />}
+            reads="Channels, DMs, threads"
+            state={checking ? "Checking…" : state ? state.words : "Couldn't check"}
+            tone={checking ? "text-ink-2" : state ? state.tone : "text-del"}
           >
-            <CardBody>
-              <span className="flex min-h-7 w-full items-center justify-between gap-2">
-                <span className={checking ? "text-label" : state ? state.tone : "text-del"}>
-                  {checking ? "Checking…" : state ? state.words : "Couldn't check"}
-                </span>
-                {!checking && (
-                  <button
-                    type="button"
-                    aria-label="Check Slack again"
-                    onClick={() => check.mutate()}
-                    className="motion-state flex size-7 flex-none items-center justify-center rounded-lg text-label hover:bg-button hover:text-ink"
-                  >
-                    <Icon name="refresh" size={14} />
-                  </button>
-                )}
-              </span>
-              <span className="text-hint">Borrowed from Claude</span>
-            </CardBody>
-          </ConnectionCard>
+            {!checking && (
+              <button
+                type="button"
+                aria-label="Check Slack again"
+                onClick={() => check.mutate()}
+                className={`${iconButton} size-7`}
+              >
+                <Icon name="refresh" size={14} />
+              </button>
+            )}
+          </ConnectionRow>
         )}
-        {github && "github".includes(wanted) && <GitHubCard github={github} />}
-      </div>
-      <p className="mt-3 text-[12.5px] text-hint">
-        Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
-        provided ones itself and keeps their token in your Mac's keychain.
-      </p>
-      {problem && (
-        <p role="alert" className="mt-2 text-xs text-del">
-          {problem}
-        </p>
+        {github && "github".includes(wanted) && <GitHubRow github={github} />}
+        {!data && !error && "github".includes(wanted) && (
+          <ConnectionRow
+            name="GitHub"
+            logo={<GitHubLogo size={20} />}
+            reads="Repos, PRs, issues, CI"
+            state="Checking…"
+          />
+        )}
+      </ConnectionList>
+      {problems.length > 0 && (
+        <div role="alert" className="mt-2 flex flex-col gap-1 text-xs text-del">
+          {problems.map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
       )}
     </Page>
   );
 }
 
-// GitHub's state as a dot and a word in the card's header.
-const githubDots: Record<string, { words: string; tone: string; dot: string }> = {
-  [ConnectionConnected]: { words: "Connected", tone: "text-ok", dot: "bg-ok" },
-  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-label", dot: "bg-label" },
-  [ConnectionNeedsAuth]: { words: "Expired", tone: "text-warn", dot: "bg-warn" },
+const githubStates: Record<string, { words: string; tone: string }> = {
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-ink-2" },
+  [ConnectionNeedsAuth]: { words: "The sign-in expired", tone: "text-warn" },
+  [ConnectionMissing]: { words: "Not signed in", tone: "text-ink-2" },
+  [ConnectionFailed]: { words: "Couldn't check GitHub", tone: "text-del" },
 };
 
-// GitHubCard signs the owner in with GitHub's device code: Connect shows the code and the page that
-// takes it (reefd opens that page), and the page's refetch sees the sign-in finish.
-function GitHubCard({ github }: { github: Connection }) {
+// GitHubRow signs the owner in with GitHub's device code: Connect opens the code and the page that
+// takes it under the row (reefd opens that page), and the page's refetch sees the sign-in finish.
+function GitHubRow({ github }: { github: Connection }) {
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: connectionsKey });
-  const signIn = useMutation({
-    mutationFn: signInGitHub,
-    onSuccess: refetch,
-  });
+  const signIn = useMutation({ mutationFn: signInGitHub, onSuccess: refetch });
   const signOut = useMutation({ mutationFn: signOutGitHub, onSuccess: refetch });
-  const [copied, setCopied] = useState(false);
-  const error = github.error ?? signIn.error?.message ?? signOut.error?.message;
-  const dot = githubDots[github.status];
-  const connect = (label: string) => (
-    <Button variant="secondary" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
-      {label}
-    </Button>
-  );
-  const actions = (
-    <span className="flex gap-1">
-      {connect("Sign in again")}
-      <Button variant="ghost" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-        Sign out
-      </Button>
-    </span>
-  );
-  const from = <span className="text-hint">Provided by Reef</span>;
+  const connected = github.status === ConnectionConnected;
+  const expired = github.status === ConnectionNeedsAuth;
+  const signingIn = github.status === ConnectionSigningIn;
+  const state = githubStates[github.status];
+  const error = signIn.error?.message ?? signOut.error?.message;
+  const signOutItem = {
+    label: "Sign out",
+    disabled: signOut.isPending,
+    onSelect: () => signOut.mutate(),
+  };
+  const again = {
+    label: "Sign in again",
+    disabled: signIn.isPending,
+    onSelect: () => signIn.mutate(),
+  };
   return (
-    <ConnectionCard
+    <ConnectionRow
       name="GitHub"
-      logo={<GitHubLogo size={24} />}
-      detail="Repos, PRs, issues, CI"
-      status={
-        dot && (
-          <span className={`flex flex-none items-center gap-1.5 text-xs ${dot.tone}`}>
-            <span aria-hidden="true" className={`size-1.75 rounded-full ${dot.dot}`} />
-            {dot.words}
-          </span>
+      logo={<GitHubLogo size={20} />}
+      reads="Repos, PRs, issues, CI"
+      state={connected ? `Signed in as @${github.login}` : state?.words}
+      tone={connected ? "text-ok" : state?.tone}
+      below={
+        signingIn ? (
+          <DeviceCode code={github.code ?? ""} url={github.url ?? ""} />
+        ) : (
+          error && (
+            <p role="alert" className="text-xs text-del">
+              {error}
+            </p>
+          )
         )
       }
     >
-      <CardBody>
-        {github.status === ConnectionSigningIn && (
-          <>
-            <span className="text-label">Enter this code on the GitHub page that just opened:</span>
-            <span className="flex items-center gap-2.5">
-              <code className="font-mono text-[22px] tracking-wider text-ink">{github.code}</code>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  navigator.clipboard.writeText(github.code ?? "").then(() => setCopied(true))
-                }
-              >
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            </span>
-            <span className="text-label">
-              Page didn't open?{" "}
-              <a
-                href={github.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline underline-offset-3 hover:text-ink"
-              >
-                {github.url?.replace(/^https?:\/\//, "")}
-              </a>
-            </span>
-          </>
-        )}
-        {github.status === ConnectionConnected && (
-          <>
-            <span className="flex flex-col gap-0.5">
-              <span className="text-[13px] text-ink">Signed in as @{github.login}</span>
-              {from}
-            </span>
-            {actions}
-          </>
-        )}
-        {github.status === ConnectionNeedsAuth && (
-          <>
-            <span className="flex flex-col gap-0.5">
-              <span className="text-[13px] text-warn">The sign-in expired</span>
-              {from}
-            </span>
-            {actions}
-          </>
-        )}
-        {(github.status === ConnectionMissing || github.status === ConnectionFailed) && (
-          <>
-            {from}
-            {connect("Connect GitHub")}
-          </>
-        )}
-        {error && (
-          <span role="alert" className="text-del">
-            {error}
-          </span>
-        )}
-      </CardBody>
-    </ConnectionCard>
+      {!connected && !signingIn && (
+        <Button
+          variant="secondary"
+          className="h-7!"
+          busy={signIn.isPending}
+          onClick={() => signIn.mutate()}
+        >
+          {expired ? "Sign in again" : "Connect GitHub"}
+        </Button>
+      )}
+      {(connected || expired) && (
+        <MoreMenu
+          label="More for GitHub"
+          items={connected ? [again, signOutItem] : [signOutItem]}
+        />
+      )}
+    </ConnectionRow>
+  );
+}
+
+function DeviceCode({ code, url }: { code: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-center gap-4">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-2">
+        <span>Enter this code on the GitHub page that just opened.</span>
+        <span className="truncate">
+          Page didn't open?{" "}
+          <a href={url} target="_blank" rel="noreferrer" className={link}>
+            {url.replace(/^https?:\/\//, "")}
+          </a>
+        </span>
+      </span>
+      <code className="flex-none font-mono text-xl tracking-wider text-ink">{code}</code>
+      <Button
+        variant="secondary"
+        className="h-7!"
+        onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true))}
+      >
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
   );
 }

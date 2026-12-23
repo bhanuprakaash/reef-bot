@@ -95,33 +95,19 @@ test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no
   await openPanel(page);
   expect(Math.round((await panel(page).boundingBox())?.width ?? 0)).toBe(320);
   await expect(panel(page).getByRole("tablist")).toHaveCount(0);
-  await expect(panel(page).getByRole("link", { name: "Reef", exact: true })).toBeVisible();
-  await expect(panel(page).getByRole("link", { name: "Profile", exact: true })).toBeVisible();
-  await expect(panel(page).getByRole("button", { name: "Routine", exact: true })).toBeVisible();
+  const header = panel(page).getByRole("link", { name: "Reef, view profile" });
+  await expect(header).toContainText("View profile");
   await expect(section(page, "Routines")).toBeVisible();
   await expect(section(page, "Up next")).toBeVisible();
   await expect(section(page, "Now")).toHaveCount(0);
-  const profile = panel(page).getByRole("link", { name: "Profile", exact: true });
-  const routine = panel(page).getByRole("button", { name: "Routine", exact: true });
-  const down = [
-    panel(page).getByRole("img", { name: /, working$/ }),
-    panel(page).getByRole("link", { name: "Reef", exact: true }),
-    profile,
-    section(page, "Routines"),
-    section(page, "Up next"),
-  ];
+  const down = [header, section(page, "Routines"), section(page, "Up next")];
   await expect
     .poll(async () => {
       const tops = await Promise.all(down.map(async (el) => (await el.boundingBox())?.y ?? -1));
       return tops.every((top, i) => top >= 0 && (i === 0 || top > tops[i - 1]));
     })
     .toBe(true);
-  await expect
-    .poll(
-      async () =>
-        ((await profile.boundingBox())?.x ?? 1e9) < ((await routine.boundingBox())?.x ?? -1),
-    )
-    .toBe(true);
+  await expect(header.getByRole("img", { name: /, working$/ })).toBeVisible();
   await expect(panel(page).getByRole("status")).toHaveCount(0);
   await expect(panel(page)).not.toContainText("Checking your notes");
   await expect(panel(page)).not.toContainText("Working");
@@ -132,23 +118,23 @@ test("panel.1 the panel button opens the side panel, 320 px with no tabs, and no
   await expect(panel(page)).not.toContainText("Morning");
 });
 
-test("panel.2 Profile in the side panel opens the profile page, and Routine opens the routine dialog", async ({
+test("panel.2 the side panel's header opens the profile page, and the + beside Routines the routine dialog", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   await openPanel(page);
-  await panel(page).getByRole("button", { name: "Routine", exact: true }).click();
+  await panel(page).getByRole("button", { name: "New routine", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New routine" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
 
-  await panel(page).getByRole("link", { name: "Profile", exact: true }).click();
+  await panel(page).getByRole("link", { name: "Reef, view profile" }).click();
   await expect(page).toHaveURL(profileUrl);
 });
 
-test("panel.3 Now shows a running job with a pulsing dot, its title, its step and Stop; View all jobs lists every job newest first and a row opens it", async ({
+test("panel.3 Now shows a running job with a turning ring, its title, its step, its repo and time, and Stop; View all jobs lists every job newest first and a row opens it", async ({
   page,
   reef,
 }) => {
@@ -169,11 +155,11 @@ test("panel.3 Now shows a running job with a pulsing dot, its title, its step an
   await openPanel(page);
   const now = section(page, "Now");
   await expect(now.getByText("Job three", { exact: true })).toBeVisible();
-  await expect(now.locator(".font-mono")).toHaveText(/^Bash echo hi > a\.txt/);
-  await expect(now.locator('span[aria-hidden="true"]').first()).toHaveCSS(
-    "background-color",
-    "rgb(242, 107, 46)",
-  );
+  await expect(now.getByText(/^Bash echo hi > a\.txt/)).toBeVisible();
+  await expect(now.locator(".font-mono")).toHaveText(/^echo hi > a\.txt/);
+  await expect(now.getByText("payments-api · code", { exact: true })).toBeVisible();
+  await expect(now.getByText(/^\d+ (s|min)$/)).toBeVisible();
+  await expect(now.locator("svg").first()).toHaveCSS("color", "rgb(79, 179, 232)");
   await expect(now.getByRole("button", { name: "Stop job Job three" })).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "View all jobs (3) →" })).toBeVisible();
   await page.screenshot({ path: "test-results/panel-now.png" });
@@ -301,4 +287,34 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
     await stops.first().click();
   }
   await expect(section(page, "Now")).toHaveCount(0);
+});
+
+test("panel.6 the side panel's top stays in place while what is under it scrolls", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await page.goto(reef.url);
+  const [{ id }] = await (await page.request.get(reef.api("/api/bots"))).json();
+  for (let i = 0; i < 12; i++) {
+    const made = await page.request.post(reef.api(`/api/bots/${id}/timers`), {
+      data: { name: `Routine ${i}`, schedule: "daily 18:00", prompt: "Say hello.", paused: true },
+    });
+    expect(made.ok()).toBe(true);
+  }
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  const last = panel.getByText(/^Nothing scheduled/);
+  await expect(last).not.toBeInViewport();
+  await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const close = panel.getByRole("button", { name: "Close side panel" });
+  const at = await close.boundingBox();
+  await panel
+    .getByRole("button", { name: /^Routine 1/ })
+    .first()
+    .hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(last).toBeInViewport();
+  expect(await close.boundingBox()).toEqual(at);
+  await expect(panel.getByRole("link", { name: "Reef, view profile" })).toBeInViewport();
 });

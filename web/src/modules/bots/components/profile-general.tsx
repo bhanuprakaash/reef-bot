@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { type Bot, CodingCode, CodingExplore, CodingOff, type UpdateBot } from "@/api.gen";
-import { Button, dangerButton, dangerSolidButton } from "@/components/button";
+import { Button, quiet } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
@@ -34,13 +34,13 @@ function Folded({ text }: { text: string }) {
     measure();
     return () => seen.disconnect();
   }, [text]);
-  if (!text) return <p className="text-[15px] leading-[1.65] text-label">Not set yet.</p>;
+  if (!text) return <p className="text-sm leading-[1.65] text-ink-2">Not set yet.</p>;
   const folded = !open && long;
   return (
     <>
       <div
         ref={box}
-        className={`flex flex-col gap-2.5 text-[15px] leading-[1.65] ${open ? "" : "max-h-[6.6em] overflow-hidden"} ${folded ? "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]" : ""}`}
+        className={`flex flex-col gap-2.5 text-sm leading-[1.65] ${open ? "" : "max-h-[6.6em] overflow-hidden"} ${folded ? "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]" : ""}`}
       >
         {soft(text)
           .split(/\n{2,}/)
@@ -56,7 +56,7 @@ function Folded({ text }: { text: string }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="motion-state mt-1 text-[13px] text-muted hover:text-ink"
+          className={`${quiet} mt-1`}
         >
           {open ? "Show less" : "Show more"}
         </button>
@@ -65,7 +65,6 @@ function Folded({ text }: { text: string }) {
   );
 }
 
-const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
 const zones = Intl.supportedValuesOf("timeZone");
 
 const codings = [
@@ -90,9 +89,9 @@ function Row({
   htmlFor?: string;
   children: ReactNode;
 }) {
-  const style = "w-30 flex-none text-[13.5px] text-muted";
+  const style = "w-30 flex-none text-13 text-ink-2";
   return (
-    <div className="flex min-h-11 items-center">
+    <div className="flex min-h-12 items-center">
       {htmlFor ? (
         <label htmlFor={htmlFor} className={style}>
           {label}
@@ -114,13 +113,13 @@ function TimeZone({ bot, onChange }: { bot: Bot; onChange: (zone: string) => voi
           id={id}
           value={bot.timezone}
           onChange={(e) => onChange(e.target.value)}
-          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-button pr-7 pl-2.5 text-[13px] text-ink outline-none hover:bg-segment focus-visible:outline-2 focus-visible:outline-muted"
+          className="motion-state field-sizing-content h-7 appearance-none rounded-lg bg-s3 pr-7 pl-2.5 text-13 font-medium text-ink hover:bg-s4 active:bg-s5"
         >
           {(zones.includes(bot.timezone) ? zones : [bot.timezone, ...zones]).map((zone) => (
             <option key={zone}>{zone}</option>
           ))}
         </select>
-        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-label">
+        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-ink-2">
           <Icon name="chevronDown" size={13} />
         </span>
       </span>
@@ -154,8 +153,9 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
       {editing ? (
         <TextArea
           ref={field}
+          variant="body"
           aria-label="Job and voice"
-          className="field-sizing-content min-h-24 text-[15px] leading-[1.65]"
+          className="field-sizing-content min-h-24 leading-[1.65]"
           {...persona}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
@@ -167,9 +167,6 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
       ) : (
         <Folded text={persona.value} />
       )}
-      <p className="mt-2.5 text-[12.5px] text-hint">
-        The bot's job and voice. How the platform works is Reef's part.
-      </p>
     </>
   );
 }
@@ -178,32 +175,28 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
 function Delete({ bot, pending, onDelete }: { bot: Bot; pending: boolean; onDelete: () => void }) {
   const [confirming, setConfirming] = useState(false);
   return (
-    <div className="mt-7 border-t border-line pt-3">
+    <div className="mt-6 border-t border-line pt-3">
       {confirming ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm">Delete {bot.name}?</span>
           <Button variant="secondary" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
-          <button type="button" className={dangerSolidButton} disabled={pending} onClick={onDelete}>
+          <Button variant="delete" busy={pending} onClick={onDelete}>
             Delete
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
-          type="button"
-          className={`${dangerButton} -ml-2 gap-1.5 px-2!`}
-          onClick={() => setConfirming(true)}
-        >
+        <Button variant="danger" className="-ml-2" onClick={() => setConfirming(true)}>
           <Icon name="trash" size={14} />
           Delete {bot.name}
-        </button>
+        </Button>
       )}
     </div>
   );
 }
 
-// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web in one label column,
+// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web search in one label column,
 // then Delete. Every change is one PATCH, with no Save button.
 export function ProfileGeneral({ bot }: { bot: Bot }) {
   const navigate = useNavigate();
@@ -231,32 +224,34 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
           value={bot.effort}
           choices={efforts}
           onChange={(effort) => update.mutate({ effort })}
-          className={group}
         />
       </Row>
       <TimeZone bot={bot} onChange={(timezone) => update.mutate({ timezone })} />
       <Row label="Coding">
         <Segmented
           label="Coding"
+          about={allows[bot.coding]}
           value={bot.coding}
           choices={codings}
           onChange={(coding) => update.mutate({ coding })}
-          className={group}
         />
       </Row>
-      <p className="-mt-1 ml-30 text-[12.5px] text-hint">{allows[bot.coding]}</p>
-      <p className="mt-1 ml-30 text-[12.5px] text-hint">
-        Models and repos are in Settings › Reef agent.
-      </p>
-      <Row label="Web">
-        <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />
+      {bot.coding === CodingCode && (
+        <p className="-mt-1 ml-30 text-xs text-ink-3">
+          Finished work is pushed as a draft PR without asking you.
+        </p>
+      )}
+      <Row label="Web search">
+        <Switch
+          aria-label="Web search"
+          aria-description="It can search the web in its runs and start research jobs. Results count as outside reads."
+          checked={bot.web}
+          onChange={(web) => update.mutate({ web })}
+        />
       </Row>
-      <p className="-mt-1 ml-30 text-[12.5px] text-hint">
-        Search the web in its runs and start research jobs. Results count as outside reads.
-      </p>
       <Delete bot={bot} pending={remove.isPending} onDelete={() => remove.mutate()} />
       {error && (
-        <p role="alert" className="mt-3 text-[12.5px] text-del">
+        <p role="alert" className="mt-3 text-xs text-del">
           {error.message}
         </p>
       )}

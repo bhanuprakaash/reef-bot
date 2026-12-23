@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useMatch, useNavigate, useSearchParams } from "react-router";
 import { type Bot, TimerRoutine } from "@/api.gen";
 import { ghostButton } from "@/components/button";
+import { Preview } from "@/modules/artifacts/components/preview";
+import { NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
+import { Pinned } from "@/components/pinned";
+import { lostConnection } from "@/lib/api-client";
 import { ProfileArtifacts } from "@/modules/bots/components/profile-artifacts";
 import { ProfileConnections } from "@/modules/bots/components/profile-connections";
 import { ProfileGeneral } from "@/modules/bots/components/profile-general";
@@ -14,13 +18,17 @@ import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
+const lists = { Memory: "the memory", Skills: "the skills", Artifacts: "the artifacts" };
+
 // ProfilePage is a bot's profile beside the sidebar. Back and Escape return to its chat; the
 // chat's snapshot gives the skills, files and routines, and says when the artifacts changed.
 export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: string) => void }) {
   const navigate = useNavigate();
   const chat = useChat(bot.id);
   const [params] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(tabs.find((t) => t === params.get("tab")) ?? "General");
+  // Reloaded with an artifact open over it, the profile is on the tab the artifact came from.
+  const start = useMatch("/bots/:botId/artifacts/:name") ? "Artifacts" : "General";
+  const [tab, setTab] = useState<Tab>(tabs.find((t) => t === params.get("tab")) ?? start);
   // skill is the one open in the skill dialog: its name, or "" for a new one; routine is the one
   // a skill's chip opened. A name or id that is no skill or routine here (deleted since) opens
   // nothing.
@@ -38,26 +46,44 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
     return () => window.removeEventListener("keydown", back);
   }, [bot.id, navigate]);
   return (
-    <section
-      aria-label={`${bot.name}'s profile`}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-    >
-      <div className="mx-auto max-w-180 px-8 pb-8">
-        <div data-tauri-drag-region className="flex h-13 items-center">
-          <Link
-            to={`/bots/${bot.id}`}
-            aria-label="Back to chat"
-            className={`${ghostButton} -ml-2 pr-2.5 pl-1`}
-          >
-            <Icon name="chevronLeft" />
-            Back
-          </Link>
-        </div>
-        <ProfileHeader bot={bot} />
-        <ProfileTabs tab={tab} onTab={setTab} />
-        <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} className="px-5">
+    <section aria-label={`${bot.name}'s profile`} className="flex min-h-0 min-w-0 flex-1">
+      <Pinned
+        page={tab}
+        top={
+          <div className="mx-auto max-w-180 px-8">
+            <div data-tauri-drag-region className="flex h-13 items-center">
+              <Link
+                to={`/bots/${bot.id}`}
+                aria-label="Back to chat"
+                className={`${ghostButton} -ml-2 pr-2.5 pl-1`}
+              >
+                <Icon name="chevronLeft" />
+                Back
+              </Link>
+            </div>
+            <ProfileHeader bot={bot} />
+            <ProfileTabs tab={tab} onTab={setTab} />
+          </div>
+        }
+      >
+        <div
+          role="tabpanel"
+          id="tab-panel"
+          aria-labelledby={`tab-${tab}`}
+          className="mx-auto max-w-180 px-13 pb-8"
+        >
           {tab === "General" && <ProfileGeneral bot={bot} />}
           {tab === "Connections" && <ProfileConnections bot={bot} onSettings={onSettings} />}
+          {(tab === "Memory" || tab === "Skills" || tab === "Artifacts") &&
+            !chat.loaded &&
+            chat.lost && (
+              <NotLoaded
+                what={lists[tab]}
+                error={lostConnection}
+                busy={false}
+                onRetry={chat.reconnect}
+              />
+            )}
           {tab === "Memory" && chat.loaded && <ProfileMemory bot={bot} files={chat.files} />}
           {tab === "Skills" && chat.loaded && (
             <ProfileSkills
@@ -68,10 +94,14 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
             />
           )}
           {tab === "Artifacts" && chat.loaded && (
-            <ProfileArtifacts bot={bot} latest={chat.artifacts} />
+            <ProfileArtifacts
+              bot={bot}
+              latest={chat.artifacts}
+              preview={(a) => <Preview botId={bot.id} artifact={a} />}
+            />
           )}
         </div>
-      </div>
+      </Pinned>
       {(skill === "" || openSkill) && (
         <SkillDialog
           key={openSkill?.name ?? ""}

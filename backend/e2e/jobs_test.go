@@ -209,9 +209,9 @@ func TestJobs(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("stop's results %q, want %q", got, want)
 		}
-		for _, id := range []string{ids[3], ids[0]} {
+		for id, took := range map[string]string{ids[3]: "", ids[0]: ` This run took \d+s\.`} { // ids[3] was queued
 			state, report := jobState(t, c.home, id)
-			if state != "stopped" || !regexp.MustCompile(`^No report from the job \(the owner stopped it\)\. Last activity: none\. This run took \d+s\.$`).MatchString(report) {
+			if state != "stopped" || !regexp.MustCompile(`^No report from the job \(the owner stopped it\)\. Last activity: none\.`+took+`$`).MatchString(report) {
 				t.Errorf("job %s is %s with the report %q after stop", id, state, report)
 			}
 		}

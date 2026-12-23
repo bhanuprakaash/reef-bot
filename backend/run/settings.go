@@ -23,6 +23,8 @@ var (
 	ErrChanged = memory.ErrChanged
 )
 
+var errNoOwnerName = ownerError("Enter your name. Your bots call you by it.")
+
 // _usageDays is how many days Usage shows, today last.
 const _usageDays = 7
 
@@ -31,7 +33,7 @@ const _usageDays = 7
 func (wk *Worker) RenameOwner(ctx context.Context, name, old string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("%w: name is blank", ErrInvalid)
+		return errNoOwnerName
 	}
 	if err := wk.store.RenameOwner(ctx, name, strings.TrimSpace(old)); err != nil {
 		return err
@@ -51,6 +53,14 @@ func (wk *Worker) SetOwnerAvatar(ctx context.Context, avatar string) error {
 		return fmt.Errorf("%w: no avatar %q", ErrInvalid, avatar)
 	}
 	return wk.store.SetOwnerAvatar(ctx, avatar)
+}
+
+// SetSidebarWidth stores the sidebar's width in px. ErrInvalid for one outside api's limits.
+func (wk *Worker) SetSidebarWidth(ctx context.Context, px int) error {
+	if px < api.SidebarLeast || px > api.SidebarMost {
+		return fmt.Errorf("%w: a sidebar of %d px", ErrInvalid, px)
+	}
+	return wk.store.SetSidebarWidth(ctx, px)
 }
 
 // Claude is Claude Code's state as last checked.

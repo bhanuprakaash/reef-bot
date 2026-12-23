@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon, type IconName } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { ClaudePage } from "@/modules/settings/components/claude-page";
@@ -29,30 +30,28 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
     >
       <nav
         aria-label="Settings sections"
-        className="flex w-58 flex-none flex-col gap-0.5 border-r border-line bg-nav px-3 py-4"
+        className="flex w-58 flex-none flex-col gap-0.5 border-r border-line bg-s0 px-3 py-4"
       >
-        <span className="px-2.5 pt-1.5 pb-3.5 text-[15px] font-medium">Settings</span>
+        <span className="px-2.5 pt-1.5 pb-3.5 text-sm font-medium">Settings</span>
         {pages.map((p) => (
           <button
             key={p.name}
             type="button"
             aria-current={p.name === open ? "page" : undefined}
             onClick={() => setOpen(p.name)}
-            className={`motion-state flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm ${p.name === open ? "bg-selected text-ink" : "text-muted hover:bg-selected/60 hover:text-ink"}`}
+            className={`flex h-8 items-center gap-2.5 px-2.5 text-left text-sm ${p.name === open ? selectedRow : `${row} text-ink-2 hover:text-ink`}`}
           >
             <Icon name={p.icon} />
             {p.name}
           </button>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        {pages.find((p) => p.name === open)?.page()}
-      </div>
+      <div className="min-h-0 min-w-0 flex-1">{pages.find((p) => p.name === open)?.page()}</div>
       <button
         type="button"
         aria-label="Close settings"
         onClick={onClose}
-        className="motion-state absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
+        className={`${iconButton} absolute top-3.5 right-3.5 size-8`}
       >
         <Icon name="x" />
       </button>

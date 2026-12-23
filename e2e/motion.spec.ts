@@ -254,8 +254,19 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   await page.evaluate(() => {
     window.seen = [];
   });
+  // Every frame of the slide, the page is no larger than the window, so no scrollbar flashes.
+  const over = page.evaluate(async () => {
+    const el = document.documentElement;
+    let most = 0;
+    for (const end = performance.now() + 600; performance.now() < end; ) {
+      await new Promise(requestAnimationFrame);
+      most = Math.max(most, el.scrollWidth - innerWidth, el.scrollHeight - innerHeight);
+    }
+    return most;
+  });
   await page.getByRole("button", { name: "Show side panel" }).click();
   await expect(panel).toBeVisible();
+  expect(await over).toBe(0);
   const slid = (await seen(page)).filter((s) => s.tag === "ASIDE");
   expect(slid.map((s) => [s.property, s.duration])).toEqual(
     expect.arrayContaining([
@@ -264,6 +275,16 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
     ]),
   );
   expect(moves(slid).map((s) => s.from)).toContain("translate(12px)");
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Quill", look: "octopus" } });
+  await page.evaluate(() => {
+    window.seen = [];
+  });
+  const bots = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
+  await bots.filter({ hasText: /^Quill/ }).click();
+  await expect(page.getByRole("complementary", { name: "Quill's work" })).toBeVisible();
+  expect(moves(await seen(page)).filter((s) => s.tag === "ASIDE")).toEqual([]);
+  await bots.filter({ hasText: /^Reef/ }).click();
+  await expect(panel).toBeVisible();
   await page.getByRole("button", { name: "Hide side panel" }).click();
   expect(await panel.count()).toBe(0);
 
@@ -280,23 +301,25 @@ test("motion.2 dialogs open from the shared modal with a fade and a scale from .
   expectOpenedFromModal(await seen(page));
 });
 
-test("motion.3 the thinking dots bounce 150 ms apart, the Now dot pulses, and the sidebar's creatures stay still", async ({
+test("motion.3 the thinking dots bounce 150 ms apart, the Now card's ring turns, and the sidebar's creatures stay still", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   await page.getByRole("button", { name: "Show side panel" }).click();
-  const pulse = page
+  const ring = page
     .getByRole("complementary", { name: "Reef's work" })
-    .locator("[data-pulse]")
+    .getByRole("region", { name: "Now" })
+    .locator("svg")
     .first();
-  await expect(pulse).toBeVisible();
+  await expect(ring).toBeVisible();
   expect(
-    await pulse.evaluate((el) => {
+    await ring.evaluate((el) => {
       const s = getComputedStyle(el);
       return [s.animationName, s.animationDuration, s.animationIterationCount];
     }),
-  ).toEqual(["ring", "1.6s", "infinite"]);
+  ).toEqual(["spin", "1s", "infinite"]);
+  await page.screenshot({ path: "test-results/motion-now.png" });
 
   await send(page, "anything new?");
   const dots = page.getByRole("status").locator("i");
@@ -461,15 +484,11 @@ test("motion.6 an error under a card, a Not done line and a May have been sent l
   expect(seenUnsure.map((s) => [s.property, s.duration])).toEqual([["opacity", 180]]);
 });
 
-test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
+test("motion.7 pressing the island or a composer button scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
-  await page.getByRole("button", { name: "Show side panel" }).click();
-  const pill = page
-    .getByRole("complementary", { name: "Reef's work" })
-    .getByRole("button", { name: "Routine", exact: true });
   const island = page.getByRole("link", { name: "Open Reef's profile" });
   const send = page.getByRole("button", { name: "Send" });
   const pressed = "matrix(0.97, 0, 0, 0.97, 0, 0)";
@@ -499,12 +518,6 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
         .length,
     ]);
 
-  const letGoOfPill = await hold(pill);
-  await expect(pill).toHaveCSS("transform", pressed);
-  expect(await pressTime(pill)).toBe("0.09s");
-  await letGoOfPill();
-  await expect(pill).toHaveCSS("transform", "none");
-
   const letGoOfIsland = await hold(island);
   await expect(island).toHaveCSS("transform", pressed);
   expect(await pressTime(island)).toBe("0.09s");
@@ -525,9 +538,89 @@ test("motion.7 pressing a pill or round button scales it to .97 over 90 ms; a di
   await expect(send).toHaveCSS("transform", "none");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const button of [pill, island, send]) {
+  for (const button of [island, send]) {
     const letGo = await hold(button);
     expect(await moving(button)).toEqual(["none", 0]);
     await letGo();
   }
+});
+
+test("motion.8 scrolling past the end of a pane or a dialog never moves the page", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto(reef.url);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  // The Mac's bounce shows only in its own WebKit; this is the style that stops it there.
+  for (const name of ["html", "body"])
+    await expect(page.locator(name)).toHaveCSS("overscroll-behavior", "none");
+  const still = async (el: Locator) => {
+    await el.hover({ position: { x: 5, y: 60 } });
+    for (const by of [-600, 2000, 2000]) await page.mouse.wheel(0, by);
+    for (const by of [-600, 2000]) await page.mouse.wheel(by, 0);
+    const at = () => {
+      const { scrollWidth, scrollHeight } = document.documentElement;
+      return [scrollX, scrollY, scrollWidth - innerWidth, scrollHeight - innerHeight];
+    };
+    expect(await page.evaluate(at)).toEqual([0, 0, 0, 0]);
+  };
+  await still(page.getByRole("navigation", { name: "Bots" }));
+  await still(page.getByRole("log", { name: "Messages" }));
+  await still(page.getByRole("complementary"));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await still(page.getByRole("dialog", { name: "Settings" }));
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  for (const tab of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await still(page.getByRole("main"));
+  }
+  // The smallest window the desktop app allows.
+  await page.setViewportSize({ width: 700, height: 500 });
+  await still(page.getByRole("main"));
+});
+
+test("motion.9 the creature on the profile and in the side panel moves, and its eyes follow the pointer; with reduced motion it keeps still", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(reef.url);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary").getByRole("img", { name: "Jellyfish, idle" });
+  const profile = page.getByRole("main").getByRole("img", { name: "Jellyfish, idle" });
+  // The eyes are the last path; its first number is how far right the left one sits.
+  const eyes = (creature: Locator) =>
+    creature
+      .locator("path")
+      .last()
+      .evaluate((el) => Number(el.getAttribute("d")?.match(/-?[\d.]+/)?.[0]));
+  const body = (creature: Locator) => creature.locator("path").nth(1).getAttribute("d");
+  const follows = async (creature: Locator) => {
+    const box = await creature.boundingBox();
+    if (!box) throw new Error("no creature");
+    const before = await body(creature);
+    await expect.poll(() => body(creature)).not.toBe(before);
+    const looking = async (x: number) => {
+      await page.mouse.move(x, box.y + 20);
+      await page.waitForTimeout(700);
+      return eyes(creature);
+    };
+    const left = await looking(Math.max(1, box.x - 250));
+    const right = await looking(Math.min(1279, box.x + 250));
+    expect(right - left).toBeGreaterThan(4);
+  };
+  await follows(panel);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("tab", { name: "General" })).toBeVisible();
+  await follows(profile);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(profile).toBeVisible();
+  const still = await body(profile);
+  await page.mouse.move(900, 600);
+  await page.waitForTimeout(400);
+  expect(await body(profile)).toBe(still);
 });

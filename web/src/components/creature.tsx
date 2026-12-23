@@ -52,7 +52,8 @@ export const colourOf = (look: string, colour?: string): BotColour =>
     : kinds[looks.find((l) => l === look) ?? "jellyfish"].colour;
 
 // Below this size a creature turns toward the threads and keeps still; from it up it is the live
-// jelly that follows the pointer.
+// jelly that follows the pointer. follows makes a smaller one that jelly too: the creature a page or
+// panel is about.
 const LIVE = 64;
 
 type Pose = { hl: number; left: number; right: number; curl: number; raise: number };
@@ -76,7 +77,7 @@ function limbsAt(kind: Kind, state: CreatureState, f: Frame) {
 
 // Each look's drawing sits off the middle of its 64-unit box, so the view box is centred on the
 // bounds of its still idle drawing (path coordinates come in x,y pairs).
-const bounds = Object.fromEntries(
+const viewBoxes = Object.fromEntries(
   looks.map((look) => {
     const kind = kinds[look];
     const f = rest(kind);
@@ -84,20 +85,9 @@ const bounds = Object.fromEntries(
     const xs = n.filter((_, i) => i % 2 === 0);
     const ys = n.filter((_, i) => i % 2 === 1);
     const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2 - 32;
-    return [
-      look,
-      {
-        viewBox: `${mid(xs).toFixed(1)} ${mid(ys).toFixed(1)} 64 64`,
-        width: Math.max(...xs) - Math.min(...xs),
-      },
-    ];
+    return [look, `${mid(xs).toFixed(1)} ${mid(ys).toFixed(1)} 64 64`];
   }),
-) as Record<CreatureLook, { viewBox: string; width: number }>;
-
-// creatureInset is how far in from the left edge of its svg a look's drawing starts at this size,
-// so a screen can put the drawing's own edge on a line.
-export const creatureInset = (look: string, size: number) =>
-  ((64 - bounds[looks.find((l) => l === look) ?? "jellyfish"].width) / 2) * (size / 64);
+) as Record<CreatureLook, string>;
 
 function workMotion(kind: ToolKind) {
   if (["read", "search", "memory"].includes(kind)) return "scan";
@@ -111,7 +101,7 @@ export function Creature({
   state = "idle",
   kind = "none",
   still: calm = false,
-  outline,
+  follows = false,
   size,
 }: {
   look?: string;
@@ -119,13 +109,13 @@ export function Creature({
   state?: CreatureState;
   kind?: ToolKind;
   still?: boolean;
-  outline?: string;
+  follows?: boolean;
   size: number;
 }) {
   const known = looks.find((l) => l === look) ?? "jellyfish";
   const shape = kinds[known];
   const fill = state === "asleep" ? "var(--color-sleep-body)" : colourVars[colourOf(known, colour)];
-  const live = size >= LIVE;
+  const live = follows || size >= LIVE;
   const still = calm || state === "failed" || state === "asleep";
   const pose = poses[state];
   const drawing = useMemo(() => {
@@ -154,35 +144,18 @@ export function Creature({
     <svg
       width={size}
       height={size}
-      viewBox={bounds[known].viewBox}
+      viewBox={viewBoxes[known]}
       role="img"
       aria-label={`${lookName(known)}, ${state.replace("_", " ")}`}
       className="shrink-0 overflow-visible"
       onClick={() => !live && setPoke((n) => n + 1)}
     >
       {live && !still ? (
-        <Jelly
-          key={known}
-          kind={shape}
-          state={state}
-          fill={fill}
-          outline={outline}
-          drawing={drawing}
-        />
+        <Jelly key={known} kind={shape} state={state} fill={fill} drawing={drawing} />
       ) : (
         <g key={poke} className={poke ? "creature-poke" : undefined}>
           <g className={still ? undefined : "creature-bob"}>
             <g className={body ? `creature-${motion}` : undefined}>
-              {outline && (
-                <>
-                  <path
-                    className={still ? undefined : "creature-sway"}
-                    d={drawing.limbs}
-                    {...ring(outline)}
-                  />
-                  <path d={drawing.body} {...ring(outline)} />
-                </>
-              )}
               <path className={still ? undefined : "creature-sway"} d={drawing.limbs} fill={fill} />
               <path d={drawing.body} fill={fill} />
               <g className={motion && !body ? `creature-${motion}` : undefined}>
@@ -204,8 +177,8 @@ export function Creature({
           cx="54"
           cy="9"
           r="5.5"
-          fill="var(--color-accent)"
-          stroke="var(--color-bg)"
+          fill="var(--color-ink)"
+          stroke="var(--color-s0)"
           strokeWidth="2.5"
         />
       )}
@@ -215,21 +188,13 @@ export function Creature({
           cy="9"
           r="5.5"
           fill="var(--color-danger)"
-          stroke="var(--color-bg)"
+          stroke="var(--color-s0)"
           strokeWidth="2.5"
         />
       )}
     </svg>
   );
 }
-
-// ring draws a shape's silhouette as a thick line in one colour, to sit behind the shape itself.
-const ring = (colour: string) => ({
-  fill: colour,
-  stroke: colour,
-  strokeWidth: 7,
-  strokeLinejoin: "round" as const,
-});
 
 class Spring {
   vel = 0;
@@ -261,19 +226,15 @@ function Jelly({
   kind,
   state,
   fill,
-  outline,
   drawing,
 }: {
   kind: Kind;
   state: CreatureState;
   fill: string;
-  outline?: string;
   drawing: { body: string; limbs: string; eyes: string };
 }) {
   const body = useRef<SVGPathElement>(null);
   const limbs = useRef<SVGPathElement>(null);
-  const bodyRing = useRef<SVGPathElement>(null);
-  const limbsRing = useRef<SVGPathElement>(null);
   const eyes = useRef<SVGPathElement>(null);
   const sim = useRef<ReturnType<typeof makeSim> | null>(null);
   sim.current ??= makeSim(kind);
@@ -289,9 +250,7 @@ function Jelly({
       const d = sim.current && svg ? sim.current.step(dt, now, svg.getBoundingClientRect()) : null;
       if (d) {
         body.current?.setAttribute("d", d.body);
-        bodyRing.current?.setAttribute("d", d.body);
         limbs.current?.setAttribute("d", d.limbs);
-        limbsRing.current?.setAttribute("d", d.limbs);
         eyes.current?.setAttribute("d", d.eyes);
       }
       frame = requestAnimationFrame(tick);
@@ -309,12 +268,6 @@ function Jelly({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: poking is play, never an action
     <g onClick={onClick}>
-      {outline && (
-        <>
-          <path ref={limbsRing} d={drawing.limbs} {...ring(outline)} />
-          <path ref={bodyRing} d={drawing.body} {...ring(outline)} />
-        </>
-      )}
       <path ref={limbs} d={drawing.limbs} fill={fill} />
       <path ref={body} d={drawing.body} fill={fill} />
       <path

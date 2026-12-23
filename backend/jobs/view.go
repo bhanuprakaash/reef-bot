@@ -14,7 +14,7 @@ import (
 func Row(j store.Job) api.Job {
 	out := api.Job{
 		ID: j.ID, Goal: goal(j), Kind: j.Kind, Repo: repoName(j), State: j.State,
-		Created: j.Created.UnixMilli(), Ahead: j.Ahead,
+		Created: j.Created.UnixMilli(), Started: j.Started.UnixMilli(), Ahead: j.Ahead,
 	}
 	if !j.Ended.IsZero() {
 		out.Ended = j.Ended.UnixMilli()
@@ -34,9 +34,17 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 	case !ok:
 		return api.JobDetail{}, ErrNoJob
 	}
+	model := j.Model
+	if j.State == store.JobQueued {
+		set, err := r.st.CodingSettings(ctx)
+		if err != nil {
+			return api.JobDetail{}, err
+		}
+		model = set.JobModel
+	}
 	return api.JobDetail{
 		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
-		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo,
+		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo, Model: model,
 	}, nil
 }
 

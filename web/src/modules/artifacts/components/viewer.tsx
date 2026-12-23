@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ArtifactDetail } from "@/api.gen";
-import { artifactContentUrl, getArtifactText } from "@/lib/api-client";
+import { OpenFailed } from "@/components/open-failed";
+import { artifactContentUrl, getArtifactText, missing } from "@/lib/api-client";
 import { CsvView } from "@/modules/artifacts/components/csv-view";
 import { HtmlFrame } from "@/modules/artifacts/components/html-frame";
 import { MarkdownView } from "@/modules/artifacts/components/markdown-view";
@@ -35,8 +36,8 @@ export function Viewer({
     return (
       <div className="flex max-w-80 flex-col gap-3 rounded-xl border border-line p-4">
         <span className="flex min-w-0 flex-col leading-snug">
-          <span className="truncate font-mono text-[13.5px]">{name}</span>
-          <span className="text-[12.5px] text-label">
+          <span className="truncate font-mono text-13">{name}</span>
+          <span className="text-xs text-ink-2">
             {kindLabel(kind)} · {sizeLabel(artifact.size)}
           </span>
         </span>
@@ -45,9 +46,13 @@ export function Viewer({
     );
   if (text.error)
     return (
-      <p role="alert" className="text-[13px] text-del">
-        Couldn't open {name}. Try again.
-      </p>
+      <div className="flex h-full">
+        <OpenFailed
+          name={name}
+          trying={text.isFetching}
+          onRetry={missing(text.error) ? undefined : text.refetch}
+        />
+      </div>
     );
   if (text.data === undefined) return null;
   if (kind === "markdown") return <MarkdownView text={text.data} />;

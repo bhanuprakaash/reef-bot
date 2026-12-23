@@ -330,6 +330,124 @@ Web: Not connected yet
 		equal(t, "persona", persona(t, r), "")
 	})
 
+	t.Run("setup.26 Skip goes on to the next question; on the last one it asks for the brief", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		ask := func(n int) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", n), Name: _ask,
+					Input: fmt.Sprintf(`{"question":"Q%d?","options":["A","B"],"n":%d,"of":2}`, n, n)}},
+				{Text: "Okay."},
+			}
+		}
+		fake.Queue(slices.Concat(ask(1), ask(2), []fakeapi.Reply{{Text: "You plan. Right?"}, {Text: "Sure."}})...)
+		r.send(t, "m1", "Planning")
+		feed.until(t, "question 1", committed(3))
+		r.send(t, "m2", "Skip")
+		got := feed.until(t, "question 2", committed(5))
+		equal(t, "the owner's message in the chat", got.Messages[3].Text, "Skip")
+		r.send(t, "m3", "Skip")
+		feed.until(t, "the brief", committed(7))
+		r.send(t, "m4", "Skip")
+		feed.until(t, "the last reply", committed(9))
+		p := fake.Prompts()
+		for _, tt := range []struct{ name, prompt, want string }{
+			{"after question 1", p[2], "Skip\n\n[Sam passed over question 1 of 2 and nothing else. Ask question 2 now with ask; write no brief yet.]"},
+			{"after question 2", p[4], "Skip\n\n[Sam passed over question 2 of 2, the last one. Write the brief from what you know.]"},
+		} {
+			if !strings.Contains(tt.prompt, tt.want) {
+				t.Errorf("%s the prompt lacks %q:\n%s", tt.name, tt.want, tt.prompt)
+			}
+		}
+		if strings.Contains(p[5], "passed over") {
+			t.Errorf("no question was open, but the prompt says one was skipped:\n%s", p[5])
+		}
+	})
+
+	t.Run("setup.29 Skip on a question gone back to starts no run while another is open: the next answer's run is told; with none open it asks for the brief", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		ask := func(n int) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", n), Name: _ask,
+					Input: fmt.Sprintf(`{"question":"Q%d?","options":["A","B"],"n":%d,"of":2}`, n, n)}},
+				{Text: "Okay."},
+			}
+		}
+		fake.Queue(slices.Concat(ask(1), ask(2), []fakeapi.Reply{{Text: "You plan. Right?"}, {Text: "You plan, then?"}})...)
+		answer := func(id, text string, question int64) {
+			t.Helper()
+			body := fmt.Sprintf(`{"id":%q,"text":%q,"question":%d}`, id, text, question)
+			res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), body)
+			if res.StatusCode != http.StatusAccepted {
+				t.Fatalf("send %s: %d", id, res.StatusCode)
+			}
+		}
+		r.send(t, "m1", "Planning")
+		first := feed.until(t, "question 1", committed(3)).Questions[0].ID
+		answer("m2", "A", first)
+		second := feed.until(t, "question 2", committed(5)).Questions[1].ID
+		answer("m3", "Skip", first)
+		got := feed.until(t, "the skip in the chat", func(s api.Snapshot) bool { return len(s.Messages) == 6 })
+		if m := got.Messages[5]; m.Question != first || got.Running != nil {
+			t.Errorf("the skip names question %d, run %+v; want %d and no run", m.Question, got.Running, first)
+		}
+		answer("m4", "B", second)
+		got = feed.until(t, "the brief", committed(8))
+		if len(got.Questions) != 2 {
+			t.Errorf("questions %+v, want the first two and no new copy", got.Questions)
+		}
+		answer("m5", "Skip", first)
+		feed.until(t, "the brief again", committed(10))
+		p := fake.Prompts()
+		if len(p) != 6 {
+			t.Fatalf("%d calls to the model, want 6: none for the skip while question 2 was open", len(p))
+		}
+		for _, tt := range []struct{ name, prompt, want string }{
+			{"question 1, with 2 open", p[4], "[Sam went back and passed over question 1 of 2: drop any answer they gave to it.]\n\nB"},
+			{"question 1, with none open", p[5], "Skip\n\n[Sam went back and passed over question 1 of 2 and nothing else: drop any answer they gave to it. " +
+				"Write the brief from what else you know.]"},
+		} {
+			if !strings.Contains(tt.prompt, tt.want) {
+				t.Errorf("%s: the prompt lacks %q:\n%s", tt.name, tt.want, tt.prompt)
+			}
+		}
+	})
+
+	t.Run("setup.32 a routine's message under an open setup question leaves it open: Skip still asks the next one", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		ask := func(n int) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", n), Name: _ask,
+					Input: fmt.Sprintf(`{"question":"Q%d?","options":["A","B"],"n":%d,"of":4}`, n, n)}},
+				{Text: "Okay."},
+			}
+		}
+		told := notify("toolu_n", "Standup is at nine.", "[]")
+		fake.Queue(slices.Concat(ask(1), ask(2), []fakeapi.Reply{{Tool: &told}, {Text: "Told."}}, ask(3))...)
+		answer := func(id, text string, question int64) {
+			t.Helper()
+			body := fmt.Sprintf(`{"id":%q,"text":%q,"question":%d}`, id, text, question)
+			res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), body)
+			if res.StatusCode != http.StatusAccepted {
+				t.Fatalf("send %s: %d", id, res.StatusCode)
+			}
+		}
+		r.send(t, "m1", "Planning")
+		first := feed.until(t, "question 1", committed(3)).Questions[0].ID
+		answer("m2", "A", first)
+		second := feed.until(t, "question 2", committed(5)).Questions[1].ID
+		r.runNow(t, r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Remind me."}).ID)
+		feed.until(t, "the routine's message", hasBriefs(1))
+		answer("m3", "Skip", second)
+		feed.until(t, "question 3", func(s api.Snapshot) bool { return s.Running == nil && len(s.Questions) == 3 })
+		want := "Skip\n\n[Sam passed over question 2 of 4 and nothing else. Ask question 3 now with ask; write no brief yet.]"
+		if !slices.ContainsFunc(fake.Prompts(), func(p string) bool { return strings.Contains(p, want) }) {
+			t.Errorf("no prompt has %q:\n%s", want, strings.Join(fake.Prompts(), "\n---\n"))
+		}
+	})
+
 	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)

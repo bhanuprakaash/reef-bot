@@ -1,4 +1,4 @@
-import { Button } from "@/components/button";
+import { Button, link } from "@/components/button";
 import { Creature } from "@/components/creature";
 import { said } from "@/lib/api-client";
 
@@ -23,15 +23,10 @@ export function ErrorFallback({
   if (inline) {
     return (
       <div className="flex items-center gap-2 self-center">
-        <small role="alert" className="text-[12.5px] text-del">
+        <small role="alert" className="text-ui text-del">
           {sentence}
         </small>
-        <button
-          type="button"
-          onClick={onRetry}
-          disabled={busy}
-          className="motion-state text-[12.5px] text-ink underline underline-offset-3 hover:text-white disabled:opacity-50"
-        >
+        <button type="button" onClick={onRetry} disabled={busy} className={`${link} text-ui`}>
           Try again
         </button>
       </div>
@@ -40,10 +35,10 @@ export function ErrorFallback({
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 pb-14 text-center">
       <Creature size={72} />
-      <p role="alert" className="mt-2 text-base font-medium">
+      <p role="alert" className="mt-2 text-chat font-medium">
         {sentence}
       </p>
-      <Button onClick={onRetry} disabled={busy} className="mt-1 h-8 px-3.5 font-medium">
+      <Button onClick={onRetry} busy={busy} className="mt-1">
         Try again
       </Button>
     </div>

@@ -59,6 +59,8 @@ var (
 	ErrNoBot = errors.New("no such bot")
 	// ErrOwnerSet is returned by FirstRun once the owner's name is set.
 	ErrOwnerSet = errors.New("the owner's name is already set")
+	// ErrBotName is returned when another bot already has the name, in any case.
+	ErrBotName = errors.New("another bot already has that name")
 )
 
 // Store is an open home.
@@ -89,6 +91,9 @@ type Bot struct {
 	// LastBrief is when its latest outbox row with a brief was made (a brief, or a routine that
 	// couldn't run); zero when none.
 	LastBrief time.Time
+	// NeedsYou is whether it waits for the owner: a pending card, or a setup question or a job's
+	// question the owner has sent no message since.
+	NeedsYou bool
 }
 
 // NewBot is what CreateBot stores.
@@ -124,6 +129,11 @@ type Event struct {
 	ID     int64
 	Source string // "chat", "card", "job" or "timer"
 	Text   string
+	// Question is the id of the setup question an owner message answers, 0 for none.
+	Question int64
+	// Held is an owner message that skips a setup question while another one waits for its answer.
+	// It starts no run: the next one is told of it.
+	Held bool
 }
 
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
@@ -251,6 +261,8 @@ type Message struct {
 	Label string
 	// Jobs are the jobs a run took that ended, as its reply's badge shows them.
 	Jobs []JobBadge
+	// Question is the id of the setup question an owner message answers, 0 for none.
+	Question int64
 }
 
 // JobBadge is a job a run took and the state it ended in.
@@ -629,10 +641,43 @@ func (s *Store) Bots(ctx context.Context) ([]Bot, error) {
 func (s *Store) CreateBot(ctx context.Context, n NewBot, greeting string) (Bot, error) {
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		if err := checkBotName(ctx, tx, 0, n.Name); err != nil {
+			return err
+		}
 		b, err = s.insertBot(ctx, tx, n, greeting)
 		return err
 	})
 	return b, err
+}
+
+// checkBotName is ErrBotName when a bot other than id has the name. A bot that shares its name since
+// before this rule keeps it: saving the name it has is no change.
+func checkBotName(ctx context.Context, tx *sql.Tx, id int64, name string) error {
+	rows, err := tx.QueryContext(ctx, "SELECT id, name FROM bots")
+	if err != nil {
+		return fmt.Errorf("find bot name: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var taken, own bool
+	for rows.Next() {
+		var other int64
+		var used string
+		if err := rows.Scan(&other, &used); err != nil {
+			return fmt.Errorf("find bot name: %w", err)
+		}
+		// Compared here: SQLite folds the case of ASCII letters alone.
+		if strings.EqualFold(strings.TrimSpace(used), strings.TrimSpace(name)) {
+			own = own || other == id
+			taken = taken || other != id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("find bot name: %w", err)
+	}
+	if taken && !own {
+		return ErrBotName
+	}
+	return nil
 }
 
 func (s *Store) insertBot(ctx context.Context, tx *sql.Tx, n NewBot, greeting string) (Bot, error) {
@@ -748,6 +793,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 		} else if err != nil {
 			return fmt.Errorf("read time zone: %w", err)
 		}
+		if p.Name != nil {
+			if err := checkBotName(ctx, tx, id, *p.Name); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET
 			name = COALESCE(?, name), persona = COALESCE(?, persona), model = COALESCE(?, model),
 			effort = COALESCE(?, effort), look = COALESCE(?, look), colour = COALESCE(?, colour),
@@ -828,6 +878,26 @@ func (s *Store) OwnerAvatar(ctx context.Context) (string, error) {
 	return avatar, nil
 }
 
+// SidebarWidth returns the width the owner gave the sidebar, in px; 0 for none.
+func (s *Store) SidebarWidth(ctx context.Context) (int, error) {
+	var px int
+	err := s.db.QueryRowContext(ctx, "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'sidebar_width'").Scan(&px)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read sidebar width: %w", err)
+	}
+	return px, nil
+}
+
+// SetSidebarWidth stores the sidebar's width; the caller has checked it.
+func (s *Store) SetSidebarWidth(ctx context.Context, px int) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('sidebar_width', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, strconv.Itoa(px))
+	if err != nil {
+		return fmt.Errorf("set sidebar width: %w", err)
+	}
+	return nil
+}
+
 // SetOwnerAvatar stores the owner's avatar; the caller has checked it.
 func (s *Store) SetOwnerAvatar(ctx context.Context, avatar string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('owner_avatar', ?)
@@ -861,9 +931,14 @@ func (s *Store) SetSlackHost(ctx context.Context, host string) error {
 
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
 func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
+	return s.AddAnswer(ctx, botID, id, text, 0)
+}
+
+// AddAnswer is AddMessage for a message that answers the setup question with this id, 0 for none.
+func (s *Store) AddAnswer(ctx context.Context, botID int64, id, text string, question int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events
 		(bot_id, source, source_id, payload, created_at)
-		VALUES (?, 'chat', ?, json_object('text', ?), ?)`, botID, id, text, nowMs())
+		VALUES (?, 'chat', ?, json_object('text', ?, 'question', ?), ?)`, botID, id, text, question, nowMs())
 	if err != nil {
 		return fmt.Errorf("add message: %w", err)
 	}
@@ -877,7 +952,7 @@ const (
 )
 
 // Claim starts a run of the bot's kind and returns it. A chat run is over every ready owner message
-// with the card events, and the job ends a failed run gave back, that wait for one; a timer run is
+// with the card events, the held skips, and the job ends a failed run gave back, that wait for one; a timer run is
 // over the oldest ready timer event, alone. An event is ready when it is pending and not waiting for
 // its not_before. Next is the time an event of this kind that waits becomes ready. It returns a zero
 // Claim, with Next set when such an event is waiting, when none is ready.
@@ -885,8 +960,13 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
+		open, err := openQuestion(ctx, tx, botID)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
-			COALESCE(payload->>'held', 0) FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
+			COALESCE(payload->>'held', 0), COALESCE(payload->>'question', 0)
+			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
 		}
@@ -898,7 +978,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			var e Event
 			var notBefore sql.NullInt64
 			var held bool
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held); err != nil {
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held, &e.Question); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
 			if (e.Source == "timer") != (kind == KindTimer) {
@@ -910,8 +990,9 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				}
 				continue
 			}
+			e.Held = open.ID != 0 && e.Question != 0 && e.Question != open.ID && Skips(e.Text)
 			events = append(events, e)
-			startsRun = startsRun || e.Source == "chat" || e.Source == "job" && !held
+			startsRun = startsRun || e.Source == "chat" && !e.Held || e.Source == "job" && !held
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -949,8 +1030,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				return fmt.Errorf("read timer event: %w", err)
 			}
 		default:
-			// How cards ended, and job ends a failed run gave back, wait for an owner message and
-			// start no run alone.
+			// How cards ended, held skips, and job ends a failed run gave back, wait for an owner
+			// message and start no run alone.
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
@@ -1457,21 +1538,22 @@ const _lines = `SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'tex
 		            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
 		       r.error AS error, e.created_at AS at,
 		       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
-		       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id
+		       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id,
+		       COALESCE(e.payload->>'question', 0) AS question
 		FROM events e LEFT JOIN runs r ON r.id = e.run_id
 		WHERE e.bot_id = ? AND e.source = 'chat'
 		UNION ALL
 		SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
 		       COALESCE(o.seq, (SELECT max(id) FROM events
 		                        WHERE run_id = o.run_id AND bot_id = o.bot_id
-		                        AND source IN ('chat', 'timer', 'job')), 0), o.id
+		                        AND source IN ('chat', 'timer', 'job')), 0), o.id, 0
 		FROM outbox o WHERE o.bot_id = ?`
 
 const _findQuery = `WITH lines AS (` + _lines + `)
 		SELECT seq, from_bot, id, at FROM lines WHERE source_id = ?`
 
 const _messagesQuery = `WITH lines AS (` + _lines + `)
-		SELECT source_id, from_bot, text, status, error, at, retry_at, label, brief, jobs FROM (
+		SELECT source_id, from_bot, text, status, error, at, retry_at, label, brief, jobs, question FROM (
 			SELECT * FROM lines WHERE (seq, from_bot, id) < (?, ?, ?)
 			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
 		) ORDER BY seq, from_bot, id`
@@ -1504,7 +1586,7 @@ func messages(ctx context.Context, tx *sql.Tx, botID int64, before cursor, limit
 		var retryAt sql.NullInt64
 		var brief, badges sql.NullString
 		err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt, &m.Label,
-			&brief, &badges)
+			&brief, &badges, &m.Question)
 		if err != nil {
 			return nil, false, fmt.Errorf("scan message: %w", err)
 		}
@@ -1584,11 +1666,19 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int
 	return out, nil
 }
 
-// _botsQuery's ? are the bot's id twice, 0 for every bot.
+// _skips is an owner message that Skips and names the setup question it passes over.
+const _skips = `(lower(trim(payload->>'text')) = 'skip' AND COALESCE(payload->>'question', 0) <> 0)`
+
+// _botsQuery's ? are the bot's id twice, 0 for every bot. A run that asked a setup question ended with
+// the question on screen, so that is its line, not its empty reply. asks are the setup questions and the jobs
+// waiting for an answer, each with the event it came after: the owner's next message ends the wait,
+// unless it only skips another question. Such a skip is no line of its own while no run has it, as the
+// question still waits below it.
 const _botsQuery = `WITH lines AS (
 			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
-			FROM events WHERE source = 'chat'
-			UNION ALL SELECT bot_id, CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END,
+			FROM events WHERE source = 'chat' AND NOT (run_id IS NULL AND ` + _skips + `)
+			UNION ALL SELECT bot_id, COALESCE((SELECT question FROM questions WHERE run_id = outbox.run_id),
+			         CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END),
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
 			                      AND bot_id = outbox.bot_id AND source IN ('chat', 'timer', 'job')), 0), id FROM outbox
@@ -1596,12 +1686,23 @@ const _botsQuery = `WITH lines AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n
 			FROM lines
+		), asks AS (
+			SELECT o.bot_id, q.id AS question,
+			       (SELECT max(id) FROM events WHERE bot_id = o.bot_id AND run_id = q.run_id) AS seq
+			FROM questions q JOIN outbox o ON o.run_id = q.run_id
+			UNION ALL SELECT j.bot_id, 0, (SELECT id FROM events WHERE bot_id = j.bot_id AND source = 'job'
+			                            AND source_id = j.id || ':' || j.run_no)
+			FROM jobs j WHERE j.state = 'needs_input'
 		)
 		SELECT b.id, b.name, b.persona, b.model, b.effort, b.look, b.colour, b.timezone, b.pinned_at,
 		       COALESCE(l.text, ''),
 		       EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.ended_at IS NULL AND r.kind = 'chat'),
 		       COALESCE(l.at, b.created_at), b.connections,
-		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web
+		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web,
+		       EXISTS (SELECT 1 FROM cards c WHERE c.bot_id = b.id AND c.state = 'pending')
+		       OR EXISTS (SELECT 1 FROM asks a WHERE a.bot_id = b.id AND NOT EXISTS (
+		                  SELECT 1 FROM events e WHERE e.bot_id = a.bot_id AND e.source = 'chat' AND e.id > a.seq
+		                  AND NOT (` + _skips + ` AND e.payload->>'question' <> a.question)))
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`
@@ -1620,7 +1721,8 @@ func listBots(ctx context.Context, tx *sql.Tx, id int64) ([]Bot, error) {
 		var activity int64
 		var connections string
 		err := rows.Scan(&b.ID, &b.Name, &b.Persona, &b.Model, &b.Effort, &b.Look, &b.Colour,
-			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding, &b.Web)
+			&b.Timezone, &pinned, &b.Preview, &b.Running, &activity, &connections, &lastBrief, &b.Coding, &b.Web,
+			&b.NeedsYou)
 		if err != nil {
 			return nil, fmt.Errorf("scan bot: %w", err)
 		}
