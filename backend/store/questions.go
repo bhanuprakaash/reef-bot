@@ -56,13 +56,13 @@ func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked b
 }
 
 // OpenQuestion is the setup question the bot's last reply asked, with its place alone (ID, N, Total);
-// zero when that reply asked none.
+// zero when that reply asked none. A routine's message in between is no reply, so it hides none.
 func (s *Store) OpenQuestion(ctx context.Context, botID int64) (Question, error) {
 	return openQuestion(ctx, s.db, botID)
 }
 
 func openQuestion(ctx context.Context, db rower, botID int64) (Question, error) {
-	return questionPlace(ctx, db, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`,
+	return questionPlace(ctx, db, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? AND brief IS NULL ORDER BY id DESC LIMIT 1)`,
 		botID)
 }
 

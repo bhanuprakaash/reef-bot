@@ -168,7 +168,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload and when Reef restarts on another port.
 - `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
 - `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
-- `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone.
+- `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone. Only a long message's first 500 characters are read.
 
 ## Setup
 
@@ -202,4 +202,5 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.28` A bot whose last word is a setup question shows that question as its line in the sidebar, not "No messages yet".
 - `setup.29` Skip on a setup question the owner went back to (Back or Change) starts no run while another is open: that one shows again, still waits in the sidebar, and the run of its answer is told which question was skipped and to drop its answer. With none open the run is told the same, and to write the brief.
 - `setup.30` Answering a setup question with the answer it has, Skip again or the same option, sends nothing and closes it, also after the brief and after a reload.
-- `setup.31` While the bot works, a setup question takes no answer: Skip, Next, Enter and Change do nothing until the run ends. An answer that was not sent leaves its question open.
+- `setup.31` While the bot works, a setup question takes no answer: Skip, Next, Enter and Change do nothing until the run ends. An answer that was not sent leaves its question open, also one the owner had changed.
+- `setup.32` A routine's message that lands under an open setup question leaves it open: Skip still has the bot ask the next question.

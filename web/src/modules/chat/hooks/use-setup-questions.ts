@@ -23,20 +23,25 @@ export function useSetupQuestions(questions: Question[], messages: Message[]) {
   const [saved, setSaved] = useState<{ question: number; message: string; text: string }[]>([]);
   const said = messages.filter((m) => m.from === FromOwner && m.status !== StatusFailed);
   const since = reopened ? messages.findIndex((m) => m.id === reopened.last) + 1 : 0;
+  const ats = questions.map((q) => messages.findIndex((m) => m.id === q.after));
+  const comingTo = (id: number) =>
+    saved.findLast((s) => s.question === id && !messages.some((m) => m.id === s.message));
+  // Reopened, a question stays open until an answer to it is sent, so one whose run fails shows open
+  // again, or until the bot asks another.
   const again =
-    reopened && !messages.slice(since).some((m) => m.question === reopened.id)
+    reopened &&
+    !comingTo(reopened.id) &&
+    !said.some((m) => m.question === reopened.id && messages.indexOf(m) >= since) &&
+    !ats.some((at) => at >= since)
       ? reopened.id
       : undefined;
-  const ats = questions.map((q) => messages.findIndex((m) => m.id === q.after));
   const states: SetupState[] = [];
   for (const [i, question] of questions.entries()) {
     if (ats[i] < 0) continue;
     const next = messages
       .slice(ats[i] + 1, ats[i + 1] > ats[i] ? ats[i + 1] : undefined)
       .find((m) => !m.question && said.includes(m));
-    const coming = saved.findLast(
-      (s) => s.question === question.id && !messages.some((m) => m.id === s.message),
-    );
+    const coming = comingTo(question.id);
     const named = said.findLast((m) => m.question === question.id);
     const answer = (coming ?? named ?? next)?.text;
     states.push({ question, answer, open: false, previous: states.at(-1)?.question });
@@ -52,9 +57,7 @@ export function useSetupQuestions(questions: Question[], messages: Message[]) {
     open: states.find((s) => s.open)?.question.id,
     reopen: (id: number) => setReopened({ id, last: messages.at(-1)?.id }),
     close: () => setReopened(undefined),
-    answered: (question: number, message: string, text: string) => {
-      setReopened(undefined);
-      setSaved((all) => [...all, { question, message, text }]);
-    },
+    answered: (question: number, message: string, text: string) =>
+      setSaved((all) => [...all, { question, message, text }]),
   };
 }

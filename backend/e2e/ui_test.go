@@ -510,7 +510,8 @@ func TestUI(t *testing.T) {
 			return append(asks(write, voice)(release), fakeapi.Reply{Text: "You draft Sam's emails. Right?"})
 		}},
 		{"setup.31", func(release chan struct{}) []fakeapi.Reply {
-			return append(asks(write)(release), fakeapi.Reply{Text: "Noted.", Pause: release})
+			held := fakeapi.Reply{Text: "Noted.", Pause: release}
+			return append(asks(write)(release), held, fakeapi.Reply{Text: "Noted."}, held, held)
 		}},
 		{"dialog.2", nil},
 		{"motion.8", nil},

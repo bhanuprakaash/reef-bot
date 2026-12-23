@@ -864,26 +864,35 @@ test("settings.32 every Settings page sits in the same place, also where only on
   reef,
 }) => {
   const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 560 } });
   const long = `repo-${"x".repeat(120)}`;
   await page.route("**/api/repos", (route) =>
     route.fulfill({ json: [{ id: 1, name: long, path: "/Users/sam/code/long" }] }),
   );
   const dialog = await settings(page, reef, "Reef agent");
-  const left = async (name: string) =>
-    (await dialog.getByRole("heading", { name, level: 2 }).locator("xpath=../../..").boundingBox())
-      ?.x;
+  // Where the page's top and what scrolls under it sit, which must line up.
+  const place = async () => {
+    const [top, body] = await Promise.all(
+      [
+        dialog.getByRole("heading", { level: 2 }).locator("xpath=../.."),
+        dialog.locator("[data-scrolls] > div"),
+      ].map((el) => el.boundingBox()),
+    );
+    expect([top?.x, top?.width]).toEqual([body?.x, body?.width]);
+    return body?.x;
+  };
   // The dialog opens from a scale of .98; measure it once open.
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  const first = await left("Reef agent");
+  const first = await place();
   const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
   expect(path?.width).toBeGreaterThan(120);
+  const scrolls = () =>
+    dialog.locator("[data-scrolls]").evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(await scrolls()).toBe(true);
   await dialog.getByRole("button", { name: "Shared memory" }).click();
-  expect(await left("Shared memory")).toBe(first);
-  const files = dialog.getByRole("heading", { name: "Files" });
-  expect((await files.boundingBox())?.x).toBe(
-    (await dialog.getByRole("heading", { name: "Shared memory" }).boundingBox())?.x,
-  );
+  await expect(dialog.getByRole("heading", { name: "Files" })).toBeVisible();
+  expect(await scrolls()).toBe(false);
+  expect(await place()).toBe(first);
   await browser.close();
 });
 

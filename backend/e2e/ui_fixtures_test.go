@@ -106,8 +106,15 @@ func uiFixtures() map[string]uiFixture {
 		"bots.40": {
 			seed: said("Anything new?", "# Today\n\nSee **the** [Slack message](https://acme.slack.com/archives/C1/p1) and `main`:\n\n"+
 				"- [x] one\n- two\n\n| a | b |\n|---|---|\n| 2 * 3 | snake_case <b> |"),
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
-				exec(t, r, `UPDATE outbox SET reply = '---'`)
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+				reply := map[string]string{
+					"long": strings.Repeat(">", 6000),
+					"link": "See [the report](https://example.com/" + strings.Repeat("a", 600) + ") today.",
+				}[state]
+				if reply == "" {
+					reply = "---"
+				}
+				exec(t, r, `UPDATE outbox SET reply = ? WHERE bot_id = (SELECT min(bot_id) FROM outbox)`, reply)
 				wake(t, r)
 			},
 		},

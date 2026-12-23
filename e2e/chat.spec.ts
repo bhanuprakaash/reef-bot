@@ -1114,6 +1114,39 @@ test("chat.78 with the live connection down the window says so, and it opens onc
   await send(page, "hello");
   await expect(page.locator('[data-from="owner"]')).toHaveText("hello");
   await expect(bot(page, "Hi.")).toBeVisible();
+
+  // Down once the messages had loaded: they stay, with the sentence above them. The first stream is
+  // the snapshot as it is now, then ends; every one after it is refused.
+  const snapshot = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const events = new EventSource(`/api/bots/${location.pathname.split("/")[2]}/stream`);
+        events.addEventListener("snapshot", (e) => {
+          events.close();
+          resolve(e.data);
+        });
+      }),
+  );
+  let opened = 0;
+  await page.route(/\/api\/bots\/\d+\/stream$/, (route) =>
+    opened++ === 0
+      ? route.fulfill({
+          contentType: "text/event-stream",
+          body: `event: snapshot\ndata: ${snapshot}\n\n`,
+        })
+      : route.fulfill({ status: 503 }),
+  );
+  await page.reload();
+  const banner = page.getByRole("alert").filter({ hasText: lost });
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(bot(page, "Hi.")).toBeVisible();
+  const above = await banner.boundingBox();
+  expect((above?.y ?? Number.NaN) + (above?.height ?? 0)).toBeLessThanOrEqual(
+    (await page.getByRole("log").boundingBox())?.y ?? 0,
+  );
+  await page.unroute(/\/api\/bots\/\d+\/stream$/);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(banner).toHaveCount(0);
 });
 
 test("chat.78 a slow first request shows a shape, not a blank window", async ({ page, reef }) => {
@@ -1144,6 +1177,11 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   await page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name }).click();
   const island = page.getByRole("link", { name: `Open ${name}'s profile` });
   await expect(island).toBeVisible();
+  const cut = await island.getByText(name, { exact: true }).evaluate((el) => {
+    const { overflowX, textOverflow } = getComputedStyle(el);
+    return [overflowX, textOverflow, el.scrollWidth > el.clientWidth];
+  });
+  expect(cut).toEqual(["hidden", "ellipsis", true]);
   const box = await page
     .locator("form")
     .filter({ has: page.locator("textarea") })

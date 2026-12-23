@@ -643,6 +643,19 @@ test("bots.40 a sidebar row's last message is its words on one line, without the
   await page.screenshot({ path: "test-results/bots-preview.png" });
   await reef.hook();
   await expect(row).toContainText("---");
+
+  // From another bot's chat: thousands of nested quotes in a row don't take the window down, and a
+  // link cut short shows no marks.
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  await bots(page)
+    .filter({ hasText: /^Scout/ })
+    .click();
+  await expect(page.getByRole("link", { name: "Open Scout's profile" })).toBeVisible();
+  await reef.hook("long");
+  await expect(row).toContainText(">>>>");
+  await reef.hook("link");
+  await expect(row).toContainText("the report");
+  await expect(row).not.toContainText("https");
 });
 
 test("bots.39 a name another bot has is refused with what to change, in New bot and in Rename", async ({

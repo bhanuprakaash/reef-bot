@@ -414,6 +414,40 @@ Web: Not connected yet
 		}
 	})
 
+	t.Run("setup.32 a routine's message under an open setup question leaves it open: Skip still asks the next one", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		ask := func(n int) []fakeapi.Reply {
+			return []fakeapi.Reply{
+				{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", n), Name: _ask,
+					Input: fmt.Sprintf(`{"question":"Q%d?","options":["A","B"],"n":%d,"of":4}`, n, n)}},
+				{Text: "Okay."},
+			}
+		}
+		told := notify("toolu_n", "Standup is at nine.", "[]")
+		fake.Queue(slices.Concat(ask(1), ask(2), []fakeapi.Reply{{Tool: &told}, {Text: "Told."}}, ask(3))...)
+		answer := func(id, text string, question int64) {
+			t.Helper()
+			body := fmt.Sprintf(`{"id":%q,"text":%q,"question":%d}`, id, text, question)
+			res := request(t, r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/messages", r.url, r.bot), body)
+			if res.StatusCode != http.StatusAccepted {
+				t.Fatalf("send %s: %d", id, res.StatusCode)
+			}
+		}
+		r.send(t, "m1", "Planning")
+		first := feed.until(t, "question 1", committed(3)).Questions[0].ID
+		answer("m2", "A", first)
+		second := feed.until(t, "question 2", committed(5)).Questions[1].ID
+		r.runNow(t, r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Remind me."}).ID)
+		feed.until(t, "the routine's message", hasBriefs(1))
+		answer("m3", "Skip", second)
+		feed.until(t, "question 3", func(s api.Snapshot) bool { return s.Running == nil && len(s.Questions) == 3 })
+		want := "Skip\n\n[Sam passed over question 2 of 4 and nothing else. Ask question 3 now with ask; write no brief yet.]"
+		if !slices.ContainsFunc(fake.Prompts(), func(p string) bool { return strings.Contains(p, want) }) {
+			t.Errorf("no prompt has %q:\n%s", want, strings.Join(fake.Prompts(), "\n---\n"))
+		}
+	})
+
 	t.Run("setup.23 set_persona in setup makes a persona card and saves nothing; Set saves the card's text as it is", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)

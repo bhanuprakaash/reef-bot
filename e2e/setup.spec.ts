@@ -444,7 +444,7 @@ test("setup.30 answering a question as it was answered sends nothing, also after
   await expect(owner(page)).toHaveText(["Writing", "Emails", "Skip"]);
 });
 
-test("setup.31 a setup question takes no answer while the bot works, and one whose answer was stopped opens again", async ({
+test("setup.31 a setup question takes no answer while the bot works, and one whose answer was stopped opens again, also after Change", async ({
   page,
   reef,
 }) => {
@@ -455,6 +455,38 @@ test("setup.31 a setup question takes no answer while the bot works, and one who
   await reef.answering(3);
   await expect(answered(page).getByRole("button", { name: "Change" })).toBeDisabled();
   await page.getByRole("button", { name: "Stop" }).click();
-  await expect(card(page, 1).getByRole("button", { name: "Skip" })).toBeEnabled();
+  const skip = card(page, 1).getByRole("button", { name: "Skip" });
+  const next = card(page, 1).getByRole("button", { name: "Next" });
+  await expect(skip).toBeEnabled();
+  await expect(answered(page)).toHaveCount(0);
+
+  // Reopened, it stays on screen, taking no answer, while a run about something else works.
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await next.click();
+  await expect(log(page)).toContainText("Noted.");
+  await answered(page).getByRole("button", { name: "Change" }).click();
+  // Sent elsewhere: text typed here would answer the question.
+  const bot = new URL(page.url()).pathname.split("/")[2];
+  await page.request.post(reef.api(`/api/bots/${bot}/messages`), {
+    data: { id: "elsewhere", text: "One moment" },
+  });
+  await reef.answering(5);
+  await card(page, 1).getByRole("button", { name: /Docs/ }).click();
+  await expect(skip).toBeDisabled();
+  await expect(next).toBeDisabled();
+  const sent = sends(page);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Stop" }).click();
+
+  // The answer whose run was stopped is not taken for sent, though an earlier one was.
+  await next.click();
+  await reef.answering(6);
+  await expect(card(page, 1)).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(next).toBeEnabled();
   await expect(answered(page)).toHaveCount(0);
 });

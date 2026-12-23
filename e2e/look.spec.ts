@@ -332,6 +332,10 @@ test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage ch
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await expect(page.getByRole("tab", { name: "General" })).toHaveCSS("font-weight", "500");
   await pressed(page.getByRole("radio", { checked: true }).first(), "rgb(33, 33, 33)");
+  const web = page.getByRole("switch", { name: "Web search" });
+  await web.click();
+  await expect(web).toBeChecked();
+  await pressed(web, "rgb(212, 212, 212)");
   await page.getByRole("button", { name: "Delete Reef" }).click();
   const remove = page.getByRole("button", { name: "Delete", exact: true });
   await expect(remove).toHaveCSS("color", "rgb(42, 18, 19)");
