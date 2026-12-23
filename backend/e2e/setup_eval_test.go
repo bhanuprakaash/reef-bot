@@ -51,7 +51,7 @@ var _setupScenarios = inArea("setup", []scenario{
 			return []check{
 				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"turn 1 asks with the ask tool", ts[0].asked != nil},
-				{"no line beside an asked question", noFiller(ts)},
+				{"beside an asked question, at most the line that Slack can be turned on", onlySlackOff(ts)},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
@@ -73,6 +73,21 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
 				{"no line beside the question", noFiller(ts)},
+			}
+		},
+	},
+	{
+		name:  "setup skip: a bare Skip goes on to the next question",
+		setup: true,
+		steps: []step{{say: "Writing"}, {say: "Skip"}},
+		checks: func(ts []turn) []check {
+			first, next := ts[0].asked, ts[1].asked
+			return []check{
+				{"turn 1 asks a question with another to come", first != nil && first.N < first.Of},
+				{"turn 2 asks the next one with the ask tool", first != nil && next != nil && next.N == first.N+1},
+				{"turn 2 asks something else", first != nil && next != nil && first.Question != next.Question},
+				{"proposes nothing", ts[1].persona == "" && len(ts[0].plans) == 0 && len(ts[1].plans) == 0},
+				{"no line beside a question", noFiller(ts)},
 			}
 		},
 	},
@@ -227,6 +242,22 @@ func question(tn turn) string {
 // noFiller is true when every turn that asked a setup question has no reply text beside it.
 func noFiller(ts []turn) bool {
 	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+}
+
+// onlySlackOff is true when the only reply text beside a setup question is what setup.md has the bot
+// say of a source that isn't connected, when the owner asks for it: one line, that Slack can be
+// turned on in Profile.
+func onlySlackOff(ts []turn) bool {
+	for _, tn := range ts {
+		line := strings.TrimSpace(tn.reply)
+		if tn.asked == nil || line == "" {
+			continue
+		}
+		if !has(tn.say, `Slack`) || !has(line, `Slack`) || !has(line, `Profile`) || strings.Contains(line, "\n") {
+			return false
+		}
+	}
+	return true
 }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
