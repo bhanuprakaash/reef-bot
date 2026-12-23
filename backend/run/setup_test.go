@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
@@ -13,8 +14,8 @@ func TestSetupBrief(t *testing.T) {
 		const begin = `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
 			`anything else. Rewrite it and call set_persona again.`
 		say := func(word string) string {
-			return `Not proposed: the brief says "` + word + `", a word Sam never wrote. Use their name or ` +
-				`"they" instead, then call set_persona again.`
+			return `Not proposed: it says "` + word + `", a word Sam never wrote. Use their name or ` +
+				`"they" instead, then propose it again.`
 		}
 		for _, tt := range []struct {
 			name, text string
@@ -45,8 +46,8 @@ func TestSetupBrief(t *testing.T) {
 			{"an apostrophe", "You tell Sam when she's late.", nil, say("she")},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
-				if got := badBrief("Sam", tt.text, tt.said); got != tt.want {
-					t.Errorf("badBrief(%q, %q) = %q, want %q", tt.text, tt.said, got, tt.want)
+				if got := cmp.Or(badBrief(tt.text), badPronoun("Sam", tt.text, tt.said)); got != tt.want {
+					t.Errorf("a brief %q, said %q: %q, want %q", tt.text, tt.said, got, tt.want)
 				}
 			})
 		}

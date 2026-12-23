@@ -212,6 +212,42 @@ func TestOwnCards(t *testing.T) {
 		equal(t, "the persona before the click", persona(t, d.r), was)
 	})
 
+	t.Run("cards.47 a persona or me.md change with a he or she word that is neither the owner's nor in the text it replaces makes no card", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Dana sends his report on Fridays\n")
+		refused := func(word string) string {
+			return `Not proposed: it says "` + word + `", a word Sam never wrote. Use their name or "they" instead, then propose it again.`
+		}
+
+		snap := d.ask(t, "remember how I like mornings",
+			remember("me.md", "Likes her mornings quiet"),
+			editMe("on Fridays", "on Fridays, and she reads it"),
+			setPersona("Plan Sam's week around her mornings."))
+		got := d.results(t)
+		if len(got) != 3 || len(snap.Cards) != 0 {
+			t.Fatalf("answers %q, cards %+v, want three refusals", got, snap.Cards)
+		}
+		equal(t, "a new line", got[0], refused("her"))
+		equal(t, "an edit", got[1], refused("she"))
+		equal(t, "a persona", got[2], refused("her"))
+
+		snap = d.ask(t, "Priya wants her review by noon",
+			remember("me.md", "Priya wants her review by noon"),
+			editMe("Dana sends his report on Fridays", "Dana sends his report on Mondays"),
+			setPersona("Plan Sam's week. Remind Sam of Priya and her review."))
+		if got := tail(snap.Cards, 4); !slices.Equal(got, []string{api.CardPending, api.CardPending, api.CardPending}) {
+			t.Fatalf("cards %+v, answers %q, want three pending", snap.Cards, d.results(t))
+		}
+		if _, set := d.click(t, newest(t, snap).ID, `{"accept":true,"text":"Plan Sam's week. Dana gets his copy."}`); set.State != api.CardDone {
+			t.Fatalf("Set: %+v", set)
+		}
+		kept := newest(t, d.ask(t, "shorter", setPersona("Plan the week. Dana gets his copy.")))
+		if kept.Text != "Plan the week. Dana gets his copy." || kept.State != api.CardPending {
+			t.Errorf("card %+v, want one that keeps the persona's own word", kept)
+		}
+	})
+
 	t.Run("cards.15 Set with the owner's edit replaces the persona, and the next run starts a new session", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

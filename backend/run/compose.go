@@ -443,6 +443,13 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	} else if why := memory.SecretIn(in.Line); why != "" {
 		return deny(why), true, nil
 	}
+	said, err := wk.ownerSaid(ctx, c)
+	if err != nil {
+		return deny("could not propose the change to me.md"), true, err
+	}
+	if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
+		return deny(why), true, nil
+	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		loc = time.UTC
@@ -467,13 +474,16 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	var read store.Reads // set during setup, as what the session read
 	if strings.TrimSpace(persona) == "" {
 		read = outside
-		said, err := wk.ownerSaid(ctx, c)
-		if err != nil {
-			return deny("could not save your persona"), true, err
-		}
-		if why := badBrief(c.Owner, text, said); why != "" {
+		if why := badBrief(text); why != "" {
 			return deny(why), true, nil
 		}
+	}
+	said, err := wk.ownerSaid(ctx, c)
+	if err != nil {
+		return deny("could not save your persona"), true, err
+	}
+	if why := badPronoun(c.Owner, text, append(said, persona)); why != "" {
+		return deny(why), true, nil
 	}
 	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, read)
 	return res, true, err
