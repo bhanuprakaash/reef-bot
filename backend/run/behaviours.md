@@ -170,6 +170,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
 - `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone. Only a long message's first 500 characters are read.
 - `bots.41` Pinned bots are tiles at the top of the sidebar, three to a line: the creature at 64 px over the name, cut when too long, with the row's one dot, or its waves while it works, in the corner, and the row's menu, whole at every width of the sidebar. The search narrows them too.
+- `bots.42` Up to 15 bots can be pinned: with 15 pinned a new pin is refused, also when two come at once, and the menu has a greyed Up to 15 pins in place of Pin to the top until one is unpinned. More than 15 from before the limit stay pinned, and pinning waits until fewer than 15 are.
 
 ## Setup
 

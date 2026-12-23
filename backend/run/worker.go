@@ -321,6 +321,9 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	if err == nil {
 		wk.listChanged()
 	}
+	if errors.Is(err, store.ErrPinned) {
+		return b, ownerError(fmt.Sprintf("You can pin up to %d bots. Unpin one first.", api.MostPinned))
+	}
 	return b, botNameError(err)
 }
 

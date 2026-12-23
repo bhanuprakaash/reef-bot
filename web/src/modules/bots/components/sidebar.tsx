@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { NavLink, useNavigate } from "react-router";
-import type { Bot, Owner } from "@/api.gen";
+import { type Bot, MostPinned, type Owner } from "@/api.gen";
 import { Avatar } from "@/components/avatar";
 import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
@@ -36,8 +36,19 @@ function Dot({ bot }: { bot: Bot }) {
 const tileMenus = ["left-0", "left-1/2 -translate-x-1/2", "right-0"];
 
 // Item is a bot in the sidebar: its link (children) with the ⋯ button in the corner and its menu.
-// tileAt is a tile's place among the pinned ones; a row has none.
-function Item({ bot, tileAt, children }: { bot: Bot; tileAt?: number; children: ReactNode }) {
+// tileAt is a tile's place among the pinned ones; a row has none. full is whether no more bots can be
+// pinned.
+function Item({
+  bot,
+  tileAt,
+  full,
+  children,
+}: {
+  bot: Bot;
+  tileAt?: number;
+  full?: boolean;
+  children: ReactNode;
+}) {
   const [menu, setMenu] = useState(false);
   const [looking, setLooking] = useState(false);
   const navigate = useNavigate();
@@ -74,8 +85,9 @@ function Item({ bot, tileAt, children }: { bot: Bot; tileAt?: number; children: 
             className={`top-8 w-45 ${tile ? tileMenus[tileAt % 3] : "right-1.5"}`}
             items={[
               {
-                label: pinned ? "Unpin" : "Pin to the top",
+                label: pinned ? "Unpin" : full ? `Up to ${MostPinned} pins` : "Pin to the top",
                 icon: "pin",
+                disabled: !pinned && full,
                 onSelect: () => pin.mutate(),
               },
               {
@@ -131,9 +143,9 @@ function Tile({ bot, at }: { bot: Bot; at: number }) {
   );
 }
 
-function Row({ bot }: { bot: Bot }) {
+function Row({ bot, full }: { bot: Bot; full: boolean }) {
   return (
-    <Item bot={bot}>
+    <Item bot={bot} full={full}>
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
@@ -236,6 +248,8 @@ export function Sidebar({
     .filter((b) => b.pinnedAt != null)
     .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0));
   const rest = shown.filter((b) => b.pinnedAt == null);
+  // Counted without the search, which may hide some.
+  const full = (bots ?? []).filter((b) => b.pinnedAt != null).length >= MostPinned;
   return (
     <nav
       aria-label="Bots"
@@ -277,7 +291,7 @@ export function Sidebar({
           </section>
         )}
         {rest.map((bot) => (
-          <Row key={bot.id} bot={bot} />
+          <Row key={bot.id} bot={bot} full={full} />
         ))}
         {bots && shown.length === 0 && query.trim() && (
           <p className="wrap-anywhere px-2 py-1 text-ui text-ink-2">

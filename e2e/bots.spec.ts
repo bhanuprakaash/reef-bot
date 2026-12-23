@@ -291,6 +291,46 @@ test("bots.41 pinned bots are tiles, three to a line, with the name cut, the dot
   await expect(tiles).toHaveCount(0);
 });
 
+test("bots.42 with 15 bots pinned the menu says so and pins no more, until one is unpinned", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  for (let i = 1; i <= 15; i++) {
+    const id = await makeBot(page, reef, `Pin ${i}`);
+    await page.request.patch(reef.api(`/api/bots/${id}`), { data: { pinned: true } });
+  }
+  await makeBot(page, reef, "Loose");
+  const tiles = page.getByRole("region", { name: "Pinned" });
+  await expect(tiles.getByRole("link")).toHaveCount(15);
+
+  // The search hides the pinned ones, and they still count.
+  await page.getByRole("textbox", { name: "Search bots" }).fill("loose");
+  await expect(tiles).toHaveCount(0);
+  let menu = await rowMenu(page, "Loose");
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Up to 15 pins",
+    "Open profile",
+    "Change look",
+  ]);
+  await expect(menu.getByRole("menuitem", { name: "Up to 15 pins" })).toBeDisabled();
+  await page.screenshot({ path: "test-results/bots-pins-full.png" });
+  await page.keyboard.press("Escape");
+  await page.getByRole("textbox", { name: "Search bots" }).fill("");
+
+  await tiles
+    .getByRole("link")
+    .filter({ hasText: /^Pin 3$/ })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
+  await expect(tiles.getByRole("link")).toHaveCount(14);
+  menu = await rowMenu(page, "Loose");
+  await menu.getByRole("menuitem", { name: "Pin to the top" }).click();
+  await expect(tiles.getByRole("link")).toHaveCount(15);
+  await expect(tiles.getByRole("link").last()).toHaveText("Loose");
+  await page.screenshot({ path: "test-results/bots-15-pinned.png" });
+});
+
 test("bots.26 the search is always an open field; typing filters, and no match says No bot called", async ({
   page,
   reef,
