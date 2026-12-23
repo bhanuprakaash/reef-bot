@@ -20,7 +20,6 @@ test("github.1 Connect GitHub shows the device code; once approved the row says 
     .click();
   const card = dialog.getByRole("region", { name: "GitHub" });
   await expect(card.getByText("Repos, PRs, issues, CI")).toBeVisible();
-  await expect(card.getByText("Provided by Reef")).toBeVisible();
 
   await card.getByRole("button", { name: "Connect GitHub" }).click();
   await expect(card.getByText("WDJB-MJHT")).toBeVisible();

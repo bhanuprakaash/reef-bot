@@ -7,7 +7,7 @@ import { MoreMenu } from "@/components/more-menu";
 import { Segmented } from "@/components/segmented";
 import { TextField } from "@/components/text-field";
 import { deleteRepo, getCoding, getRepos, refused, setCoding } from "@/lib/api-client";
-import { Page, rows, Section, sub } from "@/modules/settings/components/page";
+import { Page, rows, Section } from "@/modules/settings/components/page";
 
 const modelRows: {
   key: "jobModel" | "verifierModel";
@@ -19,7 +19,7 @@ const modelRows: {
     key: "jobModel",
     label: "Job model",
     title: "Does the work",
-    about: "Writes the code in the job",
+    about: "Writes the code in a job",
   },
   {
     key: "verifierModel",
@@ -49,7 +49,7 @@ const budgetRows: {
 ];
 
 // The Reef agent's settings: the models it runs on, what each kind of session may cost, and the
-// repos its jobs may work in. A model choice is saved at once; the server refuses the same model
+// repos its jobs may work in. about is what a screen reader adds to a control's name. A model choice is saved at once; the server refuses the same model
 // for both, and the control then stays at what is saved. A budget is saved when its field is left,
 // and a field left empty or at zero shows what is saved.
 export function CodingAgent() {
@@ -75,11 +75,7 @@ export function CodingAgent() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
   });
   return (
-    <Page
-      title="Reef agent"
-      lead="Codes in a sandbox, explores repos and researches the web; another model checks the work."
-      tile={<CrabTile />}
-    >
+    <Page title="Reef agent" tile={<CrabTile />}>
       {codingError && !coding ? (
         <NotLoaded
           what="the models and budgets"
@@ -92,14 +88,12 @@ export function CodingAgent() {
           <Section label="Models">
             <div className={rows}>
               {modelRows.map(({ key, label, title, about }) => (
-                <div key={key} className="flex min-h-15 items-center gap-3 py-2">
-                  <span className="flex flex-1 flex-col leading-snug">
-                    <span>{title}</span>
-                    <span className={sub}>{about}</span>
-                  </span>
+                <div key={key} className="flex min-h-13 items-center gap-3 py-1.5">
+                  <span className="flex-1">{title}</span>
                   {coding && (
                     <Segmented
                       label={label}
+                      about={about}
                       value={coding[key]}
                       choices={models}
                       onChange={(model) => save.mutate({ ...coding, [key]: model })}
@@ -116,14 +110,11 @@ export function CodingAgent() {
               </p>
             )}
           </Section>
-          <Section label="Budgets">
+          <Section label="Default budgets">
             <div className={rows}>
               {budgetRows.map(({ key, title, about }) => (
-                <div key={key} className="flex min-h-15 items-center gap-3 py-2">
-                  <span className="flex flex-1 flex-col leading-snug">
-                    <span>{title}</span>
-                    <span className={sub}>{about}</span>
-                  </span>
+                <div key={key} className="flex min-h-13 items-center gap-3 py-1.5">
+                  <span className="flex-1">{title}</span>
                   {coding && (
                     <span className="flex items-center gap-1.5 text-ink-2">
                       $
@@ -135,6 +126,7 @@ export function CodingAgent() {
                         min="0"
                         step="any"
                         aria-label={`${title} budget in dollars`}
+                        aria-description={about}
                         defaultValue={coding[key]}
                         onBlur={(e) => {
                           const usd = e.currentTarget.valueAsNumber;

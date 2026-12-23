@@ -6,6 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { Block, Lines, Placeholder } from "@/components/placeholder";
+import { PlainText } from "@/components/plain-text";
 import { PopupMenu } from "@/components/popup-menu";
 import { ResizeHandle } from "@/components/resize-handle";
 import { fieldBox } from "@/components/text-field";
@@ -56,11 +57,12 @@ function Row({ bot }: { bot: Bot }) {
                   </span>
                   <span className="flex flex-none items-center gap-2 text-meta text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
                     {stamp(bot.lastActivity)}
-                    {fresh && (
+                    {/* One dot, as two unexplained ones read as a fault. Waiting wins: it asks for something. */}
+                    {(bot.needsYou || fresh) && (
                       <span
                         role="img"
-                        aria-label="Unread"
-                        className="size-2 rounded-full bg-(--bot)"
+                        aria-label={bot.needsYou ? "Needs you" : "Unread"}
+                        className={`size-2 rounded-full ${bot.needsYou ? "bg-warn" : "bg-(--bot)"}`}
                       />
                     )}
                   </span>
@@ -75,15 +77,8 @@ function Row({ bot }: { bot: Bot }) {
                     <span
                       className={`min-w-0 flex-1 truncate ${fresh || bot.needsYou ? "text-ink" : "text-ink-2"}`}
                     >
-                      {bot.preview || "No messages yet"}
+                      {bot.preview ? <PlainText text={bot.preview} /> : "No messages yet"}
                     </span>
-                  )}
-                  {bot.needsYou && (
-                    <span
-                      role="img"
-                      aria-label="Needs you"
-                      className="size-2 flex-none rounded-full bg-warn"
-                    />
                   )}
                 </span>
               </span>
@@ -221,8 +216,10 @@ export function Sidebar({
         {rows.map((bot) => (
           <Row key={bot.id} bot={bot} />
         ))}
-        {bots && rows.length === 0 && (
-          <p className="px-2 py-1 text-ui text-ink-2">No bot called "{query.trim()}".</p>
+        {bots && rows.length === 0 && query.trim() && (
+          <p className="wrap-anywhere px-2 py-1 text-ui text-ink-2">
+            No bot called "{query.trim()}".
+          </p>
         )}
       </div>
       {keep.error && (

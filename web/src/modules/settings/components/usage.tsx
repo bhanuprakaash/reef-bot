@@ -20,39 +20,36 @@ export function Usage() {
   const dayMax = Math.max(...(data?.days.map((d) => d.usd) ?? []), 0);
   const botMax = Math.max(...(data?.bots.map((b) => b.usd) ?? []), 0);
   const totals = [
-    {
-      label: "Today",
-      total: data?.today ?? 0,
-      note: new Date().toLocaleDateString("en-US", { weekday: "long" }),
-    },
-    { label: "Last 7 days", total: data?.week ?? 0, note: "All bots" },
-    { label: "Jobs", total: data?.jobs ?? 0, note: "Last 7 days" },
+    { label: "Today", total: data?.today ?? 0 },
+    { label: "Last 7 days", total: data?.week ?? 0 },
+    { label: "Jobs, last 7 days", total: data?.jobs ?? 0 },
   ];
   return (
-    <Page
-      title="Usage"
-      lead="API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay."
-    >
+    <Page title="Usage">
       {error && !data ? (
         <NotLoaded what="usage" error={error} busy={isFetching} onRetry={() => refetch()} />
       ) : (
-        <dl className="mt-6 grid grid-cols-3 gap-6">
-          {totals.map(({ label, total, note }) => (
-            <div key={label} className="flex flex-col gap-0.5">
-              <dt className="text-xs text-ink-2">{label}</dt>
-              <dd className="flex min-h-8 items-center text-2xl font-medium tracking-tight tabular-nums">
-                {data ? (
-                  usd(total)
-                ) : (
-                  <Placeholder label={`Loading ${label}`}>
-                    <Block className="h-5 w-18" />
-                  </Placeholder>
-                )}
-              </dd>
-              <dd className="text-xs text-ink-3">{note}</dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          <dl className="mt-3 grid grid-cols-3 gap-6">
+            {totals.map(({ label, total }) => (
+              <div key={label} className="flex flex-col gap-0.5">
+                <dt className="text-xs text-ink-2">{label}</dt>
+                <dd className="flex min-h-8 items-center text-2xl font-medium tracking-tight tabular-nums">
+                  {data ? (
+                    usd(total)
+                  ) : (
+                    <Placeholder label={`Loading ${label}`}>
+                      <Block className="h-5 w-18" />
+                    </Placeholder>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-ink-3">
+            Priced as API use. On a subscription, this isn't what you pay.
+          </p>
+        </>
       )}
       {!data && !error && (
         <Section label="Last 7 days">

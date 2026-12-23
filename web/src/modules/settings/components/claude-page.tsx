@@ -4,16 +4,7 @@ import { claudeKey, claudeWhy } from "@/components/claude-state";
 import { ClaudeLogo } from "@/components/logos";
 import { MoreMenu } from "@/components/more-menu";
 import { getClaude, refreshClaude } from "@/lib/api-client";
-import {
-  mono,
-  Page,
-  PageTile,
-  Pill,
-  Row,
-  rows,
-  Section,
-  sub,
-} from "@/modules/settings/components/page";
+import { mono, Page, PageTile, Pill, Row, rows, Section } from "@/modules/settings/components/page";
 
 // The owner's Claude Code: signed in or not, its version against the one Reef needs, and where it
 // is. Check again asks reefd to look again, after the owner fixed something in Terminal.
@@ -34,7 +25,6 @@ export function ClaudePage() {
   return (
     <Page
       title="Claude"
-      lead="Your bots think with Claude Code, signed in as you."
       tile={
         <PageTile>
           <ClaudeLogo size={30} />
@@ -67,7 +57,6 @@ export function ClaudePage() {
               <span className={`${mono} ${claude.problem === ClaudeOld ? "text-warn" : ""}`}>
                 {claude.version || "—"}
               </span>
-              <span className={sub}>Needs {claude.minimum} or newer</span>
             </Row>
             <Row label="Path">
               <span className={`${mono} truncate`}>{claude.path || "—"}</span>

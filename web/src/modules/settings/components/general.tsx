@@ -19,7 +19,7 @@ export function General() {
   });
   const show = useMutation({ mutationFn: showHome });
   return (
-    <Page title="General" lead="Where Reef keeps your things, and how it runs.">
+    <Page title="General">
       <Section label="You">
         <div className={rows}>
           <NameRow />

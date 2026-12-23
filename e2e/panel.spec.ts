@@ -288,3 +288,33 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
   }
   await expect(section(page, "Now")).toHaveCount(0);
 });
+
+test("panel.6 the side panel's top stays in place while what is under it scrolls", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await page.goto(reef.url);
+  const [{ id }] = await (await page.request.get(reef.api("/api/bots"))).json();
+  for (let i = 0; i < 12; i++) {
+    const made = await page.request.post(reef.api(`/api/bots/${id}/timers`), {
+      data: { name: `Routine ${i}`, schedule: "daily 18:00", prompt: "Say hello.", paused: true },
+    });
+    expect(made.ok()).toBe(true);
+  }
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Reef's work" });
+  const last = panel.getByText(/^Nothing scheduled/);
+  await expect(last).not.toBeInViewport();
+  await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const close = panel.getByRole("button", { name: "Close side panel" });
+  const at = await close.boundingBox();
+  await panel
+    .getByRole("button", { name: /^Routine 1/ })
+    .first()
+    .hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(last).toBeInViewport();
+  expect(await close.boundingBox()).toEqual(at);
+  await expect(panel.getByRole("link", { name: "Reef, view profile" })).toBeInViewport();
+});

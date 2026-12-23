@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
@@ -162,7 +162,7 @@ test("profile.12 the profile's header is one row, the creature at 40 px, the nam
   await page.screenshot({ path: "test-results/profile-header.png" });
 });
 
-test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone, Coding and Web in one label column, then Delete; each saves", async ({
+test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zone, Coding and Web search in one label column, then Delete; each saves", async ({
   page,
   reef,
 }) => {
@@ -180,36 +180,36 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(text).toHaveCSS("font-size", "14px");
   await expect(text).toHaveCSS("line-height", "23.1px");
 
-  // One label column: labels 120 px wide, controls and Coding's and Web's lines all start after it.
+  // One label column: labels 120 px wide, and every control starts after it.
   const label = (name: string) => panel.getByText(name, { exact: true });
   const controls = [
     panel.getByRole("button", { name: /^Model: / }),
     panel.getByRole("radiogroup", { name: "Effort" }),
     panel.getByRole("combobox", { name: "Time zone" }),
     panel.getByRole("radiogroup", { name: "Coding" }),
-    panel.getByText("This bot can't start code or explore jobs."),
-    panel.getByRole("switch", { name: "Web" }),
-    panel.getByText(
-      "Search the web in its runs and start research jobs. Results count as outside reads.",
-    ),
+    panel.getByRole("switch", { name: "Web search" }),
   ];
   const lefts = await Promise.all(
-    [...controls, ...["Model", "Effort", "Time zone", "Coding", "Web"].map(label)].map(
+    [...controls, ...["Model", "Effort", "Time zone", "Coding", "Web search"].map(label)].map(
       async (l) => {
         const box = await l.boundingBox();
         return box?.x ?? Number.NaN;
       },
     ),
   );
-  const [model, effort, zone, choice, line, web, webLine, ...labels] = lefts;
+  const [model, effort, zone, choice, web, ...labels] = lefts;
   expect(new Set(labels.map(Math.round)).size).toBe(1);
-  for (const x of [model, effort, zone, choice, line, web, webLine])
-    expect(x - labels[0]).toBeCloseTo(120, 0);
-  for (const name of ["Model", "Effort", "Time zone", "Coding", "Web"]) {
+  for (const x of [model, effort, zone, choice, web]) expect(x - labels[0]).toBeCloseTo(120, 0);
+  for (const name of ["Model", "Effort", "Time zone", "Coding", "Web search"]) {
     await expect(label(name)).toHaveCSS("font-size", "13px");
     await expect(label(name)).toHaveCSS("color", "rgb(163, 163, 168)");
   }
-  await expect(panel.getByText("Models and repos are in Settings › Reef agent.")).toBeVisible();
+  // Nothing explains a setting under it; a screen reader still hears what it does.
+  await expect(panel.locator("p")).toHaveText(["Keeps the tide table."]);
+  await expect(controls[3]).toHaveAccessibleDescription(
+    "This bot can't start code or explore jobs.",
+  );
+  await expect(controls[4]).toHaveAccessibleDescription(/^It can search the web in its runs/);
 
   // Delete: below a hairline, in the delete red.
   const del = panel.getByRole("button", { name: "Delete Reef" });
@@ -262,10 +262,10 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await panel.getByRole("combobox", { name: "Time zone" }).selectOption("Pacific/Auckland");
   const codingChoice = panel.getByRole("radiogroup", { name: "Coding" });
   await codingChoice.getByRole("radio", { name: "Explore only" }).click();
-  await expect(
-    panel.getByText("It can ask questions about a repo. It changes nothing."),
-  ).toBeVisible();
-  const webSwitch = panel.getByRole("switch", { name: "Web" });
+  await expect(codingChoice).toHaveAccessibleDescription(
+    "It can ask questions about a repo. It changes nothing.",
+  );
+  const webSwitch = panel.getByRole("switch", { name: "Web search" });
   await expect(webSwitch).toHaveAttribute("aria-checked", "false");
   await webSwitch.click();
   await expect(webSwitch).toHaveAttribute("aria-checked", "true");
@@ -283,7 +283,10 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(after.getByRole("radio", { name: "High" })).toBeChecked();
   await expect(after.getByRole("combobox", { name: "Time zone" })).toHaveValue("Pacific/Auckland");
   await expect(after.getByRole("radio", { name: "Explore only" })).toBeChecked();
-  await expect(after.getByRole("switch", { name: "Web" })).toHaveAttribute("aria-checked", "true");
+  await expect(after.getByRole("switch", { name: "Web search" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
 });
 
 test("profile.6 Skills lists the skills with the routines that use each; + New skill opens an empty dialog that writes nothing until Create; with none it says No skills yet", async ({
@@ -377,9 +380,7 @@ test("profile.7 Memory lists the bot's files with neutral icons, each opening re
   await expect(panel.getByRole("button", { name: /^loops.md/ })).toContainText(
     "Loops: open promises and people waiting · 3 lines",
   );
-  await expect(
-    panel.getByText("me.md and people.md are shared by every bot, in Settings."),
-  ).toBeVisible();
+  await expect(panel.locator("p")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /new file/i })).toHaveCount(0);
   const icon = panel
     .getByRole("button", { name: /^loops.md/ })
@@ -436,7 +437,6 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
   const card = panel.getByRole("region", { name: "Slack" });
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
-  await expect(card.getByText("Borrowed from Claude")).toBeVisible();
   await expect(panel.getByRole("region")).toHaveCount(1);
   await expect(panel.getByRole("textbox", { name: "Search connections" })).toBeVisible();
   const slack = card.getByRole("switch", { name: "Slack" });
@@ -445,16 +445,15 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
   await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await page.screenshot({ path: "test-results/profile-connections-signed-out.png" });
 
-  // Sign in again, and the line naming Settings, go to Settings › Connections.
+  // Sign in again goes to Settings › Connections.
   await card.getByRole("button", { name: "Sign in again" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(page).toHaveURL(profileUrl);
-  await panel.getByRole("button", { name: "Settings › Connections" }).click();
-  await expect(settings.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // The tab starts with the search: no text explains it.
+  await expect(panel.locator("p")).toHaveCount(0);
 
   // Not set up, and can't reach: the state in words, the switch still off the table.
   for (const [status, words] of [
@@ -651,4 +650,64 @@ test("profile.14 a tab whose list can't load says so, with Try again", async ({ 
   await page.unroute(/\/api\/bots\/\d+\/stream$/);
   await problem.getByRole("button", { name: "Try again" }).click();
   await expect(panel.getByText("No artifacts yet")).toBeVisible();
+});
+
+test("profile.15 the name row and the tabs stay in place while a tab scrolls under them, each tab opens at its own top, and 300 artifacts load 50 at a time with frames only for those on screen", async ({
+  reef,
+}) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 560 } });
+  await open(page, reef);
+  const id = await botId(page, reef);
+  const persona = Array.from({ length: 60 }, (_, i) => `- Rule ${i}`).join("\n");
+  await page.request.patch(reef.api(`/api/bots/${id}`), { data: { persona } });
+  const general = await toProfile(page);
+  await general.getByRole("button", { name: "Show more" }).click();
+  const profile = page.getByRole("region", { name: "Reef's profile" });
+  const box = profile.locator("[data-scrolls]");
+  const tabs = profile.getByRole("tablist");
+  const pinned = [
+    profile.getByRole("link", { name: "Back to chat" }),
+    profile.getByRole("button", { name: "Change look" }),
+    tabs,
+  ];
+  const places = () => Promise.all(pinned.map((l) => l.boundingBox()));
+  const scrolled = () => box.evaluate((el) => el.scrollTop);
+  const before = await places();
+
+  await box.hover();
+  await page.mouse.wheel(0, 700);
+  await expect.poll(scrolled).toBeGreaterThan(300);
+  expect(await places()).toEqual(before);
+  // The scrollbar is beside the tab alone, and the tab still lines up with the top.
+  const bar = await tabs.boundingBox();
+  expect((await box.boundingBox())?.y).toBeCloseTo((bar?.y ?? 0) + (bar?.height ?? 0), 0);
+  const panel = await page.getByRole("tabpanel").evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect();
+    const { paddingLeft, paddingRight } = getComputedStyle(el);
+    return [left + Number.parseFloat(paddingLeft), right - Number.parseFloat(paddingRight)];
+  });
+  expect(panel[0]).toBeCloseTo((bar?.x ?? 0) + 20, 0);
+  expect(panel[1]).toBeCloseTo((bar?.x ?? 0) + (bar?.width ?? 0) - 20, 0);
+
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(page.getByRole("heading", { name: "300 artifacts" })).toBeVisible();
+  expect(await scrolled()).toBe(0);
+  expect(await places()).toEqual(before);
+  const cards = page.getByRole("tabpanel").getByRole("link");
+  await expect(cards).toHaveCount(50);
+  await expect(page.locator("iframe").first()).toBeAttached();
+  for (let n = 100; n <= 300; n += 50) {
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect(cards).toHaveCount(n);
+  }
+  expect(await page.locator("iframe").count()).toBeLessThan(10);
+  await box.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(cards.last()).toBeInViewport();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await places()).toEqual(before);
+  await page.screenshot({ path: "test-results/profile-pinned.png" });
+  await page.getByRole("tab", { name: "General" }).click();
+  expect(await scrolled()).toBe(0);
+  await browser.close();
 });

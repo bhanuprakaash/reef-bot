@@ -49,8 +49,12 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   for (const name of names) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
-    await expect(dialog.getByRole("heading", { name, level: 2 })).toBeVisible();
+    const title = dialog.getByRole("heading", { name, level: 2 });
+    await expect(title).toBeVisible();
+    // Beside the title there can be a tile and a pill, and nothing under it.
+    await expect(title.locator("xpath=../..").locator("p")).toHaveCount(0);
     await expect(dialog.getByText("Coding agent", { exact: true })).toHaveCount(0);
+    await shot(page, `settings-title-${name.replace(" ", "-").toLowerCase()}`);
   }
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await expect(dialog).toBeHidden();
@@ -386,7 +390,6 @@ test("settings.17 Connections lists Slack in a 64 px row with its logo, what it 
   const card = dialog.getByRole("region", { name: "Slack" });
   await expect(card.locator("svg").first()).toBeVisible();
   await expect(card.getByText("Channels, DMs, threads")).toBeVisible();
-  await expect(card.getByText("Borrowed from Claude")).toBeVisible();
   await expect(dialog.getByRole("region")).toHaveCount(2);
   const check = card.getByRole("button", { name: "Check Slack again" });
   const height = async () => (await card.boundingBox())?.height;
@@ -564,12 +567,12 @@ test("settings.24 the Daily tidy row names the bot whose latest tidy failed, wit
   await expect(dialog.getByText("Not run yet")).toHaveCount(0);
 });
 
-test("settings.27 Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, at $5, $2, $1 and $2 at first", async ({
+test("settings.27 Reef agent has a Default budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, at $5, $2, $1 and $2 at first", async ({
   page,
   reef,
 }) => {
   const dialog = await settings(page, reef, "Reef agent");
-  await expect(dialog.getByText("Budgets", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Default budgets", { exact: true })).toBeVisible();
   const fields = [
     ["Code job", "5"],
     ["Explore job", "2"],
@@ -625,7 +628,6 @@ test("claude.1 Settings › Claude is one card: sign-in, then Version and Path, 
   await expect(dialog.getByText("Signed in · API key")).toBeVisible();
   await expect(dialog.getByText("Ready")).toBeVisible();
   await expect(dialog.getByText("2.1.340")).toBeVisible();
-  await expect(dialog.getByText("Needs 2.1.332 or newer")).toBeVisible();
   await expect(dialog.getByText(/\/claude$/)).toBeVisible();
   await expect(dialog.getByRole("radio")).toHaveCount(0);
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
@@ -723,19 +725,15 @@ test("claude.10 Settings › Claude has Ready or Needs you beside its title, Che
   await shot(page, "claude-problem");
 });
 
-test("usage.1 Usage is labelled as API-equivalent cost, with its tiles, days and bots", async ({
+test("usage.1 Usage says its costs are priced as API use, with its tiles, days and bots", async ({
   page,
   reef,
 }) => {
   const dialog = await settings(page, reef, "Usage");
   await expect(
-    dialog.getByText(
-      "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay.",
-    ),
+    dialog.getByText("Priced as API use. On a subscription, this isn't what you pay."),
   ).toBeVisible();
-  for (const tile of ["Today", "Last 7 days", "Jobs"]) {
-    await expect(dialog.getByRole("term").filter({ hasText: tile })).toBeVisible();
-  }
+  await expect(dialog.getByRole("term")).toHaveText(["Today", "Last 7 days", "Jobs, last 7 days"]);
   await expect(
     dialog.getByRole("list", { name: "Cost per day" }).getByRole("listitem"),
   ).toHaveCount(7);
@@ -883,6 +881,10 @@ test("settings.32 every Settings page sits in the same place, also where only on
   expect(path?.width).toBeGreaterThan(120);
   await dialog.getByRole("button", { name: "Shared memory" }).click();
   expect(await left("Shared memory")).toBe(first);
+  const files = dialog.getByRole("heading", { name: "Files" });
+  expect((await files.boundingBox())?.x).toBe(
+    (await dialog.getByRole("heading", { name: "Shared memory" }).boundingBox())?.x,
+  );
   await browser.close();
 });
 

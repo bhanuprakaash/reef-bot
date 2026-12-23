@@ -18,7 +18,7 @@ import { Block, Lines, Placeholder } from "@/components/placeholder";
 import { PopupMenu } from "@/components/popup-menu";
 import { deleteTimer, getJob, getJobs, stopJob } from "@/lib/api-client";
 import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
-import { JobPanel } from "@/modules/bots/components/job-panel";
+import { JobPanel, panelBody } from "@/modules/bots/components/job-panel";
 import { JobTag } from "@/modules/bots/components/job-state";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { artifactPath, artifactsTab, fromChat, kindIcon } from "@/utils/artifact";
@@ -211,7 +211,7 @@ function JobsList({
     .sort((a, b) => b.created - a.created);
   return (
     <section aria-label="All jobs" className="flex min-h-0 flex-1 flex-col">
-      <div className="-ml-2 flex h-8 items-center">
+      <div className="mr-4 ml-2 flex h-8 flex-none items-center">
         <button type="button" onClick={onBack} className={back}>
           <Icon name="chevronLeft" size={14} />
           {bot.name}
@@ -226,56 +226,58 @@ function JobsList({
           <Icon name="x" />
         </button>
       </div>
-      <Section title="Jobs" count={count}>
-        <div className="-mx-2 flex flex-col">
-          {rows.map((j) => (
-            <button
-              key={j.id}
-              type="button"
-              onClick={() => onJob(j.id)}
-              className={`${line} h-auto! py-1.5`}
-            >
-              <RowIcon name="code" className="text-ink-2" />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{j.goal}</span>
-                <span className="truncate text-meta text-ink-3">
-                  {[j.repo, j.kind, stamp(j.ended || j.created)].filter(Boolean).join(" · ")}
+      <div className={panelBody}>
+        <Section title="Jobs" count={count}>
+          <div className="-mx-2 flex flex-col">
+            {rows.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                onClick={() => onJob(j.id)}
+                className={`${line} h-auto! py-1.5`}
+              >
+                <RowIcon name="code" className="text-ink-2" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{j.goal}</span>
+                  <span className="truncate text-meta text-ink-3">
+                    {[j.repo, j.kind, stamp(j.ended || j.created)].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
-              </span>
-              <JobTag state={j.state} />
-            </button>
-          ))}
-          {pages.isPending && rows.length === 0 && (
-            <Placeholder label="Loading jobs" className="divide-y divide-line px-2">
-              {["w-[62%]", "w-[48%]", "w-[70%]", "w-[54%]"].map((name) => (
-                <span key={name} className="flex h-14 items-center gap-3">
-                  <Block className="size-5 rounded-full" />
-                  <Lines name={name} detail="w-[38%]" />
-                  <Block className="h-2 w-12" />
-                </span>
-              ))}
-            </Placeholder>
+                <JobTag state={j.state} />
+              </button>
+            ))}
+            {pages.isPending && rows.length === 0 && (
+              <Placeholder label="Loading jobs" className="divide-y divide-line px-2">
+                {["w-[62%]", "w-[48%]", "w-[70%]", "w-[54%]"].map((name) => (
+                  <span key={name} className="flex h-14 items-center gap-3">
+                    <Block className="size-5 rounded-full" />
+                    <Lines name={name} detail="w-[38%]" />
+                    <Block className="h-2 w-12" />
+                  </span>
+                ))}
+              </Placeholder>
+            )}
+            {pages.hasNextPage && (
+              <button
+                type="button"
+                disabled={pages.isFetchingNextPage}
+                onClick={() => pages.fetchNextPage()}
+                className={`${line} text-ink-2 disabled:text-ink-off`}
+              >
+                Show more
+              </button>
+            )}
+          </div>
+          {pages.error && (
+            <NotLoaded
+              what="the jobs"
+              error={pages.error}
+              busy={pages.isFetching}
+              onRetry={() => pages.refetch()}
+            />
           )}
-          {pages.hasNextPage && (
-            <button
-              type="button"
-              disabled={pages.isFetchingNextPage}
-              onClick={() => pages.fetchNextPage()}
-              className={`${line} text-ink-2 disabled:text-ink-off`}
-            >
-              Show more
-            </button>
-          )}
-        </div>
-        {pages.error && (
-          <NotLoaded
-            what="the jobs"
-            error={pages.error}
-            busy={pages.isFetching}
-            onRetry={() => pages.refetch()}
-          />
-        )}
-      </Section>
+        </Section>
+      </div>
     </section>
   );
 }
@@ -327,7 +329,7 @@ export function SidePanel({
     <aside
       aria-label={`${bot.name}'s work`}
       style={botVars(bot)}
-      className={`${slides ? "motion-slide" : ""} flex w-80 flex-none flex-col overflow-y-auto border-l border-line bg-s0 px-4 pt-3 pb-5`}
+      className={`${slides ? "motion-slide" : ""} flex w-80 flex-none flex-col border-l border-line bg-s0 pt-3`}
     >
       {open ? (
         <JobPanel
@@ -348,7 +350,7 @@ export function SidePanel({
         />
       ) : (
         <>
-          <header className="-mr-1.5 -ml-2 flex items-start gap-2">
+          <header className="mr-2.5 ml-2 flex flex-none items-start gap-2">
             <Link
               to={`/bots/${bot.id}/profile`}
               aria-label={`${bot.name}, view profile`}
@@ -373,7 +375,7 @@ export function SidePanel({
             </button>
           </header>
           {loaded && (
-            <>
+            <div className={panelBody}>
               {running.length > 0 && <Now bot={bot} jobs={running} onJob={onJob} />}
               {jobCount > 0 && (
                 <button
@@ -506,7 +508,7 @@ export function SidePanel({
                   </div>
                 </Section>
               )}
-            </>
+            </div>
           )}
         </>
       )}

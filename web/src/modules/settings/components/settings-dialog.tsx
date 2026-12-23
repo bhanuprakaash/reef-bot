@@ -46,9 +46,7 @@ export function SettingsDialog({ page, onClose }: { page: string; onClose: () =>
           </button>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        {pages.find((p) => p.name === open)?.page()}
-      </div>
+      <div className="min-h-0 min-w-0 flex-1">{pages.find((p) => p.name === open)?.page()}</div>
       <button
         type="button"
         aria-label="Close settings"

@@ -64,7 +64,7 @@ func TestLook(t *testing.T) {
 			"modules/bots/components/creature-picker.tsx": 3, // look dots, colour dots
 			"modules/bots/components/routine-dialog.tsx":  1, // minute and skill chips
 			"modules/bots/components/side-panel.tsx":      1, // a loading job's creature
-			"modules/bots/components/sidebar.tsx":         3, // unread dot, needs-you dot, a loading row's creature
+			"modules/bots/components/sidebar.tsx":         2, // the unread or needs-you dot, a loading row's creature
 			"modules/bots/components/skill-dialog.tsx":    1, // routine chip
 			"modules/chat/components/bubble.ts":           1, // brief badge chip
 			"modules/chat/components/card.tsx":            2, // the card's state tag

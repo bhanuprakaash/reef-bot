@@ -216,6 +216,7 @@ func TestUI(t *testing.T) {
 		{"profile.12", nil},
 		{"profile.13", nil},
 		{"profile.14", nil},
+		{"profile.15", nil},
 		{"profile.5", nil},
 		{"profile.6", nil},
 		{"profile.7", nil},
@@ -240,6 +241,7 @@ func TestUI(t *testing.T) {
 		{"bots.28", nil},
 		{"bots.37", nil},
 		{"bots.39", nil},
+		{"bots.40", nil},
 		{"bots.30", nil},
 		{"bots.31", nil},
 		{"chat.31", proposal()},
@@ -344,6 +346,7 @@ func TestUI(t *testing.T) {
 		{"panel.2", nil},
 		{"panel.3", nil},
 		{"panel.4", nil},
+		{"panel.6", nil},
 		{"jobs.82", nil},
 		{"panel.5", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",
@@ -418,7 +421,8 @@ func TestUI(t *testing.T) {
 		{"look.6", nil},
 		{"bots.36", func(chan struct{}) []fakeapi.Reply {
 			c := remember("me.md", "Likes oat milk")
-			return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Card's up."}}
+			return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Card's up."},
+				{Status: http.StatusForbidden}}
 		}},
 		{"dialog.1", nil},
 		{"motion.3", func(release chan struct{}) []fakeapi.Reply {

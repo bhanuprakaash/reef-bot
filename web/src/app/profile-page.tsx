@@ -5,6 +5,7 @@ import { ghostButton } from "@/components/button";
 import { Preview } from "@/modules/artifacts/components/preview";
 import { NotLoaded } from "@/components/empty";
 import { Icon } from "@/components/icons";
+import { Pinned } from "@/components/pinned";
 import { lostConnection } from "@/lib/api-client";
 import { ProfileArtifacts } from "@/modules/bots/components/profile-artifacts";
 import { ProfileConnections } from "@/modules/bots/components/profile-connections";
@@ -46,24 +47,32 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
     return () => window.removeEventListener("keydown", back);
   }, [bot.id, navigate]);
   return (
-    <section
-      aria-label={`${bot.name}'s profile`}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-    >
-      <div className="mx-auto max-w-180 px-8 pb-8">
-        <div data-tauri-drag-region className="flex h-13 items-center">
-          <Link
-            to={`/bots/${bot.id}`}
-            aria-label="Back to chat"
-            className={`${ghostButton} -ml-2 pr-2.5 pl-1`}
-          >
-            <Icon name="chevronLeft" />
-            Back
-          </Link>
-        </div>
-        <ProfileHeader bot={bot} />
-        <ProfileTabs tab={tab} onTab={setTab} />
-        <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} className="px-5">
+    <section aria-label={`${bot.name}'s profile`} className="flex min-h-0 min-w-0 flex-1">
+      <Pinned
+        page={tab}
+        top={
+          <div className="mx-auto max-w-180 px-8">
+            <div data-tauri-drag-region className="flex h-13 items-center">
+              <Link
+                to={`/bots/${bot.id}`}
+                aria-label="Back to chat"
+                className={`${ghostButton} -ml-2 pr-2.5 pl-1`}
+              >
+                <Icon name="chevronLeft" />
+                Back
+              </Link>
+            </div>
+            <ProfileHeader bot={bot} />
+            <ProfileTabs tab={tab} onTab={setTab} />
+          </div>
+        }
+      >
+        <div
+          role="tabpanel"
+          id="tab-panel"
+          aria-labelledby={`tab-${tab}`}
+          className="mx-auto max-w-180 px-13 pb-8"
+        >
           {tab === "General" && <ProfileGeneral bot={bot} />}
           {tab === "Connections" && <ProfileConnections bot={bot} onSettings={onSettings} />}
           {(tab === "Memory" || tab === "Skills" || tab === "Artifacts") &&
@@ -93,7 +102,7 @@ export function ProfilePage({ bot, onSettings }: { bot: Bot; onSettings: (page: 
             />
           )}
         </div>
-      </div>
+      </Pinned>
       {(skill === "" || openSkill) && (
         <SkillDialog
           key={openSkill?.name ?? ""}

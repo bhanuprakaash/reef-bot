@@ -221,6 +221,18 @@ test("bots.26 the search is always an open field; typing filters, and no match s
   await page.screenshot({ path: "test-results/bots-search.png" });
   await search.fill("");
   await expect(page.getByText("No bot called")).toBeHidden();
+
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await page.getByRole("textbox", { name: "Search bots" }).fill("x".repeat(80));
+  const none = nav.getByText("No bot called");
+  await expect(none).toBeVisible();
+  expect(await none.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByRole("textbox", { name: "Search bots" }).fill("");
+  for (const b of await (await page.request.get(reef.api("/api/bots"))).json()) {
+    await page.request.delete(reef.api(`/api/bots/${b.id}`));
+  }
+  await expect(page.getByRole("heading", { name: "No bots yet" })).toBeVisible();
+  await expect(none).toHaveCount(0);
 });
 
 test("bots.27 tabbing through the sidebar shows a visible focus ring on each row", async ({
@@ -595,8 +607,42 @@ test("bots.36 a bot with a pending card has an amber Needs you dot in its sideba
   ).toHaveCSS("font-weight", "500");
   await page.screenshot({ path: "test-results/bots-needs-you.png" });
 
+  // A failed routine run makes the bot unread too, once another bot is open.
+  const made = await page.request.post(reef.api("/api/bots"), { data: { name: "Ada" } });
+  expect(made.ok()).toBe(true);
+  const all = await (await page.request.get(reef.api("/api/bots"))).json();
+  const id = all.find((b: { name: string }) => b.name === "Reef").id;
+  const routine = await page.request.post(reef.api(`/api/bots/${id}/timers`), {
+    data: { name: "Morning brief", schedule: "weekdays 08:30", prompt: "Say hello", paused: false },
+  });
+  expect(routine.ok()).toBe(true);
+  await bots(page).filter({ hasText: /^Ada/ }).click();
+  await expect(page.getByRole("link", { name: "Open Ada's profile" })).toBeVisible();
+  const timer = (await routine.json()).id;
+  await page.request.post(reef.api(`/api/bots/${id}/timers/${timer}/run`));
+  const row = bots(page).filter({ hasText: /^Reef/ });
+  await expect(row).toContainText("Couldn't run");
+  await expect(row.getByRole("img", { name: "Unread" })).toHaveCount(0);
+  await expect(dot).toHaveCSS("background-color", "rgb(245, 199, 106)");
+  await page.screenshot({ path: "test-results/bots-needs-you-unread.png" });
+  await row.click();
+
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(dot).toHaveCount(0);
+});
+
+test("bots.40 a sidebar row's last message is its words on one line, without the marks of its Markdown, and one of marks alone stays", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const row = bots(page).filter({ hasText: /^Reef/ });
+  await expect(row).toContainText(
+    "Today See the Slack message and main: one two a b 2 * 3 snake_case <b>",
+  );
+  await page.screenshot({ path: "test-results/bots-preview.png" });
+  await reef.hook();
+  await expect(row).toContainText("---");
 });
 
 test("bots.39 a name another bot has is refused with what to change, in New bot and in Rename", async ({

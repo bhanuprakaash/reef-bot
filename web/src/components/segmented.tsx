@@ -18,6 +18,7 @@ export const ring = (on: boolean) =>
 // all off; the first still takes the Tab key.
 export function Segmented({
   label,
+  about,
   value,
   choices,
   onChange,
@@ -25,6 +26,7 @@ export function Segmented({
   choiceClass = choice,
 }: {
   label: string;
+  about?: string; // what a screen reader adds to the label
   value: string;
   choices: Choice[];
   onChange: (value: string) => void;
@@ -42,7 +44,13 @@ export function Segmented({
     e.currentTarget.querySelector<HTMLElement>(`[data-value="${next.value}"]`)?.focus();
   }
   return (
-    <div role="radiogroup" aria-label={label} className={className} onKeyDown={move}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      aria-description={about}
+      className={className}
+      onKeyDown={move}
+    >
       {choices.map((c, i) => (
         // biome-ignore lint/a11y/useSemanticElements: a styled button with roving focus
         <button

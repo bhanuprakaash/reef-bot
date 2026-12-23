@@ -73,6 +73,7 @@ const codings = [
   { value: CodingCode, label: "Code and explore" },
 ];
 
+// What each choice lets the bot do, which a screen reader adds to the label.
 const allows: Record<string, string> = {
   [CodingOff]: "This bot can't start code or explore jobs.",
   [CodingExplore]: "It can ask questions about a repo. It changes nothing.",
@@ -167,9 +168,6 @@ function Persona({ bot, onSave }: { bot: Bot; onSave: (text: string) => Promise<
       ) : (
         <Folded text={persona.value} />
       )}
-      <p className="mt-2.5 text-xs text-ink-3">
-        The bot's job and voice. How the platform works is Reef's part.
-      </p>
     </>
   );
 }
@@ -199,7 +197,7 @@ function Delete({ bot, pending, onDelete }: { bot: Bot; pending: boolean; onDele
   );
 }
 
-// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web in one label column,
+// ProfileGeneral: the persona, then Model, Effort, Time zone, Coding and Web search in one label column,
 // then Delete. Every change is one PATCH, with no Save button.
 export function ProfileGeneral({ bot }: { bot: Bot }) {
   const navigate = useNavigate();
@@ -233,21 +231,25 @@ export function ProfileGeneral({ bot }: { bot: Bot }) {
       <Row label="Coding">
         <Segmented
           label="Coding"
+          about={allows[bot.coding]}
           value={bot.coding}
           choices={codings}
           onChange={(coding) => update.mutate({ coding })}
         />
       </Row>
-      <p className="-mt-1 ml-30 text-xs text-ink-3">{allows[bot.coding]}</p>
-      <p className="mt-1 ml-30 text-xs text-ink-3">
-        Models and repos are in Settings › Reef agent.
-      </p>
-      <Row label="Web">
-        <Switch aria-label="Web" checked={bot.web} onChange={(web) => update.mutate({ web })} />
+      {bot.coding === CodingCode && (
+        <p className="-mt-1 ml-30 text-xs text-ink-3">
+          Finished work is pushed as a draft PR without asking you.
+        </p>
+      )}
+      <Row label="Web search">
+        <Switch
+          aria-label="Web search"
+          aria-description="It can search the web in its runs and start research jobs. Results count as outside reads."
+          checked={bot.web}
+          onChange={(web) => update.mutate({ web })}
+        />
       </Row>
-      <p className="-mt-1 ml-30 text-xs text-ink-3">
-        Search the web in its runs and start research jobs. Results count as outside reads.
-      </p>
       <Delete bot={bot} pending={remove.isPending} onDelete={() => remove.mutate()} />
       {error && (
         <p role="alert" className="mt-3 text-xs text-del">

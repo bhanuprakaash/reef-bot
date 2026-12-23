@@ -20,6 +20,9 @@ import { getJob, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
 
+// What scrolls in the side panel, under a top that stays in place.
+export const panelBody = "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5";
+
 const note = "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 whitespace-pre-wrap text-ink/85";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -97,7 +100,7 @@ export function JobPanel({
   ].filter(Boolean);
   return (
     <section aria-label={`Job ${job.id}`} className="flex min-h-0 flex-1 flex-col">
-      <div className="-ml-2 flex h-8 items-center">
+      <div className="mr-4 ml-2 flex h-8 flex-none items-center">
         <button
           type="button"
           onClick={onBack}
@@ -116,94 +119,98 @@ export function JobPanel({
           <Icon name="x" />
         </button>
       </div>
-      <div className="mt-3.5 flex items-center gap-3">
-        <span className="flex size-10 flex-none items-center justify-center text-brand-claude">
-          <Crab size={38} cut="var(--color-s0)" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-title">{job.goal}</span>
-          <span className={`text-meta ${line.tone}`}>{line.text}</span>
-        </span>
-      </div>
-      <p className="mt-2.5 text-meta text-ink-3">
-        {[job.repo, job.kind, model].filter(Boolean).join(" · ")}
-        {d?.branch && !waiting && (
-          <>
-            {" · "}
-            <span className="font-mono">{d.branch}</span>
-          </>
-        )}
-      </p>
-      <div className="mt-3 flex flex-1 flex-col gap-2.5 text-ui">
-        {waiting && (
-          <span className="text-ink-2">Starts when a slot frees: at most 3 jobs run at once.</span>
-        )}
-        {job.state === JobRunning && job.step && (
-          <span className="truncate font-mono text-code text-ink-2">{job.step}</span>
-        )}
-        {d && (d.checks.length > 0 || why || d.verdict || d.pr || d.push || job.ended > 0) && (
-          <dl className="divide-y divide-line border-t border-line">
-            {d.checks.length > 0 && (
-              <Fact label="Checks">
-                <div className="flex flex-col gap-1">
-                  {d.checks.map((c) => (
-                    <span key={c.command} className={exitTone(c.exit)}>
-                      {c.command} · {typeof c.exit === "number" ? `exit ${c.exit}` : "never ran"}
-                    </span>
-                  ))}
-                </div>
-              </Fact>
-            )}
-            {why && (
-              <Fact label="Why">
-                <span className="text-del">{why}</span>
-              </Fact>
-            )}
-            {d.verdict && (
-              <Fact label="Verdict">
-                <span className={d.verdict === "pass" ? "text-ok" : "text-del"}>{d.verdict}</span>
-              </Fact>
-            )}
-            {d.pr ? (
-              <Fact label="PR">
-                <a href={d.pr} target="_blank" rel="noreferrer" className={link}>
-                  {prName(d.pr)}
-                </a>
-              </Fact>
-            ) : (
-              d.push && <Fact label="Push">{d.push}</Fact>
-            )}
-            {job.ended > 0 && ranRuns !== 0 && (
-              <Fact label="Ran">
-                <span className="tabular-nums">{ran.join(" · ")}</span>
-              </Fact>
-            )}
-          </dl>
-        )}
-        {d?.report && <div className={note}>{d.report}</div>}
-        {job.state === JobNeedsInput && (
-          <span className="text-ink-2">Answer in the chat; the job picks up from here.</span>
-        )}
-        {job.state === JobStopped && (
-          <span className="text-ink-2">Ask again in the chat to start a new one.</span>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="mt-3 text-ui text-del">
-          {error.message}
+      <div className={panelBody}>
+        <div className="mt-3.5 flex items-center gap-3">
+          <span className="flex size-10 flex-none items-center justify-center text-brand-claude">
+            <Crab size={38} cut="var(--color-s0)" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-title">{job.goal}</span>
+            <span className={`text-meta ${line.tone}`}>{line.text}</span>
+          </span>
+        </div>
+        <p className="mt-2.5 text-meta text-ink-3">
+          {[job.repo, job.kind, model].filter(Boolean).join(" · ")}
+          {d?.branch && !waiting && (
+            <>
+              {" · "}
+              <span className="font-mono">{d.branch}</span>
+            </>
+          )}
         </p>
-      )}
-      {(waiting || job.state === JobRunning) && (
-        <Button
-          variant="secondary"
-          className="mt-4 self-start"
-          busy={stop.isPending}
-          onClick={() => stop.mutate()}
-        >
-          {!stop.isPending && <Icon name="stop" size={16} />}
-          Stop job
-        </Button>
-      )}
+        <div className="mt-3 flex flex-1 flex-col gap-2.5 text-ui">
+          {waiting && (
+            <span className="text-ink-2">
+              Starts when a slot frees: at most 3 jobs run at once.
+            </span>
+          )}
+          {job.state === JobRunning && job.step && (
+            <span className="truncate font-mono text-code text-ink-2">{job.step}</span>
+          )}
+          {d && (d.checks.length > 0 || why || d.verdict || d.pr || d.push || job.ended > 0) && (
+            <dl className="divide-y divide-line border-t border-line">
+              {d.checks.length > 0 && (
+                <Fact label="Checks">
+                  <div className="flex flex-col gap-1">
+                    {d.checks.map((c) => (
+                      <span key={c.command} className={exitTone(c.exit)}>
+                        {c.command} · {typeof c.exit === "number" ? `exit ${c.exit}` : "never ran"}
+                      </span>
+                    ))}
+                  </div>
+                </Fact>
+              )}
+              {why && (
+                <Fact label="Why">
+                  <span className="text-del">{why}</span>
+                </Fact>
+              )}
+              {d.verdict && (
+                <Fact label="Verdict">
+                  <span className={d.verdict === "pass" ? "text-ok" : "text-del"}>{d.verdict}</span>
+                </Fact>
+              )}
+              {d.pr ? (
+                <Fact label="PR">
+                  <a href={d.pr} target="_blank" rel="noreferrer" className={link}>
+                    {prName(d.pr)}
+                  </a>
+                </Fact>
+              ) : (
+                d.push && <Fact label="Push">{d.push}</Fact>
+              )}
+              {job.ended > 0 && ranRuns !== 0 && (
+                <Fact label="Ran">
+                  <span className="tabular-nums">{ran.join(" · ")}</span>
+                </Fact>
+              )}
+            </dl>
+          )}
+          {d?.report && <div className={note}>{d.report}</div>}
+          {job.state === JobNeedsInput && (
+            <span className="text-ink-2">Answer in the chat; the job picks up from here.</span>
+          )}
+          {job.state === JobStopped && (
+            <span className="text-ink-2">Ask again in the chat to start a new one.</span>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="mt-3 text-ui text-del">
+            {error.message}
+          </p>
+        )}
+        {(waiting || job.state === JobRunning) && (
+          <Button
+            variant="secondary"
+            className="mt-4 self-start"
+            busy={stop.isPending}
+            onClick={() => stop.mutate()}
+          >
+            {!stop.isPending && <Icon name="stop" size={16} />}
+            Stop job
+          </Button>
+        )}
+      </div>
     </section>
   );
 }

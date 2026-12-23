@@ -66,7 +66,7 @@ export function SharedMemory() {
     ...(data?.tidies ?? []).filter((t) => t.state === TidyOK).map((t) => t.at),
   );
   return (
-    <Page title="Shared memory" lead="What every bot knows about you and the people around you.">
+    <Page title="Shared memory">
       {error && !data && (
         <NotLoaded what="shared memory" error={error} busy={isFetching} onRetry={() => refetch()} />
       )}

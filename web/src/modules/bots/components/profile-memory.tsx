@@ -58,9 +58,6 @@ export function ProfileMemory({ bot, files }: { bot: Bot; files: MemoryFile[] })
               />
             ))}
           </div>
-          <p className="mt-3 text-xs text-ink-3">
-            me.md and people.md are shared by every bot, in Settings.
-          </p>
         </>
       )}
       {file && <BotFileDialog bot={bot} name={file} onClose={() => setFile(undefined)} />}

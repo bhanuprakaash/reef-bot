@@ -54,14 +54,24 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"blank.html", `<!doctype html><title>App</title><style>p{color:red}</style><div id="root"></div><script>root.textContent = "drawn"</script>`},
 		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| [Acme](https://acme.example) | applied |\n"},
 	},
-	"art.33": append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
-	"art.34": {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
-	"art.35": {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
-	"art.36": {{"fares.csv", "city,fare\nLima,410\n"}},
-	"art.32": {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
+	"art.33":     append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
+	"art.34":     {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
+	"art.35":     {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
+	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
+	"profile.15": append(manyArtifacts(270), manyPages(30)...),
+	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
 
 // manyArtifacts are n small notes, note-00.md on.
+// manyPages are n small web pages, which a card draws in a frame.
+func manyPages(n int) []artifactEdit {
+	var pages []artifactEdit
+	for i := range n {
+		pages = append(pages, artifactEdit{fmt.Sprintf("page-%02d.html", i), fmt.Sprintf("<h1>Page %d</h1>\n", i)})
+	}
+	return pages
+}
+
 func manyArtifacts(n int) []artifactEdit {
 	var edits []artifactEdit
 	for i := range n {

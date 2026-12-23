@@ -83,14 +83,7 @@ export function ProfileConnections({
     );
   return (
     <>
-      <p className="mt-4.5 mb-3.5 text-13 text-ink-2">
-        What {bot.name} may read. Sign-ins live in{" "}
-        <button type="button" className={`${link}`} onClick={() => onSettings("Connections")}>
-          Settings › Connections
-        </button>
-        . Anything that reaches people still waits for your OK.
-      </p>
-      <div className={`${fieldBox} flex h-10 items-center gap-2 px-3 text-ink-2`}>
+      <div className={`${fieldBox} mt-5 flex h-10 items-center gap-2 px-3 text-ink-2`}>
         <Icon name="search" />
         <TextField
           size="bare"
@@ -122,7 +115,6 @@ export function ProfileConnections({
               status === ConnectionNeedsAuth ? signIn : state ? state.words : !status && "Checking…"
             }
             tone={state ? state.tone : undefined}
-            from="Borrowed from Claude"
           >
             <Switch
               aria-label="Slack"
@@ -138,7 +130,6 @@ export function ProfileConnections({
             logo={<GitHubLogo size={20} />}
             reads="Repos, PRs, issues, CI"
             state="Checking…"
-            from="Provided by Reef"
           />
         )}
         {github && "github".includes(wanted) && (
@@ -148,7 +139,6 @@ export function ProfileConnections({
             reads="Repos, PRs, issues, CI"
             state={github.status === ConnectionNeedsAuth ? signIn : githubState?.words}
             tone={githubState?.tone}
-            from="Provided by Reef"
           >
             {githubOn && (
               <GitHubAccess

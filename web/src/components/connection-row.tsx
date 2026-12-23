@@ -5,8 +5,8 @@ export function ConnectionList({ children }: { children: ReactNode }) {
   return <div className="mt-3 rounded-xl border border-line-2 bg-s1 empty:hidden">{children}</div>;
 }
 
-// A connection in the list: its logo, its name and what it reads, then one line for its state and who
-// provides it. children are its controls, at the right. below opens under the row, for a step the
+// A connection in the list: its logo, its name and what it reads, then its state, if there is one to
+// tell. children are its controls, at the right. below opens under the row, for a step the
 // owner is in the middle of.
 export function ConnectionRow({
   name,
@@ -14,7 +14,6 @@ export function ConnectionRow({
   reads,
   state,
   tone = "text-ink-2",
-  from,
   children,
   below,
 }: {
@@ -23,7 +22,6 @@ export function ConnectionRow({
   reads: string;
   state?: ReactNode;
   tone?: string;
-  from: string;
   children?: ReactNode;
   below?: ReactNode;
 }) {
@@ -41,15 +39,7 @@ export function ConnectionRow({
             <span className="flex-none text-sm/5">{name}</span>
             <span className="truncate text-xs/5 text-ink-3">{reads}</span>
           </span>
-          <span className="flex min-w-0 gap-1 text-xs/4.5 text-ink-2">
-            {state && (
-              <>
-                <span className={`truncate ${tone}`}>{state}</span>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            <span className="flex-none">{from}</span>
-          </span>
+          {state && <span className={`truncate text-xs/4.5 ${tone}`}>{state}</span>}
         </span>
         <span className="flex flex-none items-center gap-2">{children}</span>
       </div>

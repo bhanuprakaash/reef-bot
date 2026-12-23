@@ -54,11 +54,8 @@ export function Connections() {
   const shown = "slack".includes(wanted);
   const none = !shown && !"github".includes(wanted);
   return (
-    <Page
-      title="Connections"
-      lead="What your bots can read. Anything that reaches other people still asks you first."
-    >
-      <div className={`${fieldBox} mt-5 flex h-10 items-center gap-2 px-3 text-ink-2`}>
+    <Page title="Connections">
+      <div className={`${fieldBox} mt-3 flex h-10 items-center gap-2 px-3 text-ink-2`}>
         <Icon name="search" />
         <TextField
           size="bare"
@@ -88,7 +85,6 @@ export function Connections() {
             reads="Channels, DMs, threads"
             state={checking ? "Checking…" : state ? state.words : "Couldn't check"}
             tone={checking ? "text-ink-2" : state ? state.tone : "text-del"}
-            from="Borrowed from Claude"
           >
             {!checking && (
               <button
@@ -109,14 +105,9 @@ export function Connections() {
             logo={<GitHubLogo size={20} />}
             reads="Repos, PRs, issues, CI"
             state="Checking…"
-            from="Provided by Reef"
           />
         )}
       </ConnectionList>
-      <p className="mt-3 text-xs text-ink-3">
-        Borrowed connections sign in through Claude; Reef never holds their keys. Reef signs in to
-        provided ones itself and keeps their token in your Mac's keychain.
-      </p>
       {problems.length > 0 && (
         <div role="alert" className="mt-2 flex flex-col gap-1 text-xs text-del">
           {problems.map((p) => (
@@ -164,7 +155,6 @@ function GitHubRow({ github }: { github: Connection }) {
       reads="Repos, PRs, issues, CI"
       state={connected ? `Signed in as @${github.login}` : state?.words}
       tone={connected ? "text-ok" : state?.tone}
-      from="Provided by Reef"
       below={
         signingIn ? (
           <DeviceCode code={github.code ?? ""} url={github.url ?? ""} />

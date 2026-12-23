@@ -426,11 +426,6 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
 
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();
-  await expect(
-    dialog.getByText(
-      "Codes in a sandbox, explores repos and researches the web; another model checks the work.",
-    ),
-  ).toBeVisible();
   const job = dialog.getByRole("radiogroup", { name: "Job model" });
   const verifier = dialog.getByRole("radiogroup", { name: "Verifier model" });
   await expect(dialog.getByText("Does the work", { exact: true })).toBeVisible();
@@ -496,12 +491,11 @@ test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its
   const profile = page.getByRole("tabpanel");
   const choice = profile.getByRole("radiogroup", { name: "Coding" });
   await expect(choice.getByRole("radio", { name: "Off" })).toBeChecked();
-  await expect(profile.getByText("This bot can't start code or explore jobs.")).toBeVisible();
+  const pushes = profile.getByText("Finished work is pushed as a draft PR without asking you.");
+  await expect(pushes).toHaveCount(0);
   await choice.getByRole("radio", { name: "Code and explore" }).click();
   await expect(choice.getByRole("radio", { name: "Code and explore" })).toBeChecked();
-  await expect(
-    profile.getByText("It can ask questions and hand code changes to a job."),
-  ).toBeVisible();
+  await expect(pushes).toBeVisible();
   await page.screenshot({ path: "test-results/profile-coding.png" });
   await page.reload();
   await expect(page.getByRole("radio", { name: "Code and explore" })).toBeChecked();

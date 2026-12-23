@@ -103,6 +103,14 @@ func uiFixtures() map[string]uiFixture {
 	}
 	return map[string]uiFixture{
 		"look.1": {seed: said("hello", "Hi.")},
+		"bots.40": {
+			seed: said("Anything new?", "# Today\n\nSee **the** [Slack message](https://acme.slack.com/archives/C1/p1) and `main`:\n\n"+
+				"- [x] one\n- two\n\n| a | b |\n|---|---|\n| 2 * 3 | snake_case <b> |"),
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+				exec(t, r, `UPDATE outbox SET reply = '---'`)
+				wake(t, r)
+			},
+		},
 		"chat.79": {seed: said("Who needs me?", "Sam asked in [the deploy thread](https://acme.slack.com/archives/C1/p1), and "+
 			"[the docs](https://notslack.com/slack.com/) changed.")},
 		"chat.35": {seed: said("**plain** from me", "Here is **bold**, *italic* and `inline code`.\n"+

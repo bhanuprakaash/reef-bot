@@ -154,7 +154,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.23` The sidebar has no pinned tiles. A row's menu (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
 - `bots.24` The header shows the island (the open bot's creature and name, nothing else) and the panel button. Clicking the island opens the bot's profile page; the panel button opens and closes the side panel.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
-- `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
+- `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`, on more lines when the text is long. With no bots and nothing typed the list is empty.
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
 - `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 48 px high, with radius 16, on `#161616`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
@@ -164,10 +164,11 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
-- `bots.36` A bot that waits for the owner has an amber dot in its sidebar row, named "Needs you", and its name in medium weight: while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
+- `bots.36` A bot that waits for the owner has an amber dot beside the time in its sidebar row, named "Needs you", in place of the unread dot when it is unread too, and its name in medium weight: while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
 - `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload and when Reef restarts on another port.
 - `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
 - `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
+- `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone.
 
 ## Setup
 
