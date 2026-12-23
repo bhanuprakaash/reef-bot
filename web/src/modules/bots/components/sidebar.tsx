@@ -118,8 +118,9 @@ function Tile({ bot, at }: { bot: Bot; at: number }) {
       <NavLink
         to={`/bots/${bot.id}`}
         title={bot.name}
+        // At the narrowest, with a scrollbar, a tile is narrower than its creature.
         className={({ isActive }) =>
-          `flex h-26 flex-col items-center justify-center gap-1 ${isActive ? selectedRow : row}`
+          `flex h-26 flex-col items-center justify-center gap-1 [&>svg]:max-w-full ${isActive ? selectedRow : row}`
         }
       >
         {({ isActive }) => {
@@ -128,6 +129,7 @@ function Tile({ bot, at }: { bot: Bot; at: number }) {
             <>
               <BotCreature bot={bot} size={64} still />
               <span
+                dir="auto"
                 className={`w-full truncate px-1.5 text-center text-ui ${fresh || bot.needsYou ? "font-medium" : ""}`}
               >
                 {bot.name}
@@ -160,7 +162,8 @@ function Row({ bot, full }: { bot: Bot; full: boolean }) {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-center gap-2">
                   <span
-                    className={`min-w-0 flex-1 truncate text-body ${fresh || bot.needsYou ? "font-medium" : ""}`}
+                    dir="auto"
+                    className={`min-w-0 flex-1 truncate text-left text-body ${fresh || bot.needsYou ? "font-medium" : ""}`}
                   >
                     {bot.name}
                   </span>
@@ -177,7 +180,8 @@ function Row({ bot, full }: { bot: Bot; full: boolean }) {
                     </span>
                   ) : (
                     <span
-                      className={`min-w-0 flex-1 truncate ${fresh || bot.needsYou ? "text-ink" : "text-ink-2"}`}
+                      dir="auto"
+                      className={`min-w-0 flex-1 truncate text-left ${fresh || bot.needsYou ? "text-ink" : "text-ink-2"}`}
                     >
                       {bot.preview ? <PlainText text={bot.preview} /> : "No messages yet"}
                     </span>

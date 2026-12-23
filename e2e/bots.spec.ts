@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -289,6 +289,49 @@ test("bots.41 pinned bots are tiles, three to a line, with the name cut, the dot
   await expect(bots(page)).toHaveText([/^Bo/, /^Loose/]);
   await page.getByRole("textbox", { name: "Search bots" }).fill("loose");
   await expect(tiles).toHaveCount(0);
+});
+
+test("bots.41 the sidebar never scrolls sideways, and a right-to-left name keeps its beginning", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const arabic = "مساعد التخطيط الأسبوعي للمشاريع الكبيرة والمهام";
+  for (let i = 0; i < 14; i++) {
+    const id = await makeBot(page, reef, i % 7 === 0 ? `${arabic} ${i}` : `Bot ${i}`);
+    if (i < 7) await page.request.patch(reef.api(`/api/bots/${id}`), { data: { pinned: true } });
+  }
+  // The shared browser hides its scrollbars; this one shows them, as a Mac with a mouse does.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const mouse = await browser.newPage({ viewport: { width: 1000, height: 640 } });
+  await mouse.context().addCookies(await page.context().cookies());
+  await mouse.goto(page.url());
+  const nav = mouse.getByRole("navigation", { name: "Bots" });
+  const list = nav.locator(":scope > div").filter({ has: mouse.getByRole("region") });
+  await expect(bots(mouse)).toHaveCount(15);
+  const edge = mouse.getByRole("separator", { name: "Resize sidebar" });
+  await edge.focus();
+  for (let i = 0; i < 13; i++) await mouse.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await nav.boundingBox())?.width).toBe(220);
+  const size = await list.evaluate((el: HTMLElement) => ({
+    bar: el.offsetWidth - el.clientWidth,
+    beyond: el.scrollWidth - el.clientWidth,
+  }));
+  expect(size.bar).toBeGreaterThan(0);
+  expect(size.beyond).toBe(0);
+  await mouse.screenshot({ path: "test-results/bots-pinned-scrollbar.png" });
+
+  // On a tile and on a row, what is cut is the end of the name, at the left.
+  for (const at of [0, 7]) {
+    const name = mouse.getByText(`${arabic} ${at}`, { exact: true });
+    await expect(name).toHaveCSS("direction", "rtl");
+    expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  }
+  await mouse.mouse.move(110, 400);
+  await mouse.mouse.wheel(0, 2000);
+  await mouse.waitForTimeout(200);
+  await mouse.screenshot({ path: "test-results/bots-rows-rtl.png" });
+  await browser.close();
 });
 
 test("bots.42 with 15 bots pinned the menu says so and pins no more, until one is unpinned", async ({
