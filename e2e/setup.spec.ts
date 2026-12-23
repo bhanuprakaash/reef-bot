@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
-// The replies are scripted in backend/e2e/ui_test.go.
+// The replies are scripted in backend/e2e/ui_test.go. reef.answering(n) waits until model call n has
+// begun its reply: on a busy machine the engine alone can take longer to start than an expect waits.
 const chips = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 // openNewBot makes a bot with no persona, Scout unless named, and opens its chat.
@@ -30,6 +31,7 @@ test("setup.2 a chip sends its word as the owner's message", async ({ page, reef
   await openNewBot(page, reef);
   await page.getByRole("button", { name: "Writing", exact: true }).click();
   await expect(log(page).locator('[data-from="owner"]')).toHaveText("Writing");
+  await reef.answering(1);
   await expect(log(page)).toContainText("What do you write most?");
   for (const name of chips) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -48,6 +50,7 @@ test("setup.17 the greeting's chips show until the bot asks a setup question or 
   page,
   reef,
 }) => {
+  test.setTimeout(60_000); // two engine starts, each slow on a busy machine
   await openNewBot(page, reef);
   await page.reload();
   for (const name of chips) await expect(chip(page, name)).toBeVisible();
@@ -64,6 +67,7 @@ test("setup.17 the greeting's chips show until the bot asks a setup question or 
   await card(page, 1).getByRole("button", { name: "Next" }).click();
   await expect(owner(page)).toHaveText("Emails");
   await expect(answered(page)).toHaveCount(1);
+  await reef.answering(1);
   await expect(log(page)).toContainText("Got it.");
   for (const name of chips) await expect(chip(page, name)).toHaveCount(0);
   await page.reload();
@@ -72,6 +76,7 @@ test("setup.17 the greeting's chips show until the bot asks a setup question or 
 
   await openNewBot(page, reef, "Ada");
   await chip(page, "Writing").click();
+  await reef.answering(2);
   await expect(log(page)).toContainText("Got it.");
   await page.reload();
   await expect(log(page)).toContainText("Got it.");
