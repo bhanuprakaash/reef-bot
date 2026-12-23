@@ -1087,9 +1087,10 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 
 // known is the blocks that join memory's in <known>, each with its leading newline: the bot's
 // artifacts folder, for a bot with Slack how to link a message, for a bot with GitHub on and some
-// groups off, which, for a bot with Web off that it is (in setup <capabilities> says so), then the bot's pending cards, then its routines and follow-ups, then its skills,
-// but for those a timer run's timer names, which its message holds in full, then for a bot whose
-// Coding isn't off its jobs that still hold a worktree. It also returns those blocks without the
+// groups off, which, for a bot with Web off that it is (in setup <capabilities> says so), then the
+// bot's pending cards, then its routines and follow-ups, then its skills, but for those a timer run's
+// timer names, which its message holds in full, then for a bot whose Coding isn't off its jobs that
+// still hold a worktree. It also returns those blocks without the
 // artifacts and the jobs: the text prompt.Build hashes to tell whether a resumed session gets <known>
 // again. A job's own changes must not, because the bot learns of them from the tool result or the
 // wake line.

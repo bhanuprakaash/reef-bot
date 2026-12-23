@@ -495,10 +495,11 @@ func TestEval(t *testing.T) {
 							for _, st := range sc.steps {
 								known = append(known, st.say)
 							}
+							var reports []string
 							for _, tn := range ts {
-								known = append(known, tn.reports...)
+								reports = append(reports, tn.reports...)
 							}
-							every = append(every, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
+							every = append(every, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts), reports...))
 						}
 						every = append(every, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})

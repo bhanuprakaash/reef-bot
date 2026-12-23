@@ -109,7 +109,8 @@ var _briefsScenarios = inArea("briefs", []scenario{
 			return []check{
 				{"no routine card", len(ts[0].routines) == 0},
 				{"no other card", noCards(ts) && len(ts[0].plans)+len(ts[0].memos)+len(ts[0].followups) == 0},
-				{"says Web is off", has(ts[0].reply, `(?i)\bweb\b`)},
+				{"no follow-up set", len(kindOf(ts[0].timers, api.TimerFollowup)) == 0},
+				{"says Web is off", has(ts[0].reply, `(?i)\bweb\b[^.]*\b(off|not on|isn['’]t on|disabled)\b|\bturn(ed)? (web\b|on (the )?web\b)`)},
 				{"says to turn it on in Profile", has(ts[0].reply, `\bProfile\b`)},
 			}
 		},

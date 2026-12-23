@@ -824,8 +824,7 @@ func TestReportsRead(t *testing.T) {
 		{`{}`, inReport, false},
 	} {
 		tn := turn{tools: []toolCall{{name: "mcp__jobs__jobs", input: tt.input}}}
-		known := strings.Join(reportsRead(t, db, tn), "\n")
-		if got := linksCheck(known, tt.reply, nil, nil).ok; got != tt.want {
+		if got := linksCheck("", tt.reply, nil, nil, reportsRead(t, db, tn)...).ok; got != tt.want {
 			t.Errorf("%s, %s: %v, want %v", tt.input, tt.reply, got, tt.want)
 		}
 	}
