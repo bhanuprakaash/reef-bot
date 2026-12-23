@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner (Sam) first, so the app opens on the
 // seeded bot, with the fake GitHub as reefd's GitHub (its device code is WDJB-MJHT, its owner
@@ -14,6 +14,7 @@ test("github.1 Connect GitHub shows the device code; once approved the row says 
   await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  await opened(dialog);
   await dialog
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: "Connections" })
@@ -80,6 +81,7 @@ test("github.10 Profile's GitHub row says how much the bot may use, and its menu
   // Signed out, a bot that has GitHub on can still turn it and its groups off.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  await opened(dialog);
   await dialog.getByRole("button", { name: "Connections", exact: true }).click();
   const row = dialog.getByRole("region", { name: "GitHub" });
   await row.getByRole("button", { name: "More for GitHub" }).click();

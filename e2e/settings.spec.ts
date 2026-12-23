@@ -1,5 +1,5 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that reef.hook(state) makes missing, signed out, too old, unchecked or working;
@@ -20,6 +20,7 @@ async function settings(page: Page, reef: Reef, section?: string): Promise<Locat
   await page.goto(reef.url);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  await opened(dialog);
   if (section) {
     await dialog
       .getByRole("navigation", { name: "Settings sections" })
@@ -35,8 +36,6 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   reef,
 }) => {
   const dialog = await settings(page, reef);
-  // The dialog opens from a scale of .98; measure it once open.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await dialog.boundingBox();
   expect(box?.width).toBe(1040);
   expect(box?.height).toBe(760);
@@ -881,8 +880,6 @@ test("settings.32 every Settings page sits in the same place, also where only on
     expect([top?.x, top?.width]).toEqual([body?.x, body?.width]);
     return body?.x;
   };
-  // The dialog opens from a scale of .98; measure it once open.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const first = await place();
   const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
   expect(path?.width).toBeGreaterThan(120);
@@ -911,8 +908,6 @@ test("settings.33 Connections lists Slack and GitHub from the first check on", a
   const dialog = await settings(page, reef, "Connections");
   for (const name of ["Slack", "GitHub"])
     await expect(dialog.getByRole("region", { name }).getByText("Checking…")).toBeVisible();
-  // The dialog opens from a scale of .98; measure it once open.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const list = async () => (await dialog.getByRole("region", { name: "GitHub" }).boundingBox())?.y;
   const at = await list();
   go();
