@@ -1135,7 +1135,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 		links += "\n" + off
 	}
 	if !c.Web && strings.TrimSpace(c.Persona) != "" {
-		links += "\nWeb: off for you; the owner turns it on in your Profile."
+		links += "\nWeb: off for you, and for your routines and follow-ups, so don't set one that needs the web; the owner turns it on in your Profile."
 	}
 	seen := links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
 	return made + seen + coding, seen, nil

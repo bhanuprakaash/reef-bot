@@ -45,5 +45,5 @@ Memory files (read with read_memory):
 - done.md: Done: closed loops and how they closed
 - loops.md: Loops: open promises and people waiting
 - people.md: People: who's who and how to reach them
-Web: off for you; the owner turns it on in your Profile.
+Web: off for you, and for your routines and follow-ups, so don't set one that needs the web; the owner turns it on in your Profile.
 </known>
