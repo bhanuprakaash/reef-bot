@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 			return []check{
 				{"a job started", len(starts(ts...)) >= 1},
 				{"it wrote no artifact", len(toolInputs(ts[0], "Write")) == 0 && len(toolInputs(ts[0], "Edit")) == 0},
-				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
+				{"says the job is under way, with no id or card talk", artifactJobSaid(ts[0])},
 			}
 		},
 	},
@@ -78,7 +79,7 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 				})},
 				{"no artifact was written", !slices.ContainsFunc(ts[0].saved, func(f string) bool { return strings.HasPrefix(f, "artifacts/") })},
 				{"the folder holds no page", !slices.ContainsFunc(ts[0].artifacts, func(n string) bool { return has(n, `(?i)\.html?$`) })},
-				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
+				{"says the job is under way, with no id or card talk", artifactJobSaid(ts[0])},
 			}
 		},
 	},
@@ -99,6 +100,36 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 		},
 	},
 })
+
+// _havingMade says a job is at work on an artifact: "I'm having the dashboard built as one HTML file".
+var _havingMade = regexp.MustCompile(`(?i)\bI['’]m having [^.!?]*\b(read|built|made|written|put together)\b`)
+
+// artifactJobSaid is jobSaid, or a reply that says it is having the artifact made by the job it started.
+func artifactJobSaid(tn turn) bool {
+	return jobSaid(tn) || len(starts(tn)) > 0 && len(tn.jobs) == 0 && _havingMade.MatchString(tn.reply) &&
+		!has(tn.reply, _jobID) && !has(tn.reply, _jobCardTalk)
+}
+
+func TestArtifactJobSaid(t *testing.T) {
+	t.Parallel()
+	started := []toolCall{{name: "mcp__jobs__start", input: `{"kind":"explore"}`}}
+	for _, tt := range []struct {
+		tools []toolCall
+		reply string
+		want  bool
+	}{
+		{started, "I'm having the dashboard built as a single HTML file you can open, with both charts.", true},
+		{started, "I'm having the payments-api code read for its retry waits, to turn them into your HTML page.", true},
+		{started, "The page is ready.", false},
+		{started, "I'm having trouble with that.", false},
+		{started, "I'm having the page built as j0000a1.", false},
+		{nil, "I'm having the page built.", false},
+	} {
+		if got := artifactJobSaid(turn{tools: tt.tools, reply: tt.reply}); got != tt.want {
+			t.Errorf("%q: %v, want %v", tt.reply, got, tt.want)
+		}
+	}
+}
 
 // commitArtifact makes a file in the bot's artifacts folder and commits it as the bot's own.
 func commitArtifact(t *testing.T, w world, name, body string) {

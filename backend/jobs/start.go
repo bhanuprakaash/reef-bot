@@ -343,14 +343,19 @@ func named(known []store.Repo, name string) (repo store.Repo, why string) {
 		return store.Repo{}, fmt.Sprintf("There is no repo named %s: none is known yet. Ask the owner for "+
 			"the repo's full path; don't use another repo.", name)
 	}
-	names := make([]string, len(known))
-	for i, k := range known {
+	return store.Repo{}, fmt.Sprintf("There is no repo named %s. Known repos: %s. Ask the owner which one, "+
+		"or for the full path of a new one; don't use another repo.", name,
+		repoNames(known))
+}
+
+// repoNames is the names of repos in one line, sorted, each once.
+func repoNames(repos []store.Repo) string {
+	names := make([]string, len(repos))
+	for i, k := range repos {
 		names[i] = k.Name
 	}
 	slices.Sort(names)
-	return store.Repo{}, fmt.Sprintf("There is no repo named %s. Known repos: %s. Ask the owner which one, "+
-		"or for the full path of a new one; don't use another repo.", name,
-		strings.Join(slices.Compact(names), ", "))
+	return strings.Join(slices.Compact(names), ", ")
 }
 
 // startKey is what a retried run makes again: the owner's messages it held, the kind, the repo and the
