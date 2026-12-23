@@ -875,6 +875,8 @@ test("settings.32 every Settings page sits in the same place, also where only on
   const left = async (name: string) =>
     (await dialog.getByRole("heading", { name, level: 2 }).locator("xpath=../../..").boundingBox())
       ?.x;
+  // The dialog opens from a scale of .98; measure it once open.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const first = await left("Reef agent");
   // A long repo name leaves its path room.
   const path = await dialog.getByText("/Users/sam/code/long").boundingBox();
