@@ -154,7 +154,6 @@ test("profile.12 the profile's header is one row, the creature at 40 px, the nam
   expect([boxes[0]?.width, boxes[0]?.height]).toEqual([40, 40]);
   for (const [i, box] of boxes.entries()) {
     if (!box) throw new Error(`part ${i} has no box`);
-    // One row: every part has the creature's middle, each starting after the one before it.
     expect(box.y + box.height / 2).toBeCloseTo((boxes[0]?.y ?? 0) + 20, 0);
     if (i > 0) expect(box.x).toBeGreaterThan(boxes[i - 1]?.x ?? 0);
   }
@@ -180,7 +179,6 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
   await expect(text).toHaveCSS("font-size", "14px");
   await expect(text).toHaveCSS("line-height", "23.1px");
 
-  // One label column: labels 120 px wide, and every control starts after it.
   const label = (name: string) => panel.getByText(name, { exact: true });
   const controls = [
     panel.getByRole("button", { name: /^Model: / }),
@@ -204,7 +202,6 @@ test("profile.5 General has Job and voice with Edit, then Model, Effort, Time zo
     await expect(label(name)).toHaveCSS("font-size", "13px");
     await expect(label(name)).toHaveCSS("color", "rgb(163, 163, 168)");
   }
-  // Nothing explains a setting under it; a screen reader still hears what it does.
   await expect(panel.locator("p")).toHaveText(["Keeps the tide table."]);
   await expect(controls[3]).toHaveAccessibleDescription(
     "This bot can't start code or explore jobs.",
@@ -445,14 +442,12 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
   await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await page.screenshot({ path: "test-results/profile-connections-signed-out.png" });
 
-  // Sign in again goes to Settings › Connections.
   await card.getByRole("button", { name: "Sign in again" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(page).toHaveURL(profileUrl);
-  // The tab starts with the search: no text explains it.
   await expect(panel.locator("p")).toHaveCount(0);
 
   // Not set up, and can't reach: the state in words, the switch still off the table.
@@ -679,7 +674,6 @@ test("profile.15 the name row and the tabs stay in place while a tab scrolls und
   await page.mouse.wheel(0, 700);
   await expect.poll(scrolled).toBeGreaterThan(300);
   expect(await places()).toEqual(before);
-  // The scrollbar is beside the tab alone, and the tab still lines up with the top.
   const bar = await tabs.boundingBox();
   expect((await box.boundingBox())?.y).toBeCloseTo((bar?.y ?? 0) + (bar?.height ?? 0), 0);
   const panel = await page.getByRole("tabpanel").evaluate((el) => {

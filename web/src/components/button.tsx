@@ -15,11 +15,9 @@ export const dangerButton = `${clear} text-del not-disabled:hover:bg-s3 not-disa
 // dangerSolidButton confirms a deletion: filled in the delete red.
 export const dangerSolidButton = `${filled} ${working} bg-del text-on-del not-disabled:hover:bg-del-hover not-disabled:active:bg-del-pressed`;
 
-// iconButton holds one icon; its size (7 or 8) comes from where it is used.
 export const iconButton =
   "motion-state flex flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-s3 hover:text-ink active:bg-s4 aria-expanded:bg-s3 aria-expanded:text-ink disabled:text-ink-off";
 
-// row is a clickable line on the window or a panel; selectedRow is the one that is open.
 export const row = "motion-state rounded-lg -outline-offset-2 hover:bg-s2 active:bg-s3";
 export const selectedRow =
   "motion-state rounded-lg -outline-offset-2 bg-s3 hover:bg-s4 active:bg-s5";
@@ -32,7 +30,6 @@ const variants = {
   delete: dangerSolidButton,
 };
 
-// busy is a button whose work is on its way: it spins and can't be pressed again.
 export function Button({
   variant = "primary",
   className = "",

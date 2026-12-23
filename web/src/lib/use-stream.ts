@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 const tellAfter = 1500;
 const retryAfter = 3000;
 
-// Stream is whether a live stream is down, and a way to open it again now.
 export type Stream = { lost: boolean; reconnect: () => void };
 
 // useStream reads one kind of event from a server stream while the component is mounted. A stream

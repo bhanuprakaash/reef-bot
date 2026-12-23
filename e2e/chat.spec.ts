@@ -674,7 +674,6 @@ test("chat.41 older messages come with their notices, setup questions and ended 
   await expect(pending).toHaveCount(1);
   const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
   await expect(beside.nth(0)).toHaveText("Updated people.md");
-  // The cards are under the reply (cards.45).
   await expect(beside.nth(1)).toHaveText("Answer 015");
   await expect(beside.nth(2)).toContainText("Sent to Sam Lee");
   await expect(beside.nth(3)).toContainText("Later");
@@ -1107,12 +1106,10 @@ test("chat.78 with the live connection down the window says so, and it opens onc
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   await expect(page.getByText(lost)).toHaveCount(0);
 
-  // The chat's own connection down, before anything loaded.
   await page.route(/\/api\/bots\/\d+\/stream$/, (route) => route.fulfill({ status: 503 }));
   await page.reload();
   await expect(page.getByRole("log").getByText(lost)).toBeVisible();
   await page.unroute(/\/api\/bots\/\d+\/stream$/);
-  // It comes back by itself.
   await expect(page.getByText(lost)).toHaveCount(0, { timeout: 10_000 });
   await send(page, "hello");
   await expect(page.locator('[data-from="owner"]')).toHaveText("hello");
@@ -1147,7 +1144,6 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   await page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name }).click();
   const island = page.getByRole("link", { name: `Open ${name}'s profile` });
   await expect(island).toBeVisible();
-  // The empty message box stays one line.
   const box = await page
     .locator("form")
     .filter({ has: page.locator("textarea") })
@@ -1214,7 +1210,6 @@ test("chat.80 a chat at its end stays there when it narrows, and the message box
   expect(form[0]).toBeCloseTo(answer[0], 0);
   expect(form[1]).toBeCloseTo(asked[1], 0);
 
-  // Scrolled up, it stays where the owner is reading.
   await scrollUp(page, 200);
   await page.setViewportSize({ width: 860, height: 600 });
   await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeVisible();

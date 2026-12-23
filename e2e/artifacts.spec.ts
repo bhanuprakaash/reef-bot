@@ -24,8 +24,6 @@ async function open(page: Page, reef: Reef) {
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
-// toArtifact opens an artifact's dialog the way the owner does: the profile's Artifacts tab, then its
-// tile.
 async function toArtifact(page: Page, name: string) {
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
@@ -150,7 +148,6 @@ test("art.29 closing an artifact takes one step back to where it was opened, wit
   await expect(dialog.getByRole("cell").first()).toBeVisible();
   await page.screenshot({ path: "test-results/artifact-dialog.png" });
 
-  // Reloaded, it closes to the chat it came from; opened by its address alone, to the chat too.
   const address = page.url();
   await page.reload();
   await dialog.getByRole("button", { name: "Close" }).click();
@@ -288,7 +285,6 @@ test("art.30 an artifact that didn't open can be tried again; one that is gone s
   const link = page
     .getByRole("complementary", { name: "Reef's work" })
     .getByRole("link", { name: /fares\.csv/ });
-  // Its details fail first, then its content.
   for (const what of [/\/artifacts\/fares\.csv$/, /\/artifacts\/fares\.csv\/.+/]) {
     const api = (url: URL) => url.pathname.startsWith("/api/") && what.test(url.pathname);
     await page.route(api, (route) => route.fulfill({ status: 500 }));
@@ -320,7 +316,6 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await open(page, reef);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
-  // The name a screen reader is given stays the file's, not its text.
   const hunt = previewOf(page, /^job-hunt\.md Markdown · today/);
   await expect(hunt.locator("h1")).toHaveText("Job hunt");
   await expect(hunt.locator("td")).toHaveText(["Acme", "applied"]);
@@ -334,7 +329,6 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await expect(previewOf(page, /huge\.md/).locator("h1")).toHaveText("Huge");
   await page.screenshot({ path: "test-results/artifact-cards.png" });
 
-  // Its own words, never read as a page.
   const words = previewOf(page, /notes\.txt/).locator("pre");
   expect(await words.textContent()).toBe("plain words\n  <b>as they are</b>");
 
@@ -361,7 +355,6 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
   expect(new Set(heights).size).toBe(1);
 
-  // A click on the drawing itself opens the artifact.
   await previewOf(page, /dashboard\.html/).scrollIntoViewIfNeeded();
   const box = await previewOf(page, /dashboard\.html/).boundingBox();
   await page.mouse.click((box?.x ?? 0) + 20, (box?.y ?? 0) + 20);

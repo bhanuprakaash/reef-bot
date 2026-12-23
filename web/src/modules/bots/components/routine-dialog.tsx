@@ -154,7 +154,6 @@ const ended: Record<string, string> = {
   waiting: "Claude's limit is reached. It runs when the limit resets.",
 };
 
-// RunStatus says what Run now is doing, and how the run it started ended.
 function RunStatus({ run, zone }: { run: RunNow; zone: string }) {
   const words = run.running
     ? "Running now. You can close this."

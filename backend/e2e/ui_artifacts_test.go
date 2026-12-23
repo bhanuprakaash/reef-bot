@@ -62,7 +62,6 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
 
-// manyArtifacts are n small notes, note-00.md on.
 // manyPages are n small web pages, which a card draws in a frame.
 func manyPages(n int) []artifactEdit {
 	var pages []artifactEdit
@@ -72,6 +71,7 @@ func manyPages(n int) []artifactEdit {
 	return pages
 }
 
+// manyArtifacts are n small notes, note-00.md on.
 func manyArtifacts(n int) []artifactEdit {
 	var edits []artifactEdit
 	for i := range n {

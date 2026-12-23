@@ -13,8 +13,6 @@ import { Viewer } from "@/modules/artifacts/components/viewer";
 import { kindIcon, kindLabel } from "@/utils/artifact";
 import { past } from "@/utils/time";
 
-// The dialog holds its height: its header and History stay put, and the content scrolls inside its
-// own box (an HTML page inside its frame).
 function Header({
   bot,
   artifact,

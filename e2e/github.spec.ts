@@ -70,7 +70,6 @@ test("github.10 Profile's GitHub row says how much the bot may use, and its menu
   expect(await height()).toBe(64);
   await page.screenshot({ path: "test-results/github-profile.png" });
 
-  // The menu stays open for more than one change; Escape closes it alone.
   await part("CI").click();
   await expect(part("CI")).not.toBeChecked();
   await expect(part("Code")).toBeChecked();

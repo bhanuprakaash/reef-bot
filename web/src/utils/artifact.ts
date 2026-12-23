@@ -14,7 +14,6 @@ export const kindLabel = (kind: string) => kinds[kind] ?? "File";
 
 export const kindIcon = (kind: string): IconName => (kind === "html" ? "chart" : "file");
 
-// artifactPath is the route of an artifact's dialog.
 export const artifactPath = (botId: number, name: string) =>
   `/bots/${botId}/artifacts/${encodeURIComponent(name)}`;
 
@@ -23,7 +22,6 @@ export type ArtifactFrom = { from: "chat" | "profile" };
 export const fromChat: ArtifactFrom = { from: "chat" };
 export const fromProfile: ArtifactFrom = { from: "profile" };
 
-// artifactsTab is the profile's Artifacts tab, which the side panel's View all opens.
 export const artifactsTab = (botId: number) => `/bots/${botId}/profile?tab=Artifacts`;
 
 // artifactListKey is the query of the bot's artifacts as the list route pages them.

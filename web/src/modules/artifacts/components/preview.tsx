@@ -101,7 +101,6 @@ function Drawn({
   return tile;
 }
 
-// needsScripts is true for a page that is blank, or has a blank chart, until its scripts have run.
 function needsScripts(html: string) {
   const { body } = new DOMParser().parseFromString(html, "text/html");
   if (body.querySelector("canvas")) return true;
@@ -143,7 +142,6 @@ function Table({ text }: { text: string }) {
   );
 }
 
-// Tile is a file by its type: its icon and extension.
 function Tile({ artifact: { name, kind } }: { artifact: Artifact }) {
   const dot = name.lastIndexOf(".");
   return (

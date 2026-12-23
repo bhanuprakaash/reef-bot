@@ -186,7 +186,6 @@ test("look.5 the bots, a chat, the artifacts and Usage show their shape once loa
 }) => {
   await open(page, reef);
   const bots: { id: number }[] = await (await page.request.get(reef.api("/api/bots"))).json();
-  // hold keeps the requests for a path waiting until the function it returns.
   const hold = async (path: string) => {
     let go = () => {};
     const gate = new Promise<void>((resolve) => {

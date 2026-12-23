@@ -18,7 +18,6 @@ import { RoutineDialog } from "@/modules/bots/components/routine-dialog";
 import { SkillDialog } from "@/modules/bots/components/skill-dialog";
 import { useChat } from "@/modules/chat/hooks/use-chat";
 
-// What a tab that needs the chat's snapshot lists, in the words of its failure.
 const lists = { Memory: "the memory", Skills: "the skills", Artifacts: "the artifacts" };
 
 // ProfilePage is a bot's profile beside the sidebar. Back and Escape return to its chat; the

@@ -18,7 +18,6 @@ export function Placeholder({
   );
 }
 
-// Block is one shape in it, sized by its class.
 export function Block({ className }: { className: string }) {
   return (
     <span
@@ -27,7 +26,6 @@ export function Block({ className }: { className: string }) {
   );
 }
 
-// Lines is a row's two lines of text, the name and the smaller one under it.
 export function Lines({ name, detail }: { name: string; detail: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-2">

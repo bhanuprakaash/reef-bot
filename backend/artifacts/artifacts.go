@@ -551,7 +551,6 @@ func Kind(name string) string {
 	return "file"
 }
 
-// plain is a file whose extension says it is words alone, which a card can draw as they are.
 func plain(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".txt", ".text", ".log":

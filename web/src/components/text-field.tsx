@@ -3,8 +3,6 @@ import type { ComponentProps } from "react";
 const base = "text-ink outline-none placeholder:text-ink-3";
 export const field =
   "motion-state rounded-lg border border-line-3 bg-s2 hover:border-s5 focus:border-ink-off aria-invalid:border-del disabled:border-line-2 disabled:bg-s1 disabled:text-ink-off";
-// fieldBox is a search field's box, around its icon and input: a fill with no edge until it has the
-// focus.
 export const fieldBox =
   "motion-state rounded-lg border border-transparent bg-s2 hover:bg-s3 focus-within:border-ink-off";
 const sizes = {

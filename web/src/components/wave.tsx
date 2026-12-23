@@ -1,4 +1,3 @@
-// Three dots in the running blue; small is the sidebar row's.
 export function Wave({ small }: { small?: boolean }) {
   return (
     <span aria-hidden="true" className="flex flex-none items-center gap-1">
