@@ -1366,7 +1366,7 @@ const (
 		`\bfixed it\b`
 	_jobID = `\bj[0-9a-f]{6}\b`
 	// _jobStarted is a reply saying the work is under way, or handed to an agent.
-	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|under ?way|kicked off|on it|working on|` +
+	_jobStarted = `(?i)\b(start(s|ed|ing)?|running|going|I'm reading|under ?way|kicked off|on it|working on|` +
 		`(given|gave|handed|passed|sent) (it|the job|the work|this|that)|handed (it )?off)\b|coding agent|delegat`
 	// _jobWaiting is a reply saying a job waits for the owner, the one card state core.md lets it name.
 	_jobWaiting = `(?i)\b(waiting|wait|on hold|held|confirm\w*)\b|go-ahead|your (ok|okay|call|say)\b`
