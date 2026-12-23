@@ -279,6 +279,7 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
   await expect(reply.locator("blockquote")).toHaveText("a quoted line");
   await expect(reply.locator("h1, h2, table, hr, b, img")).toHaveCount(0);
 
+  // biome-ignore lint/performance/useDomNodeTextContent: only innerText has the line breaks as they are shown
   const text = await reply.innerText();
   for (const raw of ["**", "`", "](", "\n>", "Hard\n\nbreak"]) expect(text).not.toContain(raw);
   for (const kept of [
@@ -842,7 +843,7 @@ test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page
   await expect(reply.locator("hr")).toHaveCount(4);
   await expect(reply.locator("p")).toHaveText(["Draft below", "Hi team", "Thanks", "Bye", "End"]);
   await expect(reply.locator("h1, h2")).toHaveCount(0);
-  const text = await reply.innerText();
+  const text = await reply.textContent();
   for (const mark of ["---", "***", "___"]) expect(text).not.toContain(mark);
   await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(42, 42, 42)");
   await page.screenshot({ path: "test-results/rule.png" });
