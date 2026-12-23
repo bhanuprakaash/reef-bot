@@ -272,8 +272,9 @@ func seedVerify(t *testing.T, r *reefd) {
 	exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at) VALUES (?, ?, '', '', '{}', ?)`, planner, q, now-4*hour)
 	exec(`INSERT INTO questions (run_id, question, options, n, total, created_at)
 		VALUES (?, 'How often should I remind you?', '["Each morning","Morning and evening","Only when something is due"]', 2, 3, ?)`, q, now-4*hour)
-	g := exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, travel, now-2*day, now-2*day)
-	exec(`INSERT INTO outbox (bot_id, run_id, prompt, reply, meta, created_at) VALUES (?, ?, '', 'Hi, I''m Travel. What should I do for you?', '{}', ?)`, travel, g, now-2*day)
+	// Its own greeting, two days old: a second one would show twice.
+	exec(`UPDATE runs SET started_at = ?, ended_at = ? WHERE bot_id = ?`, now-2*day, now-2*day, travel)
+	exec(`UPDATE outbox SET created_at = ? WHERE bot_id = ?`, now-2*day, travel)
 	turn(long, now-10*day, "https://example.com/a-very-long-address-without-any-space-in-it/"+string(make65('x')), "Yes.")
 
 	// Jobs in every state. A running row has no engine behind it: Stop ends it.
