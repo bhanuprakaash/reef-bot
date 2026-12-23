@@ -1455,8 +1455,8 @@ func (wk *Worker) MemoryFile(botID int64, name string) (api.MemoryText, error) {
 }
 
 // Artifacts is _artifactsPage of the bot's artifacts from offset, the one changed last first, with
-// how many it has. ErrNoBot for no such bot.
-func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
+// how many it has; both count only those whose name has search, in any case. ErrNoBot for no such bot.
+func (wk *Worker) Artifacts(botID int64, offset int, search string) (api.ArtifactPage, error) {
 	if _, err := wk.bot(botID); err != nil {
 		return api.ArtifactPage{}, err
 	}
@@ -1464,6 +1464,10 @@ func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
 	if err != nil {
 		return api.ArtifactPage{}, err
 	}
+	search = strings.ToLower(search)
+	all = slices.DeleteFunc(all, func(a api.Artifact) bool {
+		return !strings.Contains(strings.ToLower(a.Name), search)
+	})
 	from := min(offset, len(all))
 	page := append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...)
 	for i := range page {

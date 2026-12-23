@@ -62,7 +62,7 @@ function Row({ bot }: { bot: Bot }) {
                       <span
                         role="img"
                         aria-label={bot.needsYou ? "Needs you" : "Unread"}
-                        className={`size-2 rounded-full ${bot.needsYou ? "bg-warn" : "bg-(--bot)"}`}
+                        className={`size-2 rounded-full ${bot.needsYou ? "bg-warn" : "bg-ink"}`}
                       />
                     )}
                   </span>

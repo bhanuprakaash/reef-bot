@@ -462,6 +462,28 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
     await expect(card.getByText(words)).toBeVisible();
     await expect(slack).toBeDisabled();
     expect((await card.boundingBox())?.height).toBe(64);
+    await page.screenshot({ path: `test-results/profile-connections-${status}.png` });
+    await card.getByRole("button", { name: "Open Settings" }).click();
+    await expect(settings.getByRole("heading", { name: "Connections", level: 2 })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+  }
+
+  // GitHub's row has the way to Settings too, but not while its sign-in is under way there.
+  const github = panel.getByRole("region", { name: "GitHub" });
+  for (const [status, words, links] of [
+    ["missing", "Not signed in", 1],
+    ["signing-in", "Signing in…", 0],
+    ["failed", "Couldn't check GitHub", 1],
+  ] as const) {
+    await page.unroute("**/api/connections");
+    await page.route("**/api/connections", (route) =>
+      route.fulfill({ json: [{ name: "github", status }] }),
+    );
+    await page.reload();
+    await page.getByRole("tab", { name: "Connections" }).click();
+    await expect(github.getByText(words)).toBeVisible();
+    await expect(github.getByRole("button", { name: "Open Settings" })).toHaveCount(links);
   }
 
   // Connected: only the switch, and it works.
@@ -471,6 +493,7 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
   await page.getByRole("tab", { name: "Connections" }).click();
   await expect(slack).toBeEnabled();
   await expect(card.getByText("Connected")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Open Settings" })).toHaveCount(0);
   expect((await card.boundingBox())?.height).toBe(64);
   await slack.click();
   await expect(slack).not.toBeChecked();

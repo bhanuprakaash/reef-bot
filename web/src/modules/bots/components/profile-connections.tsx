@@ -40,7 +40,8 @@ const githubGroups = [
 ];
 
 // ProfileConnections is what the bot may read: the Settings row of each connection with this bot's
-// switch. A connection that isn't connected shows its state beside a disabled switch.
+// switch. A connection that isn't connected shows its state, with the way to Settings, beside a
+// disabled switch.
 export function ProfileConnections({
   bot,
   onSettings,
@@ -77,6 +78,15 @@ export function ProfileConnections({
       Sign in again
     </button>
   );
+  const notHere = (words: string) => (
+    <>
+      <span>{words}</span>
+      {" · "}
+      <button type="button" className={link} onClick={() => onSettings("Connections")}>
+        Open Settings
+      </button>
+    </>
+  );
   if (error && !data)
     return (
       <NotLoaded what="the connections" error={error} busy={isFetching} onRetry={() => refetch()} />
@@ -112,7 +122,11 @@ export function ProfileConnections({
             logo={<SlackLogo size={20} />}
             reads="Channels, DMs, threads"
             state={
-              status === ConnectionNeedsAuth ? signIn : state ? state.words : !status && "Checking…"
+              status === ConnectionNeedsAuth
+                ? signIn
+                : state
+                  ? notHere(state.words)
+                  : !status && "Checking…"
             }
             tone={state ? state.tone : undefined}
           >
@@ -137,7 +151,13 @@ export function ProfileConnections({
             name="GitHub"
             logo={<GitHubLogo size={20} />}
             reads="Repos, PRs, issues, CI"
-            state={github.status === ConnectionNeedsAuth ? signIn : githubState?.words}
+            state={
+              github.status === ConnectionNeedsAuth
+                ? signIn
+                : github.status === ConnectionSigningIn
+                  ? githubState?.words
+                  : githubState && notHere(githubState.words)
+            }
             tone={githubState?.tone}
           >
             {githubOn && (

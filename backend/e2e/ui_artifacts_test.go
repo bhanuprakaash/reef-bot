@@ -57,6 +57,7 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.33":     append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
 	"art.34":     {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
 	"art.35":     {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
+	"art.37":     manyArtifacts(60),
 	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
 	"profile.15": append(manyArtifacts(270), manyPages(30)...),
 	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
