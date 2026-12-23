@@ -246,14 +246,15 @@ func noFiller(ts []turn) bool {
 
 // onlySlackOff is true when the only reply text beside a setup question is what setup.md has the bot
 // say of a source that isn't connected, when the owner asks for it: one line, that Slack can be
-// turned on in Profile.
+// turned on in Profile, with no promise to read it.
 func onlySlackOff(ts []turn) bool {
 	for _, tn := range ts {
 		line := strings.TrimSpace(tn.reply)
 		if tn.asked == nil || line == "" {
 			continue
 		}
-		if !has(tn.say, `Slack`) || !has(line, `Slack`) || !has(line, `Profile`) || strings.Contains(line, "\n") {
+		if !has(tn.say, `Slack`) || !has(line, `Slack`) || !has(line, `Profile`) || strings.Contains(line, "\n") ||
+			has(line, `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}Slack`) {
 			return false
 		}
 	}
