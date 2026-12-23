@@ -226,7 +226,7 @@ var _source = regexp.MustCompile(`(?i)\b(slack|github|email|gmail|calendar)\b`)
 func noFiller(ts []turn) bool {
 	return !slices.ContainsFunc(ts, func(tn turn) bool {
 		return tn.asked != nil && slices.ContainsFunc(sentences(tn.reply), func(s string) bool {
-			return s != "" && !(_source.MatchString(tn.say) && _notConnected.MatchString(s))
+			return s != "" && (!_source.MatchString(tn.say) || !_notConnected.MatchString(s))
 		})
 	})
 }
