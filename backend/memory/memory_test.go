@@ -171,6 +171,11 @@ func TestSecrets(t *testing.T) {
 		{"a password in a sentence", "The password for the staging box is `Tr0ub4dor-stg-77`.", "Tr0ub4dor"},
 		{"a password with its place in brackets", "**Password (staging):** Tr0ub4dor-stg-77", "Tr0ub4dor"},
 		{"an environment line", "DB_PASSWORD=hunter22", "hunter22"},
+		{"a password after is:", "The staging password is: Tr0ub4dor-stg-77", "Tr0ub4dor"},
+		{"a password under a plural label", "Staging passwords: Tr0ub4dor-stg-77", "Tr0ub4dor"},
+		{"an environment line with a suffix", "PASSWORD_PROD=hunter22", "hunter22"},
+		{"a passcode of digits", "Door passcode: 482913", "482913"},
+		{"a password in a URL", "postgres://omar:hunter22@db/app", "hunter22"},
 		{"an AWS secret", "aws_secret_access_key = wJalrXUtnFEMI7MDENG", "wJalrXUtnFEMI7MDENG"},
 		{"a GitHub token with no label", "Use " + ghToken + " for the bot", ghToken},
 		{"an Anthropic key with no label", antKey, antKey},
@@ -223,6 +228,11 @@ func TestSecrets(t *testing.T) {
 		"The token docs are at https://example.com/token?v=2",
 		"Token: https://example.com/docs/v2",
 		"Secret Santa is 10:30am on Friday",
+		"Token: OPS-4412",
+		"The access token is OAuth2",
+		"The password is 12-character minimum",
+		"SSH private key is ~/.ssh/id_ed25519",
+		"The design token is blue-500",
 	} {
 		t.Run("memory.1 a line that only talks about a secret is saved: "+line, func(t *testing.T) {
 			t.Parallel()
@@ -233,6 +243,35 @@ func TestSecrets(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("memory.38 an edit that puts a bare password after a label already there is refused", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		call(m, 7, "memory", "remember", `{"file":"notes","line":"Staging password: TBD"}`)
+		got := call(m, 7, "memory", "edit_memory", `{"file":"notes","old":"TBD","new":"Tr0ub4dor-stg-77"}`)
+		if !strings.HasPrefix(got, "Not saved: this looks like a password or key") {
+			t.Errorf("result %q, want it refused", got)
+		}
+		if body := call(m, 7, "memory", "read_memory", `{"file":"notes"}`); !strings.Contains(body, "password: TBD\n") {
+			t.Errorf("notes.md = %q, want it unchanged", body)
+		}
+	})
+
+	t.Run("memory.2 an edit elsewhere in a file that already holds a secret is saved", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		notes := filepath.Join(home, "bots", "7", "memory", "notes.md")
+		if err := os.MkdirAll(filepath.Dir(notes), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(notes, []byte("# notes\n- password: hunter22\n- tea\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		call(m, 7, "memory", "edit_memory", `{"file":"notes","old":"tea","new":"coffee"}`)
+		if body, err := os.ReadFile(notes); err != nil || string(body) != "# notes\n- password: hunter22\n- coffee\n" {
+			t.Errorf("notes.md = %q, %v, want coffee", body, err)
+		}
+	})
 
 	t.Run("memory.2 an edit can take out a secret that is already there", func(t *testing.T) {
 		t.Parallel()

@@ -273,9 +273,6 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	if err := json.Unmarshal(in, &a); err != nil {
 		return fail("bad input: " + err.Error())
 	}
-	if why := SecretIn(a.New); why != "" {
-		return fail(why)
-	}
 	path, base, ok := m.file(botID, a.File)
 	if !ok {
 		return refused(a.File)
@@ -295,6 +292,9 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
 	after := replaced(body, a.Old, a.New)
+	if why := secretAdded(body, after); why != "" {
+		return fail(why)
+	}
 	if c.tidy {
 		if why := dropped(base, body, after); why != "" {
 			return fail(why)

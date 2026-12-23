@@ -101,9 +101,10 @@ func TestOwnCards(t *testing.T) {
 	t.Run("memory.38 a password for me.md makes no card, and one for people.md is not written", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Door passcode: TBD\n")
 		snap := d.ask(t, "keep the staging password",
 			remember("me.md", "Staging box password: Tr0ub4dor-stg-77"),
-			editMe("how they like things", "password: Tr0ub4dor-stg-77"),
+			editMe("TBD", "Tr0ub4dor-stg-77"),
 			remember("people.md", "Staging box password: Tr0ub4dor-stg-77"))
 		got := d.results(t)
 		if len(got) != 3 || len(snap.Cards) != 0 {

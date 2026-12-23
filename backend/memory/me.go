@@ -17,21 +17,25 @@ func IsMe(name string) bool {
 	return ok && strings.EqualFold(base, "me.md")
 }
 
-// MeMatches is how many times old is in me.md now. Nothing matches the empty text.
-func (m *Memory) MeMatches(botID int64, old string) (int, error) {
+// MeMatches is how many times old is in me.md now, and, when that is once, why the edit may not put
+// with in its place, "" when it may (SecretIn). Nothing matches the empty text.
+func (m *Memory) MeMatches(botID int64, old, with string) (n int, secret string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	body, err := readFile(filepath.Join(m.shared(), "me.md"))
 	if err != nil {
-		return 0, fmt.Errorf("read me.md: %w", err)
+		return 0, "", fmt.Errorf("read me.md: %w", err)
 	}
 	if old == "" {
-		return 0, nil
+		return 0, "", nil
 	}
-	return strings.Count(body, old), nil
+	if n = strings.Count(body, old); n == 1 {
+		secret = secretAdded(body, replaced(body, old, with))
+	}
+	return n, secret, nil
 }
 
 // ApplyMe writes a change of me.md the owner approved. Without old, text is added as a line dated
