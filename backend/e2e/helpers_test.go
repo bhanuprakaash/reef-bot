@@ -1930,10 +1930,12 @@ func openDB(t *testing.T, home string) *sql.DB {
 	return db
 }
 
+// ageLastRun moves the end of the last run back by d. A clicked send is a run of its own, stored after
+// the chat's, but the chat's idle time counts from its own runs, so it is passed over.
 func ageLastRun(t *testing.T, home string, d time.Duration) {
 	t.Helper()
 	res, err := openDB(t, home).Exec(`UPDATE runs SET ended_at = ended_at - ?
-		WHERE id = (SELECT max(id) FROM runs WHERE ended_at IS NOT NULL)`, d.Milliseconds())
+		WHERE id = (SELECT max(id) FROM runs WHERE ended_at IS NOT NULL AND kind != 'send')`, d.Milliseconds())
 	if err != nil {
 		t.Fatal(err)
 	}
