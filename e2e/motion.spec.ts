@@ -559,14 +559,27 @@ test("motion.8 scrolling past the end of a pane or a dialog never moves the page
   const still = async (el: Locator) => {
     await el.hover({ position: { x: 5, y: 60 } });
     for (const by of [-600, 2000, 2000]) await page.mouse.wheel(0, by);
-    const at = () => [scrollY, document.documentElement.getBoundingClientRect().top];
-    expect(await page.evaluate(at)).toEqual([0, 0]);
+    for (const by of [-600, 2000]) await page.mouse.wheel(by, 0);
+    const at = () => {
+      const { scrollWidth, scrollHeight } = document.documentElement;
+      return [scrollX, scrollY, scrollWidth - innerWidth, scrollHeight - innerHeight];
+    };
+    expect(await page.evaluate(at)).toEqual([0, 0, 0, 0]);
   };
   await still(page.getByRole("navigation", { name: "Bots" }));
   await still(page.getByRole("log", { name: "Messages" }));
   await still(page.getByRole("complementary"));
   await page.getByRole("button", { name: "Settings" }).click();
   await still(page.getByRole("dialog", { name: "Settings" }));
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  for (const tab of ["General", "Connections", "Memory", "Skills", "Artifacts"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await still(page.getByRole("main"));
+  }
+  // The smallest window the desktop app allows.
+  await page.setViewportSize({ width: 700, height: 500 });
+  await still(page.getByRole("main"));
 });
 
 test("motion.9 the creature on the profile and in the side panel moves, and its eyes follow the pointer; with reduced motion it keeps still", async ({

@@ -23,7 +23,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `motion.5` ~~A card's buttons turn into its outcome line by a cross-fade that holds its height; error, "Not done" and "may have been sent" lines appear with no movement.~~ Retired: an ended card shrinks to its line; replaced by `motion.6`.
 - `motion.6` A card that ends live fades into its outcome line, with no movement; error, "Not done" and "may have been sent" lines appear with no movement.
 - `motion.7` Pressing the island or a composer button (Send, Stop) scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales.
-- `motion.8` Scrolling past the end of a pane or a dialog, or where nothing scrolls, never moves the window's page.
+- `motion.8` Scrolling past the end of a pane or a dialog, or where nothing scrolls, never moves the window's page, up, down or sideways; the page is never larger than the window.
 - `motion.9` The creature on the profile and at the top of the side panel moves by itself, and its eyes follow the pointer; with reduced motion on it keeps still.
 
 ## Dialogs
