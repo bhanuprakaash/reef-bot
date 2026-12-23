@@ -100,7 +100,7 @@ test("github.10 Profile's GitHub row says how much the bot may use, and its menu
   await expect(github).toBeEnabled();
 
   await github.click();
-  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveText(["Open Settings"]);
   await expect(github).toBeDisabled();
   const bots: { name: string; connections: string[] }[] = await (
     await page.request.get(reef.api("/api/bots"))

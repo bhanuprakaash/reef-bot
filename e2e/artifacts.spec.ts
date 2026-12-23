@@ -14,6 +14,7 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.33: note-00.md to note-39.md over last.html, the oldest.
 //   art.32: "quarterly-" 14 times over and ".md".
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
+//   art.37: note-00.md to note-59.md.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
@@ -272,6 +273,39 @@ test("art.28 Profile › Artifacts shows the total and pages with Show more; a n
   await expect(page.getByRole("heading", { name: "61 artifacts" })).toBeVisible();
   await expect(tiles).toHaveCount(61);
   await expect(page.getByRole("link", { name: /latest\.md/ })).toBeVisible();
+});
+
+test("art.37 the search in Profile › Artifacts finds by name among all of them, not only those loaded", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  const tiles = page.getByRole("tabpanel").getByRole("link");
+  await expect(tiles).toHaveCount(50);
+  await expect(page.getByRole("link", { name: /note-03\.md/ })).toHaveCount(0);
+
+  const search = page.getByRole("textbox", { name: "Search artifacts" });
+  await search.fill(" NOTE-03 ");
+  await expect(tiles).toHaveText([/note-03\.md/]);
+  await expect(page.getByRole("heading", { name: "1 artifact", exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/artifacts-search.png" });
+
+  // What it finds pages as the whole list does.
+  await search.fill("note");
+  await expect(page.getByRole("heading", { name: "60 artifacts" })).toBeVisible();
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(tiles).toHaveCount(60);
+
+  await search.fill("fares");
+  await expect(page.getByText('No artifact called "fares"')).toBeVisible();
+  await expect(tiles).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await page.screenshot({ path: "test-results/artifacts-search-none.png" });
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "60 artifacts" })).toBeVisible();
 });
 
 test("art.30 an artifact that didn't open can be tried again; one that is gone says so", async ({

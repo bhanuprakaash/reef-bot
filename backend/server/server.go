@@ -560,8 +560,8 @@ func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset;
-// an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
+// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset,
+// only those whose name has its q; an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
 func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
 	offset := 0
 	if q := r.URL.Query().Get("offset"); q != "" {
@@ -572,7 +572,7 @@ func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	page, err := s.wk.Artifacts(botID(r), offset)
+	page, err := s.wk.Artifacts(botID(r), offset, r.URL.Query().Get("q"))
 	if err != nil {
 		fail(w, err)
 		return

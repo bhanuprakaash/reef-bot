@@ -262,8 +262,13 @@ export async function deleteSkill(botId: number, name: string): Promise<void> {
   await request("DELETE", `/api/bots/${botId}/skills/${encodeURIComponent(name)}`);
 }
 
-export async function getArtifacts(botId: number, offset: number): Promise<ArtifactPage> {
-  return (await request("GET", `/api/bots/${botId}/artifacts?offset=${offset}`)).json();
+export async function getArtifacts(
+  botId: number,
+  offset: number,
+  search: string,
+): Promise<ArtifactPage> {
+  const query = new URLSearchParams({ offset: String(offset), q: search });
+  return (await request("GET", `/api/bots/${botId}/artifacts?${query}`)).json();
 }
 
 export async function getArtifact(botId: number, name: string): Promise<ArtifactDetail> {

@@ -29,7 +29,7 @@ lives with the evals, not here.
 - `art.24` A job's files stop at the bot's artifact budget (setting `artifact_budget`, 250 MB by default): the job-end reply says "Skipped <name>: artifacts full."
 - `art.25` `DELETE /api/bots/{bot}/artifacts/{name}` removes the artifact with a commit and answers 204, an unknown name 404; a name made again after a delete has a History of only the versions that hold it.
 - `art.26` An artifact's dialog has Delete; after it the dialog closes and the artifact is gone from Profile › Artifacts and the side panel.
-- `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total.
+- `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total; with `q`, only of those whose name has it, in any case.
 - `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.
 - `art.29` Closing an artifact, by Close, Escape or a click outside, takes one step back to where it was opened: the chat with its side panel and draft, or Profile › Artifacts. One opened by its address closes to the chat.
 - `art.30` An artifact that didn't open has Try again, which opens it once it can be read; one that is gone says so, with no Try again.
@@ -39,3 +39,4 @@ lives with the evals, not here.
 - `art.34` A page on a card never runs its scripts: only opening the artifact does.
 - `art.35` An opened page can't take its frame to another site.
 - `art.36` Closing an artifact while it is being deleted goes back one page, and the delete still happens.
+- `art.37` The search in Profile › Artifacts finds artifacts by name, in any case, among all the bot has, not only those loaded; what it finds pages with Show more, and with nothing found it says so with Clear search.

@@ -151,7 +151,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` ~~A delete that fails leaves the bot listed and working, and its stopped message runs again.~~ Retired: it failed the delete by putting a file where the folder move goes, and that move now runs after the database delete and only logs; replaced by `bots.32`.
 - `bots.22` ~~The Coding jobs section of the drawer's Work tab shows "Coming soon".~~ Retired: it lists the bot's jobs; replaced by `jobs.42`.
-- `bots.23` The sidebar has no pinned tiles. A row's menu (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
+- `bots.23` A bot's menu in the sidebar (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
 - `bots.24` The header shows the island (the open bot's creature and name, nothing else) and the panel button. Clicking the island opens the bot's profile page; the panel button opens and closes the side panel.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
 - `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`, on more lines when the text is long. With no bots and nothing typed the list is empty.
@@ -169,6 +169,8 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
 - `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
 - `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone. Only a long message's first 500 characters are read.
+- `bots.41` Pinned bots are tiles at the top of the sidebar, three to a line: the creature at 64 px over the name, cut when too long, with the row's one dot, or its waves while it works, in the corner, and the row's menu, whole at every width of the sidebar. The search narrows them too. The sidebar never scrolls sideways, and a right-to-left name keeps its beginning, on a tile and on a row.
+- `bots.42` Up to 15 bots can be pinned: with 15 pinned a new pin is refused, also when two come at once, and the menu has a greyed Up to 15 pins in place of Pin to the top until one is unpinned. More than 15 from before the limit stay pinned, and pinning waits until fewer than 15 are.
 
 ## Setup
 

@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+
+	"reefbot/api"
 )
 
 //go:embed migrations/*.sql
@@ -61,6 +63,8 @@ var (
 	ErrOwnerSet = errors.New("the owner's name is already set")
 	// ErrBotName is returned when another bot already has the name, in any case.
 	ErrBotName = errors.New("another bot already has that name")
+	// ErrPinned is returned for a new pin when api.MostPinned bots or more are pinned.
+	ErrPinned = errors.New("no more bots can be pinned")
 )
 
 // Store is an open home.
@@ -796,6 +800,18 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 		if p.Name != nil {
 			if err := checkBotName(ctx, tx, id, *p.Name); err != nil {
 				return err
+			}
+		}
+		if p.Pinned != nil && *p.Pinned {
+			var count int
+			var pinned bool
+			err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(id = ?), 0) FROM bots
+				WHERE pinned_at IS NOT NULL`, id).Scan(&count, &pinned)
+			if err != nil {
+				return fmt.Errorf("count pinned bots: %w", err)
+			}
+			if !pinned && count >= api.MostPinned {
+				return ErrPinned
 			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE bots SET

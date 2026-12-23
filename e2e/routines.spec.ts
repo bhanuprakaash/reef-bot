@@ -541,7 +541,8 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await expect(unread(page, "Reef")).toHaveCount(0);
 
   await reef.release();
-  await expect(unread(page, "Reef")).toBeVisible();
+  await expect(unread(page, "Reef")).toHaveCSS("background-color", "rgb(237, 237, 237)");
+  await page.screenshot({ path: "test-results/briefs-unread.png" });
   await expect(unread(page, "Ada")).toHaveCount(0);
 
   await bots(page).filter({ hasText: /^Reef/ }).click();

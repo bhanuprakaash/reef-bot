@@ -7,8 +7,8 @@
 //	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 //	                               effort not in the lists
 //	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
-//	                               can't load or a coding choice that is not one of the three; 404
-//	                               for no such bot
+//	                               can't load, a coding choice that is not one of the three or a
+//	                               pin past MostPinned; 404 for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 //	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
 //	                               at random when reefd starts with none, and served as stored
@@ -72,9 +72,10 @@
 //	                               skill and the timers naming it; 400 as above; 404
 //	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
 //	                               name from every timer -> 204; 404
-//	GET  /api/bots/{bot}/artifacts[?offset=<n>]  ArtifactPage: 50 of the bot's artifacts, newest change
-//	                               first, from the offset (0 by default) with the total; 400 for an offset
-//	                               that is not a number of 0 or more; 404 for no such bot
+//	GET  /api/bots/{bot}/artifacts[?offset=<n>][&q=<text>]  ArtifactPage: 50 of the bot's artifacts, newest change
+//	                               first, from the offset (0 by default) with the total; with q, only of
+//	                               those whose name has it, in any case; 400 for an offset that is not a
+//	                               number of 0 or more; 404 for no such bot
 //	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 //	                               changes, newest first; 404
 //	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
@@ -173,8 +174,11 @@ type CreateBot struct {
 	Colour  string `json:"colour"`
 }
 
+// MostPinned is how many bots the owner may pin.
+const MostPinned = 15
+
 // UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
-// unpins it.
+// unpins it. With MostPinned bots pinned, or more from before there was a limit, a new pin is refused.
 type UpdateBot struct {
 	Name     *string `json:"name,omitempty"`
 	Persona  *string `json:"persona,omitempty"`
@@ -446,7 +450,8 @@ type Snapshot struct {
 	Artifacts []Artifact `json:"artifacts"`
 }
 
-// ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has.
+// ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has: of those a
+// search found, when there was one.
 type ArtifactPage struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Total     int        `json:"total"`
