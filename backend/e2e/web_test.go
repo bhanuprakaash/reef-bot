@@ -76,7 +76,6 @@ func TestWeb(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)
-		const off = "\nWeb: off for you, and for your routines and follow-ups, so don't set one that needs the web; the owner turns it on in your Profile."
 		first := func(r *reefd) string {
 			t.Helper()
 			texts := newChat(t, r, fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
@@ -84,8 +83,8 @@ func TestWeb(t *testing.T) {
 			return texts[0]
 		}
 
-		if msg := first(r); !strings.Contains(msg, off) {
-			t.Errorf("with Web off the message is:\n%s\nwant it to hold %q", msg, off)
+		if msg := first(r); !strings.Contains(msg, _webOff) {
+			t.Errorf("with Web off the message is:\n%s\nwant it to hold %q", msg, _webOff)
 		}
 		r.web(t, true)
 		if msg := first(r); strings.Contains(msg, "\nWeb:") {

@@ -310,7 +310,7 @@ func TestSessions(t *testing.T) {
 				"- loops.md: Loops: open promises and people waiting\n" +
 				"- people.md: People: who's who and how to reach them\n" +
 				"<progress>\nUnfinished work, one item each (read one with read_progress before acting on it):\n" +
-				"- p1: Draft DM to Dana: on-call schedule\n</progress>" + r.artifactsBlock("Sam") + "\n</known>\n\n" +
+				"- p1: Draft DM to Dana: on-call schedule\n</progress>" + r.artifactsBlock("Sam") + _webOff + "\n</known>\n\n" +
 				"<recent_chat>\nThe last messages of this chat:\n\n" +
 				"Sam: q2\nYou: a2\n\nSam: q3\nYou: a3\n\nSam: q4\nYou: a4\n\nSam: q5\nYou: a5\n\nSam: q6\nYou: a6\n" +
 				"</recent_chat>\n\n[Now: " + clock + " GMT+5:30 (Asia/Kolkata)]\nq7"
@@ -335,7 +335,7 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
 			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
-				_starterKnown+r.artifactsBlock("")+"\n</known>\n\nsecond")
+				_starterKnown+r.artifactsBlock("")+_webOff+"\n</known>\n\nsecond")
 
 		// The bot's own write is in its session already, and people.md was named once.
 		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
@@ -349,7 +349,7 @@ func TestSessions(t *testing.T) {
 			"<known>\nChanged since you last saw them: progress/p1.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
 				_starterKnown+"\n<progress>\nUnfinished work, one item each (read one with read_progress "+
-				"before acting on it):\n- p1: Draft DM to Dana\n</progress>"+r.artifactsBlock("")+"\n</known>\n\nfifth")
+				"before acting on it):\n- p1: Draft DM to Dana\n</progress>"+r.artifactsBlock("")+_webOff+"\n</known>\n\nfifth")
 	})
 
 	t.Run("sessions.8 a resumed run still names a file another bot wrote during the run that wrote it too", func(t *testing.T) {
@@ -386,7 +386,7 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
 			"<known>\nChanged since you last saw them: people.md. This copy replaces the earlier one; "+
 				"read a changed file again before relying on what you read before:\n"+
-				_starterKnown+r.artifactsBlock("")+"\n</known>\n\nthird")
+				_starterKnown+r.artifactsBlock("")+_webOff+"\n</known>\n\nthird")
 	})
 
 	const changedKnown = "<known>\nChanged since you last saw them: skills, routines, cards, Slack links and " +
@@ -409,7 +409,7 @@ func TestSessions(t *testing.T) {
 		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
 		rt := r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."})
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
-			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<timers>\nRoutines (change with set_routine):\n"+
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+_webOff+"\n<timers>\nRoutines (change with set_routine):\n"+
 				fmt.Sprintf("- r%d Morning brief, weekdays 08:30\n", rt.ID)+"</timers>\n</known>\n\nsecond")
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 	})
@@ -424,7 +424,7 @@ func TestSessions(t *testing.T) {
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Got it."}), 2, "second")
 		day := time.Now().UTC().Format(time.DateOnly)
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
-			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<cards>\nWaiting for an answer: don't propose "+
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+_webOff+"\n<cards>\nWaiting for an answer: don't propose "+
 				"these again.\n- card waiting for Sam's answer since "+day+`: change me.md to "Prefers coffee"`+
 				"\n</cards>\n</known>\n\nthird")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")
@@ -534,7 +534,7 @@ func TestSessions(t *testing.T) {
 
 		// <known> changed with the routine, so the prompt has both: <known>, then the brief, then the message.
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), 2,
-			changedKnown+_starterKnown+r.artifactsBlock("Sam")+"\n<timers>\nRoutines (change with set_routine):\n"+
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+_webOff+"\n<timers>\nRoutines (change with set_routine):\n"+
 				fmt.Sprintf("- r%d Morning brief, weekdays 08:30\n", rt.ID)+"</timers>\n</known>\n\n"+since+"second")
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, "third")
 	})
