@@ -24,8 +24,8 @@ type Frame struct {
 }
 
 // Watch sends the bot's chat to emit until ctx is done or emit fails: a snapshot first, then a new
-// snapshot after every change. With nothing to send for _ping, it sends the zero Frame. ErrNoBot,
-// with nothing sent, when there is no such bot.
+// snapshot after every change. With nothing to send for _ping, it sends the zero Frame, or a snapshot
+// while the chat loop waits for an engine slot. ErrNoBot, with nothing sent, when there is no such bot.
 //
 // Each watcher pulls the latest state when woken, so a slow one gets fewer, larger frames instead of
 // a queue.
@@ -55,6 +55,13 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		case <-b.gone:
 			return nil
 		case <-ping.C:
+			b.mu.Lock()
+			queued := b.queued
+			b.mu.Unlock()
+			if queued {
+				seen = -1 // a retry time that passes while the loop waits changes no version
+				break
+			}
 			if err := emit(Frame{}); err != nil {
 				return err
 			}
@@ -183,8 +190,8 @@ func (wk *Worker) History(ctx context.Context, botID int64, id string) (api.Hist
 }
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
-// added only when it belongs to that run. queued says the chat loop waits for an engine slot, which
-// every pending message that is due then waits for. cooling is the pool's cooldown.
+// added only when it belongs to that run. queued says the chat loop waits for an engine slot, and so
+// does each pending message that is due, unless a run opened since queued was read. cooling is the pool's cooldown.
 func snapshot(c store.Chat, runID int64, status string, queued bool, cooling time.Time, skills []api.Skill,
 	broken []api.BrokenSkill, files []api.MemoryFile, made []api.Artifact) api.Snapshot {
 	h := history(c)
@@ -201,7 +208,7 @@ func snapshot(c store.Chat, runID int64, status string, queued bool, cooling tim
 		Files:        files,
 		Artifacts:    append([]api.Artifact{}, made[:min(len(made), _artifactsPage)]...),
 	}
-	if queued {
+	if queued && c.OpenRun == 0 {
 		now := time.Now().UnixMilli()
 		for i, m := range s.Messages {
 			s.Messages[i].Queued = m.Status == api.StatusPending && m.RetryAt <= now

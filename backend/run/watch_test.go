@@ -1,12 +1,16 @@
 package run
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"reefbot/api"
+	"reefbot/memory"
+	"reefbot/skills"
 	"reefbot/store"
 )
 
@@ -55,6 +59,55 @@ func TestSnapshot(t *testing.T) {
 		if got := flagged(false); len(got) != 0 {
 			t.Errorf("not waiting for an engine, queued %v, want none", got)
 		}
+	})
+}
+
+func TestWatch(t *testing.T) {
+	t.Parallel()
+	t.Run("chat.82 a message put back to run again is queued once its time has passed, also when the bot already waited for an engine", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			wk, id := worker(t)
+			home := t.TempDir()
+			wk.memory, wk.skills = memory.New(home, wk.log), skills.New(home, wk.log)
+			b := newBot(wk, id)
+			wk.bots = map[int64]*bot{id: b}
+			if err := wk.store.AddMessage(ctx, id, "m1", "hello"); err != nil {
+				t.Fatal(err)
+			}
+			c, err := wk.store.Claim(ctx, id, store.KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			due := time.Now().Add(20 * time.Second)
+			if err := wk.store.Defer(ctx, c.RunID, store.Wait{Until: due, Reason: "overloaded"}); err != nil {
+				t.Fatal(err)
+			}
+			b.setQueued(true)
+
+			watch, stop := context.WithTimeout(ctx, 50*time.Second)
+			defer stop()
+			var first, last *api.Message
+			err = wk.Watch(watch, id, func(f Frame) error {
+				if s, ok := f.Data.(api.Snapshot); ok {
+					last = &s.Messages[0]
+					if first == nil {
+						first = last
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == nil || first.Queued || first.RetryAt != due.UnixMilli() {
+				t.Errorf("before its time the message is %+v, want it not queued, tried again at %d", first, due.UnixMilli())
+			}
+			if last == nil || !last.Queued {
+				t.Errorf("after its time the message is %+v, want it queued", last)
+			}
+		})
 	})
 }
 
