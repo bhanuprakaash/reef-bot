@@ -50,6 +50,7 @@ With no id: one line per job, newest first. With an id: its state, repo, times, 
 -- call
 {}
 -- result
+Known repos, for start's repo: app.
 - j000000 running: Fix the typo. (<age> ago)
 
 == mcp__jobs__start ==

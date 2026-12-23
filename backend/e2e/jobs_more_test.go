@@ -842,7 +842,7 @@ func TestJobsMore(t *testing.T) {
 			t.Fatalf("%d results, want 7: %q", len(got), got)
 		}
 
-		if !regexp.MustCompile(`^- ` + id + ` done: P23 big file \(\d+s ago\)$`).MatchString(got[0]) {
+		if !regexp.MustCompile(`^Known repos, for start's repo: ` + regexp.QuoteMeta(filepath.Base(c.repo)) + `\.\n- ` + id + ` done: P23 big file \(\d+s ago\)$`).MatchString(got[0]) {
 			t.Errorf("the list %q", got[0])
 		}
 		shown := regexp.MustCompile(`^` + id + `: done \(run 1\)\ngoal: P23 big file\nbranch reef/` + id + ` in ` + regexp.QuoteMeta(c.repo) +

@@ -280,7 +280,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 			return fail("bad input: " + err.Error())
 		}
 		if a.ID == "" {
-			return r.list(ctx, bot, a.Cursor)
+			return r.list(ctx, bot, access, a.Cursor)
 		}
 		return r.show(ctx, bot, a.ID, a.Part, a.Cursor)
 	case "follow_up":
@@ -314,10 +314,22 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 }
 
 // list is the bot's jobs, newest first, _listed at a time; cursor is the id that ended the page before.
-func (r *Runner) list(ctx context.Context, bot int64, cursor *string) protocol.CallToolResult {
+// The first page starts with the repos a start can name, unless the bot's Coding is off: start's
+// description can't list them, and a bot that doesn't know them asks the owner for a path Reef has.
+func (r *Runner) list(ctx context.Context, bot int64, access Access, cursor *string) protocol.CallToolResult {
 	before := ""
 	if cursor != nil {
 		before = *cursor
+	}
+	var known string
+	if before == "" && access.Coding != api.CodingOff {
+		repos, err := r.st.Repos(ctx)
+		if err != nil {
+			return r.failed("read the repos", err)
+		}
+		if len(repos) > 0 {
+			known = "Known repos, for start's repo: " + repoNames(repos) + ".\n"
+		}
 	}
 	js, err := r.st.JobsBefore(ctx, bot, before, _listed+1)
 	switch {
@@ -326,7 +338,7 @@ func (r *Runner) list(ctx context.Context, bot int64, cursor *string) protocol.C
 	case len(js) == 0 && before != "":
 		return fail(fmt.Sprintf(`bad cursor "%s": use the next_cursor of the last page`, before))
 	case len(js) == 0:
-		return text("no jobs")
+		return text(known + "no jobs")
 	}
 	more := len(js) > _listed
 	js = js[:min(len(js), _listed)]
@@ -337,7 +349,7 @@ func (r *Runner) list(ctx context.Context, bot int64, cursor *string) protocol.C
 	if more {
 		lines = append(lines, _more+fmt.Sprintf(`paging: {"has_more":true,"next_cursor":"%s"}`, js[len(js)-1].ID))
 	}
-	return text(strings.Join(lines, "\n"))
+	return text(known + strings.Join(lines, "\n"))
 }
 
 func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *string) protocol.CallToolResult {
