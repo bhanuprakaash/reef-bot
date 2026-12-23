@@ -35,3 +35,15 @@ Memory files (read with read_memory):
 Slack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>
 GitHub: Code, Issues, CI off for you; the owner turns them on in your Profile.
 </known>
+
+<known>
+<file name="me.md">
+# Me: who the owner is and how they like things
+- <date>: Likes oat milk
+</file>
+Memory files (read with read_memory):
+- done.md: Done: closed loops and how they closed
+- loops.md: Loops: open promises and people waiting
+- people.md: People: who's who and how to reach them
+Web: off for you; the owner turns it on in your Profile.
+</known>

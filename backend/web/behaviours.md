@@ -13,3 +13,4 @@ lives with the evals, not here.
 - `web.8` A research job's first message asks for the report headings; its report comes back as the job-end reply, and follow_up continues its session.
 - `web.9` Reading a research job with `jobs` (its report or its log) sets the outside-read flag; a failed call sets nothing.
 - `web.10` Now shows a research job's current search or page.
+- `web.11` `<known>` says that Web is off, and that the owner turns it on in the bot's Profile, for a bot with a persona and Web off; not for one with Web on, nor in setup, where `<capabilities>` says it.

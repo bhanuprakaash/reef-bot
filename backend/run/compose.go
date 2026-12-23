@@ -1087,7 +1087,7 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 
 // known is the blocks that join memory's in <known>, each with its leading newline: the bot's
 // artifacts folder, for a bot with Slack how to link a message, for a bot with GitHub on and some
-// groups off, which, then the bot's pending cards, then its routines and follow-ups, then its skills,
+// groups off, which, for a bot with Web off that it is (in setup <capabilities> says so), then the bot's pending cards, then its routines and follow-ups, then its skills,
 // but for those a timer run's timer names, which its message holds in full, then for a bot whose
 // Coding isn't off its jobs that still hold a worktree. It also returns those blocks without the
 // artifacts and the jobs: the text prompt.Build hashes to tell whether a resumed session gets <known>
@@ -1133,6 +1133,9 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	}
 	if off := connections.GitHubOff(c.Connections); off != "" {
 		links += "\n" + off
+	}
+	if !c.Web && strings.TrimSpace(c.Persona) != "" {
+		links += "\nWeb: off for you; the owner turns it on in your Profile."
 	}
 	seen := links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
 	return made + seen + coding, seen, nil

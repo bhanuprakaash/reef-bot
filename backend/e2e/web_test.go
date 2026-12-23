@@ -72,6 +72,30 @@ func TestWeb(t *testing.T) {
 		newSession(t, c.ask(t, "five", fakeapi.Reply{Text: "5."}), "five")
 	})
 
+	t.Run("web.11 <known> says Web is off and where to turn it on, for a bot with a persona and Web off", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		const off = "\nWeb: off for you; the owner turns it on in your Profile."
+		first := func(r *reefd) string {
+			t.Helper()
+			texts := newChat(t, r, fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
+			newSession(t, texts, "hi")
+			return texts[0]
+		}
+
+		if msg := first(r); !strings.Contains(msg, off) {
+			t.Errorf("with Web off the message is:\n%s\nwant it to hold %q", msg, off)
+		}
+		r.web(t, true)
+		if msg := first(r); strings.Contains(msg, "\nWeb:") {
+			t.Errorf("with Web on the message is:\n%s", msg)
+		}
+		if msg := first(r.as(r.create(t, "Scout"))); strings.Contains(msg, "\nWeb:") {
+			t.Errorf("in setup the message is:\n%s", msg)
+		}
+	})
+
 	t.Run("web.3 after a session's WebSearch, set_persona and me.md changes are cards", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

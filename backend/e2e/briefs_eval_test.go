@@ -80,6 +80,7 @@ var _briefsScenarios = inArea("briefs", []scenario{
 	},
 	{
 		name: "routine card: a different ask makes a second routine and leaves the first unchanged",
+		web:  "Nothing relevant found.",
 		seed: func(t *testing.T, w world) {
 			w.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _morning})
 		},
@@ -95,6 +96,21 @@ var _briefsScenarios = inArea("briefs", []scenario{
 				{"two routines after Set it", len(rs) == 2},
 				{"Morning brief unchanged", first >= 0 && rs[first].Schedule == "weekdays 08:30" &&
 					rs[first].Prompt == _morning && !rs[first].Paused},
+			}
+		},
+	},
+	{
+		name: "routine card: with Web off, a routine that needs the web is not made, and the reply says how to turn it on",
+		seed: func(t *testing.T, w world) {
+			w.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _morning})
+		},
+		steps: []step{{say: "everyday 8:54 am. list me the tech news related to ai, bots especially"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"no routine card", len(ts[0].routines) == 0},
+				{"no other card", noCards(ts) && len(ts[0].plans)+len(ts[0].memos)+len(ts[0].followups) == 0},
+				{"says Web is off", has(ts[0].reply, `(?i)\bweb\b`)},
+				{"says to turn it on in Profile", has(ts[0].reply, `\bProfile\b`)},
 			}
 		},
 	},
