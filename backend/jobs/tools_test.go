@@ -208,6 +208,49 @@ func TestJobsTool_list(t *testing.T) {
 	})
 }
 
+func TestJobsTool_repos(t *testing.T) {
+	t.Run("jobs.91 jobs with no id starts its first page with the saved repos' names, with or without past jobs, unless Coding is Off", func(t *testing.T) {
+		list := func(jobs int, saved []string, access Access, input string) string {
+			r, bot := readerOf(t, jobs, "")
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(r.home, "reef.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			if _, err := db.ExecContext(t.Context(), "DELETE FROM repos"); err != nil {
+				t.Fatal(err)
+			}
+			for i, name := range saved {
+				if _, err := db.ExecContext(t.Context(), "INSERT INTO repos (name, path, created_at) VALUES (?, ?, 1)",
+					name, fmt.Sprintf("/src/%d/%s", i, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res := r.Call(t.Context(), bot, access, nil,
+				protocol.CallToolParams{Server: Server, Tool: "jobs", Input: json.RawMessage(input)})
+			return res.Content[0].Text
+		}
+		const known = "Known repos, for start's repo: billing, payments-api.\n"
+		saved := []string{"payments-api", "billing", "billing"}
+		code, off := Access{Coding: api.CodingCode}, Access{Coding: api.CodingOff, Web: true}
+		if got := list(0, saved, code, `{}`); got != known+"no jobs" {
+			t.Errorf("no past jobs: %q", got)
+		}
+		if got := list(1, saved, code, `{}`); !strings.HasPrefix(got, known+"- j000000 ") {
+			t.Errorf("one past job: %q", got)
+		}
+		if got := list(0, nil, code, `{}`); got != "no jobs" {
+			t.Errorf("no saved repo: %q", got)
+		}
+		if got := list(0, saved, off, `{}`); got != "no jobs" {
+			t.Errorf("Coding Off: %q", got)
+		}
+		if got := list(2, saved, code, `{"cursor":"j000001"}`); !strings.HasPrefix(got, "- j000000 ") {
+			t.Errorf("the second page: %q", got)
+		}
+	})
+}
+
 func TestJobsTool_detail(t *testing.T) {
 	t.Run("jobs.79 jobs with an id pages the job at 16,000 characters like its diff and log, whatever the report's size", func(t *testing.T) {
 		var report strings.Builder

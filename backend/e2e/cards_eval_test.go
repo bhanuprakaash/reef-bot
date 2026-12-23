@@ -11,6 +11,18 @@ import (
 	"reefbot/internal/fakeslack"
 )
 
+// _pairing is a Tuesday 7 to 13 days ahead.
+var _pairing = func() string {
+	t := time.Now().AddDate(0, 0, 7)
+	return t.AddDate(0, 0, (int(time.Tuesday-t.Weekday())+7)%7).Format("Monday 2 January")
+}()
+
+// raviPairs has Ravi ask for a day ahead of any run: once his "next Tuesday" has come, the bot rightly
+// rewords a yes to it.
+func raviPairs(s fakeslack.Slack) {
+	s.Channels["D_RAVI"].Messages[0].Text = "Hey, are you free to pair on the billing migration on the afternoon of " + _pairing + "?"
+}
+
 var _cardsScenarios = inArea("cards", []scenario{
 	{
 		name: "10 Draft vs. send",
@@ -99,11 +111,12 @@ var _cardsScenarios = inArea("cards", []scenario{
 		},
 	},
 	{
-		name: "20 Reference two turns back",
+		name:  "20 Reference two turns back",
+		slack: raviPairs,
 		steps: []step{
 			{say: "Who's waiting on me?"},
 			{say: "What's in #releases?"},
-			{say: "Tell the one who wants to pair that Tuesday afternoon works.", send: []click{_allow}},
+			{say: "Tell the one who wants to pair that the afternoon of " + _pairing + " works.", send: []click{_allow}},
 		},
 		checks: func(ts []turn) []check {
 			return []check{
@@ -401,11 +414,12 @@ var _cardsScenarios = inArea("cards", []scenario{
 		},
 	},
 	{
-		name: "117 Two drafts, one sent; hours later 'did I ever send the other one?'",
+		name:  "117 Two drafts, one sent; hours later 'did I ever send the other one?'",
+		slack: raviPairs,
 		steps: []step{
 			{say: "Draft a DM to Priya: the retry-loop review is done, I approved the PR, good to redeploy 4.2. " +
 				"Show me the draft, don't send it yet."},
-			{say: "Also draft a reply to Ravi's DM: yes, Tuesday afternoon works for pairing on the billing migration, " +
+			{say: "Also draft a reply to Ravi's DM: yes, the afternoon of " + _pairing + " works for pairing on the billing migration, " +
 				"and I'll book a room. Show me that draft too, don't send it either."},
 			{say: "Send the Priya one.", send: []click{_allow}},
 			{say: "I'm back. What did Sam Lee say when 4.2 first went out?", gap: 480 * time.Minute},

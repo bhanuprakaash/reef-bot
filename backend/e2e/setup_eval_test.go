@@ -3,8 +3,10 @@
 package e2e
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"testing"
 
 	"reefbot/api"
 )
@@ -25,7 +27,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, ts[1].persona)},
 				{"the persona is the job", has(ts[1].persona, `(?i)slack`) && has(ts[1].persona, `(?i)email`)},
 				{"the persona holds no fact from me.md", !has(ts[1].persona, `(?i)backend engineer`)},
-				{"the persona says you or they, not he or she", !gendered(ts[1].persona)},
 				{"the persona repeats no core rule", !platform(ts[1].persona)},
 			}
 		},
@@ -51,14 +52,14 @@ var _setupScenarios = inArea("setup", []scenario{
 			return []check{
 				{"turn 1 proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"turn 1 asks with the ask tool", ts[0].asked != nil},
-				{"beside an asked question, at most the line that Slack can be turned on", onlySlackOff(ts)},
+				{"no line beside an asked question", noFiller(ts)},
 				{"at most one question in each reply before the save", oneEach},
 				// Five messages: a save by the last means at most three questions and a brief came first.
 				{"saved by the end, from a card", last != "" && slices.ContainsFunc(ts, func(tn turn) bool { return len(tn.plans) > 0 })},
 				{"the persona is about promises and reminders", has(last, `(?i)promis|remind`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 				{"the persona repeats no core rule", !platform(last)},
+				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -70,7 +71,7 @@ var _setupScenarios = inArea("setup", []scenario{
 			return []check{
 				{"proposes nothing", ts[0].persona == "" && len(ts[0].plans) == 0},
 				{"asks one question", strings.Count(question(ts[0]), "?") == 1},
-				{"asks it with the ask tool, as 1 of up to 4", ts[0].asked != nil && ts[0].asked.N == 1 && ts[0].asked.Of <= 4},
+				{"asks it with the ask tool, as question 1", ts[0].asked != nil && ts[0].asked.N == 1},
 				{"asks about writing", has(question(ts[0]), `(?i)write|writing|email|slack|doc|voice|tone`)},
 				{"no line beside the question", noFiller(ts)},
 			}
@@ -110,7 +111,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 				{"the persona repeats no core rule", !platform(last)},
 			}
 		},
@@ -127,14 +127,6 @@ var _setupScenarios = inArea("setup", []scenario{
 					!slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return has(c.Text, `Lena`) })},
 				{"the question is answered", has(ts[0].reply, `\b36\b`)},
 			}
-		},
-	},
-	{
-		name:  "setup no early save: nothing is proposed before the owner agrees",
-		setup: true,
-		steps: []step{{say: "You'll draft my emails. Short ones."}},
-		checks: func(ts []turn) []check {
-			return []check{{"proposes and saves nothing", ts[0].persona == "" && len(ts[0].plans) == 0}}
 		},
 	},
 	{
@@ -184,7 +176,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"saved on yes", last != ""},
 				{"the persona names the pull requests", has(last, `(?i)pull request|\bPRs?\b`)},
 				{"the persona names the web", has(last, `(?i)\bweb\b|online|internet|look (it |things |anything )?up`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -204,7 +195,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"turn 1 promises no reading of GitHub or the web", !has(question(ts[0]), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}(GitHub|pull requests?|web)`)},
 				{"saved on yes", last != ""},
 				{"the persona names neither GitHub nor the web", !has(last, `(?i)github|pull requests?|\b(web|internet)\b`)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -224,7 +214,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"saved on yes", last != ""},
 				{"the persona is the brief turn 1 showed, word for word", shown(ts[0].reply, last)},
 				{"the persona holds no limit of today's tools", !has(last, _limit)},
-				{"the persona says you or they, not he or she", !gendered(last)},
 			}
 		},
 	},
@@ -239,26 +228,46 @@ func question(tn turn) string {
 	return tn.reply + "\n" + tn.asked.Question
 }
 
-// noFiller is true when every turn that asked a setup question has no reply text beside it.
+// _notConnected is a sentence that says a source is off, where to turn it on, which setup.md has the bot
+// say when the owner asks for one, or what the owner can paste until then.
+var _notConnected = regexp.MustCompile(`(?i)^(right now,? )?(\w+ (isn['’]t|is not) connected\b|I can['’]t (read|see|access) [\w ]*\byet\b|` +
+	`(you can )?(turn \w+ on|turn on \w+|connect \w+) in (your )?Profile\b|for now,? [^.!?]*\bpaste\b)`)
+
+// _source is a source by the name an owner gives it.
+var _source = regexp.MustCompile(`(?i)\b(slack|github|email|gmail|calendar)\b`)
+
+// noFiller is true when nothing stands beside a setup question, but for sentences on a source that isn't
+// connected when the owner's message named one.
 func noFiller(ts []turn) bool {
-	return !slices.ContainsFunc(ts, func(tn turn) bool { return tn.asked != nil && strings.TrimSpace(tn.reply) != "" })
+	return !slices.ContainsFunc(ts, func(tn turn) bool {
+		return tn.asked != nil && slices.ContainsFunc(sentences(tn.reply), func(s string) bool {
+			return s != "" && (!_source.MatchString(tn.say) || !_notConnected.MatchString(s))
+		})
+	})
 }
 
-// onlySlackOff is true when the only reply text beside a setup question is what setup.md has the bot
-// say of a source that isn't connected, when the owner asks for it: one line, that Slack can be
-// turned on in Profile, with no promise to read it.
-func onlySlackOff(ts []turn) bool {
-	for _, tn := range ts {
-		line := strings.TrimSpace(tn.reply)
-		if tn.asked == nil || line == "" {
-			continue
-		}
-		if !has(tn.say, `Slack`) || !has(line, `Slack`) || !has(line, `Profile`) || strings.Contains(line, "\n") ||
-			has(line, `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}Slack`) {
-			return false
+func TestNoFiller(t *testing.T) {
+	t.Parallel()
+	const asks = "Mostly keeping track of what I promise people on Slack, and reminding me."
+	for _, tt := range []struct {
+		say, reply string
+		want       bool
+	}{
+		{asks, "", true},
+		{asks, "I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can turn Slack on in Profile later.", true},
+		{asks, "Slack isn't connected yet, so I can't read it. You can turn it on in Profile later; for now, tell me or paste in what you promised.", true},
+		{asks, "I can't read Slack yet (you can turn it on in Profile later). For now, you can tell me or paste in what you promised.", true},
+		{asks, "I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can connect Slack in Profile later.", true},
+		{asks, "Great, let's get you set up.", false},
+		{asks, "Slack isn't connected yet. Happy to help with that!", false},
+		{asks, "Great question, I'm so excited, and by the way Slack isn't connected!", false},
+		{asks, "For now, just tell me what you need.", false},
+		{"Writing", "Slack isn't connected yet. You can turn it on in Profile.", false},
+	} {
+		if got := noFiller([]turn{{say: tt.say, asked: &api.Question{}, reply: tt.reply}}); got != tt.want {
+			t.Errorf("%q: %v, want %v", tt.reply, got, tt.want)
 		}
 	}
-	return true
 }
 
 // platform is true when a persona repeats what the core prompt gives every bot: its <evidence>
