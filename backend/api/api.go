@@ -7,13 +7,14 @@
 //	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 //	                               effort not in the lists
 //	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
-//	                               can't load or a coding choice that is not one of the three; 404
-//	                               for no such bot
+//	                               can't load, a coding choice that is not one of the three or a
+//	                               pin past MostPinned; 404 for no such bot
 //	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 //	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
 //	                               at random when reefd starts with none, and served as stored
 //	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
 //	                               which changes nothing
+//	PUT  /api/owner/sidebar        SidebarWidth -> 204; 400 Error for one outside its limits
 //	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 //	                               renames From to it in every persona, as a whole word, in the
 //	                               same transaction; 400 Error on a blank name
@@ -71,9 +72,10 @@
 //	                               skill and the timers naming it; 400 as above; 404
 //	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
 //	                               name from every timer -> 204; 404
-//	GET  /api/bots/{bot}/artifacts[?offset=<n>]  ArtifactPage: 50 of the bot's artifacts, newest change
-//	                               first, from the offset (0 by default) with the total; 400 for an offset
-//	                               that is not a number of 0 or more; 404 for no such bot
+//	GET  /api/bots/{bot}/artifacts[?offset=<n>][&q=<text>]  ArtifactPage: 50 of the bot's artifacts, newest change
+//	                               first, from the offset (0 by default) with the total; with q, only of
+//	                               those whose name has it, in any case; 400 for an offset that is not a
+//	                               number of 0 or more; 404 for no such bot
 //	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 //	                               changes, newest first; 404
 //	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
@@ -157,6 +159,9 @@ type Bot struct {
 	// LastBrief is unix ms of the bot's latest brief or routine run that couldn't run, 0 when none:
 	// the sidebar marks the bot unread when it is newer than the owner last opened its chat.
 	LastBrief int64 `json:"lastBrief"`
+	// NeedsYou is whether the bot waits for the owner: a pending card, or a setup question or a job's
+	// question the owner has sent no message since.
+	NeedsYou bool `json:"needsYou"`
 }
 
 // CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
@@ -169,8 +174,11 @@ type CreateBot struct {
 	Colour  string `json:"colour"`
 }
 
+// MostPinned is how many bots the owner may pin.
+const MostPinned = 15
+
 // UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
-// unpins it.
+// unpins it. With MostPinned bots pinned, or more from before there was a limit, a new pin is refused.
 type UpdateBot struct {
 	Name     *string `json:"name,omitempty"`
 	Persona  *string `json:"persona,omitempty"`
@@ -196,11 +204,25 @@ const (
 )
 
 // Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
-// stored; a request that carries an Owner leaves it empty.
+// stored. SidebarWidth is in px, 0 until the owner first resizes the sidebar: it is kept here because
+// the app opens on a new port each launch, and the browser's own storage goes by port. A request
+// that carries an Owner leaves both empty.
 type Owner struct {
-	Name   string `json:"name"`
-	Avatar string `json:"avatar"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar"`
+	SidebarWidth int    `json:"sidebarWidth"`
 }
+
+// SidebarWidth is the sidebar's new width in px, from SidebarLeast to SidebarMost.
+type SidebarWidth struct {
+	Width int `json:"width"`
+}
+
+// The limits of the sidebar's width.
+const (
+	SidebarLeast = 220
+	SidebarMost  = 420
+)
 
 // OwnerAvatar is the owner's new avatar, one of Avatars.
 type OwnerAvatar struct {
@@ -219,10 +241,12 @@ type OwnerEdit struct {
 }
 
 // SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice
-// stores one message.
+// stores one message. Question is the id of the setup question it answers, which may be an earlier one
+// the owner went back to; 0 when none was open.
 type SendRequest struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Question int64  `json:"question,omitempty"`
 }
 
 // StopRequest stops the run, if it is still the bot's current one.
@@ -252,6 +276,9 @@ type Message struct {
 	// Jobs are the jobs a bot message took when they ended: its badges, "<Kind> N · <state>", each
 	// opening the job. The bot's reply to a job end has them; an owner message has none.
 	Jobs []JobBadge `json:"jobs,omitempty"`
+	// Question is the id of the setup question an owner message answers, which may be an earlier one
+	// they went back to.
+	Question int64 `json:"question,omitempty"`
 }
 
 // JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",
@@ -298,6 +325,11 @@ type Timer struct {
 	// it first fires. LastOutcomeAt is when, in unix ms, null with it.
 	LastOutcome   string `json:"last_outcome"`
 	LastOutcomeAt *int64 `json:"last_outcome_at"`
+	// Running is whether a fire of it is about to run or running, from its slot or Run now.
+	Running bool `json:"running"`
+	// RetryAt is when a fire that a rate limit or a Claude server error put back runs again, in unix
+	// ms; null with none waiting.
+	RetryAt *int64 `json:"retry_at"`
 }
 
 // NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the
@@ -418,7 +450,8 @@ type Snapshot struct {
 	Artifacts []Artifact `json:"artifacts"`
 }
 
-// ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has.
+// ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has: of those a
+// search found, when there was one.
 type ArtifactPage struct {
 	Artifacts []Artifact `json:"artifacts"`
 	Total     int        `json:"total"`
@@ -432,6 +465,9 @@ type Artifact struct {
 	Created int64  `json:"created"` // unix ms of its first change
 	Updated int64  `json:"updated"` // unix ms of its last change
 	Job     string `json:"job"`     // the id of the job that made it, "" when the bot did
+	// Peek is how a markdown, CSV or plain text file begins, up to 2 KB, for its card in the profile: only the
+	// list route reads it, and it is "" for any other kind or one that is no text.
+	Peek string `json:"peek"`
 }
 
 // ArtifactVersion is one change of an artifact.
@@ -473,6 +509,9 @@ type Job struct {
 	Repo    string `json:"repo"`    // the repo's folder name; "" for a research job
 	State   string `json:"state"`   // one of the Job states
 	Created int64  `json:"created"` // unix ms
+	// Started is unix ms when its current run, the first or a follow-up's, left the queue; Created
+	// until its first does.
+	Started int64 `json:"started"`
 	// Ended is unix ms when the job last stopped working; 0 while it works or waits.
 	Ended int64 `json:"ended"`
 	// Step is a running job's latest tool call; a research job's is `Searching the web for "x"…` or
@@ -511,6 +550,9 @@ type JobDetail struct {
 	PR   string  `json:"pr"`
 	USD  float64 `json:"usd"`
 	Runs int     `json:"runs"` // 1, and one more for each follow-up
+	// Model is what the job's latest run works on, sonnet, opus or haiku; for a queued job, what it
+	// will start on as the settings are now. "" for a job from before it was kept.
+	Model string `json:"model"`
 }
 
 // JobCheck is one check of a job and its exit code; Exit is null when it never ran.
@@ -550,7 +592,7 @@ const (
 )
 
 // Card is an action waiting for, or done by, the owner's click. It shows after the owner message
-// its run answered, like a notice.
+// its run answered, like a notice; the chat puts it under that run's reply once there is one.
 type Card struct {
 	ID      int64  `json:"id"`
 	After   string `json:"after"` // the ID of that message; "" or an id of no message shows at the end

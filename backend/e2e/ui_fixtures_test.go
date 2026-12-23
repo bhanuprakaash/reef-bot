@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,6 +103,23 @@ func uiFixtures() map[string]uiFixture {
 	}
 	return map[string]uiFixture{
 		"look.1": {seed: said("hello", "Hi.")},
+		"bots.40": {
+			seed: said("Anything new?", "# Today\n\nSee **the** [Slack message](https://acme.slack.com/archives/C1/p1) and `main`:\n\n"+
+				"- [x] one\n- two\n\n| a | b |\n|---|---|\n| 2 * 3 | snake_case <b> |"),
+			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+				reply := map[string]string{
+					"long": strings.Repeat(">", 6000),
+					"link": "See [the report](https://example.com/" + strings.Repeat("a", 600) + ") today.",
+				}[state]
+				if reply == "" {
+					reply = "---"
+				}
+				exec(t, r, `UPDATE outbox SET reply = ? WHERE bot_id = (SELECT min(bot_id) FROM outbox)`, reply)
+				wake(t, r)
+			},
+		},
+		"chat.79": {seed: said("Who needs me?", "Sam asked in [the deploy thread](https://acme.slack.com/archives/C1/p1), and "+
+			"[the docs](https://notslack.com/slack.com/) changed.")},
 		"chat.35": {seed: said("**plain** from me", "Here is **bold**, *italic* and `inline code`.\n"+
 			"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n"+
 			"Hard  \nbreak\n\n"+
@@ -111,6 +129,7 @@ func uiFixtures() map[string]uiFixture {
 		"chat.48": {seed: said("draft it", "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd")},
 		"chat.36": {seed: chat(30)},
 		"chat.49": {seed: chat(30)},
+		"chat.80": {seed: said("What happened?", strings.Repeat("A long answer that wraps over more lines in a narrow chat. ", 50))},
 		"chat.37": {seed: chat(30)},
 		"chat.38": {
 			seed: chat(30),

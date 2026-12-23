@@ -17,7 +17,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    webview::Color,
+    webview::{Color, NewWindowResponse},
     AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
@@ -79,15 +79,27 @@ fn main() {
                     false
                 }
             });
-            // No title bar: the traffic lights sit in the sidebar's top row, centred on its 44 px.
+            // A link in a chat asks for a new window: it opens in the owner's browser or mail app.
+            let builder = builder.on_new_window(|url, _| {
+                if matches!(url.scheme(), "http" | "https" | "mailto") {
+                    // Waited for, on its own thread, or each one stays a dead process until Reef quits.
+                    thread::spawn(move || {
+                        if let Err(err) = Command::new("open").arg(url.as_str()).status() {
+                            eprintln!("open a link: {err}");
+                        }
+                    });
+                }
+                NewWindowResponse::Deny
+            });
+            // No title bar: the traffic lights sit in the sidebar's top row, 32 px high under 12 px.
             #[cfg(target_os = "macos")]
             let builder = builder
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(16.0, 37.0));
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 29.0));
             let window = builder
                 .theme(Some(Theme::Dark))
-                .background_color(Color(19, 19, 19, 255))
+                .background_color(Color(0, 0, 0, 255))
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(700.0, 500.0)
                 .build()?;

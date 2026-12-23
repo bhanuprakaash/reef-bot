@@ -38,6 +38,12 @@ function BotView({
   setPanel: (open: boolean) => void;
 }) {
   const chat = useChat(bot.id);
+  // A panel that was open before this bot is just there; only one opened here slides in.
+  const [slides, setSlides] = useState(!panel);
+  const closePanel = () => {
+    setSlides(true);
+    setPanel(false);
+  };
   const paused = useClaudePaused() !== "";
   // routine is the one open in the routine dialog: an id, or "new"; job is the one open in the side
   // panel. An id that is no routine, job or skill here (one deleted since) opens nothing.
@@ -61,7 +67,11 @@ function BotView({
   return (
     <>
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <BotHeader bot={bot} open={panel} onToggle={() => setPanel(!panel)} />
+        <BotHeader
+          bot={bot}
+          open={panel}
+          onToggle={() => (panel ? closePanel() : setPanel(true))}
+        />
         <div className="mx-auto w-full max-w-190 flex-none px-7 empty:hidden">
           <ClaudeBanner />
         </div>
@@ -92,7 +102,9 @@ function BotView({
           onJob={setJob}
           onAll={setAll}
           onRoutine={setRoutine}
-          onClose={() => setPanel(false)}
+          onClose={closePanel}
+          loaded={chat.loaded}
+          slides={slides}
         />
       )}
       {(routine === "new" || openRoutine) && (

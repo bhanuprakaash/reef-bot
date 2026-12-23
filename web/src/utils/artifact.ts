@@ -14,15 +14,18 @@ export const kindLabel = (kind: string) => kinds[kind] ?? "File";
 
 export const kindIcon = (kind: string): IconName => (kind === "html" ? "chart" : "file");
 
-// artifactPath is the route of an artifact's page.
 export const artifactPath = (botId: number, name: string) =>
   `/bots/${botId}/artifacts/${encodeURIComponent(name)}`;
 
-// artifactsTab is the profile's Artifacts tab, which the artifact page's Back and the side panel's
-// View all open.
+// The state of a link to an artifact: the page it opens over, which closing it goes back to.
+export type ArtifactFrom = { from: "chat" | "profile" };
+export const fromChat: ArtifactFrom = { from: "chat" };
+export const fromProfile: ArtifactFrom = { from: "profile" };
+
 export const artifactsTab = (botId: number) => `/bots/${botId}/profile?tab=Artifacts`;
 
-// artifactListKey is the query of the bot's artifacts as the list route pages them.
+// artifactListKey begins the query of the bot's artifacts as the list route pages them; what was
+// searched for ends it.
 export const artifactListKey = (botId: number) => ["artifacts", botId];
 
 // sizeLabel is a size in bytes as "812 B", "38 KB" or "2.4 MB".

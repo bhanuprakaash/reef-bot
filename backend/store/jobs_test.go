@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestAddJob_repoWithTheJob(t *testing.T) {
@@ -97,6 +98,65 @@ func TestStartQueued_startsOnlyTheFreeSlots(t *testing.T) {
 	if j, ok, err := s.Job(t.Context(), bot, "j5"); err != nil || !ok || j.State != "queued" {
 		t.Errorf("j5 = %+v, %v, %v, want queued", j, ok, err)
 	}
+}
+
+func TestJobs_startedIsTheCurrentRuns(t *testing.T) {
+	t.Run("jobs.88 a job's time counts from when its current run left the queue, and a resumed run goes on counting", func(t *testing.T) {
+		s, bot := openBot(t)
+		if err := s.AddJob(t.Context(), NewJob{ID: "j1", Key: "j1", Bot: bot, Kind: "explore", Brief: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+		hoursAgo := func(set string) {
+			t.Helper()
+			if _, err := s.db.ExecContext(t.Context(), "UPDATE jobs SET "+set, time.Now().Add(-2*time.Hour).UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		age := func(when string, want time.Duration) {
+			t.Helper()
+			j, _, err := s.Job(t.Context(), bot, "j1")
+			if got := time.Since(j.Started); err != nil || got < want || got > want+time.Minute {
+				t.Errorf("%s: started %v ago, %v, want %v", when, got, err, want)
+			}
+		}
+		start := func() {
+			t.Helper()
+			if js, err := s.StartQueued(t.Context(), 0, 1); err != nil || len(js) != 1 {
+				t.Fatalf("StartQueued = %v, %v, want j1", js, err)
+			}
+		}
+		hoursAgo("created_at = ?")
+		start()
+		age("after two hours in the queue", 0)
+
+		hoursAgo("started_at = ?")
+		if err := interruptJobs(t.Context(), s.db); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RunJob(t.Context(), "j1"); err != nil {
+			t.Fatal(err)
+		}
+		age("resumed by a restart", 2*time.Hour)
+
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE jobs SET state = 'done'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "And tests?", nil); err != nil {
+			t.Fatal(err)
+		}
+		hoursAgo("started_at = ?")
+		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped"); err != nil || was != JobQueued {
+			t.Fatalf("StopJob = %q, %v, want the queued follow-up", was, err)
+		}
+		if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || !j.Ended.Equal(j.Started) {
+			t.Errorf("a follow-up stopped in the queue ran from %v to %v, %v, want no time", j.Started, j.Ended, err)
+		}
+		if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "And tests?", nil); err != nil {
+			t.Fatal(err)
+		}
+		start()
+		age("a follow-up", 0)
+	})
 }
 
 func TestStartQueued_poolsAreSeparateAndAFollowUpGoesFirst(t *testing.T) {

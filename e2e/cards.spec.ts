@@ -11,6 +11,8 @@ import { expect, type Reef, test } from "./fixtures";
 // sends "Shipping 4.2 today, 10am" through Slack's send tool, then call 4 is any closing text.
 // cards.11 only discards, so it needs no call 3.
 //
+// cards.46 holds call 3, the send run's, until reef.release().
+//
 // chat.31 only reads the card. cards.19 sends the first card unedited (call 3 sends "Shipping 4.2
 // today" through Slack's send tool, call 4 is any closing text) and discards the second, made by
 // calls 5 and 6. Calls 7 and 8 make a third card, whose send run (call 9) sends "Shipping 4.3
@@ -47,8 +49,16 @@ test("cards.3 Edit first sends the edited text, and the card shows Edited and se
   await expect(card(page).getByRole("button", { name: "Send" })).toBeVisible();
   await expect(card(page).getByRole("button", { name: "Discard" })).toBeVisible();
 
+  const type = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.fontSize, s.lineHeight, s.fontFamily];
+  };
+  const read = await card(page).getByText("Shipping 4.2 today").evaluate(type);
+  expect(read.slice(0, 2)).toEqual(["14px", "20px"]);
   await card(page).getByRole("button", { name: "Edit" }).click();
-  await card(page).getByRole("textbox", { name: "Card text" }).fill("Shipping 4.2 today, 10am");
+  const box = card(page).getByRole("textbox", { name: "Card text" });
+  expect(await box.evaluate(type)).toEqual(read);
+  await box.fill("Shipping 4.2 today, 10am");
   await card(page).getByRole("button", { name: "Send" }).click();
 
   // The card shrinks to its line (cards.19).
@@ -113,7 +123,7 @@ test("cards.19 an ended card shrinks to one line; a stale one's Redraft asks the
   const dropped = card(page).last();
   await dropped.getByRole("button", { name: "Discard" }).click();
   await expect(dropped).toHaveText("Discarded");
-  await expect(dropped).toHaveCSS("color", "rgb(155, 155, 155)");
+  await expect(dropped).toHaveCSS("color", "rgb(163, 163, 168)");
 
   // The click's run sends other words than the card's, so nothing goes out and the card ends red.
   await ask(page);
@@ -373,4 +383,44 @@ test("cards.25 pending me.md cards after different messages stack apart", async 
   await expect(stack(page)).toHaveCount(2);
   await expect(stack(page).nth(0)).toContainText("1 of 2");
   await expect(stack(page).nth(1)).toContainText("1 of 2");
+});
+
+test("cards.45 a card shows under the reply that introduces it, and an edit begun before the reply stays open", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  await card(page).getByRole("button", { name: "Edit" }).click();
+  const text = card(page).getByRole("textbox", { name: "Card text" });
+  await text.fill("Shipping 4.2 at noon");
+  await reef.release();
+  const reply = page.locator('[data-from="bot"]').filter({ hasText: "Card's up." });
+  await expect(reply).toBeVisible();
+  await expect(text).toHaveValue("Shipping 4.2 at noon");
+  await expect(text).toBeFocused();
+  const under = async () =>
+    ((await card(page).boundingBox())?.y ?? 0) - ((await reply.boundingBox())?.y ?? 0);
+  expect(await under()).toBeGreaterThan(0);
+  await page.reload();
+  await expect(card(page)).toBeVisible();
+  expect(await under()).toBeGreaterThan(0);
+});
+
+test("cards.46 while a card is sending, Edit and Discard stay in place, disabled", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  const edit = card(page).getByRole("button", { name: "Edit" });
+  const discard = card(page).getByRole("button", { name: "Discard" });
+  await expect(discard).toBeEnabled();
+  await card(page).getByRole("button", { name: "Send" }).click();
+  await expect(card(page).getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await expect(edit).toBeDisabled();
+  await expect(discard).toBeDisabled();
+  await page.screenshot({ path: "test-results/card-sending.png" });
+  await reef.release();
+  await expect(card(page)).toHaveText(/^Sent to Eng team · \d{1,2}:\d{2}$/);
 });

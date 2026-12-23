@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"reefbot/artifacts"
@@ -34,6 +35,41 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"dashboard.html", "<h1>Offers</h1>\n"},
 	},
 	"art.28": manyArtifacts(60),
+	"art.29": {{"fares.csv", "city,fare\nLima,410\n"}},
+	"art.30": {{"fares.csv", "city,fare\nLima,410\n"}},
+	"art.31": {
+		{"offers.xlsx", "PK\x03\x04\x00\x00"},
+		{"notes.txt", "plain words\n  <b>as they are</b>\n"},
+		{"empty.txt", ""},
+		{"broken.png", "no picture"},
+		{"logo.svg", `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="teal"/></svg>`},
+		{"huge.html", "<h1>Huge</h1>" + strings.Repeat("<p>line</p>\n", 30_000)},
+		{"tall.html", `<body style="background:#fff">` + strings.Repeat("<p>line</p>\n", 200)},
+		{"deep.md", strings.Repeat(">", 6000) + " deep\n"},
+		{"huge.csv", "city,fare\n" + strings.Repeat("Lima,410\n", 600_000)},
+		{"huge.md", "# Huge\n\n" + strings.Repeat("| a | b |\n", 500_000)},
+		{"fares.csv", "route,fare\nBLR-DEL,\"4,200\"\n"},
+		{"dashboard.html", `<!doctype html><title>Offers</title><h1>Offers</h1><p id="drawn"></p><script>drawn.textContent = "drawn by " + origin</script>`},
+		{"chart.html", `<!doctype html><h1>Fares</h1><canvas></canvas><script>document.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)</script>`},
+		{"blank.html", `<!doctype html><title>App</title><style>p{color:red}</style><div id="root"></div><script>root.textContent = "drawn"</script>`},
+		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| [Acme](https://acme.example) | applied |\n"},
+	},
+	"art.33":     append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
+	"art.34":     {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
+	"art.35":     {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
+	"art.37":     manyArtifacts(60),
+	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
+	"profile.15": append(manyArtifacts(270), manyPages(30)...),
+	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
+}
+
+// manyPages are n small web pages, which a card draws in a frame.
+func manyPages(n int) []artifactEdit {
+	var pages []artifactEdit
+	for i := range n {
+		pages = append(pages, artifactEdit{fmt.Sprintf("page-%02d.html", i), fmt.Sprintf("<h1>Page %d</h1>\n", i)})
+	}
+	return pages
 }
 
 // manyArtifacts are n small notes, note-00.md on.

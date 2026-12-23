@@ -50,8 +50,12 @@ type toolset struct {
 	described []byte
 }
 
-// ruleError is a skill's refusal as the owner's fault: it reads as its rule alone and is ErrInvalid.
+// ruleError is a refusal written for the owner (a skill's rule, a name that is taken) as the owner's
+// fault: it reads as its rule alone and is ErrInvalid.
 type ruleError struct{ error }
+
+// ownerError is a ruleError that says text, which the app shows the owner as it is.
+func ownerError(text string) error { return ruleError{errors.New(text)} }
 
 func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
@@ -611,7 +615,8 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 // chat shows too.
 func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, error) {
 	if c.Timer == nil {
-		return eventsText(c.Events), nil
+		events, err := wk.heldSkips(ctx, c)
+		return eventsText(events), err
 	}
 	loaded, gone, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
 	if err != nil {
@@ -922,8 +927,10 @@ func (wk *Worker) RunNow(ctx context.Context, botID, id int64) error {
 
 // routineError is err as the owner's fault (ErrInvalid) when a routine's fields are what is wrong.
 func routineError(err error) error {
-	if errors.Is(err, timers.ErrSchedule) || errors.Is(err, timers.ErrBlank) ||
-		errors.Is(err, store.ErrRoutineName) {
+	if errors.Is(err, store.ErrRoutineName) {
+		return ownerError("This bot already has a routine of that name. Choose another name.")
+	}
+	if errors.Is(err, timers.ErrSchedule) || errors.Is(err, timers.ErrBlank) {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return err
@@ -1448,8 +1455,8 @@ func (wk *Worker) MemoryFile(botID int64, name string) (api.MemoryText, error) {
 }
 
 // Artifacts is _artifactsPage of the bot's artifacts from offset, the one changed last first, with
-// how many it has. ErrNoBot for no such bot.
-func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
+// how many it has; both count only those whose name has search, in any case. ErrNoBot for no such bot.
+func (wk *Worker) Artifacts(botID int64, offset int, search string) (api.ArtifactPage, error) {
 	if _, err := wk.bot(botID); err != nil {
 		return api.ArtifactPage{}, err
 	}
@@ -1457,8 +1464,16 @@ func (wk *Worker) Artifacts(botID int64, offset int) (api.ArtifactPage, error) {
 	if err != nil {
 		return api.ArtifactPage{}, err
 	}
+	search = strings.ToLower(search)
+	all = slices.DeleteFunc(all, func(a api.Artifact) bool {
+		return !strings.Contains(strings.ToLower(a.Name), search)
+	})
 	from := min(offset, len(all))
-	return api.ArtifactPage{Artifacts: append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...), Total: len(all)}, nil
+	page := append([]api.Artifact{}, all[from:min(len(all), from+_artifactsPage)]...)
+	for i := range page {
+		page[i].Peek = wk.art.Peek(botID, page[i].Name)
+	}
+	return api.ArtifactPage{Artifacts: page, Total: len(all)}, nil
 }
 
 // _artifactsPage is how many artifacts a page of the list holds, and the snapshot carries.

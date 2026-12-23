@@ -81,7 +81,7 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		if err != nil {
 			wk.log.Warn("artifacts not listed", "bot", b.id, "err", err)
 		}
-		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, mySkills, broken, files, made)}); err != nil {
+		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, wk.pool.cooldown(), mySkills, broken, files, made)}); err != nil {
 			return err
 		}
 		seen = version
@@ -154,6 +154,7 @@ func APIBot(b store.Bot) api.Bot {
 		ID: b.ID, Name: b.Name, Persona: b.Persona, Model: b.Model, Effort: b.Effort, Look: b.Look,
 		Colour: b.Colour, Timezone: b.Timezone, Preview: b.Preview, Running: b.Running,
 		LastActivity: b.LastActivity.UnixMilli(), Connections: b.Connections, Coding: b.Coding, Web: b.Web,
+		NeedsYou: b.NeedsYou,
 	}
 	if !b.LastBrief.IsZero() {
 		out.LastBrief = b.LastBrief.UnixMilli()
@@ -182,9 +183,9 @@ func (wk *Worker) History(ctx context.Context, botID int64, id string) (api.Hist
 }
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
-// added only when it belongs to that run.
-func snapshot(c store.Chat, runID int64, status string, skills []api.Skill, broken []api.BrokenSkill,
-	files []api.MemoryFile, made []api.Artifact) api.Snapshot {
+// added only when it belongs to that run. cooling is the pool's cooldown.
+func snapshot(c store.Chat, runID int64, status string, cooling time.Time, skills []api.Skill,
+	broken []api.BrokenSkill, files []api.MemoryFile, made []api.Artifact) api.Snapshot {
 	h := history(c)
 	s := api.Snapshot{
 		Messages:     h.Messages,
@@ -200,7 +201,7 @@ func snapshot(c store.Chat, runID int64, status string, skills []api.Skill, brok
 		Artifacts:    append([]api.Artifact{}, made[:min(len(made), _artifactsPage)]...),
 	}
 	for _, t := range c.Timers {
-		s.Timers = append(s.Timers, APITimer(t))
+		s.Timers = append(s.Timers, apiTimer(t, cooling))
 	}
 	for _, j := range c.Jobs {
 		s.Jobs = append(s.Jobs, jobs.Row(j))
@@ -231,6 +232,7 @@ func history(c store.Chat) api.History {
 		}
 		msg := api.Message{
 			ID: m.ID, From: from, Text: m.Text, Status: m.Status, Error: m.Error, At: m.At.UnixMilli(),
+			Question: m.Question,
 		}
 		if !m.RetryAt.IsZero() {
 			msg.RetryAt = m.RetryAt.UnixMilli()
@@ -261,10 +263,21 @@ func history(c store.Chat) api.History {
 }
 
 // APITimer is t as the web app sees it.
-func APITimer(t store.Timer) api.Timer {
+func (wk *Worker) APITimer(t store.Timer) api.Timer {
+	return apiTimer(t, wk.pool.cooldown())
+}
+
+// apiTimer is t as the web app sees it. While Claude's rate limit holds every timer run back until
+// cooling, a fire about to run isn't running: it waits until then.
+func apiTimer(t store.Timer, cooling time.Time) api.Timer {
+	if t.Queued && cooling.IsZero() {
+		t.Running = true
+	} else if (t.Queued || !t.RetryAt.IsZero()) && !t.Running && t.RetryAt.Before(cooling) {
+		t.RetryAt = cooling
+	}
 	out := api.Timer{
 		ID: t.ID, Kind: t.Kind, Name: t.Name, Schedule: t.Schedule, Prompt: t.Prompt, Paused: t.Paused,
-		Skills: append([]string{}, t.Skills...), LastOutcome: t.LastOutcome,
+		Skills: append([]string{}, t.Skills...), LastOutcome: t.LastOutcome, Running: t.Running,
 	}
 	if !t.Paused && !t.Next.IsZero() {
 		ms := t.Next.UnixMilli()
@@ -273,6 +286,10 @@ func APITimer(t store.Timer) api.Timer {
 	if !t.LastOutcomeAt.IsZero() {
 		ms := t.LastOutcomeAt.UnixMilli()
 		out.LastOutcomeAt = &ms
+	}
+	if !t.RetryAt.IsZero() {
+		ms := t.RetryAt.UnixMilli()
+		out.RetryAt = &ms
 	}
 	return out
 }

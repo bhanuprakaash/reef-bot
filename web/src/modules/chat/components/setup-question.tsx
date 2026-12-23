@@ -8,18 +8,24 @@ import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft"
 const skip = "Skip";
 
 // A setup question the bot asked with its ask tool. Open it lists numbered options; once
-// answered it folds into one row with Change. Every accent is the bot's colour (--bot).
+// answered it folds into one row with Change. While the bot works (busy) it takes no answer: the run
+// may be asking the next question. The pips and checks are the bot's colour (--bot); the
+// options are the greys every control uses.
 export function SetupQuestion({
   botId,
   colour,
   state: { question, answer, open, previous },
+  busy,
   onReopen,
+  onClose,
   onAnswered,
 }: {
   botId: number;
   colour: string;
   state: SetupState;
+  busy: boolean;
   onReopen: (id: number) => void;
+  onClose: () => void;
   onAnswered: (id: number, message: string, text: string) => void;
 }) {
   if (!open && answer === undefined) return null;
@@ -38,25 +44,28 @@ export function SetupQuestion({
           n={question.n}
           of={question.of}
           initial={answer}
+          busy={busy}
+          onSame={onClose}
           onSent={(message, text) => onAnswered(question.id, message, text)}
           onBack={previous && (() => onReopen(previous.id))}
         />
       ) : (
-        <div className="flex items-center gap-3 rounded-2xl bg-box px-3.5 py-2.5">
+        <div className="flex items-center gap-3 rounded-2xl border border-line-2 bg-s1 px-3.5 py-2.5">
           <span
             aria-hidden="true"
-            className="flex size-5.5 flex-none items-center justify-center rounded-full bg-(--bot)/14 text-(--bot)"
+            className="flex size-6 flex-none items-center justify-center rounded-full bg-(--bot)/14 text-(--bot)"
           >
             <Icon name="check" size={13} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col leading-snug">
-            <span className="text-[12.5px] text-label">{question.question}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-meta text-ink-2">{question.question}</span>
             <span className="[overflow-wrap:anywhere]">{answer}</span>
           </span>
           <button
             type="button"
+            disabled={busy}
             onClick={() => onReopen(question.id)}
-            className="motion-state h-6.5 flex-none rounded-lg px-2 text-[12.5px] text-label hover:bg-button hover:text-ink"
+            className="motion-state h-7 flex-none rounded-lg px-2 text-ui font-medium text-ink-2 not-disabled:hover:bg-s3 not-disabled:hover:text-ink disabled:text-ink-off"
           >
             Change
           </button>
@@ -74,6 +83,8 @@ function Open({
   n,
   of,
   initial,
+  busy,
+  onSame,
   onSent,
   onBack,
 }: {
@@ -83,7 +94,9 @@ function Open({
   options: string[];
   n: number;
   of: number;
-  initial?: string;
+  initial?: string; // the answer it has, when it was reopened
+  busy: boolean;
+  onSame: () => void;
   onSent: (message: string, text: string) => void;
   onBack?: () => void;
 }) {
@@ -105,15 +118,18 @@ function Open({
       mounted.current = false;
     };
   }, [botId, slot]);
+  const list = useRef<HTMLDivElement>(null);
   const typed = useRef<HTMLInputElement>(null);
   const answer = other.trim() || options[picked] || "";
 
   async function send(text: string) {
+    // The answer it has already changes nothing, so it costs no run.
+    if (text === initial) return onSame();
     setProblem("");
     setSending(true);
     try {
       const message = crypto.randomUUID();
-      await sendMessage(botId, { id: message, text });
+      await sendMessage(botId, { id: message, text, question: id });
       onSent(message, text);
     } catch (err) {
       if (mounted.current) setProblem(said(err));
@@ -124,7 +140,7 @@ function Open({
   }
 
   const next = () => {
-    if (answer && !sending) void send(answer);
+    if (answer && !sending && !busy) void send(answer);
   };
   const latest = useRef({ next, count: options.length });
   latest.current = { next, count: options.length };
@@ -145,12 +161,17 @@ function Open({
       const box = t instanceof HTMLTextAreaElement && t.value === "";
       const free = box || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
       const digit = Number(e.key);
-      if (digit >= 1 && digit <= latest.current.count && free && !t.closest("button, a")) {
+      if (digit >= 1 && digit <= latest.current.count && free) {
         e.preventDefault();
+        // Focus on an option follows the pick, or Enter would press the one clicked before.
+        if (list.current?.contains(t)) (list.current.children[digit - 1] as HTMLElement).focus();
         setPicked(digit - 1);
         setOther("");
       } else if (e.key === "Enter" && !e.shiftKey && (free || t === typed.current)) {
-        if (t.closest("button, a")) return;
+        // Enter on the option already picked goes on; on any other button it presses that.
+        const chosen = t.closest('[aria-pressed="true"]');
+        if (t.closest("button, a") && !(chosen && list.current?.contains(chosen) && !e.repeat))
+          return;
         e.preventDefault();
         e.stopPropagation();
         latest.current.next();
@@ -163,10 +184,10 @@ function Open({
   return (
     <section
       aria-label={`Question ${n} of ${of}`}
-      className="flex flex-col gap-3.5 rounded-2xl bg-box p-4"
+      className="flex flex-col gap-3.5 rounded-2xl border border-line-2 bg-s1 p-4"
     >
       <div className="flex items-center gap-2.5">
-        <span className="flex-none text-xs text-label tabular-nums">
+        <span className="flex-none text-meta text-ink-3">
           {n} of {of}
         </span>
         <div aria-hidden="true" className="flex flex-1 gap-1">
@@ -174,16 +195,16 @@ function Open({
             <span
               // biome-ignore lint/suspicious/noArrayIndexKey: the pips are positions
               key={i}
-              className={`h-0.75 flex-1 rounded-xs ${i < n ? "bg-(--bot)" : "bg-segment"}`}
+              className={`h-0.75 flex-1 rounded-xs ${i < n ? "bg-(--bot)" : "bg-s4"}`}
             />
           ))}
         </div>
       </div>
       <div className="flex flex-col gap-0.5">
-        <h3 className="text-base font-medium">{question}</h3>
-        <span className="text-[13px] text-label">Pick one</span>
+        <h3 className="text-chat font-medium">{question}</h3>
+        <span className="text-ui text-ink-2">Pick one</span>
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div ref={list} className="flex flex-col gap-1.5">
         {options.map((o, i) => (
           <button
             key={o}
@@ -193,18 +214,18 @@ function Open({
               setPicked(i);
               setOther("");
             }}
-            className={`motion-state flex min-h-11.5 w-full items-center gap-3 rounded-lg border px-3 text-left text-sm ${
+            className={`motion-state flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 text-left text-body ${
               i === picked && !other.trim()
-                ? "border-(--bot) bg-(--bot)/10"
-                : "border-tile hover:bg-selected"
+                ? "border-ink bg-s4 hover:bg-s5 active:bg-s3"
+                : "border-line-2 hover:bg-s2 active:bg-s3"
             }`}
           >
-            <span className="flex size-5.5 flex-none items-center justify-center rounded-md bg-button font-mono text-[11.5px] text-muted">
+            <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 font-mono text-meta text-ink-2">
               {i + 1}
             </span>
             <span className="flex-1 [overflow-wrap:anywhere]">{o}</span>
             {i === picked && !other.trim() ? (
-              <span className="flex size-4.5 flex-none items-center justify-center rounded-full bg-(--bot) text-accent-ink">
+              <span className="flex size-4.5 flex-none items-center justify-center rounded-full bg-(--bot) text-on-light">
                 <Icon name="check" size={12} />
               </span>
             ) : (
@@ -212,8 +233,12 @@ function Open({
             )}
           </button>
         ))}
-        <label className="flex min-h-11.5 items-center gap-3 rounded-lg border border-dashed border-outline px-3 text-sm">
-          <span className="flex size-5.5 flex-none items-center justify-center rounded-md bg-button text-muted">
+        <label
+          className={`flex min-h-12 items-center gap-3 rounded-lg border px-3 text-body ${
+            other.trim() ? "border-line-3 bg-s2" : "border-dashed border-line-2"
+          }`}
+        >
+          <span className="flex size-6 flex-none items-center justify-center rounded-md bg-s3 text-ink-2">
             <Icon name="pencil" size={12} />
           </span>
           <input
@@ -225,7 +250,7 @@ function Open({
               setOther(e.target.value);
               setPicked(-1);
             }}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-label"
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"
           />
         </label>
       </div>
@@ -236,13 +261,13 @@ function Open({
           onClick={onBack}
           className={ghostButton}
         >
-          <Icon name="chevronLeft" size={15} />
+          <Icon name="chevronLeft" size={14} />
           Back
         </button>
         <span className="flex-1" />
         <button
           type="button"
-          disabled={sending}
+          disabled={sending || busy}
           onClick={() => void send(skip)}
           className={ghostButton}
         >
@@ -250,7 +275,7 @@ function Open({
         </button>
         <button
           type="button"
-          disabled={!answer || sending}
+          disabled={!answer || sending || busy}
           onClick={next}
           className={primaryButton}
         >
@@ -259,7 +284,7 @@ function Open({
         </button>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-ui text-del">
           {problem}
         </p>
       )}

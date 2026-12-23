@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import {
+  type Card,
   CardAnswered,
   CardPending,
   FromOwner,
@@ -17,9 +18,10 @@ import {
   type Notice,
   StatusFailed,
 } from "@/api.gen";
-import { roundButton } from "@/components/button";
+import { pressButton } from "@/components/button";
 import { ErrorFallback } from "@/components/error-fallback";
 import { Icon, type IconName } from "@/components/icons";
+import { Block, Placeholder } from "@/components/placeholder";
 import { Wave } from "@/components/wave";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
@@ -31,14 +33,15 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
-import { artifactPath } from "@/utils/artifact";
+import { lostConnection } from "@/lib/api-client";
+import { artifactPath, fromChat } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
 const notice =
-  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-xs text-label";
+  "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
 // for the persona, the file for a memory file, the page of an artifact; a progress item and a
@@ -96,7 +99,7 @@ function Unsent({ m }: { m: Message }) {
   const line = [failed && `Not sent: ${failed}`, wait].filter(Boolean).join(" · ");
   if (!line) return null;
   return (
-    <small className={`px-0.5 text-xs ${failed ? "text-del" : "text-label"}`}>
+    <small className={`px-0.5 ${failed ? "text-ui text-del" : "text-meta text-ink-3"}`}>
       {line[0].toUpperCase() + line.slice(1)}
     </small>
   );
@@ -124,10 +127,7 @@ const MessageItem = memo(function MessageItem({
   return (
     <Live on={live}>
       {m.from === FromOwner ? (
-        <div
-          data-from={m.from}
-          className="mt-3.5 flex max-w-[70%] flex-col items-end gap-1 self-end"
-        >
+        <div data-from={m.from} className="mt-3 flex max-w-[70%] flex-col items-end gap-1 self-end">
           <p className={ownerBubble}>{m.text}</p>
           <Unsent m={m} />
         </div>
@@ -158,6 +158,8 @@ export function Chat({
     older,
     loadingOlder,
     olderError,
+    lost,
+    reconnect,
   },
   botId,
   botName,
@@ -192,10 +194,7 @@ export function Chat({
     const key = itemKey(kind, id);
     return seen.current !== undefined && !seen.current.has(key) && !old.has(key);
   };
-  // The notices and cards that follow the messages whose ids match; those of a message that is not
-  // loaded go at the end, and there `waiting` drops an ended card that follows a message: it shows
-  // once that message loads. A card that follows no message ("") has only the end.
-  const following = (match: (id: string) => boolean, waiting = false) => (
+  const noticesOf = (match: (id: string) => boolean) => (
     <>
       {grouped(
         notices.filter((n) => match(n.after)),
@@ -209,7 +208,8 @@ export function Chat({
               <Link
                 data-notice
                 to={artifactPath(botId, n.file.slice("artifacts/".length))}
-                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                state={fromChat}
+                className={`${notice} hover:bg-s2 hover:text-ink active:bg-s3`}
               >
                 <Icon name={said.icon} size={13} />
                 {words}
@@ -218,7 +218,7 @@ export function Chat({
               <button
                 type="button"
                 data-notice
-                className={`${notice} hover:bg-tilebg hover:text-ink`}
+                className={`${notice} hover:bg-s2 hover:text-ink active:bg-s3`}
                 onClick={() =>
                   said.open === "skill"
                     ? onSkill(n.file.slice("skill ".length))
@@ -239,19 +239,32 @@ export function Chat({
           </Live>
         );
       })}
-      <Cards
-        botId={botId}
-        botName={botName}
-        zone={zone}
-        cards={cards.filter(
-          (c) =>
-            match(c.after) &&
-            (!waiting || c.after === "" || c.state === CardPending || c.state === CardAnswered),
-        )}
-        live={(id) => live("card", id)}
-      />
     </>
   );
+  const cardsOf = (list: Card[], key?: string) => (
+    <Cards key={key} botId={botId} zone={zone} cards={list} live={(id) => live("card", id)} />
+  );
+  // A card is stored after the owner's message its run answered, and shows after that run's reply,
+  // which introduces it. While the run works there is no reply yet, so it shows after the message. A
+  // brief is no run's answer to a message.
+  const cardsAfter = (i: number) => {
+    const m = messages[i];
+    const next = messages[i + 1];
+    if (m.from === FromOwner && next && next.from !== FromOwner && !next.brief) return null;
+    const before = messages[i - 1];
+    const answered = m.from !== FromOwner && !m.brief && before?.from === FromOwner;
+    const ids = answered ? [before.id, m.id] : [m.id];
+    // Keyed by the message the card is stored after, so a card being edited when the reply lands stays.
+    return ids.map((id) =>
+      cardsOf(
+        cards.filter((c) => c.after === id),
+        `cards:${id}`,
+      ),
+    );
+  };
+  // Those of a message that is not loaded go at the end. An ended card that follows a message shows
+  // once that message loads; one that follows no message ("") has only the end.
+  const unplaced = (id: string) => !messages.some((m) => m.id === id);
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
   // away says the owner has scrolled up from the bottom, which shows the button that goes back.
@@ -284,6 +297,22 @@ export function Chat({
     el.scrollTop = el.scrollHeight;
     near.current = true;
   }, [messages, notices, cards, questions, running, owner]);
+  // The side panel opening or a smaller window wraps the messages over more lines: a log that was at
+  // its end stays there. gutter is the room its scrollbar keeps on each side, which the composer
+  // leaves too. It is measured before the first paint, or the composer jumps on each bot switch.
+  const [gutter, setGutter] = useState(0);
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const measure = () => setGutter((el.offsetWidth - el.clientWidth) / 2);
+    measure();
+    const sized = new ResizeObserver(() => {
+      measure();
+      if (near.current) el.scrollTop = el.scrollHeight;
+    });
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, []);
   const loadOlder = () =>
     older(() => {
       const el = log.current;
@@ -312,6 +341,11 @@ export function Chat({
       : [];
   return (
     <>
+      {loaded && lost && (
+        <div className={`${column} flex flex-none flex-col pb-2`}>
+          <ErrorFallback inline error={lostConnection} onRetry={reconnect} />
+        </div>
+      )}
       <div
         ref={log}
         role="log"
@@ -322,12 +356,22 @@ export function Chat({
           setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]"
+        // The gutter on both sides keeps the messages in place when a scrollbar comes or goes.
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
       >
         <div
           style={{ "--bot": colour } as CSSProperties}
           className={`${column} mt-auto flex flex-col gap-1.5 pt-2 pb-4`}
         >
+          {!loaded && lost && <ErrorFallback error={lostConnection} onRetry={reconnect} />}
+          {!loaded && !lost && (
+            <Placeholder label="Loading messages" className="flex flex-col gap-3">
+              <Block className="h-14 w-[62%] rounded-2xl" />
+              <Block className="h-10 w-[32%] self-end rounded-2xl" />
+              <Block className="h-10 w-[54%] rounded-2xl" />
+              <Block className="h-19 w-[70%] rounded-2xl" />
+            </Placeholder>
+          )}
           {olderError && (
             <ErrorFallback
               inline
@@ -336,7 +380,7 @@ export function Chat({
               onRetry={loadOlder}
             />
           )}
-          {messages.map((m) => (
+          {messages.flatMap((m, i) => [
             <Fragment key={m.id}>
               <MessageItem
                 m={m}
@@ -355,19 +399,29 @@ export function Chat({
                       botId={botId}
                       colour={colour}
                       state={s}
+                      busy={Boolean(running)}
                       onReopen={asked.reopen}
+                      onClose={asked.close}
                       onAnswered={asked.answered}
                     />
                   </Live>
                 ))}
-              {following((id) => id === m.id)}
-            </Fragment>
-          ))}
-          {following((id) => !messages.some((m) => m.id === id), true)}
+              {noticesOf((id) => id === m.id)}
+            </Fragment>,
+            ...(cardsAfter(i) ?? []),
+          ])}
+          {noticesOf(unplaced)}
+          {cardsOf(
+            cards.filter(
+              (c) =>
+                unplaced(c.after) &&
+                (c.after === "" || c.state === CardPending || c.state === CardAnswered),
+            ),
+          )}
           {running && (
             <div data-from="bot" className="self-start pt-2 pl-0.5">
-              <div role="status" className="flex items-center gap-2.25 text-[13.5px]">
-                <Wave colour={colour} />
+              <div role="status" className="flex items-center gap-2 text-ui">
+                <Wave />
                 <span key={running.status} className="tide motion-fade">
                   {running.status}
                 </span>
@@ -376,28 +430,30 @@ export function Chat({
           )}
         </div>
       </div>
-      <div className={`${column} relative flex-none pb-5`}>
-        {away && (
-          <button
-            type="button"
-            aria-label="Go to the newest message"
-            onClick={() => {
-              const el = log.current;
-              if (el) el.scrollTop = el.scrollHeight;
-            }}
-            className={`${roundButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-composer-line bg-button text-ink shadow-lg hover:bg-segment`}
-          >
-            <Icon name="arrowDown" size={15} />
-          </button>
-        )}
-        <Composer
-          botId={botId}
-          botName={botName}
-          runId={running?.runId}
-          chips={chips}
-          asking={asked.asking}
-          paused={paused}
-        />
+      <div style={{ paddingInline: gutter }} className="flex-none">
+        <div className={`${column} relative pb-5`}>
+          {away && (
+            <button
+              type="button"
+              aria-label="Go to the newest message"
+              onClick={() => {
+                const el = log.current;
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
+              className={`${pressButton} absolute -top-10 left-1/2 -translate-x-1/2 border border-line-2`}
+            >
+              <Icon name="arrowDown" size={16} />
+            </button>
+          )}
+          <Composer
+            botId={botId}
+            botName={botName}
+            runId={running?.runId}
+            chips={chips}
+            question={asked.open}
+            paused={paused}
+          />
+        </div>
       </div>
     </>
   );

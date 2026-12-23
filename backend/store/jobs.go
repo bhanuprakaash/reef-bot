@@ -45,8 +45,9 @@ const (
 const _jobColumns = `id, bot_id, kind, brief, repo, state, COALESCE(session_id, ''), branch, base,
 	run_no, usd + verifier_usd, COALESCE(last_activity, ''), COALESCE(report, ''), COALESCE(error, ''),
 	COALESCE(verdict, ''), COALESCE(checks, ''), COALESCE(verifier, ''), remote, COALESCE(push, ''),
-	COALESCE(pr, ''), follow_ups, created_at, last_event_at, COALESCE(ended_at, 0),
-	COALESCE(phase, ''), COALESCE(verified_sha, ''),
+	COALESCE(pr, ''), follow_ups, created_at, COALESCE(started_at, created_at), last_event_at,
+	COALESCE(ended_at, 0),
+	COALESCE(phase, ''), COALESCE(verified_sha, ''), COALESCE(model, ''),
 	CASE WHEN state = 'queued' THEN (SELECT count(*) FROM jobs q WHERE q.state = 'queued'
 		AND (q.kind = 'code') = (jobs.kind = 'code')
 		AND (COALESCE(q.session_id, '') = '', q.created_at, q.rowid) <
@@ -77,10 +78,12 @@ type Job struct {
 	FollowUps    []string  // the owner's words of each follow-up, oldest first
 	Answered     [][]int64 // the owner message ids each follow-up answers, in FollowUps' order; none before they were kept
 	Created      time.Time
+	Started      time.Time // when its current run left the queue, or was stopped in it (then Ended too); Created until its first does
 	LastEvent    time.Time
 	Ended        time.Time // zero while the job works or waits
 	Phase        string    // PhaseVerifying or PhasePushing while a running code job is past its session; "" otherwise
 	VerifiedSHA  string    // the commit the verifier passed; read only in PhasePushing
+	Model        string    // what its latest run works on; "" before the first one
 	Ahead        int       // the queued jobs of any bot in its pool that start before this one; 0 unless it is queued
 }
 
@@ -324,7 +327,8 @@ func (s *Store) RunJob(ctx context.Context, id string) error {
 func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
 	now := nowMs()
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', error = NULL, ended_at = NULL,
-		last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, id)
+		started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END,
+		last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, now, id)
 	if err != nil {
 		return fmt.Errorf("start job: %w", err)
 	}
@@ -354,6 +358,11 @@ func (s *Store) InterruptedJobs(ctx context.Context) ([]Job, error) {
 // SetJobSession records the model session the job works in.
 func (s *Store) SetJobSession(ctx context.Context, id, session string) error {
 	return s.setJob(ctx, "session_id = ?", id, session)
+}
+
+// SetJobModel records the model the job's run works on.
+func (s *Store) SetJobModel(ctx context.Context, id, model string) error {
+	return s.setJob(ctx, "model = ?", id, model)
 }
 
 // SetJobActivity records the job's latest tool call.
@@ -414,7 +423,8 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 		}
 		now := nowMs()
 		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL, report = ?, ended_at = ?,
-			updated_at = ? WHERE id = ?`, report, now, now, id)
+			started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END, updated_at = ? WHERE id = ?`,
+			report, now, now, now, id)
 		if err != nil {
 			return fmt.Errorf("stop job: %w", err)
 		}
@@ -486,11 +496,11 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 	var out []Job
 	for rows.Next() {
 		var j Job
-		var created, beat, ended int64
+		var created, started, beat, ended int64
 		var follow string
 		err := rows.Scan(&j.ID, &j.Bot, &j.Kind, &j.Brief, &j.Repo, &j.State, &j.Session, &j.Branch, &j.Base,
 			&j.RunNo, &j.USD, &j.LastActivity, &j.Report, &j.Error, &j.Verdict, &j.Checks, &j.Verifier,
-			&j.Remote, &j.Push, &j.PR, &follow, &created, &beat, &ended, &j.Phase, &j.VerifiedSHA, &j.Ahead)
+			&j.Remote, &j.Push, &j.PR, &follow, &created, &started, &beat, &ended, &j.Phase, &j.VerifiedSHA, &j.Model, &j.Ahead)
 		if err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
@@ -502,7 +512,7 @@ func jobs(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Job, er
 			j.FollowUps = append(j.FollowUps, f.Words)
 			j.Answered = append(j.Answered, f.Owner)
 		}
-		j.Created, j.LastEvent = time.UnixMilli(created), time.UnixMilli(beat)
+		j.Created, j.Started, j.LastEvent = time.UnixMilli(created), time.UnixMilli(started), time.UnixMilli(beat)
 		if ended != 0 {
 			j.Ended = time.UnixMilli(ended)
 		}

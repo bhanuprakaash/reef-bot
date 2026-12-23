@@ -4,7 +4,7 @@ Condensed from [Bulletproof React](https://github.com/alan2207/bulletproof-react
 Where this file and the source differ, this file wins. Add each piece of the stack only when a
 ticket needs it.
 
-How the app looks comes from the "Reef bot layout" design, its Experimental page (claude.ai artifact
+How the app looks comes from the "Reef bot layout" design, its True black page (claude.ai artifact
 `KrCYnMHLnvD1agLBysnWBn`); "the design's board" in comments means it. Where the code and the
 design differ, the code changes.
 

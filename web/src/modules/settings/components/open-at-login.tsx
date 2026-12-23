@@ -26,7 +26,7 @@ export function OpenAtLogin() {
     >
       <span className={sub}>Routines only run while Reef is running.</span>
       {set.error && (
-        <span role="alert" className="text-[12.5px] text-del">
+        <span role="alert" className="text-xs text-del">
           {said(set.error)}
         </span>
       )}

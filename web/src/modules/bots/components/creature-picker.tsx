@@ -1,3 +1,4 @@
+import { iconButton } from "@/components/button";
 import {
   type BotColour,
   botColours,
@@ -7,7 +8,7 @@ import {
   creatureLooks,
 } from "@/components/creature";
 import { Icon } from "@/components/icons";
-import { Segmented } from "@/components/segmented";
+import { ring, Segmented } from "@/components/segmented";
 
 function Arrow({
   label,
@@ -19,16 +20,23 @@ function Arrow({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="motion-state flex size-7.5 items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink"
-    >
-      <Icon name={icon} size={15} />
+    <button type="button" aria-label={label} onClick={onClick} className={`${iconButton} size-8`}>
+      <Icon name={icon} />
     </button>
   );
 }
+
+const colourNames: Record<BotColour, string> = {
+  brown: "Brown",
+  orange: "Orange",
+  amber: "Amber",
+  green: "Green",
+  teal: "Teal",
+  sky: "Sky",
+  blue: "Blue",
+  purple: "Violet",
+  pink: "Pink",
+};
 
 // CreatureCarousel picks a look (‹ ›, or a dot) and a colour; name, when given, sits under the
 // creature.
@@ -55,15 +63,16 @@ export function CreatureCarousel({
     onChange(creatureLooks[(i + by + creatureLooks.length) % creatureLooks.length].look);
   return (
     <div
-      className={`flex flex-col items-center gap-3.5 py-3.5 ${boxed ? "rounded-xl bg-box" : ""}`}
+      className={`flex flex-col items-center gap-3.5 py-3.5 ${boxed ? "rounded-xl border border-line-2 bg-s1" : ""}`}
     >
       <div className="flex items-center gap-6">
         <Arrow label="Previous look" icon="chevronLeft" onClick={() => step(-1)} />
         <Creature look={value} colour={colour} size={96} />
         <Arrow label="Next look" icon="chevronRight" onClick={() => step(1)} />
       </div>
-      {name?.trim() && (
-        <span className="max-w-full truncate px-4 text-[15px] font-medium">{name}</span>
+      {/* Its line stays while the name is empty, so the first letter moves nothing. */}
+      {name !== undefined && (
+        <span className="h-5.25 max-w-full truncate px-4 text-sm font-medium">{name.trim()}</span>
       )}
       <Segmented
         label="Creature"
@@ -71,7 +80,7 @@ export function CreatureCarousel({
         onChange={(look) => onChange(look as CreatureLook)}
         className="flex gap-1.5"
         choiceClass={(on) =>
-          `motion-state relative size-2 rounded-full after:absolute after:-inset-1 ${on ? "bg-ink" : "bg-segment hover:bg-muted"}`
+          `motion-state relative size-2 rounded-full after:absolute after:-inset-1 ${on ? "bg-ink" : "bg-s4 hover:bg-ink-2"}`
         }
         choices={creatureLooks.map(({ look, name }) => ({
           value: look,
@@ -84,12 +93,10 @@ export function CreatureCarousel({
         value={colour}
         onChange={(c) => onColour(c as BotColour)}
         className="flex gap-2.5"
-        choiceClass={(on) =>
-          `size-5.5 rounded-full ${on ? "shadow-[0_0_0_2px_var(--color-dialog),0_0_0_4px_var(--color-ink)]" : ""}`
-        }
+        choiceClass={(on) => `motion-state size-6 rounded-full ${ring(on)}`}
         choices={botColours.map((c) => ({
           value: c,
-          label: c[0].toUpperCase() + c.slice(1),
+          label: colourNames[c],
           content: (
             <span className="block size-full rounded-full" style={{ background: colourVars[c] }} />
           ),

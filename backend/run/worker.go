@@ -267,7 +267,7 @@ func (wk *Worker) CreateBot(ctx context.Context, req api.CreateBot) (store.Bot, 
 	}
 	b, err := wk.store.CreateBot(ctx, store.NewBot(req), greeting)
 	if err != nil {
-		return store.Bot{}, err
+		return store.Bot{}, botNameError(err)
 	}
 	if err := wk.ensureTidy(ctx, b.ID); err != nil {
 		wk.log.Warn("tidy timer not added", "bot", b.ID, "err", err)
@@ -321,7 +321,17 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	if err == nil {
 		wk.listChanged()
 	}
-	return b, err
+	if errors.Is(err, store.ErrPinned) {
+		return b, ownerError(fmt.Sprintf("You can pin up to %d bots. Unpin one first.", api.MostPinned))
+	}
+	return b, botNameError(err)
+}
+
+func botNameError(err error) error {
+	if errors.Is(err, store.ErrBotName) {
+		return ownerError("Another bot has that name. Choose another name.")
+	}
+	return err
 }
 
 // DeleteBot stops and removes the bot. A delete that fails leaves the bot working again with
@@ -394,7 +404,7 @@ func (wk *Worker) removeStaleLocks(home string) {
 func (wk *Worker) FirstRun(ctx context.Context, owner string) (store.Bot, error) {
 	owner = strings.TrimSpace(owner)
 	if owner == "" {
-		return store.Bot{}, fmt.Errorf("%w: name is blank", ErrInvalid)
+		return store.Bot{}, errNoOwnerName
 	}
 	return wk.store.FirstRun(context.WithoutCancel(ctx), owner)
 }
@@ -430,15 +440,15 @@ func (wk *Worker) resume(b *bot) {
 }
 
 // Send stores the owner's message and wakes the bot's worker. The same id twice is one message.
-func (wk *Worker) Send(ctx context.Context, botID int64, id, text string) error {
-	if strings.TrimSpace(id) == "" || strings.TrimSpace(text) == "" {
+func (wk *Worker) Send(ctx context.Context, botID int64, m api.SendRequest) error {
+	if strings.TrimSpace(m.ID) == "" || strings.TrimSpace(m.Text) == "" {
 		return fmt.Errorf("%w: id and text are required", ErrInvalid)
 	}
 	b, err := wk.bot(botID)
 	if err != nil {
 		return err
 	}
-	if err := wk.store.AddMessage(ctx, botID, id, text); err != nil {
+	if err := wk.store.AddAnswer(ctx, botID, m.ID, m.Text, m.Question); err != nil {
 		return err
 	}
 	b.nudge()
@@ -577,6 +587,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		outside = pl.Outside
 	}
 	if err == nil {
+		var note string
+		note, err = wk.skipped(runCtx, c)
+		pl.Prompt += note
+	}
+	if err == nil {
 		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
@@ -698,6 +713,7 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 				until = now.Add(_resetFallback)
 			}
 			wk.pool.cool(until)
+			wk.redraw()
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
 		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
 			return wk.store.Defer(ctx, c.RunID, store.Wait{
@@ -707,6 +723,15 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 		}
 	}
 	return wk.fail(ctx, c, reason)
+}
+
+// redraw tells every bot's watchers to look again: a cooldown holds back the routines of them all.
+func (wk *Worker) redraw() {
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	for _, b := range wk.bots {
+		b.changed()
+	}
 }
 
 // bot returns the bot with this id, or ErrNoBot.
@@ -746,7 +771,7 @@ func newBot(wk *Worker, id int64) *bot {
 func validate(name, model, effort, timezone *string) error {
 	switch {
 	case name != nil && strings.TrimSpace(*name) == "":
-		return fmt.Errorf("%w: name is blank", ErrInvalid)
+		return ownerError("A bot needs a name.")
 	case model != nil && !slices.Contains(_models, *model):
 		return fmt.Errorf("%w: model %q is not one of %v", ErrInvalid, *model, _models)
 	case effort != nil && !slices.Contains(_efforts, *effort):

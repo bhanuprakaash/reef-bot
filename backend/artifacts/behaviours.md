@@ -10,8 +10,8 @@ lives with the evals, not here.
 - `art.5` A research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it.
 - `art.6` Reading an artifact a job made sets the outside-read flag; reading one the bot made does not.
 - `art.7` Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all.
-- `art.8` An artifact opens as its own page with its kind, times and History; an older version opens read-only.
-- `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the page is the app's height and scrolls inside.
+- `art.8` An artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only.
+- `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
 - `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
@@ -28,6 +28,15 @@ lives with the evals, not here.
 - `art.23` A bot's `Write` or `Edit` whose commit fails leaves a notice in chat that the file isn't in History.
 - `art.24` A job's files stop at the bot's artifact budget (setting `artifact_budget`, 250 MB by default): the job-end reply says "Skipped <name>: artifacts full."
 - `art.25` `DELETE /api/bots/{bot}/artifacts/{name}` removes the artifact with a commit and answers 204, an unknown name 404; a name made again after a delete has a History of only the versions that hold it.
-- `art.26` An artifact's page has Delete; after it the artifact is gone from Profile › Artifacts and the side panel.
-- `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total.
+- `art.26` An artifact's dialog has Delete; after it the dialog closes and the artifact is gone from Profile › Artifacts and the side panel.
+- `art.27` The live snapshot carries the bot's newest 50 artifacts; the list route pages through all of them with `offset` and gives the total; with `q`, only of those whose name has it, in any case.
 - `art.28` Profile › Artifacts shows the total and pages through the list route with Show more; a new artifact shows without a reload.
+- `art.29` Closing an artifact, by Close, Escape or a click outside, takes one step back to where it was opened: the chat with its side panel and draft, or Profile › Artifacts. One opened by its address closes to the chat.
+- `art.30` An artifact that didn't open has Try again, which opens it once it can be read; one that is gone says so, with no Try again.
+- `art.31` An artifact's card in Profile › Artifacts draws the file small, as its dialog does: a page, formatted Markdown, a CSV's first rows as a table, or the picture. A plain text file (.txt, .text or .log) shows its first lines. Any other file, one too big to load for a card (a page or drawing over 256 KB, a picture over 5 MB) one that can't be drawn, and a page that is blank or has a blank chart until its scripts run show an icon and the extension. No card has a scrollbar. Cards are of one height, and a click anywhere on one opens the artifact.
+- `art.33` A page or a picture on a card loads only once the card is on screen; Markdown, CSV and plain text cards draw from at most the file's first 2 KB, which the list route sends (`peek`).
+- `art.32` However long an artifact's name is, its dialog keeps room for the title and Delete stays clear of Close, also while it asks; the dialog never scrolls sideways.
+- `art.34` A page on a card never runs its scripts: only opening the artifact does.
+- `art.35` An opened page can't take its frame to another site.
+- `art.36` Closing an artifact while it is being deleted goes back one page, and the delete still happens.
+- `art.37` The search in Profile › Artifacts finds artifacts by name, in any case, among all the bot has, not only those loaded; what it finds pages with Show more, and with nothing found it says so with Clear search.

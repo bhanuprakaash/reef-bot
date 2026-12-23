@@ -438,6 +438,80 @@ func TestUpdateRoutine_returnsTheRoutine(t *testing.T) {
 	}
 }
 
+func TestTimers_lookup(t *testing.T) {
+	t.Run("timers.63 reading a bot's timers looks their events up by run, never through all its past fires", func(t *testing.T) {
+		s, bot := openBot(t)
+		rows, err := s.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN SELECT "+_timerColumns+
+			" FROM timers WHERE bot_id = ?", bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var lookups int
+		for rows.Next() {
+			var id, parent, unused int
+			var step string
+			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(step, " e ") {
+				continue
+			}
+			lookups++
+			if !strings.Contains(step, "events_run (bot_id=? AND run_id=?") {
+				t.Errorf("events are read with %q, want a lookup by bot_id and run_id", step)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if lookups != 3 {
+			t.Errorf("%d reads of events, want 3", lookups)
+		}
+	})
+}
+
+func TestTimers_running(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.57 a routine is running from Run now until its run ends, and not while a rate limit holds its fire back", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		routine, err := s.CreateRoutine(ctx, bot, NewRoutine{Name: "Poll", Schedule: "every 30m", Prompt: "Poll.",
+			Next: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := func(when string, running bool) {
+			t.Helper()
+			ts, err := s.Timers(ctx, bot)
+			if err != nil || len(ts) != 1 || (ts[0].Queued || ts[0].Running) != running {
+				t.Errorf("%s: %+v, %v, want running %v", when, ts, err, running)
+			}
+		}
+		want("made", false)
+		if err := s.RunNow(ctx, bot, routine.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		want("Run now", true)
+		c, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want("claimed", true)
+		if _, err := s.db.ExecContext(ctx, "UPDATE runs SET ended_at = 1 WHERE id = ?", c.RunID); err != nil {
+			t.Fatal(err)
+		}
+		want("ended", false)
+		if _, err := s.db.ExecContext(ctx, "UPDATE events SET run_id = NULL, not_before = 1 WHERE run_id = ?", c.RunID); err != nil {
+			t.Fatal(err)
+		}
+		want("put back by a rate limit", false)
+		if ts, err := s.Timers(ctx, bot); err != nil || !ts[0].RetryAt.Equal(time.UnixMilli(1)) {
+			t.Errorf("put back: %+v, %v, want it to run again at 1 ms", ts, err)
+		}
+	})
+}
+
 func TestDeleteTimer(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)

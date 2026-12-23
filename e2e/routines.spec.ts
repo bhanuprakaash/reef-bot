@@ -93,7 +93,7 @@ async function openPanel(page: Page) {
   await expect(panel(page)).toBeVisible();
 }
 
-test("panel.4 Routines lists each routine on one line with its schedule or Paused on the right and its last outcome once it has fired, a row opens its dialog, and none says No routines yet", async ({
+test("panel.4 Routines lists each routine's name on its own line over its schedule or Paused and its last outcome once it has fired, a row opens its dialog, and none says No routines yet", async ({
   page,
   reef,
 }) => {
@@ -112,18 +112,20 @@ test("panel.4 Routines lists each routine on one line with its schedule or Pause
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
 
   await reef.hook(); // Morning brief told Nov 3 9:02 in the bot's zone, Weekly review failed 9:01
-  await expect(row(page, /^Morning brief/)).toHaveText("Morning briefTold Nov 3 9:02Weekdays 8:30");
-  await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFailed 9:01Fridays 17:00");
+  await expect(row(page, /^Morning brief/)).toHaveText(
+    "Morning briefWeekdays 8:30·Told Nov 3 9:02",
+  );
+  await expect(row(page, /^Weekly review/)).toHaveText("Weekly reviewFridays 17:00·Failed 9:01");
   await expect(row(page, /^Weekly review/).getByText("Failed 9:01")).toHaveCSS(
     "color",
-    "rgb(229, 72, 77)",
+    "rgb(241, 154, 157)",
   );
   await expect(row(page, /^Evening wrap-up/)).toHaveText("Evening wrap-upPaused");
-  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(34);
+  expect((await row(page, /^Morning brief/).boundingBox())?.height).toBe(48);
   await expect(row(page, /^Morning brief/).locator("svg")).toHaveCSS("color", "rgb(242, 107, 46)");
   await expect(row(page, /^Evening wrap-up/).locator("svg")).toHaveCSS(
     "color",
-    "rgb(110, 110, 115)",
+    "rgb(139, 139, 145)",
   );
 
   await row(page, /^Evening wrap-up/).click();
@@ -141,7 +143,7 @@ test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Creat
 
   await expect(editor(page)).toHaveAccessibleName("New routine");
   await expect(editor(page).getByRole("radio", { name: "Weekdays" })).toBeChecked();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("09:00");
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("9:00");
   await expect(editor(page).getByRole("textbox", { name: "Name" })).toHaveValue("");
   await expect(editor(page).getByRole("button", { name: "Run now" })).toHaveCount(0);
   await expect(editor(page).getByRole("switch", { name: "Active" })).toHaveCount(0);
@@ -159,7 +161,7 @@ test("timers.26 + New routine opens Weekdays 9:00 and writes nothing until Creat
     .getByRole("textbox", { name: "What to do" })
     .fill("Read #eng since the last brief.");
   await expect(
-    editor(page).getByText(/^Runs Mon to Fri at 09:30 · next (today|Mon|Tue|Wed|Thu|Fri) 9:30$/),
+    editor(page).getByText(/^Runs Mon to Fri at 9:30 · next (today|Mon|Tue|Wed|Thu|Fri) 9:30$/),
   ).toBeVisible();
   await editor(page).getByRole("button", { name: "Create" }).click();
 
@@ -178,8 +180,8 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await row(page, /Morning brief/).click();
   await expect(editor(page)).toHaveAccessibleName("Edit routine");
   await expect(panel(page).getByRole("button", { name: "New routine", exact: true })).toBeVisible();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:30");
-  await expect(editor(page).getByText(/^Runs Mon to Fri at 08:30 · next /)).toBeVisible();
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("8:30");
+  await expect(editor(page).getByText(/^Runs Mon to Fri at 8:30 · next /)).toBeVisible();
 
   await editor(page).getByRole("textbox", { name: "Name" }).fill("Dawn brief");
   await editor(page).getByRole("button", { name: "Cancel" }).click();
@@ -206,15 +208,15 @@ test("timers.27 a routine edits in a dialog over the list: Save writes, Cancel a
   await editor(page).getByRole("radio", { name: "Daily" }).click();
   await editor(page).getByRole("button", { name: "Hour earlier" }).click();
   await editor(page).getByRole("radio", { name: ":15" }).click();
-  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("08:15");
+  await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("8:15");
   await expect(
-    editor(page).getByText(/^Runs every day at 08:15 · next (today|\w{3}) 8:15$/),
+    editor(page).getByText(/^Runs every day at 8:15 · next (today|\w{3}) 8:15$/),
   ).toBeVisible();
   await editor(page).getByRole("radio", { name: "Every" }).click();
   await expect(editor(page).getByText("Runs every 30 min · next in 30 min")).toBeVisible();
   await editor(page).getByRole("radio", { name: "Daily" }).click();
   await editor(page).getByRole("switch", { name: "Active" }).click();
-  await expect(editor(page).getByText("Runs every day at 08:15", { exact: true })).toBeVisible();
+  await expect(editor(page).getByText("Runs every day at 8:15", { exact: true })).toBeVisible();
   await editor(page).getByRole("switch", { name: "Active" }).click();
   await editor(page).getByRole("button", { name: "Save" }).click();
   await expect(row(page, /Dawn brief/)).toContainText("Daily 8:15");
@@ -304,6 +306,30 @@ test("timers.28 Run now starts one run and the brief lands in the chat", async (
   await expect(log(page)).toContainText(brief);
 
   await editor(page).getByRole("button", { name: "Cancel" }).click();
+});
+
+test("timers.58 after Run now the dialog and the side panel say Running, then the dialog says how it ended", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(editor(page).getByRole("button", { name: "Running…" })).toBeDisabled();
+  await expect(editor(page).getByText("Running now. You can close this.")).toBeVisible();
+  await expect(
+    panel(page).getByRole("button", { name: /Morning brief.*Running/, includeHidden: true }),
+  ).toHaveCount(1);
+  await page.screenshot({ path: "test-results/routine-dialog-running.png" });
+
+  await reef.release();
+  await expect(editor(page).getByText("Done. Its message is in the chat.")).toBeVisible();
+  await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(row(page, /Morning brief/)).toContainText("Told");
 });
 
 test("timers.29 Delete asks in place and removes the routine", async ({ page, reef }) => {
@@ -418,7 +444,10 @@ test("timers.40 When picks an hour and :00 to :45, Repeat picks Daily, Weekdays,
 
   await row(page, /Weekly review/).click();
   await expect(dialog.getByRole("radio", { name: "Wednesday" })).toBeChecked();
+  await settled(dialog);
+  const height = (await dialog.boundingBox())?.height;
   await dialog.getByRole("radio", { name: "Every" }).click();
+  expect((await dialog.boundingBox())?.height).toBe(height);
   await expect(dialog.getByRole("radio", { name: /^(15m|30m|1h|2h|4h)$/ })).toHaveCount(5);
   await expect(dialog.getByRole("button", { name: "Hour later" })).toHaveCount(0);
   await dialog.getByRole("radio", { name: "4h" }).click();
@@ -512,7 +541,8 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await expect(unread(page, "Reef")).toHaveCount(0);
 
   await reef.release();
-  await expect(unread(page, "Reef")).toBeVisible();
+  await expect(unread(page, "Reef")).toHaveCSS("background-color", "rgb(237, 237, 237)");
+  await page.screenshot({ path: "test-results/briefs-unread.png" });
   await expect(unread(page, "Ada")).toHaveCount(0);
 
   await bots(page).filter({ hasText: /^Reef/ }).click();
@@ -529,4 +559,108 @@ test("briefs.6 a brief in a bot that is not open marks it unread until its chat 
   await bots(page).filter({ hasText: /^Reef/ }).click();
   await expect(log(page)).toContainText("Couldn't run");
   await expect(unread(page, "Reef")).toHaveCount(0);
+});
+
+test("timers.59 a time or interval that isn't one of the choices leaves them all off", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef, "Reef");
+  for (const [name, schedule] of [
+    ["Evening wrap-up", "daily 18:07"],
+    ["Release watch", "every 45m"],
+  ]) {
+    const res = await page.request.post(reef.api(`/api/bots/${bot}/timers`), {
+      data: { name, schedule, prompt: "Look.", paused: false, skills: [] },
+    });
+    expect(res.ok()).toBe(true);
+  }
+  await openPanel(page);
+  for (const [name, group, choice, runs] of [
+    [/Evening wrap-up/, "Minute", ":15", "Runs every day at 18:07"],
+    [/Release watch/, "Every", "30m", "Runs every 45 min"],
+  ] as const) {
+    await row(page, name).click();
+    const choices = editor(page).getByRole("radiogroup", { name: group });
+    await expect(editor(page).getByText(runs)).toBeVisible();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveCount(0);
+    await choices.getByRole("radio", { name: choice, exact: true }).click();
+    await expect(choices.getByRole("radio", { checked: true })).toHaveText(choice);
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toHaveCount(0);
+  }
+});
+
+test("timers.60 the routine dialog keeps its size when it says why it couldn't save", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  await panel(page).getByRole("button", { name: "+ New routine" }).click();
+  await settled(editor(page));
+  const before = await editor(page).boundingBox();
+  await editor(page).getByRole("button", { name: "Create" }).click();
+  await expect(editor(page).getByRole("alert")).toBeVisible();
+  expect(await editor(page).boundingBox()).toEqual(before);
+  await page.screenshot({ path: "test-results/routine-dialog-error.png" });
+});
+
+test("timers.61 a routine name the bot already has is refused with what to change", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  for (const name of ["Standup", "standup"]) {
+    await panel(page).getByRole("button", { name: "New routine", exact: true }).click();
+    await editor(page).getByRole("textbox", { name: "Name" }).fill(name);
+    await editor(page).getByRole("textbox", { name: "What to do" }).fill("Look.");
+    await editor(page).getByRole("button", { name: "Create" }).click();
+    if (name === "Standup") await expect(editor(page)).toBeHidden();
+  }
+  await expect(editor(page).getByRole("alert")).toHaveText(
+    "This bot already has a routine of that name. Choose another name.",
+  );
+  await page.screenshot({ path: "test-results/routine-name-taken.png" });
+});
+
+test("timers.62 after a Claude server error the dialog says when the routine tries again, not that it runs", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await makeRoutine(page, reef, await botId(page, reef, "Reef"));
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
+  await expect(status).toHaveText(/^Claude can't run it yet\. It tries again today \d{2}:\d{2}\.$/);
+  await expect(editor(page).getByRole("button", { name: "Run now" })).toBeEnabled();
+  await page.screenshot({ path: "test-results/routine-dialog-retry.png" });
+  await expect(status).toHaveText("Running now. You can close this.");
+  await reef.release();
+  await expect(status).toHaveText("Done. Its message is in the chat.");
+});
+
+test("timers.64 while a rate limit holds one routine back, Run now on another says when it tries again, not that it runs", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const bot = await botId(page, reef, "Reef");
+  await makeRoutine(page, reef, bot);
+  await makeRoutine(page, reef, bot, "Evening wrap-up");
+  await openPanel(page);
+  await row(page, /Morning brief/).click();
+  const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(status).toHaveText("Claude's limit is reached. It runs when the limit resets.");
+  await page.keyboard.press("Escape");
+  await row(page, /Evening wrap-up/).click();
+  await editor(page).getByRole("button", { name: "Run now" }).click();
+  await expect(status).toHaveText(/^Claude can't run it yet\. It tries again today \d{2}:\d{2}\.$/);
+  await expect(row(page, /Evening wrap-up/)).not.toContainText("Running");
+  await page.screenshot({ path: "test-results/routine-dialog-limit.png" });
 });

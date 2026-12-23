@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BrokenSkill, Skill } from "@/api.gen";
-import { Button, dangerSolidButton } from "@/components/button";
+import { Button, secondaryButton } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { deleteSkill, said } from "@/lib/api-client";
 import {
@@ -18,14 +18,14 @@ function BrokenRow({ botId, broken }: { botId: number; broken: BrokenSkill }) {
   const remove = useMutation({ mutationFn: () => deleteSkill(botId, broken.name) });
   return (
     <fieldset aria-label={broken.name} className="flex min-h-14 min-w-0 items-center gap-3 py-2">
-      <span className="flex w-5 flex-none justify-center text-muted">
-        <Icon name="book" size={17} />
+      <span className="flex w-5 flex-none justify-center text-ink-2">
+        <Icon name="book" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
-        <span className="truncate font-mono text-[13.5px]">{broken.name}</span>
-        <span className="truncate text-[12.5px] text-del">Broken: {broken.reason}</span>
+        <span className="truncate font-mono text-13">{broken.name}</span>
+        <span className="truncate text-xs text-del">Broken: {broken.reason}</span>
         {remove.error && (
-          <span role="alert" className="truncate text-[12.5px] text-del">
+          <span role="alert" className="truncate text-xs text-del">
             {said(remove.error)}
           </span>
         )}
@@ -40,14 +40,9 @@ function BrokenRow({ botId, broken }: { botId: number; broken: BrokenSkill }) {
           <Button variant="secondary" onClick={() => setConfirming(false)}>
             Keep it
           </Button>
-          <button
-            type="button"
-            className={dangerSolidButton}
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
+          <Button variant="delete" busy={remove.isPending} onClick={() => remove.mutate()}>
             Delete
-          </button>
+          </Button>
         </>
       ) : (
         <Button variant="danger" onClick={() => setConfirming(true)}>
@@ -80,7 +75,7 @@ export function ProfileSkills({
           <button
             type="button"
             aria-label="New skill"
-            className="motion-state text-ink hover:text-white"
+            className={`${secondaryButton} h-7! px-2.5!`}
             onClick={() => onOpen("")}
           >
             + New skill

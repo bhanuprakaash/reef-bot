@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useState } from "react";
 import type { Busy } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Modal } from "@/components/modal";
 import { getBusy } from "@/lib/api-client";
@@ -34,23 +34,23 @@ export function VersionRow() {
   if (!inApp) return <Row label="Version">{version}</Row>;
 
   const checkNow = (
-    <button
-      type="button"
-      className={secondaryButton}
-      disabled={update.isFetching}
+    <Button
+      variant="secondary"
+      className="h-7!"
+      busy={update.isFetching}
       onClick={() => update.refetch()}
     >
       Check now
-    </button>
+    </Button>
   );
   let text: string | undefined;
   let action = checkNow;
   if (install.isPending) {
     text = "Downloading…";
     action = (
-      <button type="button" className={secondaryButton} disabled>
+      <Button variant="secondary" className="h-7!" busy>
         Install
-      </button>
+      </Button>
     );
   } else if (update.isError) {
     text = `Couldn't check: ${update.error}`;
@@ -59,14 +59,14 @@ export function VersionRow() {
       ? `Couldn't install: ${install.error}`
       : `Reef ${update.data.version} is ready`;
     action = (
-      <button
-        type="button"
-        className={secondaryButton}
-        disabled={ask.isPending}
+      <Button
+        variant="secondary"
+        className="h-7!"
+        busy={ask.isPending}
         onClick={() => ask.mutate()}
       >
         Install
-      </button>
+      </Button>
     );
   } else if (update.data === null) {
     text = `Up to date · checked ${when(update.dataUpdatedAt, zone)}`;
@@ -76,7 +76,7 @@ export function VersionRow() {
       {version}
       {text && <span className={`${sub} truncate`}>{text}</span>}
       {ask.error && (
-        <span role="alert" className="text-[12.5px] text-del">
+        <span role="alert" className="text-xs text-del">
           {ask.error.message}
         </span>
       )}
@@ -93,23 +93,18 @@ export function VersionRow() {
               stop
             </p>
             <DialogFooter className="justify-end">
-              <button
-                type="button"
-                className={secondaryButton}
-                onClick={() => setStopping(undefined)}
-              >
+              <Button variant="secondary" className="h-7!" onClick={() => setStopping(undefined)}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                className={primaryButton}
+              </Button>
+              <Button
+                className="h-7!"
                 onClick={() => {
                   setStopping(undefined);
                   install.mutate();
                 }}
               >
                 Install
-              </button>
+              </Button>
             </DialogFooter>
           </div>
         </Modal>

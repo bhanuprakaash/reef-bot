@@ -73,3 +73,11 @@ lives with the evals, not here.
 - `timers.54` Each routine's last outcome (`told`, `quiet`, `skipped`, `failed` or `waiting`) and its time are stored where it happens and listed with the routine by the API: `waiting` when a rate limit puts its fire back, `skipped` when its slot is too late to run.
 - `timers.55` A routine paused or deleted while its fire runs: a failure, rate limit, server error or restart that ends that run doesn't put the fire back and gives the routine no outcome; a Run now fire of a paused routine is put back.
 - `timers.56` A follow-up card clicked after its time fails "Not done — its time has passed" and stores no follow-up.
+- `timers.57` A routine is `running` from Run now or its slot until that run ends, and not while a rate limit or a Claude server error holds its fire back; `retry_at` then says when it runs again.
+- `timers.58` After Run now the dialog says the routine is running and how it ended (told, nothing to tell, failed or waiting for the limit), and the side panel's row says Running meanwhile.
+- `timers.59` In the routine dialog a minute or an interval that is not one of the choices (18:07, every 45 min) leaves them all off; picking one sets it.
+- `timers.60` The routine dialog keeps its size and place when it says why it couldn't save or how a run went.
+- `timers.61` A routine given a name another of the bot's routines has is refused, saying to choose another name.
+- `timers.62` While a routine waits to run again after a Claude server error, its dialog says when it tries again, not that it is running.
+- `timers.63` Reading a bot's timers, as every chat read does, doesn't slow down with its past runs: events are looked up by run.
+- `timers.64` While a Claude rate limit holds routines back, Run now on another one says when it tries again, not that it is running; a run already going still shows as running.

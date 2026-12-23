@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { Bot } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { type CreatureLook, colourOf } from "@/components/creature";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Modal } from "@/components/modal";
@@ -37,21 +37,17 @@ export function ChangeLook({ bot, onClose }: { bot: Bot; onClose: () => void }) 
         </div>
         <DialogFooter>
           {save.isError && (
-            <p role="alert" className="min-w-0 truncate text-[12.5px] text-del">
+            <p role="alert" className="min-w-0 truncate text-xs text-del">
               {save.error.message}
             </p>
           )}
           <span className="flex-1" />
-          <button type="button" className={secondaryButton} onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            className={`${primaryButton} px-3.5 font-medium`}
-            disabled={save.isPending}
-          >
+          </Button>
+          <Button type="submit" busy={save.isPending}>
             Save
-          </button>
+          </Button>
         </DialogFooter>
       </form>
     </Modal>

@@ -6,13 +6,24 @@ import { Creature, colourOf, colourVars } from "@/components/creature";
 export const botColour = (bot: Bot) => colourVars[colourOf(bot.look, bot.colour)];
 export const botVars = (bot: Bot) => ({ "--bot": botColour(bot) }) as CSSProperties;
 
-export function BotCreature({ bot, size, still }: { bot: Bot; size: number; still?: boolean }) {
+export function BotCreature({
+  bot,
+  size,
+  still,
+  follows,
+}: {
+  bot: Bot;
+  size: number;
+  still?: boolean;
+  follows?: boolean;
+}) {
   return (
     <Creature
       look={bot.look}
       colour={bot.colour}
       state={bot.running ? "working" : "idle"}
       still={still}
+      follows={follows}
       size={size}
     />
   );

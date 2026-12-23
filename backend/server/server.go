@@ -41,6 +41,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/owner", s.owner)
 	mux.HandleFunc("PUT /api/owner", s.setOwner)
 	mux.HandleFunc("PUT /api/owner/avatar", s.setOwnerAvatar)
+	mux.HandleFunc("PUT /api/owner/sidebar", s.setSidebarWidth)
 	mux.HandleFunc("POST /api/first-run", s.firstRun)
 	mux.HandleFunc("GET /api/home", s.homeFolder)
 	mux.HandleFunc("POST /api/home/show", s.showHome)
@@ -142,7 +143,12 @@ func (s *server) owner(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, api.Owner{Name: name, Avatar: avatar})
+	width, err := s.store.SidebarWidth(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.Owner{Name: name, Avatar: avatar, SidebarWidth: width})
 }
 
 // setOwnerAvatar decodes api.OwnerAvatar -> 204; one that is not in api.Avatars is a 400.
@@ -153,6 +159,20 @@ func (s *server) setOwnerAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.wk.SetOwnerAvatar(r.Context(), req.Avatar); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setSidebarWidth decodes api.SidebarWidth -> 204; one outside its limits is a 400.
+func (s *server) setSidebarWidth(w http.ResponseWriter, r *http.Request) {
+	var req api.SidebarWidth
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	if err := s.wk.SetSidebarWidth(r.Context(), req.Width); err != nil {
 		fail(w, err)
 		return
 	}
@@ -406,7 +426,7 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
 		return
 	}
-	if err := s.wk.Send(r.Context(), botID(r), req.ID, req.Text); err != nil {
+	if err := s.wk.Send(r.Context(), botID(r), req); err != nil {
 		fail(w, err)
 		return
 	}
@@ -454,7 +474,7 @@ func (s *server) createRoutine(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, run.APITimer(t))
+	writeJSON(w, http.StatusCreated, s.wk.APITimer(t))
 }
 
 // updateRoutine decodes api.UpdateRoutine -> 200 with the timer; run.ErrInvalid -> 400, run.ErrNoBot
@@ -470,7 +490,7 @@ func (s *server) updateRoutine(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, run.APITimer(t))
+	writeJSON(w, http.StatusOK, s.wk.APITimer(t))
 }
 
 func (s *server) deleteTimer(w http.ResponseWriter, r *http.Request) {
@@ -540,8 +560,8 @@ func (s *server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset;
-// an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
+// artifacts answers with a page of the bot's artifacts, newest change first, from the query's offset,
+// only those whose name has its q; an offset that is not a number of 0 or more -> 400, run.ErrNoBot -> 404.
 func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
 	offset := 0
 	if q := r.URL.Query().Get("offset"); q != "" {
@@ -552,7 +572,7 @@ func (s *server) artifacts(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	page, err := s.wk.Artifacts(botID(r), offset)
+	page, err := s.wk.Artifacts(botID(r), offset, r.URL.Query().Get("q"))
 	if err != nil {
 		fail(w, err)
 		return

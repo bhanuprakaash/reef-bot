@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Locator } from "@playwright/test";
 
 export type Reef = {
   url: string;
@@ -54,3 +54,8 @@ export const test = base.extend<{ reef: Reef }>({
 });
 
 export { expect };
+
+// opened waits until a dialog has finished opening: it grows from a scale of .98, so what is measured
+// before that is a hair too small. A click's own wait can end just short of it.
+export const opened = (dialog: Locator) =>
+  dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));

@@ -23,7 +23,7 @@ lives with the evals, not here.
 
 ## GitHub
 
-- `github.1` Connect GitHub shows the device code; once approved, the card says "Signed in as @login" and the token is in the keychain under an entry named for the home.
+- `github.1` Connect GitHub shows the device code; once approved, the row says "Signed in as @login", with Sign in again and Sign out in its menu, and the token is in the keychain under an entry named for the home.
 - `github.2` Sign out deletes the token; the bots keep their switch.
 - `github.3` ~~A bot with GitHub on gets GitHub's read-only server with only its groups' tools, always loaded; a bot without it has no GitHub tools.~~ Retired: GitHub's tools are deferred behind ToolSearch; replaced by `github.17`.
 - `github.4` A GitHub tool outside the bot's groups is denied.
@@ -32,7 +32,7 @@ lives with the evals, not here.
 - `github.7` After a session reads GitHub, `set_persona` and `me.md` changes are cards, as after a Slack read.
 - `github.8` Each GitHub read shows its status sentence.
 - `github.9` `<known>` lists the GitHub groups that are off for the bot.
-- `github.10` Profile's GitHub card shows the four group switches, all on for a bot that just turned GitHub on.
+- `github.10` Profile's GitHub row says how much the bot may use ("Full access", "3 of 4"), and its menu turns Code, Pull requests, Issues and CI on or off, all on for a bot that just turned GitHub on.
 - `github.11` With CI off, `pull_request_read`'s check runs and status are denied with "CI is off for this bot."; the rest of the pull request still reads.
 - `github.12` Stop during a token refresh keeps the sign-in: the next run gets the refreshed token, not the sign-in line.
 - `github.13` reefd quitting during a token refresh keeps the sign-in: after the restart the next run gets the refreshed token.

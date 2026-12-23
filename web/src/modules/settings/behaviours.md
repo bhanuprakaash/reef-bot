@@ -14,15 +14,15 @@ lives with the evals, not here.
 - `settings.7` Show in Finder opens the home folder (reefd runs `open <home>`).
 - `settings.8` ~~Connections shows Slack as one tile in a grid, with its connected state. Check again in the tile's three-dots menu checks again and shows the new state. There is no workspace name, last read, Used by or Manage.~~ Retired: connections are cards with Check again on them; replaced by `settings.17`.
 - `settings.9` Shared memory lists `me.md` and `people.md`, each with what it holds. Each opens in the Memory tab's file dialog, its text editable. Save writes the file directly, with no card and no notice, and a bot's next run reads the new text.
-- `settings.10` Shared memory's Daily tidy row shows 03:00 and, among bots whose latest tidy didn't fail, when the latest one ended; "Not run yet" before any bot's first tidy.
+- `settings.10` Shared memory's Daily tidy row shows 3:00 and, among bots whose latest tidy didn't fail, when the latest one ended; "Not run yet" before any bot's first tidy.
 - `settings.13` An edit of `me.md` or `people.md` is saved against the text it was opened from. When a bot wrote the file since, Save is a 409, writes nothing, and the dialog says the file changed, keeping the owner's text and offering Reload, which shows the file's new text. A refetch while the dialog is open doesn't change the text in the box.
 - `settings.11` A save while typing stores only the name, trimmed, and leaves the personas as they are. Typing "I" and then "Ian" leaves "I mean it" in a persona as it was.
 - `settings.12` Typing "I", a pause, then "an" in the name, and then leaving the field, turns "You help Sam. I mean it." into "You help Ian. I mean it."; closing Settings with the field focused renames the personas too.
-- `settings.14` Settings is a 1040×760 dialog in a 1440×900 window, with a nav of icon and label: General, Claude, Connections, Reef agent, Shared memory and Usage, in that order. Each opens its page; "Coding agent" alone appears nowhere.
+- `settings.14` Settings is a 1040×760 dialog in a 1440×900 window, with a nav of icon and label: General, Claude, Connections, Reef agent, Shared memory and Usage, in that order. Each opens its page, whose title has no text under it and stays in place while the page scrolls; "Coding agent" alone appears nowhere.
 - `settings.15` General shows Your name as text beside your avatar, with Edit; then Avatar with its picker; then the data folder in mono with Show in Finder; then the app version. There is no import, open-at-login or updates row.
 - `settings.16` Edit turns the name into a focused field whose saves follow `settings.3`, `settings.4`, `settings.11` and `settings.12`; Enter or leaving the field shows the name as text again.
-- `settings.17` Connections shows a card per connection: Slack with its logo, "Channels, DMs, threads", "Borrowed from Claude" and its state ("Connected", "Sign in again in Claude Code (/mcp)", "Not set up in Claude Code", "Couldn't reach Slack" or "Checking…"); Check again checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
-- `settings.18` Reef agent shows the crab and sets Does the work and Checks the work, refusing the same model for both; it lists the repos one line each (name and path), and Remove in a row's menu removes one and the list updates; with none it says "None yet". There are no limits and no safety line.
+- `settings.17` Connections lists each connection as a row, every one 64 px high in every state: Slack with its logo, "Channels, DMs, threads" and its state ("Connected", "Sign in again in Claude Code (/mcp)", "Not set up in Claude Code", "Couldn't reach Slack" or "Checking…"); Check again checks again and shows the new state. There is no workspace name, last read, Used by or Manage.
+- `settings.18` Reef agent shows the crab and sets Does the work and Checks the work, refusing the same model for both; it lists the repos one line each (name and path), and Remove, in red with a bin, in a row's menu removes one and the list updates; with none it says "No repos yet" and how one gets there. There are no limits and no safety line.
 - `settings.19` In the app, General shows Open at login after the data folder, with "Routines only run while Reef is running." and a switch showing whether the login item is on; flipping it turns the login item on or off, and the switch shows the new state after a reload.
 - `settings.20` In the app, the Version row shows "Reef <version>" and "Up to date · checked <time>" with Check now. A check runs when the app starts and every 24 h; Check now checks again and shows the new time.
 - `settings.21` When a newer version is found, the row shows "Reef <x.y.z> is ready" with Install. Install shows "Downloading…" until the download ends, then the app relaunches.
@@ -31,8 +31,16 @@ lives with the evals, not here.
 - `settings.24` Shared memory's Daily tidy row names each bot whose latest tidy failed, with its error; a bot whose tidy waits out a rate limit is not named.
 - `settings.25` A job's cost limits are $5 for a code job, $2 for an explore job, $1 for a research job and $2 for the verifier until set; `GET /api/coding` gives them as `codeUSD`, `exploreUSD`, `researchUSD` and `verifierUSD`, and a PUT of the four shows in the next GET.
 - `settings.26` A PUT with a zero cost limit keeps the stored one, so a PUT of the two models alone changes no limit.
-- `settings.27` Reef agent has a Budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, showing the saved limit ($5, $2, $1 and $2 at first).
+- `settings.27` Reef agent has a Default budgets section: a dollar field each for Code job, Explore job, Research job and Verifier, showing the saved limit ($5, $2, $1 and $2 at first).
 - `settings.28` Leaving a budget field, or Enter in it, saves it and a reload shows it; a field left empty or at zero shows the saved value again.
+- `settings.29` Reef agent and Shared memory each say what they couldn't load and why, with a Try again that loads it, not empty headings.
+- `settings.30` A repo's menu in Reef agent closes on a click elsewhere, on Escape (Settings stays open) when another repo's menu opens and when the focus leaves it.
+- `settings.31` A menu that would run past the end of its page or the window opens upwards.
+- `settings.32` Every Settings page sits in the same place, also where scrollbars take space and only one page scrolls; a long repo name is cut and leaves its path room.
+- `settings.33` Connections lists Slack and GitHub from the start, each "Checking…" until the first check ends, so the list doesn't grow.
+- `settings.34` A shared file that is gone says so at once, with no retries, and one still loading shows its shape.
+- `settings.35` A blank name for the owner is never sent: the field stays open and says to enter one, and the name typed next replaces the old one in every persona.
+- `settings.36` When Slack and GitHub both have an error, Connections shows both.
 
 ## First run
 
@@ -45,8 +53,8 @@ lives with the evals, not here.
 
 ## Usage
 
-- `usage.1` Usage is labelled "API-equivalent cost, from Claude's own numbers. On a subscription, this isn't what you pay."
-- `usage.2` A test seeds runs and jobs (a job costs its session plus its verifiers) and sees the literal totals in the Today, Last 7 days and Jobs tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
+- `usage.1` Usage says under its totals "Priced as API use. On a subscription, this isn't what you pay."
+- `usage.2` A test seeds runs and jobs (a job costs its session plus its verifiers) and sees the literal totals in the Today, Last 7 days and Jobs, last 7 days tiles. Days are this Mac's local days. Last 7 days is today and the 6 days before it.
 - `usage.3` Every run counts its cost, kept in a new `usd` column on its `runs` row when it ends: chat, routine, follow-up, tidy and Send runs, failed ones too. A job's `jobs.usd` counts in Jobs and under the bot that started it. A deleted bot's cost leaves Usage with it.
 - `usage.4` There is a bar for each of the last 7 days, oldest first and today last. A day with nothing has an empty bar.
 - `usage.5` Each bot gets a bar and its 7-day total, most first.

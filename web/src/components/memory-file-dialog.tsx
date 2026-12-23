@@ -1,13 +1,15 @@
 import { useState } from "react";
 import type { MemoryText } from "@/api.gen";
-import { primaryButton, secondaryButton } from "@/components/button";
+import { Button } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
-import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
-import { said } from "@/lib/api-client";
+import { OpenFailed } from "@/components/open-failed";
+import { Block, Placeholder } from "@/components/placeholder";
+import { field } from "@/components/text-field";
+import { missing, said } from "@/lib/api-client";
 
-const mono = "font-mono text-[13px] leading-[1.7] whitespace-pre-wrap";
-const hint = "min-w-0 truncate text-[12.5px] text-label";
+const mono = "font-mono text-13 leading-[1.7] whitespace-pre-wrap";
+const hint = "min-w-0 truncate text-xs text-ink-2";
 
 // A memory file in a dialog. With onSave it is the owner's to edit: Save writes the text as it is
 // in the box. Without, it is read-only and says whose bot keeps it (owner). onReload, set once a
@@ -18,6 +20,8 @@ export function MemoryFileDialog({
   owner,
   file,
   error,
+  onRetry,
+  trying,
   onSave,
   onReload,
   onClose,
@@ -26,6 +30,8 @@ export function MemoryFileDialog({
   owner?: string;
   file?: MemoryText;
   error?: Error | null;
+  onRetry: () => void;
+  trying: boolean;
   onSave?: (text: string) => Promise<unknown>;
   onReload?: () => Promise<string | undefined>;
   onClose: () => void;
@@ -39,36 +45,34 @@ export function MemoryFileDialog({
           onClose={onClose}
         />
         {error ? (
-          <p
-            role="alert"
-            className="flex flex-1 items-center justify-center gap-2 text-[13px] text-del"
-          >
-            <Icon name="x" size={14} />
-            Couldn't open {name}. Try again.
-          </p>
+          <OpenFailed name={name} onRetry={missing(error) ? undefined : onRetry} trying={trying} />
+        ) : !file ? (
+          <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-5 py-4">
+            <Block className="h-2.5 w-[72%]" />
+            <Block className="h-2.5 w-[88%]" />
+            <Block className="h-2.5 w-[54%]" />
+          </Placeholder>
         ) : onSave ? (
-          file && (
-            <Editor
-              key={file.name}
-              file={file}
-              onSave={onSave}
-              onReload={onReload}
-              onClose={onClose}
-            />
-          )
+          <Editor
+            key={file.name}
+            file={file}
+            onSave={onSave}
+            onReload={onReload}
+            onClose={onClose}
+          />
         ) : (
           <>
-            <pre className={`min-h-0 flex-1 overflow-auto px-5 py-4 text-ink/85 ${mono}`}>
-              {file?.text}
+            <pre className={`min-h-0 flex-1 overflow-auto px-5 py-4 text-ink ${mono}`}>
+              {file.text}
             </pre>
             <DialogFooter>
               <span className={hint}>
                 The bot keeps this file. Ask it in the chat to change it.
               </span>
               <span className="flex-1" />
-              <button type="button" className={secondaryButton} onClick={onClose}>
+              <Button variant="secondary" onClick={onClose}>
                 Close
-              </button>
+              </Button>
             </DialogFooter>
           </>
         )}
@@ -114,7 +118,7 @@ function Editor({
           aria-label={file.name}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className={`motion-state w-full resize-none rounded-lg border border-segment bg-field p-3 text-ink outline-none ${mono}`}
+          className={`w-full resize-none p-3 text-ink outline-none ${field} ${mono}`}
         />
       </div>
       <DialogFooter>
@@ -127,21 +131,16 @@ function Editor({
         )}
         <span className="flex-1" />
         {onReload && (
-          <button type="button" className={secondaryButton} onClick={reload}>
+          <Button variant="secondary" onClick={reload}>
             Reload
-          </button>
+          </Button>
         )}
-        <button type="button" className={secondaryButton} onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           Cancel
-        </button>
-        <button
-          type="button"
-          className={`${primaryButton} px-3.5 font-medium`}
-          disabled={saving}
-          onClick={save}
-        >
+        </Button>
+        <Button busy={saving} onClick={save}>
           Save
-        </button>
+        </Button>
       </DialogFooter>
     </>
   );

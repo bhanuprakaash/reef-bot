@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -136,13 +136,13 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page,
   await expect(notice).toHaveCount(1);
 });
 
-test("chat.32 while a chat run works the chat shows three dots in the bot's own colour with the status line", async ({
+test("chat.32 while a chat run works the chat shows three dots in the running blue with the status line", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
   const res = await page.request.post(new URL("/api/bots", reef.url).href, {
-    data: { name: "Tide", look: "octopus", colour: "sky" },
+    data: { name: "Tide", look: "octopus", colour: "purple" },
   });
   expect(res.status()).toBe(201);
   await page
@@ -325,7 +325,7 @@ test("chat.36 a chat opens at its latest message, from the sidebar, the profile'
   await atBottom(page);
 
   const res = await page.request.post(new URL("/api/bots", reef.url).href, {
-    data: { name: "Tide", look: "octopus", colour: "sky" },
+    data: { name: "Tide", look: "octopus", colour: "purple" },
   });
   expect(res.status()).toBe(201);
   const names = page.getByRole("navigation", { name: "Bots" }).getByRole("link");
@@ -464,6 +464,8 @@ test("chat.38 a reply, notice or card near the bottom scrolls into view; scrolle
   page,
   reef,
 }) => {
+  // Tall enough for the whole of the long first reply.
+  await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, reef);
   const notices = page.locator("[data-notice]");
   await send(page, "first");
@@ -672,11 +674,12 @@ test("chat.41 older messages come with their notices, setup questions and ended 
   await expect(pending).toHaveCount(1);
   const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
   await expect(beside.nth(0)).toHaveText("Updated people.md");
-  await expect(beside.nth(1)).toContainText("Sent to Sam Lee");
-  await expect(beside.nth(2)).toContainText("Later");
+  await expect(beside.nth(1)).toHaveText("Answer 015");
+  await expect(beside.nth(2)).toContainText("Sent to Sam Lee");
+  await expect(beside.nth(3)).toContainText("Later");
 
   await pending.getByRole("button", { name: "Discard" }).click();
-  await expect(beside.nth(2)).toHaveText("Discarded");
+  await expect(beside.nth(3)).toHaveText("Discarded");
   await expect(pending).toHaveCount(0);
 });
 
@@ -694,7 +697,7 @@ test("chat.42 a snapshot after older messages loaded keeps them", async ({ page,
   await expect(owner(page, "hello")).toBeInViewport({ ratio: 1 });
 });
 
-test("chat.61 an ended card waits for its message: it shows under it once the older page loads", async ({
+test("chat.61 an ended card waits for its message: it shows under its reply once the older page loads", async ({
   page,
   reef,
 }) => {
@@ -707,7 +710,7 @@ test("chat.61 an ended card waits for its message: it shows under it once the ol
 
   await scrollUp(page);
   await expect(messages(page)).toHaveCount(80);
-  const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
+  const beside = bot(page, "Answer 015").locator("xpath=following-sibling::*");
   await expect(beside.nth(0)).toHaveText("Discarded");
   await expect(discarded).toHaveCount(1);
 });
@@ -721,17 +724,17 @@ test("chat.62 after an older page loads, the cards after a message show in id or
 
   await scrollUp(page);
   await expect(messages(page)).toHaveCount(80);
-  const beside = owner(page, "Question 015").locator("xpath=following-sibling::*");
+  const beside = bot(page, "Answer 015").locator("xpath=following-sibling::*");
   await expect(beside.nth(0)).toContainText("Later");
   await expect(beside.nth(1)).toContainText("Sent to Sam Lee");
 });
 
-test("chat.63 an answered card stays under its message after 40 new messages", async ({
+test("chat.63 an answered card stays under its reply after 40 new messages", async ({
   page,
   reef,
 }) => {
   await open(page, reef);
-  const beside = owner(page, "Question 045").locator("xpath=following-sibling::*");
+  const beside = bot(page, "Answer 045").locator("xpath=following-sibling::*");
   await expect(beside.nth(0)).toHaveAttribute("data-state", "answered");
 
   await reef.hook();
@@ -841,7 +844,7 @@ test("chat.48 a --- line in a bot's message is a horizontal rule", async ({ page
   await expect(reply.locator("h1, h2")).toHaveCount(0);
   const text = await reply.innerText();
   for (const mark of ["---", "***", "___"]) expect(text).not.toContain(mark);
-  await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(51, 51, 51)");
+  await expect(reply.locator("hr").first()).toHaveCSS("border-top-color", "rgb(42, 42, 42)");
   await page.screenshot({ path: "test-results/rule.png" });
 });
 
@@ -1084,4 +1087,213 @@ test("chat.72 a status snapshot and another bot's change draw no unchanged messa
   await reef.release();
   await expect(bot(page, "Morning. Nothing urgent today.")).toBeVisible();
   expect((await hook.renders()).filter((text) => seeded.test(text))).toEqual([]);
+});
+
+const lost = "Reef lost its connection. Try again.";
+const streams = /\/api\/bots\/(\d+\/)?stream$/;
+
+test("chat.78 with the live connection down the window says so, and it opens once the connection is back", async ({
+  page,
+  reef,
+}) => {
+  await page.route(streams, (route) => route.fulfill({ status: 503 }));
+  await page.goto(reef.url);
+  await expect(page.getByText(lost)).toBeVisible();
+  await expect(page.getByText(lost)).toHaveCount(1);
+  await page.screenshot({ path: "test-results/connection-lost.png" });
+  await page.unroute(streams);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await expect(page.getByText(lost)).toHaveCount(0);
+
+  await page.route(/\/api\/bots\/\d+\/stream$/, (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(page.getByRole("log").getByText(lost)).toBeVisible();
+  await page.unroute(/\/api\/bots\/\d+\/stream$/);
+  await expect(page.getByText(lost)).toHaveCount(0, { timeout: 10_000 });
+  await send(page, "hello");
+  await expect(page.locator('[data-from="owner"]')).toHaveText("hello");
+  await expect(bot(page, "Hi.")).toBeVisible();
+
+  // Down once the messages had loaded: they stay, with the sentence above them. The first stream is
+  // the snapshot as it is now, then ends; every one after it is refused.
+  const snapshot = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const events = new EventSource(`/api/bots/${location.pathname.split("/")[2]}/stream`);
+        events.addEventListener("snapshot", (e) => {
+          events.close();
+          resolve(e.data);
+        });
+      }),
+  );
+  let opened = 0;
+  await page.route(/\/api\/bots\/\d+\/stream$/, (route) =>
+    opened++ === 0
+      ? route.fulfill({
+          contentType: "text/event-stream",
+          body: `event: snapshot\ndata: ${snapshot}\n\n`,
+        })
+      : route.fulfill({ status: 503 }),
+  );
+  await page.reload();
+  const banner = page.getByRole("alert").filter({ hasText: lost });
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(bot(page, "Hi.")).toBeVisible();
+  const above = await banner.boundingBox();
+  expect((above?.y ?? Number.NaN) + (above?.height ?? 0)).toBeLessThanOrEqual(
+    (await page.getByRole("log").boundingBox())?.y ?? 0,
+  );
+  await page.unroute(/\/api\/bots\/\d+\/stream$/);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(banner).toHaveCount(0);
+});
+
+test("chat.78 a slow first request shows a shape, not a blank window", async ({ page, reef }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route("**/api/owner", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(reef.url);
+  await expect(page.getByRole("status", { name: "Opening Reef" })).toBeVisible();
+  go();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+});
+
+test("bots.38 a long name with no space is cut in the island and never widens the window", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1032, height: 744 });
+  const name = "w".repeat(200);
+  const made = await page.request.get(reef.url);
+  expect(made.ok()).toBe(true);
+  await page.request.post(reef.api("/api/bots"), { data: { name, look: "octopus" } });
+  await page.goto(reef.url);
+  await page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name }).click();
+  const island = page.getByRole("link", { name: `Open ${name}'s profile` });
+  await expect(island).toBeVisible();
+  const cut = await island.getByText(name, { exact: true }).evaluate((el) => {
+    const { overflowX, textOverflow } = getComputedStyle(el);
+    return [overflowX, textOverflow, el.scrollWidth > el.clientWidth];
+  });
+  expect(cut).toEqual(["hidden", "ellipsis", true]);
+  const box = await page
+    .locator("form")
+    .filter({ has: page.locator("textarea") })
+    .boundingBox();
+  expect(box?.height).toBe(48);
+  for (const button of ["Show side panel", "Hide side panel"]) {
+    const toggle = page.getByRole("button", { name: button });
+    const at = await island.boundingBox();
+    expect((at?.x ?? 0) + (at?.width ?? 0)).toBeLessThanOrEqual(
+      (await toggle.boundingBox())?.x ?? 0,
+    );
+    expect(
+      await page
+        .locator("body > div")
+        .first()
+        .evaluate((el) => el.scrollWidth),
+    ).toBe(1032);
+    await toggle.click();
+  }
+});
+
+test("chat.79 a Slack link has the Slack logo and medium weight in place of the underline", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const slack = log(page).getByRole("link", { name: "the deploy thread" });
+  await expect(slack).toHaveAttribute("href", "https://acme.slack.com/archives/C1/p1");
+  await expect(slack).toHaveAttribute("target", "_blank");
+  await expect(slack.locator("svg")).toHaveCount(1);
+  await expect(slack).toHaveCSS("font-weight", "500");
+  await expect(slack).toHaveCSS("text-decoration-line", "none");
+  const other = log(page).getByRole("link", { name: "the docs" });
+  await expect(other.locator("svg")).toHaveCount(0);
+  await expect(other).toHaveCSS("text-decoration-line", "underline");
+  await page.screenshot({ path: "test-results/slack-link.png" });
+});
+
+test("chat.80 a chat at its end stays there when it narrows, and the message box is as wide as the messages", async ({
+  reef,
+}) => {
+  // The shared browser hides its scrollbars; this one shows them, as a Mac with a mouse does.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1032, height: 744 } });
+  await open(page, reef);
+  await atBottom(page);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await expect(page.getByRole("complementary")).toBeVisible();
+  await atBottom(page);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await atBottom(page);
+
+  const inset = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    const main = el.closest("section")?.getBoundingClientRect();
+    return [box.left - (main?.left ?? 0), (main?.right ?? 0) - box.right];
+  };
+  const answer = await bot(page, "A long answer").evaluate(inset);
+  const asked = await owner(page, "What happened?").evaluate(inset);
+  const form = await page
+    .locator("form")
+    .filter({ has: page.locator("textarea") })
+    .evaluate(inset);
+  expect(form[0]).toBeCloseTo(answer[0], 0);
+  expect(form[1]).toBeCloseTo(asked[1], 0);
+
+  await scrollUp(page, 200);
+  await page.setViewportSize({ width: 860, height: 600 });
+  await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
+  await browser.close();
+});
+
+test("chat.81 switching bots with the side panel open moves the message box and the panel in no frame", async ({
+  reef,
+}) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await open(page, reef);
+  await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await nav.getByRole("link", { name: /Scout/ }).click();
+  await expect(page.getByRole("complementary", { name: "Scout's work" })).toBeVisible();
+  await page.waitForTimeout(600);
+  const frames = page.evaluate(
+    () =>
+      new Promise<{ path: string; box: string; panel: string }[]>((done) => {
+        const seen: { path: string; box: string; panel: string }[] = [];
+        const across = (el: Element | null | undefined) => {
+          const r = el?.getBoundingClientRect();
+          return r ? `${r.left} ${r.width}` : "none";
+        };
+        const until = performance.now() + 3000;
+        const step = () => {
+          seen.push({
+            path: location.pathname,
+            box: across(document.querySelector("form:has(textarea)")),
+            panel: across(document.querySelector('aside[aria-label$="work"]')),
+          });
+          if (performance.now() < until) requestAnimationFrame(step);
+          else done(seen);
+        };
+        step();
+      }),
+  );
+  for (const name of [/Reef/, /Scout/, /Reef/, /Scout/]) {
+    await nav.getByRole("link", { name }).click();
+    await page.waitForTimeout(400);
+  }
+  const seen = await frames;
+  expect(new Set(seen.map((f) => f.path)).size).toBe(2);
+  expect([...new Set(seen.map((f) => f.box))]).toHaveLength(1);
+  expect([...new Set(seen.map((f) => f.panel))]).toHaveLength(1);
+  await browser.close();
 });

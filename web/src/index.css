@@ -10,26 +10,39 @@
   --motion-press: 90ms ease;
 }
 
+/* Scrollbars and the browser's own controls follow the dark window; without it they are white. */
+:root {
+  color-scheme: dark;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-s5) transparent;
+}
+
 @theme {
-  --color-bg: #131313;
-  --color-card: #1a1a1a;
-  --color-dialog: #161616;
-  --color-nav: #141414;
-  --color-button: #262626;
-  --color-tilebg: #242424;
-  --color-composer: #1c1c1c;
-  --color-composer-line: #2a2a2a;
-  --color-popover: #1c1c1c;
-  --color-line: #222222;
-  --color-selected: #222222;
-  --color-ink: #ececec;
-  --color-muted: #9b9b9b;
-  --color-label: #8e8e93;
+  /* Surfaces rise from the black window: s1 dialogs, cards and
+     groups; s2 fields, menus and hovered rows; s3 buttons and the selected row; s4 a button's
+     hover and the selected segment; s5 pressed. line divides, line-2 edges a card or dialog, line-3 a
+     field. Edges stay close to the surfaces: on black a brighter grey reads as a wireframe. */
+  --color-s0: #000000;
+  --color-s1: #0d0d0d;
+  --color-s2: #161616;
+  --color-s3: #212121;
+  --color-s4: #2c2c2c;
+  --color-s5: #363636;
+  --color-line: #1f1f1f;
+  --color-line-2: #2a2a2a;
+  --color-line-3: #2e2e2e;
+  --color-ink: #ededed;
+  --color-ink-2: #a3a3a8;
+  --color-ink-3: #8b8b91;
+  --color-ink-off: #6b6b70;
+  --color-on-light: #161616;
+  --color-ink-pressed: #d4d4d4;
+  --color-running: #4fb3e8;
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-kind: #a9cbff;
   --color-kind-bg: #1e3a5f;
-  --color-accent: #ececec;
-  --color-accent-ink: #161616;
   --color-danger: #e5484d;
   --color-blocked: #f5a524;
   --color-eye: #1c1c1e;
@@ -44,18 +57,45 @@
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
   --color-sleep-body: #4a4a4e;
+  /* The type scale of the sidebar, the chat and the side panel, one token per role; line heights are
+     whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.
+     bubble: a message's text. chat: the composer, a setup question and what an empty or broken page
+     says. title: what a pane, card or job is called. body: bot names and text to approve or edit.
+     ui: rows, buttons, section headings, outcomes and errors. meta: times, counts and other details.
+     code: mono text. */
+  --text-*: initial;
+  --text-bubble: 15px;
+  --text-bubble--line-height: 22px;
+  --text-chat: 16px;
+  --text-chat--line-height: 24px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
+  --text-title--font-weight: 500;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-code: 13px;
+  --text-code--line-height: 20px;
+  /* Settings, the profile and the dialogs still use sizes by name. */
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-13: 13px;
+  --text-13--line-height: 20px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
   --font-sans:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
     sans-serif;
   --font-mono: "Geist Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
-  --color-box: #1a1a1a;
-  --color-well: #151515;
-  --color-field: #1c1c1c;
-  --color-tile: #2a2a2a;
-  --color-outline: #333333;
-  --color-segment: #333333;
-  --color-chip: #2f2f2f;
-  --color-hint: #6e6e73;
   --color-ok: #7ee0a4;
   --color-ok-soft: #b7efcd;
   --color-ok-bg: #16321f;
@@ -75,12 +115,13 @@
   --color-gitlab-bg: #2b1a12;
   --color-del-bg: #3a1d20;
   --color-del: #f19a9d;
+  --color-del-hover: #f6b3b5;
+  --color-del-pressed: #dd878a;
+  --color-on-del: #2a1213;
   --color-syn-comment: #7a7a80;
   --color-syn-string: #a5d6a7;
   --color-syn-number: #f5c76a;
   --color-syn-keyword: #a9cbff;
-  --color-sidebar-line: #2a2a2a;
-  --color-sidebar: #131313;
   --color-brand-claude: #d97757;
   --color-brand-slack-red: #e3066a;
   --color-brand-slack-blue: #00b3ff;
@@ -91,13 +132,18 @@
   --animate-drift-c: drift-c 9s ease-in-out infinite;
   --animate-rise: rise 0.35s ease-out;
   --animate-fade: fade 0.18s ease-out;
+  --animate-placeholder: placeholder 1.6s ease-in-out infinite;
   --animate-wave: wave 1.2s ease-in-out infinite;
-  --animate-ring: ring 1.6s ease-out infinite;
   --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
   --radius-2xl: 16px;
+  @keyframes placeholder {
+    50% {
+      opacity: 0.55;
+    }
+  }
   @keyframes wave {
     0%,
     60%,
@@ -108,14 +154,6 @@
     30% {
       transform: translateY(-3px);
       opacity: 1;
-    }
-  }
-  @keyframes ring {
-    0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
-    }
-    100% {
-      box-shadow: 0 0 0 6px transparent;
     }
   }
   @keyframes drift-a {
@@ -164,6 +202,13 @@
     }
   }
 }
+/* The one focus ring. Rows and tabs draw it inside, where a neighbour can't cover it. */
+@layer base {
+  :is(button, a, summary, select):focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
 [role="log"],
 input,
 textarea,
@@ -182,12 +227,16 @@ summary,
 label[for] {
   cursor: pointer;
 }
+/* The window's panes scroll, never the page: without this the Mac's WebKit pulls the whole window along
+   when a pane is at its end, or has nothing to scroll. */
+html,
 body {
-  @apply bg-bg font-sans text-ink;
+  overscroll-behavior: none;
+}
+body {
+  @apply bg-s0 font-sans text-body text-ink;
   -webkit-user-select: none;
   user-select: none;
-  font-size: 14px;
-  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -317,7 +366,7 @@ body {
 }
 
 .tide {
-  color: var(--color-muted);
+  color: var(--color-ink-2);
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes tide {
@@ -331,9 +380,9 @@ body {
   .tide {
     background: linear-gradient(
       100deg,
-      var(--color-muted) 30%,
+      var(--color-ink-2) 30%,
       var(--color-ink) 50%,
-      var(--color-muted) 70%
+      var(--color-ink-2) 70%
     );
     background-size: 250% 100%;
     -webkit-background-clip: text;
@@ -343,10 +392,24 @@ body {
   }
 }
 
+/* Digits of one width: times line up down a list, and a running count never shifts. */
+@utility text-meta {
+  font-variant-numeric: tabular-nums;
+}
 @utility motion-state {
   transition-property: color, background-color, border-color, opacity;
   transition-duration: 120ms;
   transition-timing-function: ease;
+}
+/* What is loading shows its shape only after 300 ms. It is a delay, not motion, so reduced motion
+   keeps it. */
+@keyframes appear-late {
+  from {
+    visibility: hidden;
+  }
+}
+@utility appear-late {
+  animation: appear-late 1ms 300ms step-end backwards;
 }
 @utility motion-press {
   @media (prefers-reduced-motion: no-preference) {

@@ -1,12 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { Bot, Skill, Timer, UpdateRoutine } from "@/api.gen";
-import {
-  dangerButton,
-  dangerSolidButton,
-  primaryButton,
-  secondaryButton,
-} from "@/components/button";
+import { Button, iconButton, quiet } from "@/components/button";
 import { DialogFooter, DialogHeader } from "@/components/dialog-parts";
 import { Field } from "@/components/field";
 import { Icon } from "@/components/icons";
@@ -14,7 +9,8 @@ import { Modal } from "@/components/modal";
 import { Segmented } from "@/components/segmented";
 import { Switch } from "@/components/switch";
 import { TextArea, TextField } from "@/components/text-field";
-import { createRoutine, deleteTimer, refused, runRoutine, updateRoutine } from "@/lib/api-client";
+import { createRoutine, deleteTimer, refused, rule, updateRoutine } from "@/lib/api-client";
+import { type RunNow, useRunNow } from "@/modules/bots/hooks/use-run-now";
 import { nextSlot, when } from "@/utils/time";
 
 const repeats = [
@@ -30,8 +26,7 @@ const intervals = [15, 30, 60, 120, 240];
 const pad = (n: number) => String(n).padStart(2, "0");
 const interval = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const pill =
-  "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-[12.5px] tabular-nums";
-const group = "inline-flex gap-0.5 rounded-lg bg-tilebg p-0.5";
+  "motion-state inline-flex h-7 items-center gap-1.25 rounded-full px-2.75 text-xs tabular-nums";
 
 type Draft = {
   name: string;
@@ -62,31 +57,35 @@ const scheduleOf = (d: Draft) =>
 
 function TimePicker({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
   const step = (by: number) => set({ hour: (draft.hour + by + 24) % 24 });
-  const arrow =
-    "motion-state flex size-7 flex-none items-center justify-center rounded-lg text-muted hover:bg-tilebg hover:text-ink";
   return (
     <div className="flex items-center gap-3.5">
-      <button type="button" aria-label="Hour earlier" className={arrow} onClick={() => step(-1)}>
-        <Icon name="chevronLeft" size={15} />
+      <button
+        type="button"
+        aria-label="Hour earlier"
+        className={`${iconButton} size-7`}
+        onClick={() => step(-1)}
+      >
+        <Icon name="chevronLeft" />
       </button>
       <output
         aria-label="At"
-        className="text-[32px] leading-none font-medium tracking-tight tabular-nums"
+        className="text-2xl leading-none font-medium tracking-tight tabular-nums"
       >
-        {pad(draft.hour)}:{pad(draft.minute)}
+        {draft.hour}:{pad(draft.minute)}
       </output>
-      <button type="button" aria-label="Hour later" className={arrow} onClick={() => step(1)}>
-        <Icon name="chevronRight" size={15} />
+      <button
+        type="button"
+        aria-label="Hour later"
+        className={`${iconButton} size-7`}
+        onClick={() => step(1)}
+      >
+        <Icon name="chevronRight" />
       </button>
       <Segmented
         label="Minute"
         value={String(draft.minute)}
         choices={minutes.map((m) => ({ value: String(m), label: `:${pad(m)}` }))}
         onChange={(m) => set({ minute: Number(m) })}
-        className="ml-2 flex gap-1"
-        choiceClass={(on) =>
-          `${pill} ${on ? "bg-accent text-accent-ink" : "bg-line text-muted hover:text-ink"}`
-        }
       />
     </div>
   );
@@ -103,16 +102,16 @@ function Follows({
 }) {
   const [adding, setAdding] = useState(false);
   const rest = available.filter((s) => !skills.includes(s.name));
-  const chip = `${pill} bg-line text-muted hover:text-ink`;
+  const chip = `${pill} text-ink-2 hover:bg-s4 hover:text-ink active:bg-s5`;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-16 text-[12.5px] text-muted">Follows</span>
+      <span className="w-16 text-xs text-ink-2">Follows</span>
       {skills.map((name) => (
         <button
           key={name}
           type="button"
           aria-pressed
-          className={chip}
+          className={`${chip} bg-s3`}
           onClick={() => onChange(skills.filter((n) => n !== name))}
         >
           <Icon name="book" size={12} />
@@ -125,7 +124,7 @@ function Follows({
             key={s.name}
             type="button"
             aria-pressed={false}
-            className={`${chip} border border-dashed border-segment bg-transparent`}
+            className={`${chip} border border-dashed border-line-2`}
             onClick={() => {
               onChange([...skills, s.name]);
               setAdding(false);
@@ -138,13 +137,32 @@ function Follows({
         <button
           type="button"
           aria-expanded={adding}
-          className="motion-state text-[12.5px] text-hint hover:text-ink"
+          className={`${quiet} text-xs`}
           onClick={() => setAdding(!adding)}
         >
           + skill
         </button>
       )}
     </div>
+  );
+}
+
+const ended: Record<string, string> = {
+  told: "Done. Its message is in the chat.",
+  quiet: "Done. It had nothing to tell you.",
+  failed: "It failed. The chat says why.",
+  waiting: "Claude's limit is reached. It runs when the limit resets.",
+};
+
+function RunStatus({ run, zone }: { run: RunNow; zone: string }) {
+  const words = run.running
+    ? "Running now. You can close this."
+    : (ended[run.outcome] ??
+      (run.retryAt && `Claude can't run it yet. It tries again ${when(run.retryAt, zone)}.`));
+  return (
+    <p role="status" className="text-ink-2 empty:hidden">
+      {words}
+    </p>
   );
 }
 
@@ -182,7 +200,7 @@ export function RoutineDialog({
     },
     onSuccess: onClose,
   });
-  const run = useMutation({ mutationFn: (id: number) => runRoutine(bot.id, id) });
+  const run = useRunNow(bot.id, timer);
   const remove = useMutation({
     mutationFn: (id: number) => deleteTimer(bot.id, id),
     onSuccess: onClose,
@@ -191,7 +209,7 @@ export function RoutineDialog({
   const runs =
     draft.repeat === "every"
       ? `Runs every ${interval(draft.every)}`
-      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${pad(draft.hour)}:${pad(draft.minute)}`;
+      : `Runs ${{ daily: "every day", weekdays: "Mon to Fri", weekly: `every ${days[draft.day]}` }[draft.repeat]} at ${draft.hour}:${pad(draft.minute)}`;
   const allowed =
     draft.repeat === "weekdays"
       ? [1, 2, 3, 4, 5]
@@ -214,7 +232,7 @@ export function RoutineDialog({
     <Modal label={title} onClose={onClose} className="max-w-140 p-0!">
       <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DialogHeader title={title} sub={bot.name} onClose={onClose} />
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pt-4.5 pb-1">
           <Field label="Name">
             {(id) => (
               <TextField
@@ -231,24 +249,17 @@ export function RoutineDialog({
                 id={id}
                 rows={3}
                 placeholder={`What should ${bot.name} do each time?`}
-                className="resize-none leading-[1.55]"
+                className="resize-none! leading-[1.55]"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
             )}
           </Field>
           <div className="flex flex-col gap-2.5">
-            <span className="text-[12.5px] text-muted">When</span>
-            {draft.repeat !== "every" && <TimePicker draft={draft} set={set} />}
-            <div className="flex items-center gap-3">
-              <Segmented
-                label="Repeat"
-                value={draft.repeat}
-                choices={repeats}
-                onChange={(repeat) => set({ repeat })}
-                className={group}
-              />
-              {draft.repeat === "every" && (
+            <span className="text-xs text-ink-2">When</span>
+            {/* One height for both, so the dialog keeps its size when Repeat changes. */}
+            <div className="flex h-8.5 items-center">
+              {draft.repeat === "every" ? (
                 <Segmented
                   label="Every"
                   value={String(draft.every)}
@@ -257,9 +268,18 @@ export function RoutineDialog({
                     label: m >= 60 ? `${m / 60}h` : `${m}m`,
                   }))}
                   onChange={(m) => set({ every: Number(m) })}
-                  className={group}
                 />
+              ) : (
+                <TimePicker draft={draft} set={set} />
               )}
+            </div>
+            <div className="flex items-center gap-3">
+              <Segmented
+                label="Repeat"
+                value={draft.repeat}
+                choices={repeats}
+                onChange={(repeat) => set({ repeat })}
+              />
               {draft.repeat === "weekly" && (
                 <Segmented
                   label="Day"
@@ -270,14 +290,10 @@ export function RoutineDialog({
                     content: d[0],
                   }))}
                   onChange={(d) => set({ day: Number(d) })}
-                  className="flex gap-0.5"
-                  choiceClass={(on) =>
-                    `motion-state h-7.5 w-8.5 rounded-lg text-[12.5px] ${on ? "bg-button text-ink" : "text-hint hover:text-ink"}`
-                  }
                 />
               )}
             </div>
-            <span className="text-[12.5px] text-label">
+            <span className="text-xs text-ink-2">
               {runs}
               {next}
             </span>
@@ -289,7 +305,7 @@ export function RoutineDialog({
             <div className="flex items-center gap-3 border-t border-line pt-3">
               <span className="flex flex-1 flex-col leading-snug">
                 <span>Active</span>
-                <span className="text-[12.5px] text-label">
+                <span className="text-xs text-ink-2">
                   Off pauses it; nothing runs until you turn it back on.
                 </span>
               </span>
@@ -297,63 +313,54 @@ export function RoutineDialog({
             </div>
           )}
         </div>
-        {error && (
-          <p role="alert" className="flex-none px-5 pb-3 text-[12.5px] text-del">
-            {refused(save.error)
-              ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
-              : error.message}
-          </p>
-        )}
+        {/* The line keeps its room while empty, so the dialog doesn't jump when it has words. */}
+        <div className="min-h-6 flex-none px-5 pb-1.5 text-xs">
+          {error && (
+            <p role="alert" className="text-del">
+              {rule(save.error) ??
+                (refused(save.error)
+                  ? "Couldn't save the routine. It needs a name, an instruction and a schedule."
+                  : error.message)}
+            </p>
+          )}
+          {!error && <RunStatus zone={bot.timezone} run={run} />}
+        </div>
         {timer && confirming ? (
           <DialogFooter className="bg-del/6">
-            <span className="min-w-0 flex-1 truncate text-[13px] text-del">
+            <span className="min-w-0 flex-1 truncate text-13 text-del">
               Delete {timer.name}? It stops running.
             </span>
-            <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>
+            <Button variant="secondary" onClick={() => setConfirming(false)}>
               Cancel
-            </button>
-            <button
-              type="button"
-              className={dangerSolidButton}
-              disabled={remove.isPending}
+            </Button>
+            <Button
+              variant="delete"
+              busy={remove.isPending}
               onClick={() => remove.mutate(timer.id)}
             >
               Delete
-            </button>
+            </Button>
           </DialogFooter>
         ) : (
           <DialogFooter>
             {timer && (
-              <button
-                type="button"
-                className={`${dangerButton} -ml-2.5 px-2.5`}
-                onClick={() => setConfirming(true)}
-              >
+              <Button variant="danger" className="-ml-2" onClick={() => setConfirming(true)}>
                 <Icon name="trash" size={14} />
                 Delete
-              </button>
+              </Button>
             )}
             <span className="flex-1" />
             {timer && (
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={run.isPending}
-                onClick={() => run.mutate(timer.id)}
-              >
-                Run now
-              </button>
+              <Button variant="secondary" busy={run.running} onClick={run.start}>
+                {run.running ? "Running…" : "Run now"}
+              </Button>
             )}
-            <button type="button" className={secondaryButton} onClick={onClose}>
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className={`${primaryButton} px-3.5 font-medium`}
-              disabled={save.isPending}
-            >
+            </Button>
+            <Button type="submit" busy={save.isPending}>
               {timer ? "Save" : "Create"}
-            </button>
+            </Button>
           </DialogFooter>
         )}
       </form>

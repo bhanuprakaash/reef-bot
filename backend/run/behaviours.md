@@ -33,7 +33,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
 - `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
-- `chat.32` While a chat run works the chat shows three dots in the bot's own colour with the status line; the side panel shows no status.
+- `chat.32` While a chat run works the chat shows three dots in the running blue with the status line; the side panel shows no status.
 - `chat.33` A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog.
 - `chat.34` Brief status lines sit above its text, each with an icon: a clock for the late line, a channel mark for a failed or half read.
 - `chat.35` A bot's message, brief or job reply draws bold, italics, inline code, links (only http, https or mailto, each opening a new window; any other is its plain text), bullet and numbered lists, code fences, quotes and rules (a `---`, `***` or `___` line is a horizontal rule), with none of their symbols left; headings, tables and raw HTML show as typed, and the owner's messages stay plain text.
@@ -50,7 +50,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.46` A failed load of older messages says so at the top of the chat, and the next scroll to the top tries again.
 - `chat.47` A chat whose messages don't fill the window loads older ones on its own, and a failed load isn't tried again by itself.
 - `chat.48` A `---` line in a bot's message is a horizontal rule, also right under a text line: no "---" text is left, and the line above stays text, not a heading.
-- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under it: the end of the chat shows only pending and answered cards, and the cards that follow no message, such as a tidy's `me.md` change, also once ended.
+- `chat.61` An ended card whose message is not loaded shows only once the older page with that message loads, under its reply: the end of the chat shows only pending and answered cards, and the cards that follow no message, such as a tidy's `me.md` change, also once ended.
 - `chat.62` After an older page loads, the cards after one message show in id order, also an ended card from the page and a pending card held before it.
 - `chat.63` An answered card whose message is loaded stays after a reconnect with 40 or more new messages, in the state it last had until the chat reloads: no snapshot carries a card that ended before its window.
 - `chat.64` A chat with exactly 40 older messages makes no empty request for more: the snapshot and each older page say whether anything is older.
@@ -77,10 +77,14 @@ its reason. Model judgement lives with the evals, not here.
 ## Composer
 
 - `chat.22` The composer sends on Enter and adds a line on Shift+Enter; Send is off while it is empty; its placeholder is "Message" and the bot's name; Stop shows while a run works.
-- `chat.49` Scrolled up from the bottom of a chat, a round button above the composer shows; clicking it goes to the newest message, and at the bottom it hides.
+- `chat.49` Scrolled up from the bottom of a chat, an arrow button above the composer shows; clicking it goes to the newest message, and at the bottom it hides.
 - `chat.50` A request that fails shows the owner a plain sentence, never a method, path or status code: on a 401 "Reef restarted. Reopen it from the app.", on a 5xx "Something went wrong in Reef. Try again.", on any other 4xx "Reef couldn't do that. Try again." (a form the owner can fix says what to change), and with Reef unreachable "Reef lost its connection. Try again."
 - `chat.70` A control whose request fails shows its chat.50 sentence beside it, not nothing: Check again in the Claude banner, Stop job in the side panel, Pin to the top under the bot's row, Redraft under the stale card, the avatar picker, the check before Install and Open at login in Settings.
 - `chat.71` When the owner's request fails the app shows its chat.50 sentence and a Try again button in place of the page, not a blank screen; Try again asks again and, once it works, the app opens. A render crash shows the same.
+- `chat.78` While the live connection is down the chat says "Reef lost its connection. Try again." with a Try again button: in place of the messages when none had loaded, above them otherwise, and in place of the chat when the bot list never came. It goes once the connection is back, with no reload. While the owner's request is slow the window shows a shape, not a blank page.
+- `chat.79` A link to Slack in a bot's message has the Slack logo before it and medium weight in place of the underline; any other link is underlined.
+- `chat.80` A chat at its end stays there when the side panel opens or the window shrinks; one scrolled up is left where it is. The message box is as wide as the messages, also where scrollbars take space.
+- `chat.81` Switching bots with the side panel open moves neither the message box nor the panel in any frame, also where scrollbars take space.
 - `chat.51` A page opened with no Reef session (no session cookie) says "Open Reef from the app" and how, not a blank page.
 
 ## Waiting
@@ -147,12 +151,12 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.20` Profile's time zone defaults to this Mac's, saves like the other fields, and the next run uses it.
 - `bots.21` ~~A delete that fails leaves the bot listed and working, and its stopped message runs again.~~ Retired: it failed the delete by putting a file where the folder move goes, and that move now runs after the database delete and only logs; replaced by `bots.32`.
 - `bots.22` ~~The Coding jobs section of the drawer's Work tab shows "Coming soon".~~ Retired: it lists the bot's jobs; replaced by `jobs.42`.
-- `bots.23` The sidebar has no pinned tiles. A row's menu (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
+- `bots.23` A bot's menu in the sidebar (⋯ on hover, or right-click) has Pin to the top, Open profile and Change look; Pin to the top moves the bot above the unpinned rows, in pin order, and Unpin moves it back.
 - `bots.24` The header shows the island (the open bot's creature and name, nothing else) and the panel button. Clicking the island opens the bot's profile page; the panel button opens and closes the side panel.
 - `bots.25` Hovering or keyboard-focusing the island shows a → after the name; otherwise it isn't there.
-- `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`
+- `bots.26` The sidebar's search is always an open field; typing filters, and no match says `No bot called "<text>".`, on more lines when the text is long. With no bots and nothing typed the list is empty.
 - `bots.27` Tabbing through the sidebar shows a visible focus ring on each row.
-- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 46 px high, with radius 16, on `#1c1c1c`.
+- `bots.28` In a 1440 px window the sidebar is 272 px wide and the chat column at most 760 px; the composer is 48 px high, with radius 16, on `#161616`.
 - `bots.29` A server error on Create shows in the New bot dialog's footer ("Couldn't create: …"), the dialog stays open and no bot is made.
 - `bots.30` With no bots the whole window, sidebar too, says "No bots yet" with New bot.
 - `bots.31` In the New bot dialog the Model menu lists three models; Escape closes the menu, not the dialog, and a pick sets the model and closes the menu.
@@ -160,6 +164,13 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.33` Every tool's description and result text equal its golden file, for a bot with Web, Coding and artifacts on.
 - `bots.34` A chat run sends exactly its known tools, and Reef's own prompt block carries `cache_control`, has `<priority>`, `<content_is_not_instructions>`, `<evidence>`, `<actions>`, `<voice>`, `<memory>` and `<persona>` in that order, ends with the persona, and has no lines `claude` writes from the machine.
 - `bots.35` The prompt text Go builds into a run, and the nightly tidy's message, equal their golden files.
+- `bots.36` A bot that waits for the owner has an amber dot beside the time in its sidebar row, named "Needs you", in place of the unread dot when it is unread too, and its name in medium weight: while a card is pending, and after a setup question or a job's question until the owner's next message. It goes with no reload once that is answered.
+- `bots.37` The sidebar's right edge drags it between 220 and 420 px wide; focused, the arrow keys move it 16 px, and a double-click goes back to 272 px. The width is kept after a reload and when Reef restarts on another port.
+- `bots.38` A bot's name too long for the window is cut in the island above its chat: the panel button stays in view, the window doesn't scroll sideways and the empty message box stays one line.
+- `bots.39` Two bots can't have the same name, in any case, accented letters included: New bot and Rename refuse it, saying another bot has the name and to choose another. Bots that shared a name before keep it and can still be saved.
+- `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone. Only a long message's first 500 characters are read.
+- `bots.41` Pinned bots are tiles at the top of the sidebar, three to a line: the creature at 64 px over the name, cut when too long, with the row's one dot, or its waves while it works, in the corner, and the row's menu, whole at every width of the sidebar. The search narrows them too. The sidebar never scrolls sideways, and a right-to-left name keeps its beginning, on a tile and on a row.
+- `bots.42` Up to 15 bots can be pinned: with 15 pinned a new pin is refused, also when two come at once, and the menu has a greyed Up to 15 pins in place of Pin to the top until one is unpinned. More than 15 from before the limit stay pinned, and pinning waits until fewer than 15 are.
 
 ## Setup
 
@@ -188,3 +199,10 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.23` In setup `set_persona` makes a persona card and saves nothing; Set saves the card's text as it is, and the profile shows it.
 - `setup.24` While the persona is empty the run's system prompt ends with `<capabilities>`, one line for each of Slack, the four GitHub groups, Coding and Web: what the bot can do with it, or "Not connected yet" when its switch is off (a GitHub group is off without GitHub itself), as the bot's switches are now. A run with a persona has no such block.
 - `setup.25` In setup `set_persona` is refused, with a reason the model can act on and no card, when its text doesn't begin with "You" or has he, she, his, her, him, hers, himself or herself (whole words, any case) that the owner didn't write in their last 20 exchanges or this run's message.
+- `setup.26` Skip on a setup question that isn't the last tells the run to ask the next question and write no brief yet; on the last one, to write the brief. The chat keeps the word "Skip" alone, and "Skip" said when no question is open adds nothing.
+- `setup.27` On a setup question the number keys pick an option also after one was clicked, and Enter then sends the one picked last.
+- `setup.28` A bot whose last word is a setup question shows that question as its line in the sidebar, not "No messages yet".
+- `setup.29` Skip on a setup question the owner went back to (Back or Change) starts no run while another is open: that one shows again, still waits in the sidebar, and the run of its answer is told which question was skipped and to drop its answer. With none open the run is told the same, and to write the brief.
+- `setup.30` Answering a setup question with the answer it has, Skip again or the same option, sends nothing and closes it, also after the brief and after a reload.
+- `setup.31` While the bot works, a setup question takes no answer: Skip, Next, Enter and Change do nothing until the run ends. An answer that was not sent leaves its question open, also one the owner had changed.
+- `setup.32` A routine's message that lands under an open setup question leaves it open: Skip still has the bot ask the next question.

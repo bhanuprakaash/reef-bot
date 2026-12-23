@@ -12,13 +12,14 @@ generated from it.
 	POST /api/bots                 CreateBot -> 201 Bot; 400 Error on a blank name or a model or
 	                               effort not in the lists
 	PATCH /api/bots/{bot}          UpdateBot -> 200 Bot; 400 as above, also for a time zone Go
-	                               can't load or a coding choice that is not one of the three; 404
-	                               for no such bot
+	                               can't load, a coding choice that is not one of the three or a
+	                               pin past MostPinned; 404 for no such bot
 	DELETE /api/bots/{bot}         stops its run, removes it and its messages -> 204; 404
 	GET  /api/owner                Owner, with an empty name until it is set; its avatar is picked
 	                               at random when reefd starts with none, and served as stored
 	PUT  /api/owner/avatar         OwnerAvatar -> 204; 400 Error for one that is not in Avatars,
 	                               which changes nothing
+	PUT  /api/owner/sidebar        SidebarWidth -> 204; 400 Error for one outside its limits
 	PUT  /api/owner                OwnerEdit -> 204; saves the trimmed name, and with From set
 	                               renames From to it in every persona, as a whole word, in the
 	                               same transaction; 400 Error on a blank name
@@ -76,9 +77,10 @@ generated from it.
 	                               skill and the timers naming it; 400 as above; 404
 	DELETE /api/bots/{bot}/skills/{name}  removes the skill, or a folder that is no skill, and its
 	                               name from every timer -> 204; 404
-	GET  /api/bots/{bot}/artifacts[?offset=<n>]  ArtifactPage: 50 of the bot's artifacts, newest change
-	                               first, from the offset (0 by default) with the total; 400 for an offset
-	                               that is not a number of 0 or more; 404 for no such bot
+	GET  /api/bots/{bot}/artifacts[?offset=<n>][&q=<text>]  ArtifactPage: 50 of the bot's artifacts, newest change
+	                               first, from the offset (0 by default) with the total; with q, only of
+	                               those whose name has it, in any case; 400 for an offset that is not a
+	                               number of 0 or more; 404 for no such bot
 	GET  /api/bots/{bot}/artifacts/{name}  ArtifactDetail: the artifact with its path and its
 	                               changes, newest first; 404
 	GET  /api/bots/{bot}/artifacts/{name}/content[?version=<sha>]  the file's bytes with the
@@ -215,6 +217,11 @@ export interface Bot {
    * the sidebar marks the bot unread when it is newer than the owner last opened its chat.
    */
   lastBrief: number /* int64 */;
+  /**
+   * NeedsYou is whether the bot waits for the owner: a pending card, or a setup question or a job's
+   * question the owner has sent no message since.
+   */
+  needsYou: boolean;
 }
 /**
  * CreateBot makes a bot. An empty Model or Effort takes the default, sonnet and medium.
@@ -228,8 +235,12 @@ export interface CreateBot {
   colour: string;
 }
 /**
+ * MostPinned is how many bots the owner may pin.
+ */
+export const MostPinned = 15;
+/**
  * UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
- * unpins it.
+ * unpins it. With MostPinned bots pinned, or more from before there was a limit, a new pin is refused.
  */
 export interface UpdateBot {
   name?: string;
@@ -267,12 +278,29 @@ export const CodingExplore = "explore"; // may start explore jobs only
 export const CodingCode = "code"; // may start code and explore jobs
 /**
  * Owner is the owner's name and avatar. The avatar is one of Avatars, or whatever unknown value is
- * stored; a request that carries an Owner leaves it empty.
+ * stored. SidebarWidth is in px, 0 until the owner first resizes the sidebar: it is kept here because
+ * the app opens on a new port each launch, and the browser's own storage goes by port. A request
+ * that carries an Owner leaves both empty.
  */
 export interface Owner {
   name: string;
   avatar: string;
+  sidebarWidth: number /* int */;
 }
+/**
+ * SidebarWidth is the sidebar's new width in px, from SidebarLeast to SidebarMost.
+ */
+export interface SidebarWidth {
+  width: number /* int */;
+}
+/**
+ * The limits of the sidebar's width.
+ */
+export const SidebarLeast = 220;
+/**
+ * The limits of the sidebar's width.
+ */
+export const SidebarMost = 420;
 /**
  * OwnerAvatar is the owner's new avatar, one of Avatars.
  */
@@ -289,11 +317,13 @@ export interface OwnerEdit {
 }
 /**
  * SendRequest is a chat message from the owner. ID is made by the client; sending the same ID twice
- * stores one message.
+ * stores one message. Question is the id of the setup question it answers, which may be an earlier one
+ * the owner went back to; 0 when none was open.
  */
 export interface SendRequest {
   id: string;
   text: string;
+  question?: number /* int64 */;
 }
 /**
  * StopRequest stops the run, if it is still the bot's current one.
@@ -332,6 +362,11 @@ export interface Message {
    * opening the job. The bot's reply to a job end has them; an owner message has none.
    */
   jobs?: JobBadge[];
+  /**
+   * Question is the id of the setup question an owner message answers, which may be an earlier one
+   * they went back to.
+   */
+  question?: number /* int64 */;
 }
 /**
  * JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",
@@ -391,6 +426,15 @@ export interface Timer {
    */
   last_outcome: string;
   last_outcome_at?: number /* int64 */;
+  /**
+   * Running is whether a fire of it is about to run or running, from its slot or Run now.
+   */
+  running: boolean;
+  /**
+   * RetryAt is when a fire that a rate limit or a Claude server error put back runs again, in unix
+   * ms; null with none waiting.
+   */
+  retry_at?: number /* int64 */;
 }
 /**
  * NewRoutine makes a routine in Work. Schedule is as Timer's; each of Skills must be one of the
@@ -534,7 +578,8 @@ export interface Snapshot {
   artifacts: Artifact[];
 }
 /**
- * ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has.
+ * ArtifactPage is a page of the bot's artifacts, newest change first, and how many it has: of those a
+ * search found, when there was one.
  */
 export interface ArtifactPage {
   artifacts: Artifact[];
@@ -550,6 +595,11 @@ export interface Artifact {
   created: number /* int64 */; // unix ms of its first change
   updated: number /* int64 */; // unix ms of its last change
   job: string; // the id of the job that made it, "" when the bot did
+  /**
+   * Peek is how a markdown, CSV or plain text file begins, up to 2 KB, for its card in the profile: only the
+   * list route reads it, and it is "" for any other kind or one that is no text.
+   */
+  peek: string;
 }
 /**
  * ArtifactVersion is one change of an artifact.
@@ -597,6 +647,11 @@ export interface Job {
   repo: string; // the repo's folder name; "" for a research job
   state: string; // one of the Job states
   created: number /* int64 */; // unix ms
+  /**
+   * Started is unix ms when its current run, the first or a follow-up's, left the queue; Created
+   * until its first does.
+   */
+  started: number /* int64 */;
   /**
    * Ended is unix ms when the job last stopped working; 0 while it works or waits.
    */
@@ -655,6 +710,11 @@ export interface JobDetail {
   pr: string;
   usd: number /* float64 */;
   runs: number /* int */; // 1, and one more for each follow-up
+  /**
+   * Model is what the job's latest run works on, sonnet, opus or haiku; for a queued job, what it
+   * will start on as the settings are now. "" for a job from before it was kept.
+   */
+  model: string;
 }
 /**
  * JobCheck is one check of a job and its exit code; Exit is null when it never ran.
@@ -749,7 +809,7 @@ export const CardReplaced = "replaced";
 export const CardUnsure = "unsure";
 /**
  * Card is an action waiting for, or done by, the owner's click. It shows after the owner message
- * its run answered, like a notice.
+ * its run answered, like a notice; the chat puts it under that run's reply once there is one.
  */
 export interface Card {
   id: number /* int64 */;

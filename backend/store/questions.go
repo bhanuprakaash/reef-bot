@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -52,6 +53,40 @@ func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked b
 		return "", false, fmt.Errorf("read answer: %w", err)
 	}
 	return answer, true, nil
+}
+
+// OpenQuestion is the setup question the bot's last reply asked, with its place alone (ID, N, Total);
+// zero when that reply asked none. A routine's message in between is no reply, so it hides none.
+func (s *Store) OpenQuestion(ctx context.Context, botID int64) (Question, error) {
+	return openQuestion(ctx, s.db, botID)
+}
+
+func openQuestion(ctx context.Context, db rower, botID int64) (Question, error) {
+	return questionPlace(ctx, db, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? AND brief IS NULL ORDER BY id DESC LIMIT 1)`,
+		botID)
+}
+
+// AskedQuestion is the bot's setup question with this id, with its place alone; zero when there is
+// none.
+func (s *Store) AskedQuestion(ctx context.Context, botID, id int64) (Question, error) {
+	return questionPlace(ctx, s.db, `id = ? AND run_id IN (SELECT id FROM runs WHERE bot_id = ?)`, id, botID)
+}
+
+// Skips is whether an owner's message is the Skip button's: it passes over a setup question.
+func Skips(text string) bool { return strings.EqualFold(strings.TrimSpace(text), "skip") }
+
+type rower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func questionPlace(ctx context.Context, db rower, where string, args ...any) (Question, error) {
+	var q Question
+	err := db.QueryRowContext(ctx, "SELECT id, n, total FROM questions WHERE "+where, args...).
+		Scan(&q.ID, &q.N, &q.Total)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Question{}, fmt.Errorf("read question: %w", err)
+	}
+	return q, nil
 }
 
 // questions reads the bot's questions whose run left a reply that is one of the messages in ids (a

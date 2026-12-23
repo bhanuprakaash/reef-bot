@@ -8,7 +8,9 @@ import { RequestError } from "@/lib/api-client";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (count, err) => !(err instanceof RequestError && err.status === 401) && count < 3,
+      // A 4xx (no session, a file that is gone) answers the same the next time.
+      retry: (count, err) =>
+        !(err instanceof RequestError && err.status >= 400 && err.status < 500) && count < 3,
     },
   },
 });

@@ -207,7 +207,7 @@ const colours = {
   done: "rgb(126, 224, 164)",
   needs: "rgb(245, 199, 106)",
   failed: "rgb(241, 154, 157)",
-  label: "rgb(142, 142, 147)",
+  label: "rgb(163, 163, 168)",
 };
 
 test("jobs.58 a job open in the side panel shows its state: queued with how many ahead, needs your answer, failed, stuck, stopped or done, with the crab still; Stop stops a queued or running job, and there is no push card", async ({
@@ -254,7 +254,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await expect(
     job.getByText("Starts when a slot frees: at most 3 jobs run at once."),
   ).toBeVisible();
-  await expect(job.getByText("payments-api · code", { exact: true })).toBeVisible();
+  await expect(job.getByText("payments-api · code · Sonnet", { exact: true })).toBeVisible();
   await crabStill();
   await noPush();
   await page.screenshot({ path: "test-results/jobs-queued.png" });
@@ -282,7 +282,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   await section("Now")
     .getByRole("button", { name: /^Open job Job A/ })
     .click();
-  await expect(job.getByText("Running", { exact: true })).toHaveCSS("color", colours.running);
+  await expect(job.getByText(/^Running · /)).toHaveCSS("color", colours.running);
   await expect(job.getByText(/^Bash /)).toBeVisible();
   await expect(job.getByRole("button", { name: "Stop job" })).toBeVisible();
   await crabStill();
@@ -426,11 +426,6 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
 
   const dialog = await settings(page);
   await expect(dialog.getByRole("img", crab)).toBeVisible();
-  await expect(
-    dialog.getByText(
-      "Codes in a sandbox, explores repos and researches the web; another model checks the work.",
-    ),
-  ).toBeVisible();
   const job = dialog.getByRole("radiogroup", { name: "Job model" });
   const verifier = dialog.getByRole("radiogroup", { name: "Verifier model" });
   await expect(dialog.getByText("Does the work", { exact: true })).toBeVisible();
@@ -470,12 +465,16 @@ test("settings.18 Reef agent shows the crab, sets the job and verifier models re
 
   await dialog.getByRole("button", { name: "More for billing" }).click();
   await page.screenshot({ path: "test-results/settings-coding-agent-menu.png" });
+  await expect(dialog.getByRole("menuitem", { name: "Remove" })).toHaveCSS(
+    "color",
+    "rgb(241, 154, 157)",
+  );
   await dialog.getByRole("menuitem", { name: "Remove" }).click();
   await expect(lines).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "More for billing" })).toBeHidden();
   await dialog.getByRole("button", { name: "More for payments-api" }).click();
   await dialog.getByRole("menuitem", { name: "Remove" }).click();
-  await expect(dialog.getByText("None yet")).toBeVisible();
+  await expect(dialog.getByText("No repos yet")).toBeVisible();
   expect(await (await page.request.get(reef.api("/api/repos"))).json()).toEqual([]);
   await page.screenshot({ path: "test-results/settings-coding-agent-empty.png" });
 });
@@ -492,12 +491,11 @@ test("jobs.45 Profile's Coding choice saves and changes the bot's tools from its
   const profile = page.getByRole("tabpanel");
   const choice = profile.getByRole("radiogroup", { name: "Coding" });
   await expect(choice.getByRole("radio", { name: "Off" })).toBeChecked();
-  await expect(profile.getByText("This bot can't start code or explore jobs.")).toBeVisible();
+  const pushes = profile.getByText("Finished work is pushed as a draft PR without asking you.");
+  await expect(pushes).toHaveCount(0);
   await choice.getByRole("radio", { name: "Code and explore" }).click();
   await expect(choice.getByRole("radio", { name: "Code and explore" })).toBeChecked();
-  await expect(
-    profile.getByText("It can ask questions and hand code changes to a job."),
-  ).toBeVisible();
+  await expect(pushes).toBeVisible();
   await page.screenshot({ path: "test-results/profile-coding.png" });
   await page.reload();
   await expect(page.getByRole("radio", { name: "Code and explore" })).toBeChecked();
