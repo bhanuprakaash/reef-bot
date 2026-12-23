@@ -32,22 +32,16 @@ function Dot({ bot }: { bot: Bot }) {
   );
 }
 
-// Item is a bot in the sidebar: its link (children) with the ⋯ button in the corner and the menu,
-// which opens at menuAt.
-function Item({
-  bot,
-  menuAt,
-  errorAt = "",
-  children,
-}: {
-  bot: Bot;
-  menuAt: string;
-  errorAt?: string;
-  children: ReactNode;
-}) {
+// The menu is wider than a tile, and what scrolls the sidebar cuts what sticks out at its sides.
+const tileMenus = ["left-0", "left-1/2 -translate-x-1/2", "right-0"];
+
+// Item is a bot in the sidebar: its link (children) with the ⋯ button in the corner and its menu.
+// tileAt is a tile's place among the pinned ones; a row has none.
+function Item({ bot, tileAt, children }: { bot: Bot; tileAt?: number; children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [looking, setLooking] = useState(false);
   const navigate = useNavigate();
+  const tile = tileAt !== undefined;
   const pinned = bot.pinnedAt != null;
   const pin = useMutation({ mutationFn: () => updateBot(bot.id, { pinned: !pinned }) });
   return (
@@ -62,13 +56,14 @@ function Item({
         }}
       >
         {children}
+        {/* On a tile it lies over the creature at the narrowest width, so it has a ground of its own. */}
         <button
           type="button"
           aria-label={`More for ${bot.name}`}
           aria-haspopup="menu"
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
-          className={`${iconButton} absolute top-2 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100`}
+          className={`${iconButton} absolute top-2 right-1.5 size-6 opacity-0 hover:bg-s5 aria-expanded:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 ${tile ? "bg-s3" : ""}`}
         >
           <Icon name="more" />
         </button>
@@ -76,7 +71,7 @@ function Item({
           <PopupMenu
             label={`${bot.name} menu`}
             onClose={() => setMenu(false)}
-            className={`top-8 w-45 ${menuAt}`}
+            className={`top-8 w-45 ${tile ? tileMenus[tileAt % 3] : "right-1.5"}`}
             items={[
               {
                 label: pinned ? "Unpin" : "Pin to the top",
@@ -95,7 +90,7 @@ function Item({
         {looking && <ChangeLook bot={bot} onClose={() => setLooking(false)} />}
       </div>
       {pin.error && (
-        <p role="alert" className={`px-2 text-ui text-del ${errorAt}`}>
+        <p role="alert" className={`px-2 text-ui text-del ${tile ? "order-last col-span-3" : ""}`}>
           {pin.error.message}
         </p>
       )}
@@ -103,14 +98,11 @@ function Item({
   );
 }
 
-// The menu is wider than a tile, and what scrolls the sidebar cuts what sticks out at its sides.
-const tileMenus = ["left-0", "left-1/2 -translate-x-1/2", "right-0"];
-
 // Tile is a pinned bot: its creature, large, over its name. at is its place among the pinned ones,
 // three to a line.
 function Tile({ bot, at }: { bot: Bot; at: number }) {
   return (
-    <Item bot={bot} menuAt={tileMenus[at % 3]} errorAt="order-last col-span-3">
+    <Item bot={bot} tileAt={at}>
       <NavLink
         to={`/bots/${bot.id}`}
         title={bot.name}
@@ -141,7 +133,7 @@ function Tile({ bot, at }: { bot: Bot; at: number }) {
 
 function Row({ bot }: { bot: Bot }) {
   return (
-    <Item bot={bot} menuAt="right-1.5">
+    <Item bot={bot}>
       <NavLink
         to={`/bots/${bot.id}`}
         className={({ isActive }) =>
