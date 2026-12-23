@@ -200,7 +200,7 @@ func Servers(access Access) []protocol.Server {
 			`"required":["goal","repo","kind"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}, {
 		Name: "jobs",
-		Description: "With no id: one line per job, newest first. With an id: its state, repo, times, cost, " +
+		Description: "With no id: the repos start can take by name, then one line per job, newest first. With an id: its state, repo, times, cost, " +
 			"last activity, report, the verifier's verdict and checks, and the outcome of its push (Reef " +
 			"pushes a verified job and opens the draft pull request itself). `part: \"diff\"` is what " +
 			"it committed, `part: \"log\"` its tool calls. All of it comes in pages.",
