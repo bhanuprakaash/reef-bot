@@ -238,6 +238,9 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	if err := json.Unmarshal(in, &a); err != nil {
 		return fail("bad input: " + err.Error())
 	}
+	if why := SecretIn(a.Line); why != "" {
+		return fail(why)
+	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
 		return fail("time zone: " + err.Error())
@@ -269,6 +272,9 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 	}
 	if err := json.Unmarshal(in, &a); err != nil {
 		return fail("bad input: " + err.Error())
+	}
+	if why := SecretIn(a.New); why != "" {
+		return fail(why)
 	}
 	path, base, ok := m.file(botID, a.File)
 	if !ok {
@@ -344,6 +350,9 @@ func (m *Memory) save(botID int64, in json.RawMessage, c *change) protocol.CallT
 	}
 	if err := json.Unmarshal(in, &a); err != nil {
 		return fail("bad input: " + err.Error())
+	}
+	if why := SecretIn(a.About + "\n" + a.Text); why != "" {
+		return fail(why)
 	}
 	ids, err := m.progressIDs(botID)
 	if err != nil {

@@ -19,6 +19,7 @@ lives with the evals, not here.
 - `memory.14` A notice shows after the message its run answered, also when that message ran behind a newer one.
 - `memory.27` A line that starts with today's date (then `:`, `|` or a space) is saved with one date; another date stays.
 - `memory.28` The snapshot lists a bot's own memory files with what each holds and its line count; `GET /api/bots/{bot}/memory?file=` reads one, and any other name (`me.md`, `people.md`, a path outside, a missing file) is a 400.
+- `memory.38` A save, an edit or a `me.md` card whose new text holds a password or key is refused: nothing is written, no card is made, and the refusal doesn't repeat it.
 
 ## Nightly tidy
 

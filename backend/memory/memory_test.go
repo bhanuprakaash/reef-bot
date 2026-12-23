@@ -160,6 +160,97 @@ func TestCall_failureSavesNothing(t *testing.T) {
 	}
 }
 
+func TestSecrets(t *testing.T) {
+	t.Parallel()
+	// Built here so no key-shaped text sits in the repo for a secret scanner to stop.
+	ghToken := "ghp_" + strings.Repeat("a1B2", 9)
+	antKey := "sk-ant-" + strings.Repeat("a1B2", 9)
+
+	refused := []struct{ name, text, secret string }{
+		{"a labelled password", "Staging box password: Tr0ub4dor-stg-77", "Tr0ub4dor"},
+		{"a password in a sentence", "The password for the staging box is `Tr0ub4dor-stg-77`.", "Tr0ub4dor"},
+		{"a password with its place in brackets", "**Password (staging):** Tr0ub4dor-stg-77", "Tr0ub4dor"},
+		{"an environment line", "DB_PASSWORD=hunter22", "hunter22"},
+		{"an AWS secret", "aws_secret_access_key = wJalrXUtnFEMI7MDENG", "wJalrXUtnFEMI7MDENG"},
+		{"a GitHub token with no label", "Use " + ghToken + " for the bot", ghToken},
+		{"an Anthropic key with no label", antKey, antKey},
+		{"a private key", "-----BEGIN OPENSSH PRIVATE KEY-----", "OPENSSH"},
+	}
+	for _, tt := range refused {
+		t.Run("memory.38 "+tt.name+" is refused by every save, and nothing is written", func(t *testing.T) {
+			t.Parallel()
+			m, home := newMemory(t)
+			call(m, 7, "memory", "remember", `{"file":"notes","line":"Omar covers billing"}`)
+			notes := filepath.Join(home, "bots", "7", "memory", "notes.md")
+			before, err := os.ReadFile(notes)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, c := range []struct{ server, tool, input string }{
+				{"memory", "remember", fmt.Sprintf(`{"file":"notes","line":%q}`, tt.text)},
+				{"memory", "edit_memory", fmt.Sprintf(`{"file":"notes","old":"Omar covers billing","new":%q}`, tt.text)},
+				{"progress", "save_progress", fmt.Sprintf(`{"about":"Setup","text":%q}`, tt.text)},
+				{"progress", "save_progress", fmt.Sprintf(`{"about":%q,"text":"Half done"}`, tt.text)},
+			} {
+				p := protocol.CallToolParams{Server: c.server, Tool: c.tool, Input: json.RawMessage(c.input)}
+				res, saved := m.Call(7, "UTC", p, map[string]string{})
+				got := res.Content[0].Text
+				if !res.IsError || saved != "" || !strings.HasPrefix(got, "Not saved: this looks like a password or key") {
+					t.Errorf("%s: result %+v, saved %q, want it refused", c.tool, res, saved)
+				}
+				if strings.Contains(got, tt.secret) {
+					t.Errorf("%s: the refusal repeats the secret: %q", c.tool, got)
+				}
+			}
+			if after, err := os.ReadFile(notes); err != nil || string(after) != string(before) {
+				t.Errorf("notes.md = %q, %v, want it unchanged: %q", after, err, before)
+			}
+			if _, err := os.Stat(filepath.Join(home, "bots", "7", "memory", "progress", "p1.md")); err == nil {
+				t.Error("progress/p1.md was written")
+			}
+		})
+	}
+
+	for _, line := range []string{
+		"Password resets go to Priya",
+		"The staging password is in 1Password",
+		"API key: 1Password, vault Infra",
+		"Password: ask Priya",
+		"The password policy is 12-character minimum",
+		"API key rotation is due 2026-12-14",
+		"The API key ticket is OPS-4412",
+		"The token docs are at https://example.com/token?v=2",
+		"Token: https://example.com/docs/v2",
+		"Secret Santa is 10:30am on Friday",
+	} {
+		t.Run("memory.1 a line that only talks about a secret is saved: "+line, func(t *testing.T) {
+			t.Parallel()
+			m, _ := newMemory(t)
+			call(m, 7, "memory", "remember", fmt.Sprintf(`{"file":"notes","line":%q}`, line))
+			if got := call(m, 7, "memory", "read_memory", `{"file":"notes"}`); !strings.Contains(got, ": "+line+"\n") {
+				t.Errorf("notes.md = %q, want the line %q", got, line)
+			}
+		})
+	}
+
+	t.Run("memory.2 an edit can take out a secret that is already there", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		notes := filepath.Join(home, "bots", "7", "memory", "notes.md")
+		if err := os.MkdirAll(filepath.Dir(notes), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(notes, []byte("# notes\n- password: hunter22\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		call(m, 7, "memory", "edit_memory", `{"file":"notes","old":"- password: hunter22\n","new":""}`)
+		if body, err := os.ReadFile(notes); err != nil || string(body) != "# notes\n" {
+			t.Errorf("notes.md = %q, %v, want the password gone", body, err)
+		}
+	})
+}
+
 func TestRetire(t *testing.T) {
 	t.Parallel()
 

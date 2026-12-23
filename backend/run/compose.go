@@ -439,6 +439,9 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	} else if strings.TrimSpace(in.Line) == "" {
 		return deny("a line is required"), true, nil
 	}
+	if why := memory.SecretIn(ch.Text); why != "" {
+		return deny(why), true, nil
+	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		loc = time.UTC

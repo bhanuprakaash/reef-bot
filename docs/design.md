@@ -51,6 +51,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   read in one makes a save wait and can fail it with `SQLITE_BUSY`, and a failed store write in the
   run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
   can never write.
+- **The bot's memory saves refuse text that looks like a password or key,** in code, before a file or
+  a `me.md` card is written. The owner's own edits are not checked.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
