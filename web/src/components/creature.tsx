@@ -52,7 +52,8 @@ export const colourOf = (look: string, colour?: string): BotColour =>
     : kinds[looks.find((l) => l === look) ?? "jellyfish"].colour;
 
 // Below this size a creature turns toward the threads and keeps still; from it up it is the live
-// jelly that follows the pointer.
+// jelly that follows the pointer. follows makes a smaller one that jelly too: the creature a page or
+// panel is about.
 const LIVE = 64;
 
 type Pose = { hl: number; left: number; right: number; curl: number; raise: number };
@@ -100,6 +101,7 @@ export function Creature({
   state = "idle",
   kind = "none",
   still: calm = false,
+  follows = false,
   size,
 }: {
   look?: string;
@@ -107,12 +109,13 @@ export function Creature({
   state?: CreatureState;
   kind?: ToolKind;
   still?: boolean;
+  follows?: boolean;
   size: number;
 }) {
   const known = looks.find((l) => l === look) ?? "jellyfish";
   const shape = kinds[known];
   const fill = state === "asleep" ? "var(--color-sleep-body)" : colourVars[colourOf(known, colour)];
-  const live = size >= LIVE;
+  const live = follows || size >= LIVE;
   const still = calm || state === "failed" || state === "asleep";
   const pose = poses[state];
   const drawing = useMemo(() => {

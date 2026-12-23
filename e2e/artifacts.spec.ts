@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
@@ -357,7 +357,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   }
   await page.screenshot({ path: "test-results/artifact-cards-tiles.png" });
   const tiles = await page.getByRole("tabpanel").getByRole("link").all();
-  expect(tiles).toHaveLength(14);
+  expect(tiles).toHaveLength(15);
   const heights = await Promise.all(tiles.map(async (t) => (await t.boundingBox())?.height));
   expect(new Set(heights).size).toBe(1);
 
@@ -366,6 +366,20 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   const box = await previewOf(page, /dashboard\.html/).boundingBox();
   await page.mouse.click((box?.x ?? 0) + 20, (box?.y ?? 0) + 20);
   await expect(page).toHaveURL(pageUrl("dashboard.html"));
+
+  // Scrollbars that always show, as a Mac's do with a mouse: the page on a card has none.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const wide = await browser.newPage();
+  await open(wide, reef);
+  await wide.getByRole("link", { name: "Open Reef's profile" }).click();
+  await wide.getByRole("tab", { name: "Artifacts" }).click();
+  const tall = previewOf(wide, /tall\.html/);
+  await tall.scrollIntoViewIfNeeded();
+  await expect(tall.locator("iframe")).toBeVisible();
+  const root = tall.locator("iframe").contentFrame().locator("html");
+  await expect(root.locator("p").first()).toBeVisible();
+  expect(await root.evaluate((el) => innerWidth - el.clientWidth)).toBe(0);
+  await browser.close();
 });
 
 test("art.33 a page on a card loads only while the card is on screen", async ({ page, reef }) => {

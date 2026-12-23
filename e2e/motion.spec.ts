@@ -545,3 +545,70 @@ test("motion.7 pressing the island or a composer button scales it to .97 over 90
     await letGo();
   }
 });
+
+test("motion.8 scrolling past the end of a pane or a dialog never moves the page", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto(reef.url);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  // The Mac's bounce shows only in its own WebKit; this is the style that stops it there.
+  for (const name of ["html", "body"])
+    await expect(page.locator(name)).toHaveCSS("overscroll-behavior", "none");
+  const still = async (el: Locator) => {
+    await el.hover({ position: { x: 5, y: 60 } });
+    for (const by of [-600, 2000, 2000]) await page.mouse.wheel(0, by);
+    const at = () => [scrollY, document.documentElement.getBoundingClientRect().top];
+    expect(await page.evaluate(at)).toEqual([0, 0]);
+  };
+  await still(page.getByRole("navigation", { name: "Bots" }));
+  await still(page.getByRole("log", { name: "Messages" }));
+  await still(page.getByRole("complementary"));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await still(page.getByRole("dialog", { name: "Settings" }));
+});
+
+test("motion.9 the creature on the profile and in the side panel moves, and its eyes follow the pointer; with reduced motion it keeps still", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(reef.url);
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  const panel = page.getByRole("complementary").getByRole("img", { name: "Jellyfish, idle" });
+  const profile = page.getByRole("main").getByRole("img", { name: "Jellyfish, idle" });
+  // The eyes are the last path; its first number is how far right the left one sits.
+  const eyes = (creature: Locator) =>
+    creature
+      .locator("path")
+      .last()
+      .evaluate((el) => Number(el.getAttribute("d")?.match(/-?[\d.]+/)?.[0]));
+  const body = (creature: Locator) => creature.locator("path").nth(1).getAttribute("d");
+  const follows = async (creature: Locator) => {
+    const box = await creature.boundingBox();
+    if (!box) throw new Error("no creature");
+    const before = await body(creature);
+    await expect.poll(() => body(creature)).not.toBe(before);
+    const looking = async (x: number) => {
+      await page.mouse.move(x, box.y + 20);
+      await page.waitForTimeout(700);
+      return eyes(creature);
+    };
+    const left = await looking(Math.max(1, box.x - 250));
+    const right = await looking(Math.min(1279, box.x + 250));
+    expect(right - left).toBeGreaterThan(4);
+  };
+  await follows(panel);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await expect(page.getByRole("tab", { name: "General" })).toBeVisible();
+  await follows(profile);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(profile).toBeVisible();
+  const still = await body(profile);
+  await page.mouse.move(900, 600);
+  await page.waitForTimeout(400);
+  expect(await body(profile)).toBe(still);
+});

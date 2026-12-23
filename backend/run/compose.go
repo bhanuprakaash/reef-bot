@@ -615,7 +615,8 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 // chat shows too.
 func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, error) {
 	if c.Timer == nil {
-		return eventsText(c.Events), nil
+		events, err := wk.heldSkips(ctx, c)
+		return eventsText(events), err
 	}
 	loaded, gone, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
 	if err != nil {

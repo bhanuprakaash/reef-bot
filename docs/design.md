@@ -147,6 +147,8 @@ outside effect.
   he, she, his, her, him, hers, himself or herself the owner didn't write in their recent chat. The
   setup prompt lists what the bot can use from its switches, so the model never infers it. A skipped question is said in the run's prompt to be one question
   passed over, with the next one to ask: a bare "Skip" made the model stop asking.
+  A skip of an earlier question while another is open starts no run: the open question still waits, and
+  the run of its answer is told.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time

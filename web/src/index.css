@@ -59,10 +59,12 @@
   --color-sleep-body: #4a4a4e;
   /* The type scale of the sidebar, the chat and the side panel, one token per role; line heights are
      whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.
-     chat: bubbles and the composer. title: what a pane, card or job is called. body: bot names and
+     bubble: a message's text. chat: the composer and what an empty page says. title: what a pane, card or job is called. body: bot names and
      text to approve or edit. ui: rows, buttons, section headings, outcomes and errors. meta: times,
      counts and other details. code: mono text. */
   --text-*: initial;
+  --text-bubble: 15px;
+  --text-bubble--line-height: 22px;
   --text-chat: 16px;
   --text-chat--line-height: 24px;
   --text-title: 14px;
@@ -223,6 +225,12 @@ button:not(:disabled),
 summary,
 label[for] {
   cursor: pointer;
+}
+/* The window's panes scroll, never the page: without this the Mac's WebKit pulls the whole window along
+   when a pane is at its end, or has nothing to scroll. */
+html,
+body {
+  overscroll-behavior: none;
 }
 body {
   @apply bg-s0 font-sans text-body text-ink;

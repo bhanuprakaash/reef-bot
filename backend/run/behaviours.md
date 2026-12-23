@@ -199,4 +199,6 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.26` Skip on a setup question that isn't the last tells the run to ask the next question and write no brief yet; on the last one, to write the brief. The chat keeps the word "Skip" alone, and "Skip" said when no question is open adds nothing.
 - `setup.27` On a setup question the number keys pick an option also after one was clicked, and Enter then sends the one picked last.
 - `setup.28` A bot whose last word is a setup question shows that question as its line in the sidebar, not "No messages yet".
-- `setup.29` Skip on a setup question the owner went back to (Back or Change) tells the run which question was skipped, to drop its answer and to ask the one still open again; with none open, to write the brief.
+- `setup.29` Skip on a setup question the owner went back to (Back or Change) starts no run while another is open: that one shows again, still waits in the sidebar, and the run of its answer is told which question was skipped and to drop its answer. With none open the run is told the same, and to write the brief.
+- `setup.30` Answering a setup question with the answer it has, Skip again or the same option, sends nothing and closes it, also after the brief and after a reload.
+- `setup.31` While the bot works, a setup question takes no answer: Skip, Next, Enter and Change do nothing until the run ends. An answer that was not sent leaves its question open.

@@ -131,6 +131,9 @@ type Event struct {
 	Text   string
 	// Question is the id of the setup question an owner message answers, 0 for none.
 	Question int64
+	// Held is an owner message that skips a setup question while another one waits for its answer.
+	// It starts no run: the next one is told of it.
+	Held bool
 }
 
 // Claim is a run that just started: over every ready owner message of its bot, or over one timer
@@ -258,6 +261,8 @@ type Message struct {
 	Label string
 	// Jobs are the jobs a run took that ended, as its reply's badge shows them.
 	Jobs []JobBadge
+	// Question is the id of the setup question an owner message answers, 0 for none.
+	Question int64
 }
 
 // JobBadge is a job a run took and the state it ended in.
@@ -947,7 +952,7 @@ const (
 )
 
 // Claim starts a run of the bot's kind and returns it. A chat run is over every ready owner message
-// with the card events, and the job ends a failed run gave back, that wait for one; a timer run is
+// with the card events, the held skips, and the job ends a failed run gave back, that wait for one; a timer run is
 // over the oldest ready timer event, alone. An event is ready when it is pending and not waiting for
 // its not_before. Next is the time an event of this kind that waits becomes ready. It returns a zero
 // Claim, with Next set when such an event is waiting, when none is ready.
@@ -955,6 +960,10 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 	var c Claim
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
+		open, err := openQuestion(ctx, tx, botID)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
 			COALESCE(payload->>'held', 0), COALESCE(payload->>'question', 0)
 			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
@@ -981,8 +990,9 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				}
 				continue
 			}
+			e.Held = open.ID != 0 && e.Question != 0 && e.Question != open.ID && Skips(e.Text)
 			events = append(events, e)
-			startsRun = startsRun || e.Source == "chat" || e.Source == "job" && !held
+			startsRun = startsRun || e.Source == "chat" && !e.Held || e.Source == "job" && !held
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -1020,8 +1030,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				return fmt.Errorf("read timer event: %w", err)
 			}
 		default:
-			// How cards ended, and job ends a failed run gave back, wait for an owner message and
-			// start no run alone.
+			// How cards ended, held skips, and job ends a failed run gave back, wait for an owner
+			// message and start no run alone.
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
@@ -1528,21 +1538,22 @@ const _lines = `SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'tex
 		            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
 		       r.error AS error, e.created_at AS at,
 		       CASE WHEN e.run_id IS NULL AND e.not_before > ? THEN e.not_before END AS retry_at,
-		       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id
+		       '' AS label, NULL AS brief, NULL AS jobs, e.id AS seq, 0 AS id,
+		       COALESCE(e.payload->>'question', 0) AS question
 		FROM events e LEFT JOIN runs r ON r.id = e.run_id
 		WHERE e.bot_id = ? AND e.source = 'chat'
 		UNION ALL
 		SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
 		       COALESCE(o.seq, (SELECT max(id) FROM events
 		                        WHERE run_id = o.run_id AND bot_id = o.bot_id
-		                        AND source IN ('chat', 'timer', 'job')), 0), o.id
+		                        AND source IN ('chat', 'timer', 'job')), 0), o.id, 0
 		FROM outbox o WHERE o.bot_id = ?`
 
 const _findQuery = `WITH lines AS (` + _lines + `)
 		SELECT seq, from_bot, id, at FROM lines WHERE source_id = ?`
 
 const _messagesQuery = `WITH lines AS (` + _lines + `)
-		SELECT source_id, from_bot, text, status, error, at, retry_at, label, brief, jobs FROM (
+		SELECT source_id, from_bot, text, status, error, at, retry_at, label, brief, jobs, question FROM (
 			SELECT * FROM lines WHERE (seq, from_bot, id) < (?, ?, ?)
 			ORDER BY seq DESC, from_bot DESC, id DESC LIMIT ?
 		) ORDER BY seq, from_bot, id`
@@ -1575,7 +1586,7 @@ func messages(ctx context.Context, tx *sql.Tx, botID int64, before cursor, limit
 		var retryAt sql.NullInt64
 		var brief, badges sql.NullString
 		err := rows.Scan(&m.ID, &m.FromBot, &m.Text, &m.Status, &runErr, &at, &retryAt, &m.Label,
-			&brief, &badges)
+			&brief, &badges, &m.Question)
 		if err != nil {
 			return nil, false, fmt.Errorf("scan message: %w", err)
 		}
@@ -1655,12 +1666,17 @@ func notices(ctx context.Context, tx *sql.Tx, botID int64, ids string, since int
 	return out, nil
 }
 
+// _skips is an owner message that skips a setup question, as Skips says it.
+const _skips = `(lower(trim(payload->>'text')) = 'skip' AND COALESCE(payload->>'question', 0) <> 0)`
+
 // _botsQuery's ? are the bot's id twice, 0 for every bot. A run that asked a setup question ended with
 // the question on screen, so that is its line, not its empty reply. asks are the setup questions and the jobs
-// waiting for an answer, each with the event it came after: the owner's next message ends the wait.
+// waiting for an answer, each with the event it came after: the owner's next message ends the wait,
+// unless it only skips another question. Such a skip is no line of its own while no run has it, as the
+// question still waits below it.
 const _botsQuery = `WITH lines AS (
 			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
-			FROM events WHERE source = 'chat'
+			FROM events WHERE source = 'chat' AND NOT (run_id IS NULL AND ` + _skips + `)
 			UNION ALL SELECT bot_id, COALESCE((SELECT question FROM questions WHERE run_id = outbox.run_id),
 			         CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END),
 			       created_at, 1,
@@ -1671,9 +1687,10 @@ const _botsQuery = `WITH lines AS (
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n
 			FROM lines
 		), asks AS (
-			SELECT o.bot_id, (SELECT max(id) FROM events WHERE bot_id = o.bot_id AND run_id = q.run_id) AS seq
+			SELECT o.bot_id, q.id AS question,
+			       (SELECT max(id) FROM events WHERE bot_id = o.bot_id AND run_id = q.run_id) AS seq
 			FROM questions q JOIN outbox o ON o.run_id = q.run_id
-			UNION ALL SELECT j.bot_id, (SELECT id FROM events WHERE bot_id = j.bot_id AND source = 'job'
+			UNION ALL SELECT j.bot_id, 0, (SELECT id FROM events WHERE bot_id = j.bot_id AND source = 'job'
 			                            AND source_id = j.id || ':' || j.run_no)
 			FROM jobs j WHERE j.state = 'needs_input'
 		)
@@ -1684,7 +1701,8 @@ const _botsQuery = `WITH lines AS (
 		       (SELECT max(created_at) FROM outbox WHERE bot_id = b.id AND brief IS NOT NULL), b.coding, b.web,
 		       EXISTS (SELECT 1 FROM cards c WHERE c.bot_id = b.id AND c.state = 'pending')
 		       OR EXISTS (SELECT 1 FROM asks a WHERE a.bot_id = b.id AND NOT EXISTS (
-		                  SELECT 1 FROM events e WHERE e.bot_id = a.bot_id AND e.source = 'chat' AND e.id > a.seq))
+		                  SELECT 1 FROM events e WHERE e.bot_id = a.bot_id AND e.source = 'chat' AND e.id > a.seq
+		                  AND NOT (` + _skips + ` AND e.payload->>'question' <> a.question)))
 		FROM bots b LEFT JOIN latest l ON l.bot_id = b.id AND l.n = 1
 		WHERE ? = 0 OR b.id = ?
 		ORDER BY b.pinned_at IS NULL, b.pinned_at, COALESCE(l.at, b.created_at) DESC, b.id DESC`

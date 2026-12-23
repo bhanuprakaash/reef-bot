@@ -29,7 +29,7 @@ test("look.1 buttons, fields, the switch, bubbles and dialogs draw from the toke
   await expect(page.locator('[data-from="bot"]').filter({ hasText: "Hi." })).toBeVisible();
   expect(await css(page, '[data-from="owner"] p', "border-radius", "font-size")).toEqual([
     "16px",
-    "16px",
+    "15px",
   ]);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -118,6 +118,28 @@ test("look.4 every page has a favicon, the desktop app's own icon, served with 2
     expect(Buffer.compare(await res.body(), icon), path).toBe(0);
   }
   await fresh.close();
+});
+
+test("dialog.2 a dialog opens with no ring on its controls, and Tab gives its first control the ring", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const row = page.getByRole("button", { name: "New bot" });
+  const dialog = page.getByRole("dialog", { name: "New bot" });
+  // Opened by keyboard, Chromium rings what gets the focus, as the Mac's WebKit does after a click too.
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeFocused();
+  await expect(dialog).toHaveCSS("outline-style", "none");
+  const close = dialog.getByRole("button", { name: "Close" });
+  await expect(close).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(close).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toBeFocused();
 });
 
 test("dialog.1 a click outside a dialog closes it as Escape does; a press that starts inside leaves it open", async ({

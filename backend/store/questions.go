@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -57,19 +58,31 @@ func (s *Store) Answer(ctx context.Context, runID int64) (answer string, asked b
 // OpenQuestion is the setup question the bot's last reply asked, with its place alone (ID, N, Total);
 // zero when that reply asked none.
 func (s *Store) OpenQuestion(ctx context.Context, botID int64) (Question, error) {
-	return s.questionPlace(ctx, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`,
+	return openQuestion(ctx, s.db, botID)
+}
+
+func openQuestion(ctx context.Context, db rower, botID int64) (Question, error) {
+	return questionPlace(ctx, db, `run_id = (SELECT run_id FROM outbox WHERE bot_id = ? ORDER BY id DESC LIMIT 1)`,
 		botID)
 }
 
 // AskedQuestion is the bot's setup question with this id, with its place alone; zero when there is
 // none.
 func (s *Store) AskedQuestion(ctx context.Context, botID, id int64) (Question, error) {
-	return s.questionPlace(ctx, `id = ? AND run_id IN (SELECT id FROM runs WHERE bot_id = ?)`, id, botID)
+	return questionPlace(ctx, s.db, `id = ? AND run_id IN (SELECT id FROM runs WHERE bot_id = ?)`, id, botID)
 }
 
-func (s *Store) questionPlace(ctx context.Context, where string, args ...any) (Question, error) {
+// Skips is whether an owner's message is the Skip button's: it passes over a setup question.
+func Skips(text string) bool { return strings.EqualFold(strings.TrimSpace(text), "skip") }
+
+// rower is the database or a transaction on it.
+type rower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func questionPlace(ctx context.Context, db rower, where string, args ...any) (Question, error) {
 	var q Question
-	err := s.db.QueryRowContext(ctx, "SELECT id, n, total FROM questions WHERE "+where, args...).
+	err := db.QueryRowContext(ctx, "SELECT id, n, total FROM questions WHERE "+where, args...).
 		Scan(&q.ID, &q.N, &q.Total)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("read question: %w", err)

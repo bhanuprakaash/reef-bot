@@ -8,19 +8,24 @@ import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft"
 const skip = "Skip";
 
 // A setup question the bot asked with its ask tool. Open it lists numbered options; once
-// answered it folds into one row with Change. The pips and checks are the bot's colour (--bot); the
+// answered it folds into one row with Change. While the bot works (busy) it takes no answer: the run
+// may be asking the next question. The pips and checks are the bot's colour (--bot); the
 // options are the greys every control uses.
 export function SetupQuestion({
   botId,
   colour,
   state: { question, answer, open, previous },
+  busy,
   onReopen,
+  onClose,
   onAnswered,
 }: {
   botId: number;
   colour: string;
   state: SetupState;
+  busy: boolean;
   onReopen: (id: number) => void;
+  onClose: () => void;
   onAnswered: (id: number, message: string, text: string) => void;
 }) {
   if (!open && answer === undefined) return null;
@@ -39,6 +44,8 @@ export function SetupQuestion({
           n={question.n}
           of={question.of}
           initial={answer}
+          busy={busy}
+          onSame={onClose}
           onSent={(message, text) => onAnswered(question.id, message, text)}
           onBack={previous && (() => onReopen(previous.id))}
         />
@@ -56,8 +63,9 @@ export function SetupQuestion({
           </span>
           <button
             type="button"
+            disabled={busy}
             onClick={() => onReopen(question.id)}
-            className="motion-state h-7 flex-none rounded-lg px-2 text-ui font-medium text-ink-2 hover:bg-s3 hover:text-ink"
+            className="motion-state h-7 flex-none rounded-lg px-2 text-ui font-medium text-ink-2 not-disabled:hover:bg-s3 not-disabled:hover:text-ink disabled:text-ink-off"
           >
             Change
           </button>
@@ -75,6 +83,8 @@ function Open({
   n,
   of,
   initial,
+  busy,
+  onSame,
   onSent,
   onBack,
 }: {
@@ -84,7 +94,9 @@ function Open({
   options: string[];
   n: number;
   of: number;
-  initial?: string;
+  initial?: string; // the answer it has, when it was reopened
+  busy: boolean;
+  onSame: () => void;
   onSent: (message: string, text: string) => void;
   onBack?: () => void;
 }) {
@@ -111,6 +123,8 @@ function Open({
   const answer = other.trim() || options[picked] || "";
 
   async function send(text: string) {
+    // The answer it has already changes nothing, so it costs no run.
+    if (text === initial) return onSame();
     setProblem("");
     setSending(true);
     try {
@@ -126,7 +140,7 @@ function Open({
   }
 
   const next = () => {
-    if (answer && !sending) void send(answer);
+    if (answer && !sending && !busy) void send(answer);
   };
   const latest = useRef({ next, count: options.length });
   latest.current = { next, count: options.length };
@@ -253,7 +267,7 @@ function Open({
         <span className="flex-1" />
         <button
           type="button"
-          disabled={sending}
+          disabled={sending || busy}
           onClick={() => void send(skip)}
           className={ghostButton}
         >
@@ -261,7 +275,7 @@ function Open({
         </button>
         <button
           type="button"
-          disabled={!answer || sending}
+          disabled={!answer || sending || busy}
           onClick={next}
           className={primaryButton}
         >

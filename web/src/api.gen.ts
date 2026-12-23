@@ -357,6 +357,11 @@ export interface Message {
    * opening the job. The bot's reply to a job end has them; an owner message has none.
    */
   jobs?: JobBadge[];
+  /**
+   * Question is the id of the setup question an owner message answers, which may be an earlier one
+   * they went back to.
+   */
+  question?: number /* int64 */;
 }
 /**
  * JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",

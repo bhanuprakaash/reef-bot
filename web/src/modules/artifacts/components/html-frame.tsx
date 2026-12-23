@@ -15,7 +15,8 @@ function sealed(html: string, still: boolean) {
 
 // HtmlFrame shows an HTML artifact sealed, and runs its scripts unless it is still: the Mac's WebKit
 // runs a frame's scripts on this window's own thread, so an endless one freezes all of Reef. Its
-// background is white, since a page is drawn for paper.
+// background is white, since a page is drawn for paper. A still one never scrolls, so it has no
+// scrollbar.
 export function HtmlFrame({
   html,
   title = "Page",
@@ -29,6 +30,7 @@ export function HtmlFrame({
     <iframe
       title={title}
       sandbox={still ? "" : "allow-scripts"}
+      scrolling={still ? "no" : undefined}
       srcDoc={sealed(html, still)}
       className="size-full bg-white"
     />

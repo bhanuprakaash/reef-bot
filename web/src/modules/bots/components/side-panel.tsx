@@ -354,7 +354,7 @@ export function SidePanel({
               aria-label={`${bot.name}, view profile`}
               className={`${row} flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2`}
             >
-              <BotCreature bot={bot} size={40} />
+              <BotCreature bot={bot} size={40} follows />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-title">{bot.name}</span>
                 <span className="flex items-center gap-0.5 text-meta text-ink-2">

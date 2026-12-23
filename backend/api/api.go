@@ -272,6 +272,9 @@ type Message struct {
 	// Jobs are the jobs a bot message took when they ended: its badges, "<Kind> N · <state>", each
 	// opening the job. The bot's reply to a job end has them; an owner message has none.
 	Jobs []JobBadge `json:"jobs,omitempty"`
+	// Question is the id of the setup question an owner message answers, which may be an earlier one
+	// they went back to.
+	Question int64 `json:"question,omitempty"`
 }
 
 // JobBadge is a job a bot message took and the state it ended in (a job state: "done", "failed",

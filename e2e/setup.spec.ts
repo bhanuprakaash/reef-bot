@@ -373,7 +373,15 @@ test("setup.28 a bot waiting on a setup question shows the question as its line 
   await page.screenshot({ path: "test-results/setup-sidebar-line.png" });
 });
 
-test("setup.29 Skip on a question gone back to is sent as that question's, and the open one comes back", async ({
+const sends = (page: Page) => {
+  const bodies: { text: string; question?: number }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/messages")) bodies.push(r.postDataJSON());
+  });
+  return bodies;
+};
+
+test("setup.29 Skip on a question gone back to shows the open one again, with no run, also after a reload", async ({
   page,
   reef,
 }) => {
@@ -383,13 +391,70 @@ test("setup.29 Skip on a question gone back to is sent as that question's, and t
     .getByRole("button", { name: /Emails/ })
     .click();
   await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await expect(card(page, 2)).toBeVisible();
+  const sent = sends(page);
   await card(page, 2).getByRole("button", { name: "Back" }).click();
-  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/messages"));
   await card(page, 1).getByRole("button", { name: "Skip" }).click();
-  const { text, question } = (await sent).postDataJSON();
-  expect(text).toBe("Skip");
-  // The app's own first question is the oldest the bot asked.
-  expect(question).toBe(1);
-  await expect(answered(page).filter({ hasText: "What do you write most?" })).toContainText("Skip");
-  await expect(card(page, 2).getByRole("heading")).toHaveText("How should you sound, then?");
+  // The app's own first question is the oldest the bot asked. The model has no reply left to give.
+  const first = answered(page).filter({ hasText: "What do you write most?" });
+  await expect.poll(() => sent.map((s) => [s.text, s.question])).toEqual([["Skip", 1]]);
+  const row = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Scout/ });
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(first).toContainText("Skip");
+    await expect(card(page, 2).getByRole("heading")).toHaveText("How should you sound?");
+    await expect(page.locator("[data-setup-question]")).toHaveCount(2);
+    await expect(row).toContainText("How should you sound?");
+    await expect(row.getByRole("img", { name: "Needs you" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  }
+});
+
+test("setup.30 answering a question as it was answered sends nothing, also after the brief and a reload", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1)
+    .getByRole("button", { name: /Emails/ })
+    .click();
+  await card(page, 1).getByRole("button", { name: "Next" }).click();
+  await card(page, 2).getByRole("button", { name: "Skip" }).click();
+  await expect(log(page)).toContainText("You draft Sam's emails. Right?");
+  const sent = sends(page);
+  const change = (question: string) =>
+    answered(page).filter({ hasText: question }).getByRole("button", { name: "Change" }).click();
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    for (let press = 0; press < 3; press++) {
+      await change("How should you sound?");
+      await card(page, 2).getByRole("button", { name: "Skip" }).click();
+      await expect(card(page, 2)).toHaveCount(0);
+      await expect(answered(page)).toHaveCount(2);
+    }
+    await change("What do you write most?");
+    await card(page, 1).getByRole("button", { name: "Next" }).click();
+    await expect(answered(page)).toHaveCount(2);
+  }
+  expect(sent).toEqual([]);
+  await expect(owner(page)).toHaveText(["Writing", "Emails", "Skip"]);
+});
+
+test("setup.31 a setup question takes no answer while the bot works, and one whose answer was stopped opens again", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await chip(page, "Writing").click();
+  await card(page, 1).getByRole("button", { name: "Skip" }).click();
+  // The app's third model call: the first two asked the question.
+  await reef.answering(3);
+  await expect(answered(page).getByRole("button", { name: "Change" })).toBeDisabled();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(card(page, 1).getByRole("button", { name: "Skip" })).toBeEnabled();
+  await expect(answered(page)).toHaveCount(0);
 });

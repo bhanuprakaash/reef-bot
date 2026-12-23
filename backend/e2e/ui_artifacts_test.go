@@ -44,6 +44,7 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"broken.png", "no picture"},
 		{"logo.svg", `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="teal"/></svg>`},
 		{"huge.html", "<h1>Huge</h1>" + strings.Repeat("<p>line</p>\n", 30_000)},
+		{"tall.html", `<body style="background:#fff">` + strings.Repeat("<p>line</p>\n", 200)},
 		{"deep.md", strings.Repeat(">", 6000) + " deep\n"},
 		{"huge.csv", "city,fare\n" + strings.Repeat("Lima,410\n", 600_000)},
 		{"huge.md", "# Huge\n\n" + strings.Repeat("| a | b |\n", 500_000)},

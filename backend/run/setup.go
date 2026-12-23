@@ -96,35 +96,26 @@ func (wk *Worker) ask(ctx context.Context, b *bot, runID int64, input json.RawMe
 }
 
 // skipped is what a setup run is told when the owner's message only skips a question the bot asked:
-// a bare "Skip" reads to the model as "stop asking", so it is told to go on to the next question. The
-// owner may have gone back to an earlier question than the one that is open: then it is told which
-// one they skipped, and that the open one still waits. It is "" for any other message. It goes in the
-// prompt alone: the chat keeps the owner's word.
+// a bare "Skip" reads to the model as "stop asking", so it is told to go on to the next question. When
+// no question is open the owner may have gone back to an earlier one: then it is told which. It is ""
+// for any other message. It goes in the prompt alone: the chat keeps the owner's word.
 func (wk *Worker) skipped(ctx context.Context, c store.Claim) (string, error) {
-	if c.Timer != nil || strings.TrimSpace(c.Persona) != "" || len(c.Events) != 1 ||
-		c.Events[0].Source != "chat" || !strings.EqualFold(strings.TrimSpace(c.Events[0].Text), "skip") {
+	events := slices.DeleteFunc(slices.Clone(c.Events), func(e store.Event) bool { return e.Held })
+	if c.Timer != nil || strings.TrimSpace(c.Persona) != "" || len(events) != 1 ||
+		events[0].Source != "chat" || !store.Skips(events[0].Text) {
 		return "", nil
 	}
 	open, err := wk.store.OpenQuestion(ctx, c.Bot)
 	if err != nil {
 		return "", err
 	}
-	if id := c.Events[0].Question; id != 0 && id != open.ID {
-		back, err := wk.store.AskedQuestion(ctx, c.Bot, id)
-		if err != nil {
+	if open.ID == 0 {
+		back, err := wk.store.AskedQuestion(ctx, c.Bot, events[0].Question)
+		if err != nil || back.ID == 0 {
 			return "", err
 		}
-		if back.ID != 0 {
-			next := "Write the brief from what else you know."
-			if open.ID != 0 {
-				next = fmt.Sprintf("Question %d is still open: ask it again now with ask; write no brief yet.", open.N)
-			}
-			return fmt.Sprintf("\n\n[%s went back and passed over question %d of %d and nothing else: drop any "+
-				"answer they gave to it. %s]", c.Owner, back.N, back.Total, next), nil
-		}
-	}
-	if open.ID == 0 {
-		return "", nil
+		return fmt.Sprintf("\n\n[%s went back and passed over question %d of %d and nothing else: drop any "+
+			"answer they gave to it. Write the brief from what else you know.]", c.Owner, back.N, back.Total), nil
 	}
 	if open.N < open.Total {
 		return fmt.Sprintf("\n\n[%s passed over question %d of %d and nothing else. Ask question %d now with ask; "+
@@ -132,6 +123,29 @@ func (wk *Worker) skipped(ctx context.Context, c store.Claim) (string, error) {
 	}
 	return fmt.Sprintf("\n\n[%s passed over question %d of %d, the last one. Write the brief from what you know.]",
 		c.Owner, open.N, open.Total), nil
+}
+
+// heldSkips is the run's events with each held skip said in full: a bare "Skip" beside the owner's
+// answer would read as part of it. One whose question they have answered since is left out.
+func (wk *Worker) heldSkips(ctx context.Context, c store.Claim) ([]store.Event, error) {
+	var out []store.Event
+	for i, e := range c.Events {
+		if !e.Held {
+			out = append(out, e)
+			continue
+		}
+		if slices.ContainsFunc(c.Events[i+1:], func(later store.Event) bool { return later.Question == e.Question }) {
+			continue
+		}
+		back, err := wk.store.AskedQuestion(ctx, c.Bot, e.Question)
+		if err != nil {
+			return nil, err
+		}
+		e.Text = fmt.Sprintf("[%s went back and passed over question %d of %d: drop any answer they gave to it.]",
+			c.Owner, back.N, back.Total)
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 var (

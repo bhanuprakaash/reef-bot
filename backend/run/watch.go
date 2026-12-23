@@ -232,6 +232,7 @@ func history(c store.Chat) api.History {
 		}
 		msg := api.Message{
 			ID: m.ID, From: from, Text: m.Text, Status: m.Status, Error: m.Error, At: m.At.UnixMilli(),
+			Question: m.Question,
 		}
 		if !m.RetryAt.IsZero() {
 			msg.RetryAt = m.RetryAt.UnixMilli()

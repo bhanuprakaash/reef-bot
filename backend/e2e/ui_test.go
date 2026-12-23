@@ -501,7 +501,16 @@ func TestUI(t *testing.T) {
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.27", asks(write, voice)},
 		{"setup.28", asks(write)},
-		{"setup.29", asks(write, voice, sound)},
+		{"setup.29", asks(write, voice)},
+		{"setup.30", func(release chan struct{}) []fakeapi.Reply {
+			return append(asks(write, voice)(release), fakeapi.Reply{Text: "You draft Sam's emails. Right?"})
+		}},
+		{"setup.31", func(release chan struct{}) []fakeapi.Reply {
+			return append(asks(write)(release), fakeapi.Reply{Text: "Noted.", Pause: release})
+		}},
+		{"dialog.2", nil},
+		{"motion.8", nil},
+		{"motion.9", nil},
 		{"setup.13", asks(write, voice, remind, more)},
 		{"setup.14", asks(write, voice, remind, more, done)},
 		{"setup.22", func(release chan struct{}) []fakeapi.Reply {

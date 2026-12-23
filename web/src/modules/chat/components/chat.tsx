@@ -399,7 +399,9 @@ export function Chat({
                       botId={botId}
                       colour={colour}
                       state={s}
+                      busy={Boolean(running)}
                       onReopen={asked.reopen}
+                      onClose={asked.close}
                       onAnswered={asked.answered}
                     />
                   </Live>

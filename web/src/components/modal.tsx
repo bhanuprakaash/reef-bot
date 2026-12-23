@@ -1,6 +1,8 @@
 import { type ReactNode, useRef } from "react";
 
-// The one dialog shell: a native <dialog> (Escape, focus and the backdrop come with it).
+// The one dialog shell: a native <dialog> (Escape, focus and the backdrop come with it). It takes the
+// focus itself as it opens: left to the browser that is Close, which WebKit then draws with the focus
+// ring. Tab goes on to the first control, ring and all.
 export function Modal({
   label,
   onClose,
@@ -22,8 +24,11 @@ export function Modal({
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a native dialog; this is the backdrop's click
     <dialog
       ref={(el) => {
-        if (el && !el.open) el.showModal();
+        if (!el || el.open) return;
+        el.showModal();
+        el.focus();
       }}
+      tabIndex={-1}
       aria-label={label}
       onClose={onClose}
       onPointerDown={(e) => {
@@ -39,7 +44,7 @@ export function Modal({
           e.currentTarget.close();
         downOutside.current = false;
       }}
-      className={`modal m-auto max-h-[calc(100vh-48px)] w-full rounded-2xl border border-line-2 bg-s1 p-6 text-ink open:flex backdrop:bg-scrim ${className}`}
+      className={`modal m-auto max-h-[calc(100vh-48px)] w-full rounded-2xl border border-line-2 bg-s1 p-6 text-ink outline-none open:flex backdrop:bg-scrim ${className}`}
     >
       {children}
     </dialog>

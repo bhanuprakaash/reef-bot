@@ -33,7 +33,7 @@ export function ProfileHeader({ bot }: { bot: Bot }) {
   return (
     <>
       <header className="flex min-h-14 items-center gap-3">
-        <Creature look={bot.look} colour={bot.colour} size={40} />
+        <Creature look={bot.look} colour={bot.colour} size={40} follows />
         {renaming ? (
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <TextField

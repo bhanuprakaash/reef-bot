@@ -5,7 +5,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 
 ## Look
 
-- `look.1` The shared components draw from `index.css`'s tokens: a button is filled `#212121` with radius 8 and no border; a text field is 40 px high with radius 8; a switch is 36×20; a bubble (its text 16 px) and a dialog have radius 16, the dialog on `#0d0d0d`.
+- `look.1` The shared components draw from `index.css`'s tokens: a button is filled `#212121` with radius 8 and no border; a text field is 40 px high with radius 8; a switch is 36×20; a bubble (its text 15 px) and a dialog have radius 16, the dialog on `#0d0d0d`.
 - `look.2` No web source uses `rounded-[`, `transition-all` or `transition: all`, and `rounded-full` is only on chips, tags, avatars, dots and the round buttons (the composer's and the chat's scroll-down).
 - `look.3` Every icon comes from the shared set, at stroke 1.75: `web/src` has no other `<svg>` but the creatures, the logos, the crab and the avatars.
 - `look.4` Every page has a favicon: a `link[rel=icon]` that loads with 200, the same bytes as the desktop app's `32x32.png`.
@@ -23,7 +23,10 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `motion.5` ~~A card's buttons turn into its outcome line by a cross-fade that holds its height; error, "Not done" and "may have been sent" lines appear with no movement.~~ Retired: an ended card shrinks to its line; replaced by `motion.6`.
 - `motion.6` A card that ends live fades into its outcome line, with no movement; error, "Not done" and "may have been sent" lines appear with no movement.
 - `motion.7` Pressing the island or a composer button (Send, Stop) scales it to .97 over 90 ms; a disabled one doesn't move, and with reduced motion nothing scales.
+- `motion.8` Scrolling past the end of a pane or a dialog, or where nothing scrolls, never moves the window's page.
+- `motion.9` The creature on the profile and at the top of the side panel moves by itself, and its eyes follow the pointer; with reduced motion on it keeps still.
 
 ## Dialogs
 
 - `dialog.1` A click outside a dialog closes it as Escape does, writing nothing; a press that starts inside it (a drag out of a field) leaves it open.
+- `dialog.2` A dialog opens with the focus on itself and no ring on any control; Tab goes to its first control, with the ring.
