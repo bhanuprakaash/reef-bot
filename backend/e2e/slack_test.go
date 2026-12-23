@@ -442,8 +442,8 @@ func TestSlack(t *testing.T) {
 		r := start(t, home, fake)
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
-		none := "\nSlack links: none known yet; give the channel and the time instead of a link." + _webOff + "\n</known>"
-		known := "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>" + _webOff + "\n</known>"
+		none := _webOff + "\nSlack links: none known yet; give the channel and the time instead of a link.\n</known>"
+		known := _webOff + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n</known>"
 
 		// opening is the message that opened the session of the request at index i.
 		opening := func(i int) string { return userTexts(t, fake.Requests()[i])[0] }
