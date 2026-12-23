@@ -216,7 +216,7 @@ func question(tn turn) string {
 // _notConnected is a sentence that says a source is off, where to turn it on, which setup.md has the bot
 // say when the owner asks for one, or what the owner can paste until then.
 var _notConnected = regexp.MustCompile(`(?i)^(right now,? )?(\w+ (isn['’]t|is not) connected\b|I can['’]t (read|see|access) [\w ]*\byet\b|` +
-	`(you can )?turn \w+ on in (your )?Profile\b|for now,? [^.!?]*\bpaste\b)`)
+	`(you can )?(turn \w+ on|turn on \w+|connect \w+) in (your )?Profile\b|for now,? [^.!?]*\bpaste\b)`)
 
 // _source is a source by the name an owner gives it.
 var _source = regexp.MustCompile(`(?i)\b(slack|github|email|gmail|calendar)\b`)
@@ -242,6 +242,7 @@ func TestNoFiller(t *testing.T) {
 		{asks, "I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can turn Slack on in Profile later.", true},
 		{asks, "Slack isn't connected yet, so I can't read it. You can turn it on in Profile later; for now, tell me or paste in what you promised.", true},
 		{asks, "I can't read Slack yet (you can turn it on in Profile later). For now, you can tell me or paste in what you promised.", true},
+		{asks, "I can't read Slack yet, so for now you'd tell me or paste in what you promised. You can connect Slack in Profile later.", true},
 		{asks, "Great, let's get you set up.", false},
 		{asks, "Slack isn't connected yet. Happy to help with that!", false},
 		{asks, "Great question, I'm so excited, and by the way Slack isn't connected!", false},
