@@ -153,8 +153,8 @@ var (
 	_gendered = regexp.MustCompile(`(?i)\b(he|she|his|her|him|hers|himself|herself)\b`)
 )
 
-// _saidExchanges is how many earlier exchanges count as what the owner said, as setup asks at most
-// four questions.
+// _saidExchanges is how many earlier exchanges count as what the owner said: far more than setup's
+// four questions, and few enough that a word from an old topic doesn't count.
 const _saidExchanges = 20
 
 // badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You. The
@@ -178,7 +178,7 @@ func badPronoun(owner, text string, said []string) string {
 	}
 	for _, w := range _gendered.FindAllString(text, -1) {
 		if !wrote[strings.ToLower(w)] {
-			return fmt.Sprintf(`Not proposed: it says "%s", a word %s never wrote. Use their name or `+
+			return fmt.Sprintf(`Not proposed: it says "%s", a word %s hasn't written recently. Use their name or `+
 				`"they" instead, then propose it again.`, w, owner)
 		}
 	}

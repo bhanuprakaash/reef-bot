@@ -14,7 +14,7 @@ func TestSetupBrief(t *testing.T) {
 		const begin = `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
 			`anything else. Rewrite it and call set_persona again.`
 		say := func(word string) string {
-			return `Not proposed: it says "` + word + `", a word Sam never wrote. Use their name or ` +
+			return `Not proposed: it says "` + word + `", a word Sam hasn't written recently. Use their name or ` +
 				`"they" instead, then propose it again.`
 		}
 		for _, tt := range []struct {

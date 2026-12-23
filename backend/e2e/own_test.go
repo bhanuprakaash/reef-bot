@@ -217,7 +217,7 @@ func TestOwnCards(t *testing.T) {
 		d := newDeck(t)
 		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Dana sends his report on Fridays\n")
 		refused := func(word string) string {
-			return `Not proposed: it says "` + word + `", a word Sam never wrote. Use their name or "they" instead, then propose it again.`
+			return `Not proposed: it says "` + word + `", a word Sam hasn't written recently. Use their name or "they" instead, then propose it again.`
 		}
 
 		snap := d.ask(t, "remember how I like mornings",

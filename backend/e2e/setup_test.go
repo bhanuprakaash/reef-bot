@@ -305,7 +305,7 @@ Web: Not connected yet
 		got := feed.until(t, "the run commits", committed(3))
 		results := toolResults(t, fake.Requests()[2])
 		equal(t, "a brief that begins with I", results[0], begin)
-		equal(t, "a brief with he", results[1], `Not proposed: it says "he", a word Sam never wrote. `+
+		equal(t, "a brief with he", results[1], `Not proposed: it says "he", a word Sam hasn't written recently. `+
 			`Use their name or "they" instead, then propose it again.`)
 		if len(got.Cards) != 0 {
 			t.Errorf("cards %+v, want none", got.Cards)
@@ -320,7 +320,7 @@ Web: Not connected yet
 		r.send(t, "m2", "Yes, the Friday ones")
 		got = feed.until(t, "the run commits", committed(5))
 		results = toolResults(t, fake.Requests()[5])
-		equal(t, "her", results[0], `Not proposed: it says "her", a word Sam never wrote. `+
+		equal(t, "her", results[0], `Not proposed: it says "her", a word Sam hasn't written recently. `+
 			`Use their name or "they" instead, then propose it again.`)
 		equal(t, "she, said in an earlier run", results[1], _personaHeld)
 		if len(got.Cards) != 1 || got.Cards[0].State != api.CardPending ||
