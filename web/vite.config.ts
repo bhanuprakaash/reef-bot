@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
-import app from "../desktop/src-tauri/tauri.conf.json";
+import app from "../desktop/src-tauri/tauri.conf.json" with { type: "json" };
 
 // make dev: reefd listens on 7700 and checks Host and Origin, so the proxy rewrites Host and drops
 // Origin. The first key sends the launch URL (/?token=…) to reefd, which swaps it for the cookie.
@@ -56,6 +56,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), artifactLibs(), favicon()],
   // Settings › General shows the app's version: make release's, else the desktop app's config's.
   define: { __REEF_VERSION__: JSON.stringify(process.env.REEF_VERSION ?? app.version) },
+  // The app loads its one script from reefd on the same Mac, so the size meant for a network is no guide.
+  build: { chunkSizeWarningLimit: 1000 },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   server: {
     port: 5173,
