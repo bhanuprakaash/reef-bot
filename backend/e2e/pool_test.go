@@ -299,6 +299,49 @@ func TestEnginePool(t *testing.T) {
 		}
 	})
 
+	t.Run("chat.82 a message that waits for a slot is queued until its run starts, and one sent during that run is not", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		ids := moreBots(t, r, 4)
+		var holds []chan struct{}
+		for i := range 4 {
+			holds = append(holds, holdReply(fake, fmt.Sprintf("zz-hold-%d", i)))
+		}
+		late := holdReply(fake, "zz-late")
+		t.Cleanup(func() { letGo(holds...); letGo(late) })
+		for i := range 4 {
+			r.as(ids[i]).send(t, "m1", fmt.Sprintf("zz-hold-%d", i))
+		}
+		answering(t, fake, 4)
+		feed := r.as(ids[4]).watch(t)
+		message := func(s api.Snapshot, id string) api.Message {
+			for _, m := range s.Messages {
+				if m.ID == id {
+					return m
+				}
+			}
+			return api.Message{}
+		}
+		r.as(ids[4]).send(t, "m1", "zz-late")
+		feed.until(t, "the message to be queued", func(s api.Snapshot) bool { return message(s, "m1").Queued })
+
+		letGo(holds[0])
+		s := feed.until(t, "its run", running)
+		if m := message(s, "m1"); m.Queued {
+			t.Errorf("the message of the run is queued: %+v", m)
+		}
+		fake.Queue(fakeapi.Reply{Match: "zz-next", Text: "Next."})
+		r.as(ids[4]).send(t, "m2", "zz-next")
+		s = feed.until(t, "the second message", func(s api.Snapshot) bool { return message(s, "m2").ID != "" })
+		if m := message(s, "m2"); s.Running == nil || m.Status != api.StatusPending || m.Queued {
+			t.Errorf("a message sent during the bot's own run is %+v, running %v; want pending and not queued", m, s.Running)
+		}
+		letGo(late)
+		// The greeting, then both messages and their replies.
+		feed.until(t, "both replies", committed(5))
+	})
+
 	t.Run("chat.58 a restart while a message waits for a slot uses up none of its tries", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)

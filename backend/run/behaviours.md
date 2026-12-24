@@ -103,6 +103,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.58` A run that waits for an engine is claimed only when it gets one: its start time is then, and a restart while it waits uses up none of its tries.
 - `chat.59` Deleting a bot whose run waits for an engine returns at once.
 - `chat.60` A timer run held back by a rate-limit cooldown starts within 10 s of the reset passing by the wall clock, also when the Mac slept through the wait.
+- `chat.82` A message that waits for a free engine says so under it, and the line goes when its run starts.
 
 ## Sessions
 

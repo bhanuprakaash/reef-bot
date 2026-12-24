@@ -43,9 +43,10 @@ type waiter struct {
 // acquire waits for an engine slot and returns what gives it back, which a caller makes once its
 // engine and everything of it is gone. Interactive waiters are served before background ones, and a
 // background one waits out the rate-limit cooldown. It looks again at least every _poll: a Go timer
-// stops while the Mac sleeps, so only the wall clock says that the cooldown has passed. The error is
-// ctx's cause, and then no engine slot is held.
-func (p *pool) acquire(ctx context.Context, background bool) (release func(), err error) {
+// stops while the Mac sleeps, so only the wall clock says that the cooldown has passed. When there is
+// no engine slot at once it calls queued, if not nil, before it waits. The error is ctx's cause, and
+// then no engine slot is held.
+func (p *pool) acquire(ctx context.Context, background bool, queued func()) (release func(), err error) {
 	w := &waiter{background: background, ready: make(chan struct{}), poke: make(chan struct{}, 1)}
 	p.mu.Lock()
 	if !background {
@@ -57,7 +58,11 @@ func (p *pool) acquire(ctx context.Context, background bool) (release func(), er
 		}
 	}
 	p.grant()
+	waits := !w.granted
 	p.mu.Unlock()
+	if waits && queued != nil {
+		queued()
+	}
 	for {
 		p.mu.Lock()
 		wait := time.Until(w.notBefore)
