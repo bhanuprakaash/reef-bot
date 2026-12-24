@@ -1,0 +1,58 @@
+package memory
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var (
+	// _key is a key whose format names it, or a password in a URL, wherever it stands in the text.
+	_key = regexp.MustCompile(`\b(?:sk-(?:ant|proj|svcacct|or)-[\w-]{20,}|sk-[A-Za-z0-9]{32,}|` +
+		`[rs]k_live_[A-Za-z0-9]{16,}|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|` +
+		`npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|xox[abeoprs]-[\w-]{10,}|xapp-[\w-]{10,}|` +
+		`A[KS]IA[A-Z0-9]{16}|AIza[\w-]{35}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)|` +
+		`://[^\s:/@]+:[^\s/@]+@|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
+	// _labelled is a value given as a password (1) or a key (2), the value last (3): "password for
+	// staging: X", "API_KEY=X". Only "for the wiki" or "(wiki)" may stand between the two, so
+	// "password policy is …" is no secret.
+	_labelled = regexp.MustCompile("(?i)(?:^|[^a-z])(?:(password|passwd|pwd|passphrase|passcode)|(token|" +
+		"(?:api|private|(?:secret[ _-]?)?access|secret)[ _-]?key|secret))s?(?:_\\w+)?[\"'`*]*" +
+		`(?:\s+(?:for|to|on|of|in)\s[^\n:=]{1,40}?|\s*\([^)\n]{1,40}\))?` +
+		"\\s*(?::|=|\\s(?:is|are)[\\s:])[\\s\"'`*]*([^\\s\"'`*]+)")
+	// _plain is a labelled value that is no secret: a ticket, "12-character", a path, a link, 1Password.
+	_plain   = regexp.MustCompile(`^(?:[A-Z]+-\d+$|\d+-char|~?/|\w+://|(?i:1password))`)
+	_digit   = regexp.MustCompile(`\d`)
+	_letter  = regexp.MustCompile(`[A-Za-z]`)
+	_numeric = regexp.MustCompile(`^\d+$`)
+)
+
+// SecretIn is why text is not saved to memory, "" when it may be: it holds a password or key, and
+// memory is plain text that later runs read. A password made of letters alone passes, since
+// "password: ask Priya" looks the same; so does one with no ":", "=" or "is" before it.
+func SecretIn(text string) string {
+	found := _key.MatchString(text)
+	for _, m := range _labelled.FindAllStringSubmatch(text, -1) {
+		password, value := m[1] != "", strings.TrimRight(m[3], ".,;)")
+		shortest := 12 // real keys are long, and "token: OAuth2" is a note
+		if password {
+			shortest = 6
+		}
+		mixed := _digit.MatchString(value) && _letter.MatchString(value)
+		found = found || len(value) >= shortest && !_plain.MatchString(value) &&
+			(mixed || password && _numeric.MatchString(value))
+	}
+	if !found {
+		return ""
+	}
+	return "Not saved: this looks like a password or key, and memory is plain text. Tell them, and " +
+		"suggest a password manager."
+}
+
+// secretAdded is SecretIn for the lines an edit changes: the new text alone may be a bare password
+// whose label was there before.
+func secretAdded(before, after string) string {
+	old := strings.Split(before, "\n")
+	return SecretIn(strings.Join(slices.DeleteFunc(strings.Split(after, "\n"),
+		func(line string) bool { return slices.Contains(old, line) }), "\n"))
+}

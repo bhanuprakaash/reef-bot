@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -94,6 +95,29 @@ func TestOwnCards(t *testing.T) {
 		want := `"old" matched 0 times in me.md; it must match exactly once`
 		if got := d.results(t); len(got) != 2 || got[0] != want || got[1] != want || len(snap.Cards) != 0 {
 			t.Errorf("answers %q, cards %+v", got, snap.Cards)
+		}
+	})
+
+	t.Run("memory.38 a password for me.md makes no card, and one for people.md is not written", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Door passcode: TBD\n")
+		snap := d.ask(t, "keep the staging password",
+			remember("me.md", "Staging box password: Tr0ub4dor-stg-77"),
+			editMe("TBD", "Tr0ub4dor-stg-77"),
+			remember("people.md", "Staging box password: Tr0ub4dor-stg-77"))
+		got := d.results(t)
+		if len(got) != 3 || len(snap.Cards) != 0 {
+			t.Fatalf("answers %q, cards %+v", got, snap.Cards)
+		}
+		for i, answer := range got {
+			equal(t, fmt.Sprintf("answer %d", i), answer, "Not saved: this looks like a password or key, and "+
+				"memory is plain text. Tell them, and suggest a password manager.")
+		}
+		for _, file := range []string{"me.md", "people.md"} {
+			if body := readFile(t, filepath.Join(d.home, "memory", file)); strings.Contains(body, "Tr0ub4dor") {
+				t.Errorf("%s holds the password: %q", file, body)
+			}
 		}
 	})
 

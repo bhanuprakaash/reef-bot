@@ -427,17 +427,21 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	}
 	ch := cards.MemoryChange{Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
-		n, err := wk.memory.MeMatches(b.id, in.Old)
+		n, secret, err := wk.memory.MeMatches(b.id, in.Old, in.New)
 		switch {
 		case err != nil:
 			return deny("could not read me.md"), true, err
 		case n != 1:
 			return deny(fmt.Sprintf(`"old" matched %d times in me.md; it must match exactly once`, n)),
 				true, nil
+		case secret != "":
+			return deny(secret), true, nil
 		}
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
 		return deny("a line is required"), true, nil
+	} else if why := memory.SecretIn(in.Line); why != "" {
+		return deny(why), true, nil
 	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
