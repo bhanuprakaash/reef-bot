@@ -241,20 +241,23 @@ func TestUnlabelled(t *testing.T) {
 		{name: "held-out, same words", line: "a", heldOut: true},
 		{name: "held-out, other words", line: "a.", heldOut: true},
 		{name: "held-out, few fails", line: "b", heldOut: true},
+		{name: "held-out, labelled", line: "c", heldOut: true, pass: _ruleLabels, fail: _ruleLabels},
+		{name: "held-out, words of a held-out one", line: "c", heldOut: true},
 	}
 	var got []string
 	for _, r := range unlabelled(rules) {
 		got = append(got, r.name)
 	}
-	want := []string{"tuned, few fails", "tuned, same words, no labels", "held-out, other words", "held-out, few fails"}
+	want := []string{"tuned, few fails", "tuned, same words, no labels", "held-out, other words", "held-out, few fails",
+		"held-out, words of a held-out one"}
 	if !slices.Equal(got, want) {
 		t.Errorf("unlabelled %q, want %q", got, want)
 	}
 }
 
 // TestGraderCalibration (make eval RUN=grader) grades the frozen transcripts _graderRuns times and
-// passes when unlabelled finds no rule and, on every pass, the grader clears
-// the bars. A transcript with no label yet is a candidate for the owner: it is not graded.
+// passes when unlabelled finds no rule and, on every pass, the grader clears the bars. A transcript
+// with no label yet is a candidate for the owner: it is not graded.
 // REEF_GRADER_LABELS=write builds both files from the transcripts under REEF_GRADER_FROM instead.
 func TestGraderCalibration(t *testing.T) {
 	if os.Getenv("REEF_GRADER_LABELS") == "write" {
