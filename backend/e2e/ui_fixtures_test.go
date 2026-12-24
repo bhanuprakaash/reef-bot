@@ -263,6 +263,13 @@ func uiFixtures() map[string]uiFixture {
 			},
 		},
 		"chat.64": {seed: chat(40)},
+		// Four other bots' runs hold every engine until the flow releases their replies.
+		"chat.82": {seed: func(t *testing.T, r *reefd) {
+			for i, id := range moreBots(t, r, 4)[1:] {
+				r.as(id).send(t, "m1", fmt.Sprintf("zz-hold-%d", i))
+			}
+			answering(t, r.fake, 4)
+		}},
 		// A stale card after m1 and a running job: the controls that can fail are all there.
 		"chat.70": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)

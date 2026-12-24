@@ -1206,7 +1206,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if _, ok := conn.MCPServers[connections.Slack]; !ok {
 				return cards.Outcome{State: api.CardFailed, Result: "Slack is not set up in Claude Code"}
 			}
-			slot, err := wk.pool.acquire(botCtx, false)
+			slot, err := wk.pool.acquire(botCtx, false, nil)
 			if err != nil {
 				return cards.Outcome{State: api.CardFailed, Result: "the send run failed: " + err.Error()}
 			}

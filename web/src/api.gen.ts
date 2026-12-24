@@ -353,6 +353,10 @@ export interface Message {
    */
   retryAt?: number /* int64 */;
   /**
+   * Queued is set on a pending owner message that is due and waits for a free engine.
+   */
+  queued?: boolean;
+  /**
    * Brief is set on a bot message a routine or follow-up run left: its badge, brief status lines or
    * error box. Text is "" when it couldn't run.
    */

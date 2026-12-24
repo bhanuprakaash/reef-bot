@@ -270,6 +270,8 @@ type Message struct {
 	// RetryAt is set on a pending owner message that waits to run again after a rate limit or a
 	// server error: unix ms when it is tried.
 	RetryAt int64 `json:"retryAt,omitempty"`
+	// Queued is set on a pending owner message that is due and waits for a free engine.
+	Queued bool `json:"queued,omitempty"`
 	// Brief is set on a bot message a routine or follow-up run left: its badge, brief status lines or
 	// error box. Text is "" when it couldn't run.
 	Brief *Brief `json:"brief,omitempty"`

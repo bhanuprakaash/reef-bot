@@ -69,13 +69,13 @@ func TestEnd_rateLimit(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if release, err := wk.pool.acquire(ctx, true); err == nil {
+	if release, err := wk.pool.acquire(ctx, true, nil); err == nil {
 		release()
 		t.Error("a timer run got an engine slot before the rate limit reset")
 	} else if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("timer run acquire = %v, want its ctx's deadline", err)
 	}
-	release, err := wk.pool.acquire(t.Context(), false)
+	release, err := wk.pool.acquire(t.Context(), false, nil)
 	if err != nil {
 		t.Fatalf("a chat run waits out a rate limit: %v", err)
 	}

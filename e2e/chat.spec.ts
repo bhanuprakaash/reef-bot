@@ -174,6 +174,27 @@ test("chat.32 while a chat run works the chat shows three dots in the running bl
   await expect(status).toHaveCount(0);
 });
 
+test("chat.82 a message that waits for a free engine says so until its run starts", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  // The other bots' messages are newer, so the app opened on one of them.
+  await page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Reef/ })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Message Reef" })).toBeVisible();
+  await send(page, "anything urgent?");
+  const waiting = owner(page, "anything urgent?").getByText("Waiting for a free engine");
+  await expect(waiting).toBeVisible();
+
+  await reef.release();
+  await expect(bot(page, "Nothing urgent.")).toBeVisible();
+  await expect(waiting).toBeHidden();
+});
+
 test("claude.9 while runs are blocked a thin banner above the chat says why, with Check again, and it goes once claude works", async ({
   page,
   reef,
