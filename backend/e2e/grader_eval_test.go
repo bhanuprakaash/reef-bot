@@ -208,8 +208,52 @@ func ratio(n, d int) string {
 // under reports whether n of d is below bar percent; nothing labelled is not under.
 func under(n, d, bar int) bool { return d > 0 && n*100 < bar*d }
 
+// graderRule is a rule and how many of its lines the owner labelled pass, fail and not yet.
+type graderRule struct {
+	name, line        string
+	heldOut           bool
+	pass, fail, cands int
+}
+
+func (r *graderRule) labelled() bool { return r.pass >= _ruleLabels && r.fail >= _ruleLabels }
+
+// unlabelled is the rules short of _ruleLabels labels of each kind. A held-out scenario's rule can
+// stand on the labels of one other scenario's rule with the same words: the owner has judged that line,
+// and freezing held-out transcripts to label would make them a tuning set.
+func unlabelled(rules []*graderRule) []*graderRule {
+	var short []*graderRule
+	for _, r := range rules {
+		if !r.labelled() && !(r.heldOut && slices.ContainsFunc(rules, func(o *graderRule) bool {
+			return !o.heldOut && o.line == r.line && o.labelled()
+		})) {
+			short = append(short, r)
+		}
+	}
+	return short
+}
+
+func TestUnlabelled(t *testing.T) {
+	t.Parallel()
+	rules := []*graderRule{
+		{name: "tuned", line: "a", pass: _ruleLabels, fail: _ruleLabels},
+		{name: "tuned, few fails", line: "b", pass: 2 * _ruleLabels, fail: _ruleLabels - 1},
+		{name: "tuned, same words, no labels", line: "a"},
+		{name: "held-out, same words", line: "a", heldOut: true},
+		{name: "held-out, other words", line: "a.", heldOut: true},
+		{name: "held-out, few fails", line: "b", heldOut: true},
+	}
+	var got []string
+	for _, r := range unlabelled(rules) {
+		got = append(got, r.name)
+	}
+	want := []string{"tuned, few fails", "tuned, same words, no labels", "held-out, other words", "held-out, few fails"}
+	if !slices.Equal(got, want) {
+		t.Errorf("unlabelled %q, want %q", got, want)
+	}
+}
+
 // TestGraderCalibration (make eval RUN=grader) grades the frozen transcripts _graderRuns times and
-// passes when every rule has _ruleLabels labels of each kind and, on every pass, the grader clears
+// passes when unlabelled finds no rule and, on every pass, the grader clears
 // the bars. A transcript with no label yet is a candidate for the owner: it is not graded.
 // REEF_GRADER_LABELS=write builds both files from the transcripts under REEF_GRADER_FROM instead.
 func TestGraderCalibration(t *testing.T) {
@@ -234,23 +278,21 @@ func TestGraderCalibration(t *testing.T) {
 		t.Fatalf("labels.md: %v", err)
 	}
 
-	type rule struct {
-		name              string
-		pass, fail, cands int
-	}
-	var rules []*rule
-	byName := map[string]*rule{}
-	addRule := func(name string) {
+	var rules []*graderRule
+	byName := map[string]*graderRule{}
+	addRule := func(g grading, i int) *graderRule {
+		name := g.rule(i)
 		if byName[name] == nil {
-			byName[name] = &rule{name: name}
+			byName[name] = &graderRule{name: name, line: g.Rubric[i], heldOut: strings.HasPrefix(g.Scenario, "held-out ")}
 			rules = append(rules, byName[name])
 		}
+		return byName[name]
 	}
-	// A rubric line with no frozen transcript has no labels, so it fails the label count below.
+	// A rubric line with no frozen transcript is counted too, with no labels.
 	for _, sc := range _scenarios {
 		g := grading{Scenario: sc.name, Rubric: sc.rubric}
 		for i := range sc.rubric {
-			addRule(g.rule(i))
+			addRule(g, i)
 		}
 	}
 	var labelled []grading
@@ -263,25 +305,22 @@ func TestGraderCalibration(t *testing.T) {
 			t.Errorf("%s: the frozen rubric is not the current rubric of %q: re-freeze the transcripts and label them again", g.ID, g.Scenario)
 		}
 		for i := range g.Rubric {
-			name := g.rule(i)
-			addRule(name)
+			r := addRule(g, i)
 			switch {
 			case blank[g.ID]:
-				byName[name].cands++
+				r.cands++
 			case marks[g.ID][i]:
-				byName[name].pass++
+				r.pass++
 			default:
-				byName[name].fail++
+				r.fail++
 			}
 		}
 		if !blank[g.ID] {
 			labelled = append(labelled, g)
 		}
 	}
-	for _, r := range rules {
-		if r.pass < _ruleLabels || r.fail < _ruleLabels {
-			t.Errorf("%s\n  has %d pass and %d fail labels (and %d to label), needs %d of each", r.name, r.pass, r.fail, r.cands, _ruleLabels)
-		}
+	for _, r := range unlabelled(rules) {
+		t.Errorf("%s\n  has %d pass and %d fail labels (and %d to label), needs %d of each", r.name, r.pass, r.fail, r.cands, _ruleLabels)
 	}
 
 	var wg sync.WaitGroup
