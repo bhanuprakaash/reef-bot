@@ -155,6 +155,8 @@ outside effect.
   her, him, hers, himself or herself that is in neither the owner's recent chat nor the text it
   replaces. A setup persona must also begin with "You". The
   setup prompt lists what the bot can use from its switches, so the model never infers it.
+- **A routine's instructions are replaced only by a run that was shown them:** `<timers>` leaves them
+  out, so a first try without `list_timers` is answered with them and makes no card.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time

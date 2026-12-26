@@ -309,7 +309,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 // bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
-	knows := false // the run has read its routines' instructions
+	read := routinesRead{names: map[string]bool{}}
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
@@ -320,16 +320,10 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 			}
 			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
-		switch {
-		case p.ToolName == timers.ListTimers:
-			knows = true
-		case p.ToolName == timers.SetRoutine && !knows:
-			if why := wk.unread(ctx, b.id, c.Owner, p.Input); why != "" {
-				knows = true
-				return deny(why)
-			}
+		if p.ToolName == timers.ListTimers {
+			read.all = true
 		}
-		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
+		if res, ok := wk.ownCard(ctx, b, c, p, *outside, &read); ok {
 			b.changed()
 			return res
 		}
@@ -346,7 +340,7 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
 // ok is false and the call itself answers it.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
-	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
+	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
 	var persona string
@@ -408,7 +402,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case _setPersona:
 		res, ok, err = wk.personaCard(write, c, p, persona, outside)
 	case timers.SetRoutine:
-		res, ok, err = wk.routineCard(write, b, c, p)
+		res, ok, err = wk.routineCard(write, b, c, p, read)
 	case timers.ScheduleFollowup:
 		res, ok, err = wk.followupCard(write, b, c, p, outside)
 	case skills.SetSkill:
@@ -499,8 +493,17 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	return res, true, err
 }
 
+// routinesRead is the routines whose instructions a run was shown: all of them by list_timers, else
+// those a refused set_routine named.
+type routinesRead struct {
+	all   bool
+	names map[string]bool
+}
+
+// routineCard makes the card of a set_routine. One that replaces instructions the run was not shown is
+// answered with them instead: <timers> leaves them out, so the bot would write over words it never saw.
 func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read *routinesRead) (protocol.CanUseToolResult, bool, error) {
 	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now(),
 		wk.unknownSkills(b.id))
 	switch {
@@ -509,23 +512,14 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	case why != "":
 		return deny(why), true, nil
 	}
+	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&
+		!read.all && !read.names[old.Name] {
+		read.names[old.Name] = true
+		return deny(fmt.Sprintf("Not proposed yet: this replaces the routine's instructions, which are now:\n%s\n"+
+			"Call set_routine again with these word for word, except for what %s asked to change.", old.Prompt, c.Owner)), true, nil
+	}
 	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt)
 	return res, true, err
-}
-
-// unread is what a run that has not read its routines is told when its set_routine would replace an
-// existing one's instructions, "" for any other call: <timers> leaves them out, so the bot would be
-// writing over words it never saw.
-func (wk *Worker) unread(ctx context.Context, botID int64, owner string, input json.RawMessage) string {
-	old, err := timers.Rewrites(ctx, wk.store, botID, input)
-	if err != nil {
-		wk.log.Warn("routine not read", "bot", botID, "err", err)
-	}
-	if old == "" {
-		return ""
-	}
-	return fmt.Sprintf("Not proposed: your prompt replaces instructions you haven't read. They are now:\n%s\n"+
-		"Call set_routine again with these word for word, except for what %s asked to change.", old, owner)
 }
 
 func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim,

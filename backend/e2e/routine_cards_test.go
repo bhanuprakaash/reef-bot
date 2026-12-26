@@ -337,7 +337,11 @@ func TestRoutineCards(t *testing.T) {
 			t.Errorf("cards %+v, want one that keeps the instructions", snap.Cards)
 		}
 
-		snap = d.ask(t, "make it cover everything", rewrite, rewrite)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Evening brief", Schedule: "weekdays 18:00", Prompt: "Say what's left."})
+		snap = d.ask(t, "make it cover everything", rewrite, setRoutine("Evening brief", "weekdays 18:00", "Wrap up.", ""), rewrite)
+		if got := d.results(t); !strings.Contains(got[1], "\nSay what's left.\n") {
+			t.Errorf("answers %q, want the evening brief's refused with its own instructions", got)
+		}
 		if c := newest(t, snap); len(snap.Cards) != 2 || c.Text != "Catch me up on everything." || c.State != api.CardPending {
 			t.Errorf("cards %+v, want the rewrite proposed at the second call", snap.Cards)
 		}
