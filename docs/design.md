@@ -24,6 +24,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   one run, so Go always knows which bot is calling.
 - **A run's outcome is the `run` request's answer;** Go never decodes the SDK's result message.
 - **reefd passes the engine an allowlisted environment** and never sets `CLAUDE_CODE_OAUTH_TOKEN`.
+  It turns off `claude`'s reminder to update the user, for every engine: a chat run that ended on
+  such an update lost its answer.
 - **`backend/store` owns every SQL statement.** `run/compose.go` is the one file in `run` that knows
   the features (tools, `<known>`, the gate, hooks); gate and `<known>` order live there, with no
   registry hiding them.

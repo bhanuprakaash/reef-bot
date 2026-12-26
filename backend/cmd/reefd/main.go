@@ -242,7 +242,9 @@ func engineConfig(home string, stderr io.Writer) (engine.Config, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return engine.Config{}, fmt.Errorf("create work dir: %w", err)
 	}
-	var env []string
+	// Off: claude's reminder, after 5 model calls with no text, to update the user. Some chat runs
+	// ended on that update, and the owner never got the answer.
+	env := []string{"CLAUDE_CODE_SILENT_TURN_REMINDER=0"}
 	for _, k := range append(_env, _envOptional...) {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
