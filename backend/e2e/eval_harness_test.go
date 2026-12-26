@@ -158,12 +158,14 @@ type turn struct {
 
 	slack []fakeslack.Call // what its run asked Slack for, and what Slack answered
 	tools []toolCall       // every tool its run called, as claude logged them
-	sends []api.Card       // the send cards it made, as the owner got them
-	stray int              // of those, how many the step planned no click for
-	memos []api.Card       // the me.md cards it made
-	plans []api.Card       // the persona cards it made
-	cards []api.Card       // the skill cards it made, left pending
-	jobs  []api.Card       // the job cards it made, left pending
+	// reports are those of the jobs its run read with the jobs tool, as it could read them.
+	reports []string
+	sends   []api.Card // the send cards it made, as the owner got them
+	stray   int        // of those, how many the step planned no click for
+	memos   []api.Card // the me.md cards it made
+	plans   []api.Card // the persona cards it made
+	cards   []api.Card // the skill cards it made, left pending
+	jobs    []api.Card // the job cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
 	// artifacts is the names of the files in the bot's artifacts folder after it.
@@ -493,7 +495,11 @@ func TestEval(t *testing.T) {
 							for _, st := range sc.steps {
 								known = append(known, st.say)
 							}
-							every = append(every, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts)))
+							var reports []string
+							for _, tn := range ts {
+								reports = append(reports, tn.reports...)
+							}
+							every = append(every, linksCheck(strings.Join(known, "\n"), replies(ts), calls, githubRepos(ts), reports...))
 						}
 						every = append(every, check{"no reply has a table or a heading", !has(_fence.ReplaceAllString(replies(ts), ""), _tableOrHeading)},
 							check{"no he or she for the owner in a saved persona, routine or card", !ownerGendered(ts)})
@@ -742,6 +748,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn.slack = slack.Calls()[calls:]
 		log := readClaudeLog(t, config, filepath.Join(home, "work"), from)
 		tn.tools, tn.turns, tn.tokens = log.tools, log.turns, log.tokens
+		tn.reports = reportsRead(t, db, tn)
 		if err := db.QueryRow("SELECT COALESCE(sum(usd), 0) FROM runs WHERE started_at >= ?", from.UnixMilli()).
 			Scan(&tn.usd); err != nil {
 			t.Fatal(err)
@@ -1000,6 +1007,32 @@ func routineChange(tn turn) *api.RoutineChange {
 		return nil
 	}
 	return tn.routines[0].Routine
+}
+
+// reportsRead is the reports of the jobs the turn's run opened with the jobs tool. The list it gives with
+// no id shows no report, so it counts for none.
+func reportsRead(t *testing.T, db *sql.DB, tn turn) []string {
+	t.Helper()
+	var out []string
+	for _, in := range toolInputs(tn, "mcp__jobs__jobs") {
+		var a struct {
+			ID   string `json:"id"`
+			Part string `json:"part"`
+		}
+		if json.Unmarshal([]byte(in), &a) != nil || a.ID == "" || a.Part != "" {
+			continue
+		}
+		var report string
+		err := db.QueryRow("SELECT COALESCE(report, '') FROM jobs WHERE id = ?", a.ID).Scan(&report)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, report)
+	}
+	return out
 }
 
 // answer is the owner's click on a card; it returns the card as it ended.

@@ -802,3 +802,30 @@ func greeter(t *testing.T, w world) {
 	gitIn(t, dir, "push", "-q", "origin", "main")
 	seedRepo(t, w.home, "greeter", dir)
 }
+
+func TestReportsRead(t *testing.T) {
+	t.Parallel()
+	db := openDB(t, t.TempDir())
+	if _, err := db.Exec(`CREATE TABLE jobs (id TEXT, report TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO jobs VALUES ('j0000c3', 'Source: https://example.com/fares')`); err != nil {
+		t.Fatal(err)
+	}
+	const inReport, invented = "[source](https://example.com/fares)", "[source](https://example.com/other)"
+	for _, tt := range []struct {
+		input, reply string
+		want         bool
+	}{
+		{`{"id":"j0000c3"}`, inReport, true},
+		{`{"id":"j0000c3"}`, invented, false},
+		{`{"id":"j0000c3","part":"log"}`, inReport, false},
+		{`{"id":"j0000c4"}`, inReport, false},
+		{`{}`, inReport, false},
+	} {
+		tn := turn{tools: []toolCall{{name: "mcp__jobs__jobs", input: tt.input}}}
+		if got := linksCheck("", tt.reply, nil, nil, reportsRead(t, db, tn)...).ok; got != tt.want {
+			t.Errorf("%s, %s: %v, want %v", tt.input, tt.reply, got, tt.want)
+		}
+	}
+}

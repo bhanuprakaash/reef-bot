@@ -413,8 +413,8 @@ func TestPromptBlocks(t *testing.T) {
 		}
 		scoutFirst := newChat(t, scout, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})[0]
 
-		// <known> is pinned without the blocks above: the routine's, the resumed chat's and the new bot's
-		// first messages, before and after the workspace's link form is known.
+		// <known> is pinned without the blocks above: the routine's, the resumed chat's, the new bot's
+		// and the first messages of the bot with Web off, before and after the workspace's link form is known.
 		var nested []string
 		for _, tag := range []string{"progress", "artifacts", "bookmarks", "ledger", "cards", "timers", "skills", "jobs"} {
 			nested = append(nested, `(?s)\n<`+tag+`>.*?</`+tag+`>`)
@@ -423,7 +423,7 @@ func TestPromptBlocks(t *testing.T) {
 		bare := func(msg string) string {
 			return inner.ReplaceAllString(regexp.MustCompile(`(?s)<known>.*?\n</known>`).FindString(msg), "")
 		}
-		blocks["known"] = bare(first) + "\n\n" + bare(resumed) + "\n\n" + bare(scoutFirst)
+		blocks["known"] = bare(first) + "\n\n" + bare(resumed) + "\n\n" + bare(scoutFirst) + "\n\n" + bare(strings.Join(hello, "\n"))
 
 		// The nightly tidy's message names the files it tidies.
 		night := newTidyBot(t)

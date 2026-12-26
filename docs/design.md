@@ -93,8 +93,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **`<skills>` is capped at 12 KB:** past it the bot gets names only and reads a skill with
   `read_skill`, so many skills never push the first message toward the 80,000-token ceiling.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
-  session saw it** (skills, routines, cards, Slack links and GitHub settings), in the same session.
-  Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
+  session saw it** (skills, routines, cards, Slack links, GitHub settings and the line that Web is
+  off), in the same session. Jobs and artifacts are left out: their changes reach the bot through the
+  tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run

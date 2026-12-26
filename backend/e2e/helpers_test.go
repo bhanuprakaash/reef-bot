@@ -1798,6 +1798,10 @@ const _starterKnown = "<file name=\"me.md\">\n# Me: who the owner is and how the
 	"- loops.md: Loops: open promises and people waiting\n" +
 	"- people.md: People: who's who and how to reach them"
 
+// _webOff is the line in <known> for a bot with a persona and Web off.
+const _webOff = "\nWeb: off for you, and for your routines and follow-ups, so don't set one that needs the web; " +
+	"the owner turns it on in your Profile."
+
 // chat is one bot's chat in a sessions test. ask sends a message, has the scripted model reply, and
 // returns the user messages of the model call it made, oldest first: a resumed session's request
 // carries the earlier turns, a new session's holds one message.
