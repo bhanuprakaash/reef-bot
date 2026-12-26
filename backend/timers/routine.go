@@ -89,6 +89,27 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 	return p, "", nil
 }
 
+// Rewrites returns the instructions that a call of set_routine would replace with others, "" when it
+// keeps them, removes the routine or names none the bot has.
+func Rewrites(ctx context.Context, st *store.Store, botID int64, input json.RawMessage) (string, error) {
+	var in struct {
+		Name   string `json:"name"`
+		Prompt string `json:"prompt"`
+		Remove bool   `json:"remove"`
+	}
+	_ = json.Unmarshal(input, &in)
+	old, err := routineOf(ctx, st, botID, strings.TrimSpace(in.Name))
+	switch {
+	case errors.Is(err, store.ErrNoTimer):
+		return "", nil
+	case err != nil:
+		return "", err
+	case in.Remove || strings.TrimSpace(in.Prompt) == old.Prompt:
+		return "", nil
+	}
+	return old.Prompt, nil
+}
+
 // routineOf is the bot's routine called name, or whose id in <timers> (r3) is name.
 func routineOf(ctx context.Context, st *store.Store, botID int64, name string) (store.Timer, error) {
 	t, err := st.Routine(ctx, botID, name)

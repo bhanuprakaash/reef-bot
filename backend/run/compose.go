@@ -309,6 +309,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 // bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	knows := false // the run has read its routines' instructions
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
@@ -318,6 +319,15 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 				return res
 			}
 			return protocol.CanUseToolResult{Behavior: "allow"}
+		}
+		switch {
+		case p.ToolName == timers.ListTimers:
+			knows = true
+		case p.ToolName == timers.SetRoutine && !knows:
+			if why := wk.unread(ctx, b.id, c.Owner, p.Input); why != "" {
+				knows = true
+				return deny(why)
+			}
 		}
 		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
 			b.changed()
@@ -501,6 +511,21 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	}
 	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt)
 	return res, true, err
+}
+
+// unread is what a run that has not read its routines is told when its set_routine would replace an
+// existing one's instructions, "" for any other call: <timers> leaves them out, so the bot would be
+// writing over words it never saw.
+func (wk *Worker) unread(ctx context.Context, botID int64, owner string, input json.RawMessage) string {
+	old, err := timers.Rewrites(ctx, wk.store, botID, input)
+	if err != nil {
+		wk.log.Warn("routine not read", "bot", botID, "err", err)
+	}
+	if old == "" {
+		return ""
+	}
+	return fmt.Sprintf("Not proposed: your prompt replaces instructions you haven't read. They are now:\n%s\n"+
+		"Call set_routine again with these word for word, except for what %s asked to change.", old, owner)
 }
 
 func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim,

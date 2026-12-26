@@ -27,6 +27,7 @@ const (
 	RoutineServer    = "routines"
 	ScheduleFollowup = "mcp__timers__schedule_followup"
 	SetRoutine       = "mcp__routines__set_routine"
+	ListTimers       = "mcp__timers__list_timers"
 )
 
 var _timerID = regexp.MustCompile(`^([fr])(\d+)$`)
