@@ -2387,17 +2387,17 @@
       "claude_version": "2.1.358 (Claude Code)",
       "grader_model": "",
       "inputs": "c41360742e6bcc519d51faff60bd19b566ae1cbcded9ecf9fa733388de2cccd6",
-      "latency_ms_max": 10009,
-      "latency_ms_p50": 6851,
+      "latency_ms_max": 6783,
+      "latency_ms_p50": 6770,
       "model": "claude-sonnet-5-6",
-      "passed": 12,
-      "runs": 12,
+      "passed": 21,
+      "runs": 21,
       "tier": "regression",
-      "tokens_per_run": 10663,
+      "tokens_per_run": 10605,
       "tool_calls_per_run": 2,
       "toolsearch_calls_per_run": 0,
       "turns_per_run": 3,
-      "usd_per_run": 0.012648866666666666
+      "usd_per_run": 0.012049166666666666
     },
     "TestEval/routine card: a clear ask makes the one card, and Set it writes the routine": {
       "area": "briefs",
