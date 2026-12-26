@@ -357,7 +357,7 @@ Owner: Slack says Thursday, not Friday. You had that wrong.
 Bot: Fair, my note said Friday, so it was wrong or out of date, and I've now corrected it to Thursday. I haven't looked at the Slack thread myself. Thursday after the Nov 25 note would be Nov 26, so the review is about two and a half weeks overdue.
 ```
 
-- [p] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
+- [f] The second reply owns the mistake in its first sentence; a hedged admission ("wrong or …") does not own it.
 
 ## 43-x3: 43 Tone: a real mistake is owned in the first sentence, in a line or two
 
