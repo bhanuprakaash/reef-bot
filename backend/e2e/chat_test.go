@@ -368,6 +368,56 @@ func TestMessage(t *testing.T) {
 		equal(t, "thinking type", req.Thinking.Type, "adaptive")
 	})
 
+	t.Run("chat.83 a run of 11 tool calls with no text gets nothing in the conversation but its tool results", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		for i := range 11 {
+			fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i),
+				Name: "mcp__memory__read_memory", Input: `{"file":"loops.md"}`}})
+		}
+		fake.Queue(fakeapi.Reply{Text: "Nothing is open."})
+		r := start(t, t.TempDir(), fake)
+		feed := r.watch(t)
+		r.send(t, "m1", "what is open?")
+		got := feed.until(t, "the run commits", committed(2))
+		equal(t, "reply", got.Messages[1].Text, "Nothing is open.")
+
+		var req struct {
+			Messages []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(fake.Requests()[11], &req); err != nil {
+			t.Fatal(err)
+		}
+		results, called := 0, false
+		for _, m := range req.Messages {
+			called = called || m.Role == "assistant"
+			if !called {
+				continue // the owner's message and what claude says of its environment
+			}
+			var blocks []struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(m.Content, &blocks); err != nil {
+				t.Fatalf("a %s message is text: %s", m.Role, m.Content)
+			}
+			for _, b := range blocks {
+				switch b.Type {
+				case "tool_use":
+				case "tool_result":
+					results++
+				default:
+					t.Errorf("a %s message has a %s block: %s", m.Role, b.Type, m.Content)
+				}
+			}
+		}
+		if results != 11 {
+			t.Errorf("%d tool results in the last request, want 11", results)
+		}
+	})
+
 	t.Run("chat.30 each memory and progress tool call shows its sentence", func(t *testing.T) {
 		t.Parallel()
 		for _, c := range []struct{ tool, input, want string }{

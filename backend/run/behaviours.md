@@ -104,6 +104,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.59` Deleting a bot whose run waits for an engine returns at once.
 - `chat.60` A timer run held back by a rate-limit cooldown starts within 10 s of the reset passing by the wall clock, also when the Mac slept through the wait.
 - `chat.82` A message that waits for a free engine says so under it, and the line goes when its run starts.
+- `chat.83` A run that makes many tool calls with no text gets nothing in its conversation but the tool results: `claude`'s reminder to update the user, after 5 such calls, is off.
 
 ## Sessions
 
