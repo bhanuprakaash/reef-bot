@@ -75,10 +75,11 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   and not on the branch, or it meets it on neither and has a lower pass rate. The gate warns, without failing, when a
   recorded case's pass rate, turns, tool calls, ToolSearch calls, tokens, p50 latency or cost per
   run moves more than 25% from `main`'s.
-- **A model grades the rubric lines of scenarios 39 to 47;** `make eval RUN=grader` checks it against
-  the owner's labels in `backend/e2e/testdata/grader/labels.md`, which no eval run reads, so it is not
-  an input. `REEF_EVAL_PERSONA` is only for making calibration transcripts: its scores are never
-  recorded.
+- **A model grades the rubric lines of scenarios 39 to 47 and of the held-out tone ones;** `make
+  eval RUN=grader` checks it against the owner's labels in `backend/e2e/testdata/grader/labels.md`,
+  which no eval run reads, so it is not an input. Every line needs labels; a held-out scenario's can
+  stand on another scenario's labels for the same words. `REEF_EVAL_PERSONA` is only for making
+  calibration transcripts: its scores are never recorded.
 
 ## Flakes and CI
 
