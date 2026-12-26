@@ -1474,6 +1474,16 @@ func TestJobsMore(t *testing.T) {
 		c.jobCalled(t, "M72", 3) // its commit is made and its first update-ref is answered
 		equal(t, "main before the restart", gitIn(t, c.repo, "rev-parse", "main"), main)
 
+		// reefd logs the answer after the model has it: a kill in between loses the line.
+		refused := func() int {
+			return strings.Count(jobLog(t, c.home, id), "   -> refs/heads/main.lock': Operation not permitted\n")
+		}
+		for end := time.Now().Add(30 * time.Second); refused() < 1; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the first update-ref's refusal is not in the log:\n%s", jobLog(t, c.home, id))
+			}
+		}
+
 		c.r.kill(t)
 		c.job("M72", bash("toolu_again", "git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"), finishes(_success))
 		c.verifier("M72", passes())
@@ -1483,7 +1493,7 @@ func TestJobsMore(t *testing.T) {
 
 		jobIn(t, c.home, id, "done")
 		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
-		if n := strings.Count(jobLog(t, c.home, id), "   -> refs/heads/main.lock': Operation not permitted\n"); n != 2 {
+		if n := refused(); n != 2 {
 			t.Errorf("%d of the 2 update-refs were refused:\n%s", n, jobLog(t, c.home, id))
 		}
 	})
