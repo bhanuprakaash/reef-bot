@@ -40,6 +40,8 @@ const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
+const boxOf = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
+const endOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
@@ -269,6 +271,9 @@ export function Chat({
   const unplaced = (id: string) => !messages.some((m) => m.id === id);
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
+  // box and end are the log's size and its scrollTop at the bottom, as last measured: see onScroll.
+  const box = useRef("");
+  const end = useRef(0);
   // away says the owner has scrolled up from the bottom, which shows the button that goes back.
   const [away, setAway] = useState(false);
   const lastOwner = useRef<string>(undefined);
@@ -289,6 +294,7 @@ export function Chat({
     const held = anchor.current;
     const above = held !== undefined && first !== lastFirst.current;
     lastFirst.current = first;
+    end.current = endOf(el);
     if (above) {
       el.scrollTop +=
         held.node.getBoundingClientRect().top - el.getBoundingClientRect().top - held.top;
@@ -306,7 +312,11 @@ export function Chat({
   useLayoutEffect(() => {
     const el = log.current;
     if (!el) return;
-    const measure = () => setGutter((el.offsetWidth - el.clientWidth) / 2);
+    const measure = () => {
+      box.current = boxOf(el);
+      end.current = endOf(el);
+      setGutter((el.offsetWidth - el.clientWidth) / 2);
+    };
     measure();
     const sized = new ResizeObserver(() => {
       measure();
@@ -354,7 +364,10 @@ export function Chat({
         aria-label="Messages"
         onScroll={(e) => {
           const el = e.currentTarget;
-          near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+          // In a new size the messages are already rewrapped but the observer has not run: the owner
+          // scrolled against the end as it was, or, in a larger box, the lower one of now.
+          if (box.current === boxOf(el)) end.current = endOf(el);
+          near.current = Math.min(end.current, endOf(el)) - el.scrollTop <= nearBottom;
           setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}

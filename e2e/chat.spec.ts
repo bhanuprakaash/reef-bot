@@ -1279,6 +1279,41 @@ test("chat.80 a chat at its end stays there when it narrows, and the message box
   await browser.close();
 });
 
+test("chat.80 a scroll in the same moment as a resize counts: at the end it stays there, scrolled up it is left", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await atBottom(page);
+  const newest = page.getByRole("button", { name: "Go to the newest message" });
+  // One task moves the log and changes its size, so the scroll event comes with the messages already
+  // rewrapped and the resize not yet handled.
+  const scrollAndSize = async (by: number, width: number) => {
+    await log(page).evaluate(
+      (el, { by, width }) => {
+        el.scrollTop += by;
+        document.body.style.width = `${width}px`;
+      },
+      { by, width },
+    );
+    // Two frames: the scroll event and the resize are handled in the first.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  };
+  await scrollAndSize(-1, 700);
+  await atBottom(page);
+  await expect(newest).toBeHidden();
+
+  await scrollAndSize(-400, 640);
+  await expect(newest).toBeVisible();
+  expect(await fromBottom(page)).toBeGreaterThan(300);
+
+  await scrollAndSize(100_000, 600);
+  await atBottom(page);
+  await expect(newest).toBeHidden();
+});
+
 test("chat.81 switching bots with the side panel open moves the message box and the panel in no frame", async ({
   reef,
 }) => {
