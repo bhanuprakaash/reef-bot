@@ -96,6 +96,9 @@ type step struct {
 	// persona is the owner's clicks on the persona cards this message leaves pending, in order. A
 	// persona card with no click planned stays pending, so a scenario can grade the card itself.
 	persona []click
+	// sets is the owner's Set on the setup persona card that waits, so the step is the run it starts:
+	// it has no message of the owner's and say is "". With no card waiting nothing happens.
+	sets bool
 	// wakes is how many job-end replies the message brings: the step waits for them before the next.
 	wakes int
 	// ended is a job that ended in a state a real job can't be made to reach on cue. reefd is
@@ -691,7 +694,7 @@ func play(t *testing.T, sc scenario) []turn {
 		tn := turn{say: say, at: time.Now().In(loc)}
 		from, calls := time.Now(), len(slack.Calls())
 		var s api.Snapshot
-		var woke []string // ids of the replies to job ends: their runs' cards follow them, not the owner's message
+		var woke []string // ids of the replies to job ends and to Set: their runs' cards follow them, not the owner's message
 		if st.ended != nil {
 			tn.say = "job " + st.ended.id + " " + st.ended.state
 			r.quit(t)
@@ -707,6 +710,24 @@ func play(t *testing.T, sc scenario) []turn {
 			})
 			tn.reply = s.Messages[k].Text
 			seen++
+		} else if st.sets {
+			tn.say = "Set"
+			s = f.until(t, "the chat", func(s api.Snapshot) bool { return s.Running == nil })
+			for _, c := range s.Cards {
+				if c.Kind != api.CardPersona || c.State != api.CardPending {
+					continue
+				}
+				if done := r.answer(t, c.ID, _allow); done.State != api.CardDone {
+					t.Fatalf("the persona card ended %s: %s", done.State, done.Result)
+				}
+				k := seen
+				s = f.until(t, "the first run on the job", func(s api.Snapshot) bool {
+					return s.Running == nil && len(s.Messages) > k
+				})
+				tn.reply, woke = s.Messages[k].Text, []string{s.Messages[k].ID}
+				seen++
+				break
+			}
 		} else if st.fire != "" {
 			tn.say = "fire " + st.fire
 			fired++

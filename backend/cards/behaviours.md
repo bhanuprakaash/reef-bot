@@ -11,7 +11,7 @@ lives with the evals, not here.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
 - `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept.
 - `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
-- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself; a run that fails gives the line back to the next run.
+- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself, except the setup persona's Set (`setup.33`); a run that fails gives the line back to the next run.
 - `cards.10` ~~A new session's first message lists the pending cards in `<cards>`.~~ Retired: replaced by `cards.38`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
 - `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.

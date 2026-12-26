@@ -1197,7 +1197,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			case api.CardMemory:
 				return wk.applyMemory(botID, c, final)
 			case api.CardPersona:
-				return wk.applyPersona(ctx, botID, c, final)
+				return wk.applyPersona(ctx, b, c, final)
 			case api.CardRoutine, api.CardFollowup:
 				return wk.applyTimer(ctx, b, c, final)
 			case api.CardSkill:
@@ -1371,22 +1371,21 @@ func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, 
 }
 
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was
-// made. The next run's system prompt then differs, so it starts a new session.
-func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
-	final string) cards.Outcome {
-	persona, err := wk.store.Persona(ctx, botID)
-	if err == nil && !cards.PersonaIs(c, persona) {
-		return cards.Outcome{State: api.CardStale, Result: "the persona changed since"}
-	}
-	text := strings.TrimSpace(final)
+// made. The next run's system prompt then differs, so it starts a new session. A bot's first persona
+// starts that run at once.
+func (wk *Worker) applyPersona(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
+	owner, err := wk.store.OwnerName(ctx)
+	var out cards.Outcome
 	if err == nil {
-		_, err = wk.UpdateBot(ctx, botID, api.UpdateBot{Persona: &text})
+		out, err = cards.SetPersona(ctx, wk.store, c, strings.TrimSpace(final), begins(owner))
 	}
 	if err != nil {
-		wk.log.Warn("persona not set", "bot", botID, "err", err)
+		wk.log.Warn("persona not set", "bot", b.id, "card", c.ID, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: "the persona could not be saved"}
 	}
-	return cards.Outcome{State: api.CardDone}
+	wk.listChanged()
+	b.nudge()
+	return out
 }
 
 // skillError is err in the rule's own words and as ErrInvalid when a skill broke a rule.
