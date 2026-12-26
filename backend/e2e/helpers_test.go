@@ -1698,6 +1698,9 @@ var _retryEnv = []string{"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=300ms,60
 
 const _routineHeld = `{"status":"pending_approval","action":"routine","visible_to_owner":true}`
 
+// _listTimers is the call that has a run read its routines, which it does before it rewrites one.
+var _listTimers = call{"mcp__timers__list_timers", `{}`}
+
 // setRoutine is a call of set_routine; more is further JSON fields, each with its leading comma.
 func setRoutine(name, schedule, prompt, more string) call {
 	return call{"mcp__routines__set_routine",

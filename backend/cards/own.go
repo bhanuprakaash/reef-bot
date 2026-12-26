@@ -59,6 +59,19 @@ func PersonaIs(c store.Card, persona string) bool {
 	return in.Was == digest(persona)
 }
 
+// SetPersona is the click on a persona card, which is answered: it writes text as the persona and ends
+// the card in one transaction, unless the persona changed since the card was proposed, when the card
+// ends stale and nothing is written. A bot's first persona starts a run, told start.
+func SetPersona(ctx context.Context, st *store.Store, c store.Card, text, start string) (Outcome, error) {
+	owner, err := st.OwnerName(ctx)
+	if err != nil {
+		return Outcome{}, err
+	}
+	ended, err := st.SetPersonaCard(ctx, c.Bot, c.ID, func(persona string) bool { return PersonaIs(c, persona) },
+		text, start, Told(owner))
+	return Outcome{State: ended.State, Result: ended.Result}, err
+}
+
 // ProposeMemory turns the bot's change of me.md into a card and answers the call: nothing is
 // written until the owner approves. A change equal to one already waiting, or one the owner
 // discarded, makes no card.

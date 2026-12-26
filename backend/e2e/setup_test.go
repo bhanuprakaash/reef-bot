@@ -352,8 +352,8 @@ Web: Not connected yet
 		feed.until(t, "the last reply", committed(9))
 		p := fake.Prompts()
 		for _, tt := range []struct{ name, prompt, want string }{
-			{"after question 1", p[2], "Skip\n\n[Sam passed over question 1 of 2 and nothing else. Ask question 2 now with ask; write no brief yet.]"},
-			{"after question 2", p[4], "Skip\n\n[Sam passed over question 2 of 2, the last one. Write the brief from what you know.]"},
+			{"after question 1", p[2], "Skip\n\n[Sam passed over question 1 of 2 and nothing else. Ask question 2 now with ask; propose no brief yet.]"},
+			{"after question 2", p[4], "Skip\n\n[Sam passed over question 2 of 2, the last one. Propose the brief from what you know.]"},
 		} {
 			if !strings.Contains(tt.prompt, tt.want) {
 				t.Errorf("%s the prompt lacks %q:\n%s", tt.name, tt.want, tt.prompt)
@@ -406,7 +406,7 @@ Web: Not connected yet
 		for _, tt := range []struct{ name, prompt, want string }{
 			{"question 1, with 2 open", p[4], "[Sam went back and passed over question 1 of 2: drop any answer they gave to it.]\n\nB"},
 			{"question 1, with none open", p[5], "Skip\n\n[Sam went back and passed over question 1 of 2 and nothing else: drop any answer they gave to it. " +
-				"Write the brief from what else you know.]"},
+				"Propose the brief from what else you know.]"},
 		} {
 			if !strings.Contains(tt.prompt, tt.want) {
 				t.Errorf("%s: the prompt lacks %q:\n%s", tt.name, tt.want, tt.prompt)
@@ -442,9 +442,150 @@ Web: Not connected yet
 		feed.until(t, "the routine's message", hasBriefs(1))
 		answer("m3", "Skip", second)
 		feed.until(t, "question 3", func(s api.Snapshot) bool { return s.Running == nil && len(s.Questions) == 3 })
-		want := "Skip\n\n[Sam passed over question 2 of 4 and nothing else. Ask question 3 now with ask; write no brief yet.]"
+		want := "Skip\n\n[Sam passed over question 2 of 4 and nothing else. Ask question 3 now with ask; propose no brief yet.]"
 		if !slices.ContainsFunc(fake.Prompts(), func(p string) bool { return strings.Contains(p, want) }) {
 			t.Errorf("no prompt has %q:\n%s", want, strings.Join(fake.Prompts(), "\n---\n"))
+		}
+	})
+
+	// set is the owner's Set on a persona card.
+	set := func(t *testing.T, r *reefd, card int64) api.Card {
+		t.Helper()
+		res := request(t, r.client, http.MethodPost,
+			fmt.Sprintf("%s/api/bots/%d/cards/%d", r.url, r.bot, card), `{"accept":true}`)
+		var c api.Card
+		decode(t, res, &c)
+		return c
+	}
+	// propose has the bot propose text as its persona and returns the pending card.
+	propose := func(t *testing.T, r *reefd, fake *fakeapi.Server, feed *feed, id, text string, messages int) api.Card {
+		t.Helper()
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_" + id, Name: _setPersona, Input: `{"text":` + quote(text) + `}`}},
+			fakeapi.Reply{Text: "Press Set and I start."},
+		)
+		r.send(t, id, "Remind me to plan my day.")
+		snap := feed.until(t, "the card", committed(messages))
+		if len(snap.Cards) == 0 || snap.Cards[len(snap.Cards)-1].State != api.CardPending {
+			t.Fatalf("cards %+v, want a pending one last", snap.Cards)
+		}
+		return snap.Cards[len(snap.Cards)-1]
+	}
+	const began = "[Sam just set your job."
+
+	t.Run("setup.33 Set on the setup persona starts one run by itself, told the job was just set; a second click, a persona typed in Profile and a later persona card start none", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		card := propose(t, r, fake, feed, "m1", "You remind Sam to plan the day.", 3)
+		fake.Queue(fakeapi.Reply{Text: "Shall I do that at 9?"})
+		set(t, r, card.ID)
+		set(t, r, card.ID)
+		got := feed.until(t, "the first run on the job commits", committed(4))
+		if m := got.Messages[3]; m.From != api.FromBot || m.Text != "Shall I do that at 9?" {
+			t.Errorf("message %+v, want the bot's", m)
+		}
+		p := fake.Prompts()[2]
+		if !strings.Contains(p, began) || !strings.Contains(p, "<recent_chat>") {
+			t.Errorf("want a new session told the job was set:\n%s", p)
+		}
+		if req := sentIn(t, fake.Requests()[2]); req.setup() || !strings.Contains(req.system, "You remind Sam to plan the day.") {
+			t.Errorf("the run is not on the job:\n%s", req.system)
+		}
+
+		later := propose(t, r, fake, feed, "m2", "You remind Sam to plan the week.", 6)
+		set(t, r, later.ID)
+		// A run that a click started would take this reply, or come before it in the chat.
+		fake.Queue(fakeapi.Reply{Text: "Hello."})
+		r.send(t, "m3", "hi")
+		feed.until(t, "the owner's own run commits", committed(8))
+
+		for _, typed := range []string{"", "You plan."} {
+			res := request(t, r.client, http.MethodPatch, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), `{"persona":`+quote(typed)+`}`)
+			if res.StatusCode >= 300 {
+				t.Fatalf("persona %q in Profile: %d", typed, res.StatusCode)
+			}
+		}
+		fake.Queue(fakeapi.Reply{Text: "Hello again."})
+		r.send(t, "m4", "hi")
+		feed.until(t, "the owner's own run commits", committed(10))
+		n := 0
+		for _, p := range fake.Prompts() {
+			// A later run has the line only in <recent_chat>, before its own events.
+			if _, own, ok := strings.Cut(p, "</recent_chat>"); ok && strings.Contains(own, began) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%d runs were told the job was set, want 1", n)
+		}
+	})
+
+	// readThenSet has setup search the web, sets its persona, and wants the follow-up that the bot then
+	// schedules to be a card: in the run Set starts, or when that one fails in the owner's next.
+	readThenSet := func(t *testing.T, fails bool) {
+		t.Helper()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		r = r.as(r.create(t, "Scout"))
+		r.web(t, true)
+		c := newTalk(t, r, fake)
+		c.search("fares BLR to DEL", "Fares start at 4,100 rupees.")
+		c.say(t, call{_setPersona, `{"text":"You find fares for Sam."}`})
+		card := c.feed.until(t, "the chat", first).Cards[0]
+
+		_, at, _ := inDays(2)
+		f := scheduleCall("Fares", at, "Check the fares.")
+		schedules := func() {
+			fake.Queue(
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_f", Name: f.name, Input: f.input}},
+				fakeapi.Reply{Text: "I'd check again in two days."},
+			)
+		}
+		held := func(t *testing.T, snap api.Snapshot) {
+			t.Helper()
+			if n := len(snap.Cards); n != 2 || snap.Cards[1].Kind != api.CardFollowup || snap.Cards[1].State != api.CardPending {
+				t.Errorf("cards %+v, want the set one, then a pending follow-up card", snap.Cards)
+			}
+		}
+		if fails {
+			n := len(fake.Requests())
+			fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+			set(t, r, card.ID)
+			c.feed.until(t, "the run fails", func(s api.Snapshot) bool { return s.Running == nil && len(fake.Requests()) == n+1 })
+			schedules()
+			r.send(t, "again", "hello?")
+			held(t, c.feed.until(t, "the owner's run commits", committed(5)))
+			return
+		}
+		schedules()
+		set(t, r, card.ID)
+		held(t, c.feed.until(t, "the first run on the job commits", committed(4)))
+	}
+	t.Run("setup.34 the run that Set starts keeps what setup read from outside: a follow-up it schedules is a card", func(t *testing.T) {
+		t.Parallel()
+		readThenSet(t, false)
+	})
+	t.Run("setup.35 when the run that Set started fails, the owner's next message keeps what setup read from outside too", func(t *testing.T) {
+		t.Parallel()
+		readThenSet(t, true)
+	})
+
+	t.Run("setup.35 when the run that Set started fails, no other starts by itself; the owner's next message is told", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		card := propose(t, r, fake, feed, "m1", "You remind Sam to plan the day.", 3)
+		fake.Queue(fakeapi.Reply{Status: http.StatusForbidden})
+		set(t, r, card.ID)
+		feed.until(t, "the run fails", func(s api.Snapshot) bool { return s.Running == nil && len(fake.Requests()) == 3 })
+		fake.Queue(fakeapi.Reply{Text: "Shall I do that at 9?"})
+		r.send(t, "m2", "hello?")
+		feed.until(t, "the owner's run commits", committed(5))
+		ps := fake.Prompts()
+		if len(ps) != 4 || !strings.Contains(ps[3], "hello?") || !strings.Contains(ps[3], began) {
+			t.Errorf("want one more run, told of both:\n%s", strings.Join(ps[2:], "\n---\n"))
 		}
 	})
 
@@ -467,9 +608,9 @@ Web: Not connected yet
 		fake.Queue(
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _setPersona,
 				Input: `{"text":` + quote(brief) + `}`}},
-			fakeapi.Reply{Text: "Is that right?"},
+			fakeapi.Reply{Text: "Press Set and I start."},
 		)
-		r.send(t, "m1", "Draft my emails, short and warm. Yes, that brief is right.")
+		r.send(t, "m1", "Draft my emails, short and warm.")
 		got = feed.until(t, "the run commits", committed(5))
 		equal(t, "tool result", toolResults(t, fake.Requests()[3])[0], _personaHeld)
 		if len(got.Notices) != 0 {
@@ -481,14 +622,12 @@ Web: Not connected yet
 		}
 		equal(t, "persona before the click", persona(t, r), "")
 
-		res := request(t, r.client, http.MethodPost,
-			fmt.Sprintf("%s/api/bots/%d/cards/%d", r.url, r.bot, got.Cards[0].ID), `{"accept":true}`)
-		var done api.Card
-		decode(t, res, &done)
-		if done.State != api.CardDone || done.Final != brief {
-			t.Fatalf("click: %d %+v", res.StatusCode, done)
+		fake.Queue(fakeapi.Reply{Text: "Paste me the first email."})
+		if done := set(t, r, got.Cards[0].ID); done.State != api.CardDone || done.Final != brief {
+			t.Fatalf("click: %+v", done)
 		}
 		equal(t, "persona", persona(t, r), brief)
+		feed.until(t, "the first run on the job commits", committed(6))
 
 		t.Run("setup.8 once the persona is set the next run is normal, and set_persona stays, as a card", func(t *testing.T) {
 			fake.Queue(
@@ -497,18 +636,14 @@ Web: Not connected yet
 				fakeapi.Reply{Text: "Here's a draft."},
 			)
 			r.send(t, "m2", "Reply to Dana")
-			got := feed.until(t, "the run commits", committed(7))
-			next := sentIn(t, fake.Requests()[4])
+			got := feed.until(t, "the run commits", committed(8))
+			next := sentIn(t, fake.Requests()[5])
 			if strings.Contains(next.system, "You are a new personal bot") || !slices.Contains(next.tools, _setPersona) ||
 				!strings.Contains(next.system, "<persona>\n"+brief+"\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}
-			// claude keeps a resumed session's first system prompt and tools, so this is a new session.
-			if p := fake.Prompts()[4]; !strings.Contains(p, "<recent_chat>") {
-				t.Errorf("next run resumed:\n%s", p)
-			}
-			if want := _personaHeld; toolResults(t, fake.Requests()[5])[0] != want {
-				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[5])[0], want)
+			if want := _personaHeld; toolResults(t, fake.Requests()[6])[0] != want {
+				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[6])[0], want)
 			}
 			if n := len(got.Cards); n != 2 || got.Cards[1].Kind != api.CardPersona || got.Cards[1].State != api.CardPending ||
 				got.Cards[1].Text != "You draft Sam's emails, shorter." {

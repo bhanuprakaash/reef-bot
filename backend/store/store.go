@@ -131,7 +131,7 @@ type BotPatch struct {
 // tells the bot how the card ended; a timer event has none.
 type Event struct {
 	ID     int64
-	Source string // "chat", "card", "job" or "timer"
+	Source string // "chat", "card", "job", "start" or "timer"
 	Text   string
 	// Question is the id of the setup question an owner message answers, 0 for none.
 	Question int64
@@ -552,8 +552,8 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
 // fire left so tells the owner, unless its routine was deleted or paused since (see routinePosts).
-// A fire of such a routine stays on its run too and is never put back. Card events and held job ends
-// always go back. Running it twice changes nothing the second time.
+// A fire of such a routine stays on its run too and is never put back. Card events, held job ends and
+// held starts always go back. Running it twice changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		spent, err := openFires(ctx, tx, _maxAttempts)
@@ -572,9 +572,10 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 				return err
 			}
 		}
-		// A card's end and a held job end are told with the next message, however many runs were cut off.
+		// A card's end, a held job end and a held start are told with the next message, however many
+		// runs were cut off.
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL
-			WHERE (attempts < ? OR source = 'card' OR (source = 'job' AND payload->>'held'))
+			WHERE (attempts < ? OR source = 'card' OR (source IN ('job', 'start') AND payload->>'held'))
 			AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)
 			AND run_id NOT IN (SELECT value FROM json_each(?))`, _maxAttempts, stopped)
 		if err != nil {
@@ -968,9 +969,9 @@ const (
 )
 
 // Claim starts a run of the bot's kind and returns it. A chat run is over every ready owner message
-// with the card events, the held skips, and the job ends a failed run gave back, that wait for one; a timer run is
-// over the oldest ready timer event, alone. An event is ready when it is pending and not waiting for
-// its not_before. Next is the time an event of this kind that waits becomes ready. It returns a zero
+// with the card events, the held skips, and the job ends and starts a failed run gave back, that wait
+// for one; a job end or a start no run failed on begins one too. A timer run is over the oldest ready
+// timer event, alone. An event is ready when it is pending and not waiting for its not_before. Next is the time an event of this kind that waits becomes ready. It returns a zero
 // Claim, with Next set when such an event is waiting, when none is ready.
 func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, error) {
 	var c Claim
@@ -1008,7 +1009,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			}
 			e.Held = open.ID != 0 && e.Question != 0 && e.Question != open.ID && Skips(e.Text)
 			events = append(events, e)
-			startsRun = startsRun || e.Source == "chat" && !e.Held || e.Source == "job" && !held
+			startsRun = startsRun || e.Source == "chat" && !e.Held || (e.Source == "job" || e.Source == "start") && !held
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -1018,7 +1019,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 		case kind == KindChat && startsRun:
 			// The updates go before the messages.
 			slices.SortStableFunc(events, func(a, b Event) int {
-				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat", "job" after
+				return cmp.Compare(a.Source, b.Source) // "card" sorts before "chat", "job" and "start" after
 			})
 		case kind == KindTimer && len(events) > 0:
 			first := events[0]
@@ -1046,8 +1047,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 				return fmt.Errorf("read timer event: %w", err)
 			}
 		default:
-			// How cards ended, held skips, and job ends a failed run gave back, wait for an owner
-			// message and start no run alone.
+			// How cards ended, held skips, and job ends and starts a failed run gave back, wait for an
+			// owner message and start no run alone.
 			if next != 0 {
 				c.Next = time.UnixMilli(next)
 			}
@@ -1289,6 +1290,26 @@ func (s *Store) LastRun(ctx context.Context, botID int64) (Last, error) {
 	return l, nil
 }
 
+// ChatReads returns what the bot's committed chat runs have read from outside. LastRun has only the
+// last run's, and none of a run that failed or waits.
+func (s *Store) ChatReads(ctx context.Context, botID int64) (Reads, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT r.value FROM runs, json_each(runs.reads) r
+		WHERE runs.bot_id = ? AND runs.kind = 'chat'`, botID)
+	if err != nil {
+		return nil, fmt.Errorf("list chat reads: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out Reads
+	for rows.Next() {
+		var source string
+		if err := rows.Scan(&source); err != nil {
+			return nil, fmt.Errorf("scan chat read: %w", err)
+		}
+		out = out.With(source)
+	}
+	return out, rows.Err()
+}
+
 // BriefMark returns the bot's highest outbox id, 0 when it has none. The mark is per bot because
 // outbox ids are reused after another bot's rows are deleted.
 func (s *Store) BriefMark(ctx context.Context, botID int64) (int64, error) {
@@ -1391,19 +1412,19 @@ func (s *Store) OwnerSaid(ctx context.Context, botID int64, n int) ([]string, er
 }
 
 // Fail ends the run with reason; the owner's messages it took read as failed and are never retried.
-// The card and job events it took go back to pending: the bot has not heard them. A job's end is
-// held for the owner's next message: a run at once would fail the same way while Claude stays
-// blocked.
+// The card, job and start events it took go back to pending: the bot has not heard them. A job's end
+// or a start is held for the owner's next message: a run at once would fail the same way while Claude
+// stays blocked.
 func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE events SET run_id = NULL,
-			payload = CASE source WHEN 'job' THEN json_set(payload, '$.held', json('true')) ELSE payload END
-			WHERE run_id = ? AND source IN ('card', 'job')`, runID)
+			payload = CASE source WHEN 'card' THEN payload ELSE json_set(payload, '$.held', json('true')) END
+			WHERE run_id = ? AND source IN ('card', 'job', 'start')`, runID)
 		if err != nil {
-			return fmt.Errorf("requeue card and job events: %w", err)
+			return fmt.Errorf("requeue card, job and start events: %w", err)
 		}
 		return nil
 	})
@@ -1441,7 +1462,7 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
 		(run_id, after_event, tool, file, created_at)
-		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job')), ?, ?, ?)`,
+		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job', 'start')), ?, ?, ?)`,
 		runID, runID, tool, file, nowMs())
 	if err != nil {
 		return fmt.Errorf("add notice: %w", err)
@@ -1562,7 +1583,7 @@ const _lines = `SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'tex
 		SELECT 'r' || o.run_id, 1, o.reply, '', NULL, o.created_at, NULL, o.label, o.brief, o.jobs,
 		       COALESCE(o.seq, (SELECT max(id) FROM events
 		                        WHERE run_id = o.run_id AND bot_id = o.bot_id
-		                        AND source IN ('chat', 'timer', 'job')), 0), o.id, 0
+		                        AND source IN ('chat', 'timer', 'job', 'start')), 0), o.id, 0
 		FROM outbox o WHERE o.bot_id = ?`
 
 const _findQuery = `WITH lines AS (` + _lines + `)
@@ -1697,7 +1718,7 @@ const _botsQuery = `WITH lines AS (
 			         CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END),
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
-			                      AND bot_id = outbox.bot_id AND source IN ('chat', 'timer', 'job')), 0), id FROM outbox
+			                      AND bot_id = outbox.bot_id AND source IN ('chat', 'timer', 'job', 'start')), 0), id FROM outbox
 		), latest AS (
 			SELECT bot_id, text, at,
 			       row_number() OVER (PARTITION BY bot_id ORDER BY seq DESC, from_bot DESC, id DESC) AS n

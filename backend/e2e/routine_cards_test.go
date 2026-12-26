@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,14 +92,14 @@ func TestRoutineCards(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay})
-		snap := d.ask(t, "make it daily", setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", ""),
+		snap := d.ask(t, "make it daily", _listTimers, setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", ""),
 			setRoutine("Standup", "daily 09:00", "x", `,"rename_to":"MORNING BRIEF"`))
 		d.heard(t, "make it daily")
 		card := newest(t, snap)
 		wantCard(t, card, "Read #eng each morning.", api.RoutineChange{
 			Name: "Morning brief", Schedule: "daily 09:15", Next: slot(false, 9, 15),
 			Old: &api.Routine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay}})
-		equal(t, "a rename to another routine's name", d.results(t)[1], `a routine named "MORNING BRIEF" already exists`)
+		equal(t, "a rename to another routine's name", d.results(t)[2], `a routine named "MORNING BRIEF" already exists`)
 		if len(snap.Cards) != 1 {
 			t.Errorf("cards %+v, want one", snap.Cards)
 		}
@@ -109,7 +110,7 @@ func TestRoutineCards(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay})
-		card := newest(t, d.ask(t, "make it daily", setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", "")))
+		card := newest(t, d.ask(t, "make it daily", _listTimers, setRoutine("morning BRIEF", "daily 09:15", "Read #eng each morning.", "")))
 		done := d.set(t, card, `{"accept":true,"text":"Read #eng and #ops each morning."}`)
 		if done.State != api.CardDone || done.Text != "Read #eng each morning." || done.Final != "Read #eng and #ops each morning." {
 			t.Fatalf("click: %+v", done)
@@ -241,7 +242,7 @@ func TestRoutineCards(t *testing.T) {
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		lunch := d.r.newRoutine(t, api.NewRoutine{Name: "Lunch", Schedule: "daily 12:00", Prompt: "Order food."})
 
-		edited := newest(t, d.ask(t, "change standup", setRoutine("Standup", "weekdays 09:00", "New instruction.", "")))
+		edited := newest(t, d.ask(t, "change standup", _listTimers, setRoutine("Standup", "weekdays 09:00", "New instruction.", "")))
 		if res := d.r.patchTimer(t, standup.ID, `{"prompt":"`+_ownWay+`"}`); res.StatusCode != http.StatusOK {
 			t.Fatalf("patch: %d", res.StatusCode)
 		}
@@ -318,6 +319,36 @@ func TestRoutineCards(t *testing.T) {
 		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 09:00", Prompt: _brief, Next: slot(true, 9, 0)})
 		if got := column(t, d.home, "SELECT name FROM timers WHERE kind = 'routine'"); len(got) != 1 {
 			t.Errorf("routines %v, want only Morning brief", got)
+		}
+	})
+
+	t.Run("timers.65 instructions the run hasn't read are not replaced: it is told them once, then a rewrite is a card", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief})
+		rewrite := setRoutine("Morning brief", "weekdays 09:00", "Catch me up on everything.", "")
+
+		snap := d.ask(t, "move my morning brief to 9", rewrite, setRoutine("Morning brief", "weekdays 09:00", _brief, ""))
+		got := d.results(t)
+		if len(got) != 2 || !strings.HasPrefix(got[0], "Not proposed") || !strings.Contains(got[0], "\n"+_brief+"\n") {
+			t.Errorf("answers %q, want the first refused with the instructions", got)
+		}
+		if len(snap.Cards) != 1 || snap.Cards[0].Text != _brief {
+			t.Errorf("cards %+v, want one that keeps the instructions", snap.Cards)
+		}
+
+		d.r.newRoutine(t, api.NewRoutine{Name: "Evening brief", Schedule: "weekdays 18:00", Prompt: "Say what's left."})
+		snap = d.ask(t, "make it cover everything", rewrite, setRoutine("Evening brief", "weekdays 18:00", "Wrap up.", ""), rewrite)
+		if got := d.results(t); !strings.Contains(got[1], "\nSay what's left.\n") {
+			t.Errorf("answers %q, want the evening brief's refused with its own instructions", got)
+		}
+		if c := newest(t, snap); len(snap.Cards) != 2 || c.Text != "Catch me up on everything." || c.State != api.CardPending {
+			t.Errorf("cards %+v, want the rewrite proposed at the second call", snap.Cards)
+		}
+
+		snap = d.ask(t, "shorter", _listTimers, setRoutine("Morning brief", "weekdays 09:00", "Be short.", ""))
+		if c := newest(t, snap); c.Text != "Be short." || c.State != api.CardPending {
+			t.Errorf("cards %+v, want the rewrite proposed at once after list_timers", snap.Cards)
 		}
 	})
 

@@ -309,6 +309,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 // bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
 	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	read := routinesRead{names: map[string]bool{}}
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
@@ -319,7 +320,10 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 			}
 			return protocol.CanUseToolResult{Behavior: "allow"}
 		}
-		if res, ok := wk.ownCard(ctx, b, c, p, *outside); ok {
+		if p.ToolName == timers.ListTimers {
+			read.all = true
+		}
+		if res, ok := wk.ownCard(ctx, b, c, p, *outside, &read); ok {
 			b.changed()
 			return res
 		}
@@ -336,7 +340,7 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
 // ok is false and the call itself answers it.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
-	outside store.Reads) (res protocol.CanUseToolResult, ok bool) {
+	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
 	var persona string
@@ -398,7 +402,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case _setPersona:
 		res, ok, err = wk.personaCard(write, c, p, persona, outside)
 	case timers.SetRoutine:
-		res, ok, err = wk.routineCard(write, b, c, p)
+		res, ok, err = wk.routineCard(write, b, c, p, read)
 	case timers.ScheduleFollowup:
 		res, ok, err = wk.followupCard(write, b, c, p, outside)
 	case skills.SetSkill:
@@ -489,8 +493,17 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	return res, true, err
 }
 
+// routinesRead is the routines whose instructions a run was shown: all of them by list_timers, else
+// those a refused set_routine named.
+type routinesRead struct {
+	all   bool
+	names map[string]bool
+}
+
+// routineCard makes the card of a set_routine. One that replaces instructions the run was not shown is
+// answered with them instead: <timers> leaves them out, so the bot would write over words it never saw.
 func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, read *routinesRead) (protocol.CanUseToolResult, bool, error) {
 	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now(),
 		wk.unknownSkills(b.id))
 	switch {
@@ -498,6 +511,12 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 		return deny("could not read your routines"), true, err
 	case why != "":
 		return deny(why), true, nil
+	}
+	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&
+		!read.all && !read.names[old.Name] {
+		read.names[old.Name] = true
+		return deny(fmt.Sprintf("Not proposed yet: this replaces the routine's instructions, which are now:\n%s\n"+
+			"Call set_routine again with these word for word, except for what %s asked to change.", old.Prompt, c.Owner)), true, nil
 	}
 	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt)
 	return res, true, err
@@ -1197,7 +1216,7 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			case api.CardMemory:
 				return wk.applyMemory(botID, c, final)
 			case api.CardPersona:
-				return wk.applyPersona(ctx, botID, c, final)
+				return wk.applyPersona(ctx, b, c, final)
 			case api.CardRoutine, api.CardFollowup:
 				return wk.applyTimer(ctx, b, c, final)
 			case api.CardSkill:
@@ -1371,22 +1390,21 @@ func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, 
 }
 
 // applyPersona sets the persona the owner approved, unless the persona changed since the card was
-// made. The next run's system prompt then differs, so it starts a new session.
-func (wk *Worker) applyPersona(ctx context.Context, botID int64, c store.Card,
-	final string) cards.Outcome {
-	persona, err := wk.store.Persona(ctx, botID)
-	if err == nil && !cards.PersonaIs(c, persona) {
-		return cards.Outcome{State: api.CardStale, Result: "the persona changed since"}
-	}
-	text := strings.TrimSpace(final)
+// made. The next run's system prompt then differs, so it starts a new session. A bot's first persona
+// starts that run at once.
+func (wk *Worker) applyPersona(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
+	owner, err := wk.store.OwnerName(ctx)
+	var out cards.Outcome
 	if err == nil {
-		_, err = wk.UpdateBot(ctx, botID, api.UpdateBot{Persona: &text})
+		out, err = cards.SetPersona(ctx, wk.store, c, strings.TrimSpace(final), begins(owner))
 	}
 	if err != nil {
-		wk.log.Warn("persona not set", "bot", botID, "err", err)
+		wk.log.Warn("persona not set", "bot", b.id, "card", c.ID, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: "the persona could not be saved"}
 	}
-	return cards.Outcome{State: api.CardDone}
+	wk.listChanged()
+	b.nudge()
+	return out
 }
 
 // skillError is err in the rule's own words and as ErrInvalid when a skill broke a rule.
