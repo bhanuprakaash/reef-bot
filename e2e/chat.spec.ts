@@ -1279,6 +1279,22 @@ test("chat.80 a chat at its end stays there when it narrows, and the message box
   await browser.close();
 });
 
+test("chat.80 a chat at its end stays there when it narrows before its last scroll is reported", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await atBottom(page);
+  // One task moves the log and narrows it, so the scroll event finds the messages already rewrapped.
+  await log(page).evaluate((el) => {
+    el.scrollTop -= 1;
+    document.body.style.width = "700px";
+  });
+  await expect.poll(() => log(page).evaluate((el) => el.clientWidth)).toBeLessThan(700);
+  await atBottom(page);
+  await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeHidden();
+});
+
 test("chat.81 switching bots with the side panel open moves the message box and the panel in no frame", async ({
   reef,
 }) => {

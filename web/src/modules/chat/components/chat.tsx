@@ -40,6 +40,7 @@ const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
+const boxOf = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
@@ -303,10 +304,14 @@ export function Chat({
   // its end stays there. gutter is the room its scrollbar keeps on each side, which the composer
   // leaves too. It is measured before the first paint, or the composer jumps on each bot switch.
   const [gutter, setGutter] = useState(0);
+  const box = useRef("");
   useLayoutEffect(() => {
     const el = log.current;
     if (!el) return;
-    const measure = () => setGutter((el.offsetWidth - el.clientWidth) / 2);
+    const measure = () => {
+      box.current = boxOf(el);
+      setGutter((el.offsetWidth - el.clientWidth) / 2);
+    };
     measure();
     const sized = new ResizeObserver(() => {
       measure();
@@ -354,8 +359,12 @@ export function Chat({
         aria-label="Messages"
         onScroll={(e) => {
           const el = e.currentTarget;
-          near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
-          setAway(!near.current);
+          // In a new size the messages are already rewrapped, so this would read a log at its end as
+          // scrolled up. The observer runs next and needs `near` as it was.
+          if (box.current === boxOf(el)) {
+            near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
+            setAway(!near.current);
+          }
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
         // The gutter on both sides keeps the messages in place when a scrollbar comes or goes.
