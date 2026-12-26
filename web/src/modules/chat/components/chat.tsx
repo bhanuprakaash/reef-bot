@@ -41,6 +41,7 @@ const column = "mx-auto w-full max-w-190 px-7";
 const nearBottom = 80;
 const nearTop = 80;
 const boxOf = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
+const endOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
 const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
@@ -270,6 +271,9 @@ export function Chat({
   const unplaced = (id: string) => !messages.some((m) => m.id === id);
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
+  // box and end are the log's size and its scrollTop at the bottom, as last measured: see onScroll.
+  const box = useRef("");
+  const end = useRef(0);
   // away says the owner has scrolled up from the bottom, which shows the button that goes back.
   const [away, setAway] = useState(false);
   const lastOwner = useRef<string>(undefined);
@@ -290,6 +294,7 @@ export function Chat({
     const held = anchor.current;
     const above = held !== undefined && first !== lastFirst.current;
     lastFirst.current = first;
+    end.current = endOf(el);
     if (above) {
       el.scrollTop +=
         held.node.getBoundingClientRect().top - el.getBoundingClientRect().top - held.top;
@@ -304,12 +309,12 @@ export function Chat({
   // its end stays there. gutter is the room its scrollbar keeps on each side, which the composer
   // leaves too. It is measured before the first paint, or the composer jumps on each bot switch.
   const [gutter, setGutter] = useState(0);
-  const box = useRef("");
   useLayoutEffect(() => {
     const el = log.current;
     if (!el) return;
     const measure = () => {
       box.current = boxOf(el);
+      end.current = endOf(el);
       setGutter((el.offsetWidth - el.clientWidth) / 2);
     };
     measure();
@@ -359,12 +364,11 @@ export function Chat({
         aria-label="Messages"
         onScroll={(e) => {
           const el = e.currentTarget;
-          // In a new size the messages are already rewrapped, so this would read a log at its end as
-          // scrolled up. The observer runs next and needs `near` as it was.
-          if (box.current === boxOf(el)) {
-            near.current = el.scrollHeight - el.scrollTop - el.clientHeight <= nearBottom;
-            setAway(!near.current);
-          }
+          // In a new size the messages are already rewrapped but the observer has not run: the owner
+          // scrolled against the end as it was, or, in a larger box, the lower one of now.
+          if (box.current === boxOf(el)) end.current = endOf(el);
+          near.current = Math.min(end.current, endOf(el)) - el.scrollTop <= nearBottom;
+          setAway(!near.current);
           if (more && el.scrollTop <= nearTop) loadOlder();
         }}
         // The gutter on both sides keeps the messages in place when a scrollbar comes or goes.
