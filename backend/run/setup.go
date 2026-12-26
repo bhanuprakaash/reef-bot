@@ -153,18 +153,23 @@ var (
 	_gendered = regexp.MustCompile(`(?i)\b(he|she|his|her|him|hers|himself|herself)\b`)
 )
 
-// _saidExchanges is how many earlier exchanges count as what the owner said, as setup asks at most
-// four questions.
+// _saidExchanges is how many earlier exchanges count as what the owner said: far more than setup's
+// four questions, and few enough that a word from an old topic doesn't count.
 const _saidExchanges = 20
 
-// badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You, and
-// it has no gendered pronoun (_gendered) that the owner didn't write in said. The model is told why
-// and writes it again.
-func badBrief(owner, text string, said []string) string {
+// badBrief is why a setup brief can't be proposed, "" when it can: it begins with the word You. The
+// model is told why and writes it again.
+func badBrief(text string) string {
 	if !_you.MatchString(text) {
 		return `Not proposed: the brief must begin with "You", addressed to you, the bot: never "I", "my" or ` +
 			`anything else. Rewrite it and call set_persona again.`
 	}
+	return ""
+}
+
+// badPronoun is why text can't be proposed for the persona or me.md, "" when it can: it has no
+// gendered pronoun (_gendered) that isn't in said, the owner's words and the text it replaces.
+func badPronoun(owner, text string, said []string) string {
 	wrote := map[string]bool{}
 	for _, s := range said {
 		for _, w := range _gendered.FindAllString(s, -1) {
@@ -173,8 +178,8 @@ func badBrief(owner, text string, said []string) string {
 	}
 	for _, w := range _gendered.FindAllString(text, -1) {
 		if !wrote[strings.ToLower(w)] {
-			return fmt.Sprintf(`Not proposed: the brief says "%s", a word %s never wrote. Use their name or `+
-				`"they" instead, then call set_persona again.`, w, owner)
+			return fmt.Sprintf(`Not proposed: it says "%s", a word %s hasn't written recently. Use their name or `+
+				`"they" instead, then propose it again.`, w, owner)
 		}
 	}
 	return ""
