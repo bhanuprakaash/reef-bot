@@ -145,27 +145,28 @@ func Unusable(c store.Claim, status map[string]string) string {
 	}
 	github := func() {
 		no := _signIns["github"][status["github"]]
-		var groups, off []string
+		var groups, on, off []string
 		for _, s := range _sources {
 			if !isGitHub(s) {
 				continue
 			}
 			groups = append(groups, s.name)
-			if !sw.on(s.need) {
-				off = append(off, s.name)
+			if sw.on(s.need) {
+				on = append(on, strings.TrimPrefix(s.name, "GitHub "))
+			} else {
+				off = append(off, strings.TrimPrefix(s.name, "GitHub "))
 			}
 		}
 		switch {
 		case len(off) == 0 || len(off) == len(groups):
 			add("GitHub", len(off) == 0, no)
 		case no.why != "":
-			also := strings.ReplaceAll(strings.Join(off, ", "), "GitHub ", "")
-			lines = append(lines, "GitHub: "+no.why+" ("+also+" also off); "+no.fix+
+			lines = append(lines, "GitHub: "+no.why+" ("+strings.Join(off, ", ")+" also off); "+no.fix+
 				", then turn those on in this bot's Profile")
 		default:
-			for _, name := range off {
-				add(name, false, no)
-			}
+			// Without what is on, bots said that all of GitHub was off.
+			lines = append(lines, "GitHub "+strings.Join(off, ", ")+": off; turn on the one "+
+				"needed in this bot's Profile (GitHub "+strings.Join(on, ", ")+": on, use it)")
 		}
 	}
 	said := false

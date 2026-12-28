@@ -714,7 +714,7 @@ func TestGitHub(t *testing.T) {
 		r := start(t, home, fake, env...)
 		r.signInGitHub(t)
 		c := newChat(t, r, fake)
-		off := "\n- GitHub pull requests: off; turn on in this bot's Profile\n- GitHub CI: off; turn on in this bot's Profile"
+		off := "\n- GitHub pull requests, CI: off; turn on the one needed in this bot's Profile (GitHub code, issues: on, use it)"
 
 		r.connect(t, `["github","github:code","github:issues"]`)
 		texts := c.ask(t, "one", fakeapi.Reply{Text: "1."})

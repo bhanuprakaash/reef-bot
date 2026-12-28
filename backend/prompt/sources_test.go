@@ -37,7 +37,7 @@ func TestUnusable(t *testing.T) {
 			map[string]string{"slack": api.ConnectionMissing, "github": api.ConnectionNeedsAuth}, head +
 				"\n- Slack: not set up; set up via Claude Code (/mcp)\n- GitHub: signed out; sign in under Settings › Connections"},
 		{"some GitHub groups off", some, api.CodingCode, true, signedIn, head +
-			"\n- GitHub pull requests: off; turn on in this bot's Profile\n- GitHub CI: off; turn on in this bot's Profile"},
+			"\n- GitHub pull requests, CI: off; turn on the one needed in this bot's Profile (GitHub code, issues: on, use it)"},
 		{"some GitHub groups off, signing in", some, api.CodingCode, true,
 			map[string]string{"github": api.ConnectionSigningIn}, head +
 				"\n- GitHub: sign-in in progress (pull requests, CI also off); finish it under Settings › Connections, then turn those on in this bot's Profile"},
