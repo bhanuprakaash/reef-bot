@@ -106,6 +106,9 @@ export function FirstQuestion({ botId, colour }: { botId: number; colour: string
   );
 }
 
+// In a short window the card's end, where a failed send's sentence shows, can be out of view.
+const inView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 function Open({
   botId,
   id,
@@ -307,7 +310,7 @@ function Open({
         </div>
       )}
       {problem && (
-        <p role="alert" className="text-ui text-del">
+        <p ref={inView} role="alert" className="text-ui text-del">
           {problem}
         </p>
       )}

@@ -274,6 +274,7 @@ export function Chat({
   // A new bot nobody has written to, whose chat shows the first question.
   const fresh =
     setup &&
+    !more &&
     messages.length > 0 &&
     questions.length === 0 &&
     !messages.some((m) => m.from === FromOwner);

@@ -60,10 +60,11 @@ test("setup.42 a click on a job sends its words once, number keys and Something 
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({ status: 500, json: { error: "database is locked" } });
   });
+  await page.setViewportSize({ width: 720, height: 460 });
   await job(page, writing).click();
-  await expect(firstQuestion(page).getByRole("alert")).toHaveText(
-    "Something went wrong in Reef. Try again.",
-  );
+  const problem = firstQuestion(page).getByRole("alert");
+  await expect(problem).toHaveText("Something went wrong in Reef. Try again.");
+  await expect(problem).toBeInViewport({ ratio: 1 });
   await page.unroute("**/api/bots/*/messages");
   await job(page, writing).dblclick();
   await expect(owner(page)).toHaveText(writing);
@@ -83,7 +84,8 @@ test("setup.42 a click on a job sends its words once, number keys and Something 
 
   await openNewBot(page, reef, "Kit");
   await firstQuestion(page).getByRole("textbox", { name: "Something else" }).fill("Plan my trips");
-  await firstQuestion(page).getByRole("button", { name: "Next" }).click();
+  await expect(firstQuestion(page).getByRole("button", { name: "Next" })).toBeEnabled();
+  await page.keyboard.press("Enter");
   await expect(owner(page)).toHaveText("Plan my trips");
   await expect(log(page)).toContainText("Where to?");
 });
