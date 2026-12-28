@@ -542,18 +542,26 @@ test("setup.38 the job's card has Turn on for each source the job uses that is o
   await expect(lacks(page)).toHaveCount(0);
 });
 
-test("setup.40 a source with no working sign-in has no Turn on: the card says so, and Open Settings opens Connections", async ({
+test("setup.40 a source with no working sign-in has no Turn on: the card says to sign in first, Open Settings opens Connections, and once signed in Turn on is there", async ({
   page,
   reef,
 }) => {
   await openNewBot(page, reef);
   await page.getByRole("textbox", { name: "Message" }).fill("Write my weekly update.");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(lacks(page)).toContainText("Slack isn't signed in");
+  await expect(lacks(page)).toContainText("Slack is off. Sign in first, then turn it on here.");
   await expect(turnOn(page, "Slack")).toHaveCount(0);
   await page.screenshot({ path: "test-results/setup-needs-signed-out.png" });
   await lacks(page).getByRole("button", { name: "Open Settings" }).click();
   await expect(
     page.getByRole("dialog", { name: "Settings" }).getByText("Sign in again in Claude Code (/mcp)"),
   ).toBeVisible();
+  await reef.hook("signed-in");
+  await page
+    .getByRole("dialog", { name: "Settings" })
+    .getByRole("button", { name: "Check Slack again" })
+    .click();
+  await page.keyboard.press("Escape");
+  await turnOn(page, "Slack").click();
+  await expect(lacks(page)).toHaveCount(0);
 });
