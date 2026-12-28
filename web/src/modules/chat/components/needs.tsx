@@ -58,6 +58,14 @@ function lacking(bot: Bot, needs: string[]): Lack[] {
   return out;
 }
 
+// firstStep is what the owner does before a source that is off can be turned on here. The bot knows
+// only that it is off and that the card turns it on, so the card has to say what comes before that.
+const firstStep: Record<string, string> = {
+  "Slack isn't set up in Claude Code": "Set it up in Claude Code",
+  "Slack isn't signed in": "Sign in",
+  "GitHub isn't signed in": "Sign in",
+};
+
 const slackOut: Record<string, string> = {
   [ConnectionMissing]: "Slack isn't set up in Claude Code",
   [ConnectionNeedsAuth]: "Slack isn't signed in",
@@ -102,7 +110,10 @@ export function Needs({
       const status = data?.find((c) => c.name === l.connection)?.status ?? "";
       const out = (l.connection === "slack" ? slackOut : githubOut)[status];
       const ready = !l.connection || status === ConnectionConnected;
-      return { ...l, ready, out };
+      const off = `${l.name} ${l.name.endsWith("s") ? "are" : "is"} off`;
+      const step = l.patch && out && firstStep[out];
+      const words = step ? `${off}. ${step} first, then turn it on here.` : (out ?? off);
+      return { ...l, ready, out, words };
     })
     // The groups of a GitHub that is signed out say so once.
     .filter((r, i, all) =>
@@ -114,14 +125,12 @@ export function Needs({
       aria-label="What this job needs"
       className="flex w-full flex-col rounded-lg border border-line text-ui"
     >
-      {rows.map(({ name, patch, ready, out }) => (
+      {rows.map(({ name, patch, ready, out, words }) => (
         <li
           key={name}
           className="flex min-h-11 items-center gap-2 border-t border-line px-3 first:border-t-0"
         >
-          <span className="min-w-0 flex-1 text-ink-2">
-            {out ?? `${name} ${name.endsWith("s") ? "are" : "is"} off`}
-          </span>
+          <span className="min-w-0 flex-1 py-2 text-ink-2">{words}</span>
           {out ? (
             <button type="button" className={link} onClick={() => onSettings("Connections")}>
               Open Settings

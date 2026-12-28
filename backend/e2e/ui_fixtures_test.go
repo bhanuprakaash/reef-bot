@@ -416,6 +416,8 @@ func uiFixtures() map[string]uiFixture {
 				slack.Stop()
 			}
 		}},
+		// The connector starts signed out; the hook signs it in.
+		"setup.40": {hook: func(t *testing.T, _ *reefd, slack *fakeslack.Server, _ string) { slack.SignIn(t) }},
 		// 25 messages and replies, the 24th reply asked a setup question that the 25th message
 		// answered: the question is in the last 40 and an older page is above it.
 		"setup.21": {seed: func(t *testing.T, r *reefd) {

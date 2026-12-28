@@ -215,4 +215,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.37` The run that Set starts is told which of its job's sources were off at the click, to start no work that needs them unless it has their tools by then.
 - `setup.38` A persona card has a line with Turn on for each source its job uses that is off for the bot; the click turns it on at once, Coding to explore only, and its line goes. After Set the lines stay under "Job and voice set" while that job is the bot's.
 - `setup.39` Turn on for GitHub adds GitHub and only the groups the job uses; with GitHub on, each group the job uses that is off has its own line.
-- `setup.40` A source whose sign-in doesn't work has no Turn on: its line says so, with Open Settings, which opens Connections.
+- `setup.40` A source whose sign-in doesn't work has no Turn on: its line says that it is off and to sign in first, with Open Settings, which opens Connections. Once it is signed in, the line has Turn on.
