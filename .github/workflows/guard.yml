@@ -1,0 +1,49 @@
+# Asks the owner to approve a PR that changes a file scripts/guard lists. pull_request_target runs
+# main's copy of this file, so a PR can't edit its own check. The PR's files are only compared here:
+# never run anything from them, because this event trusts what it runs.
+name: guard
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+# A new commit replaces the older one's wait for approval.
+concurrency:
+  group: guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Both jobs are required on main: owner-approval is skipped, which GitHub counts as passed, when
+  # this one breaks.
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      touched: ${{ steps.guard.outputs.touched }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: guard
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cp scripts/guard "$RUNNER_TEMP/guard"
+          # A tag named origin/main would win over the branch when the guard looks up origin/main.
+          git tag -l | xargs -r -d '\n' git tag -d > /dev/null
+          git fetch -q --no-tags origin "$HEAD_SHA"
+          git checkout -q --detach "$HEAD_SHA"
+          if sh "$RUNNER_TEMP/guard"; then touched=false; else touched=true; fi
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
+
+  owner-approval:
+    needs: guard
+    if: needs.guard.outputs.touched == 'true'
+    runs-on: ubuntu-latest
+    # Its required reviewer is the owner, in the repo's settings.
+    environment: owner-approval
+    steps:
+      - run: echo "The owner approved this commit."
