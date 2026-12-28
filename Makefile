@@ -122,12 +122,20 @@ dev: $(ENGINE)
 # TestEval and TestEvalTidy fail when no case ran, unless REEF_EVAL_AREAS filtered every case out (they
 # log it, and scripts/eval-gate record then finds no results). They write their results as JSON to
 # REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
+# scripts/eval-spend caps what a PR spends: it refuses a run that doesn't fit, before the last results
+# are removed, and drops the cases the cap stopped (backend/e2e/eval_spend_test.go) from the new ones.
 EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy)$$)
 
+# The dollars one PR may spend on evals; only the owner's yes raises it (make eval EVAL_CAP=45).
+EVAL_CAP = 30
+
 eval: $(ENGINE)
-	rm -rf .test-results/eval
-	mkdir -p .test-results/eval && if [ -n "$$REEF_EVAL_PERSONA" ]; then echo calibration-persona; else scripts/eval-gate hash; fi > .test-results/eval/inputs
-	cd backend && REEF_ENGINE=$(CURDIR)/$(ENGINE) REEF_EVAL_OUT=$(CURDIR)/.test-results/eval go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e
+	left=$$(EVAL_CAP=$(EVAL_CAP) scripts/eval-spend left '$(RUN)') && \
+	rm -rf .test-results/eval && \
+	mkdir -p .test-results/eval && if [ -n "$$REEF_EVAL_PERSONA" ]; then echo calibration-persona; else scripts/eval-gate hash; fi > .test-results/eval/inputs && \
+	{ (cd backend && REEF_EVAL_LEFT=$$left REEF_EVAL_LEDGER="$$(../scripts/eval-spend ledger)" REEF_EVAL_BRANCH="$$(../scripts/eval-spend branch)" \
+		REEF_ENGINE=$(CURDIR)/$(ENGINE) REEF_EVAL_OUT=$(CURDIR)/.test-results/eval go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e); st=$$?; \
+	if [ -f .test-results/eval/capped ]; then scripts/eval-spend trim; else exit $$st; fi; }
 
 # The evals of the areas this branch's diff against origin/main feeds (evals/areas), as make eval runs
 # them: REEF_EVAL_AREAS names them. scripts/eval-gate areas prints the list without running them.

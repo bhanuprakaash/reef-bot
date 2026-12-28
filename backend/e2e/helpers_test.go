@@ -513,7 +513,7 @@ type reefd struct {
 // start runs reefd on home with the fake's env, or the owner's claude login when fake is nil, and a
 // token; reads the ready line; swaps the token for the cookie; finds the seeded bot. The engine and claude are reached through symlinks in a dir
 // of this reefd's own, so their command lines name it. Cleanup closes stdin and waits. env is added
-// last, so it wins over the rest.
+// last, so it wins over the rest. Under make eval a reefd with no fake is metered (meterEval).
 func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reefd {
 	t.Helper()
 	bin := t.TempDir()
@@ -529,6 +529,8 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	}
 	if fake != nil {
 		env = append(fake.Env(), env...)
+	} else {
+		meterEval(t, home)
 	}
 	token := fmt.Sprintf("%x", time.Now().UnixNano())
 	cmd := exec.Command(_reefd, "--home", home)
