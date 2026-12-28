@@ -92,6 +92,7 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   `scripts/quarantine.txt` changes only by an owner-approved PR.
 - **CI runs every suite on each PR, on macOS only:** jobs need Seatbelt and the login keychain.
   No self-hosted runner on the owner's Mac: it would run PR code next to `~/.reef`.
+  When GitHub has no free Mac, `.github/workflows/rerun.yml` reruns a PR's cancelled jobs.
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
   lists. On a PR, `.github/workflows/guard.yml` runs it and waits for the owner's approval of that
   commit. Locally `make check` stops at such a change; CI runs the rest.

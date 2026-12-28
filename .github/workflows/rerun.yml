@@ -1,0 +1,45 @@
+# Reruns a PR's ci when GitHub had no free Mac: it cancels a job that waited 15 minutes for a runner,
+# and auto-merge would then wait until someone presses rerun. Never reruns a run in which a job failed,
+# or was cancelled for another reason. On a schedule, not on ci's end: GitHub doesn't promise an event
+# for a rerun this workflow started, and one retry is often not enough.
+name: rerun
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  actions: write
+  checks: read
+  pull-requests: read
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          starved() {
+            local jobs id conclusion reason
+            jobs=$(gh api "repos/$REPO/actions/runs/$1/jobs" --jq '.jobs[] | select(.conclusion != "success") | "\(.id) \(.conclusion)"') || return
+            [ -n "$jobs" ] || return
+            while read -r id conclusion; do
+              reason=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message') || return
+              [ "$conclusion" = cancelled ] && grep -q 'not acquired by Runner' <<<"$reason" || return
+            done <<<"$jobs"
+          }
+          prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[] | "\(.number) \(.head.sha)"')
+          while read -r pr sha; do
+            [ -n "$pr" ] || continue
+            # At most 10 tries for a commit, so a long outage can't rerun it forever.
+            run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$sha&per_page=1" \
+              --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success" and .run_attempt < 10) | .id')
+            if [ -n "$run" ] && starved "$run"; then
+              echo "PR $pr: no free Mac for run $run, rerunning"
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs"
+            else
+              echo "PR $pr: nothing to rerun"
+            fi
+          done <<<"$prs"
