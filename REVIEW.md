@@ -20,3 +20,5 @@ its file and line and what to do. At most five Nits.
 ## Do not report
 
 What `make check` already fails on, generated files and lock files. Naming and style are Nit at most.
+
+<!-- throwaway test, never merge -->
