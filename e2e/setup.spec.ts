@@ -495,3 +495,65 @@ test("setup.31 a setup question takes no answer while the bot works, and one who
   await expect(next).toBeEnabled();
   await expect(answered(page)).toHaveCount(0);
 });
+
+const lacks = (page: Page) => page.getByRole("list", { name: "What this job needs" });
+const turnOn = (page: Page, name: string) => page.getByRole("button", { name: `Turn on ${name}` });
+
+test("setup.38 the job's card has Turn on for each source the job uses that is off, also after Set while that job is the bot's", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  const bot = reef.api(`/api${new URL(page.url()).pathname}`);
+  const settings = async () => {
+    const id = Number(bot.split("/").at(-1));
+    const bots = await (await page.request.get(reef.api("/api/bots"))).json();
+    return bots.find((b: { id: number }) => b.id === id);
+  };
+  await page.getByRole("textbox", { name: "Message" }).fill("Write my weekly update.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const card = page.locator('[data-card][data-state="pending"]');
+  await expect(card.getByRole("listitem")).toHaveText([
+    /^Slack is off/,
+    /^Coding is off/,
+    /^Web search is off/,
+  ]);
+  await page.screenshot({ path: "test-results/setup-needs.png" });
+
+  await turnOn(page, "Slack").click();
+  await expect(card.getByRole("listitem")).toHaveCount(2);
+  expect((await settings()).connections).toEqual(["slack"]);
+  await turnOn(page, "Coding").click();
+  await expect(card.getByRole("listitem")).toHaveText([/^Web search is off/]);
+  expect((await settings()).coding).toBe("explore");
+
+  await card.getByRole("button", { name: "Set", exact: true }).click();
+  await expect(page.getByText("Job and voice set")).toBeVisible();
+  await expect(log(page)).toContainText("Here's a first draft.");
+  await expect(lacks(page).getByRole("listitem")).toHaveText([/^Web search is off/]);
+  await page.screenshot({ path: "test-results/setup-needs-set.png" });
+  await turnOn(page, "Web search").click();
+  await expect(lacks(page)).toHaveCount(0);
+  expect((await settings()).web).toBe(true);
+
+  await page.request.patch(bot, { data: { web: false } });
+  await expect(lacks(page)).toBeVisible();
+  await page.request.patch(bot, { data: { persona: "You plan Sam's week." } });
+  await expect(lacks(page)).toHaveCount(0);
+});
+
+test("setup.40 a source with no working sign-in has no Turn on: the card says so, and Open Settings opens Connections", async ({
+  page,
+  reef,
+}) => {
+  await openNewBot(page, reef);
+  await page.getByRole("textbox", { name: "Message" }).fill("Write my weekly update.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(lacks(page)).toContainText("Slack isn't signed in");
+  await expect(turnOn(page, "Slack")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/setup-needs-signed-out.png" });
+  await lacks(page).getByRole("button", { name: "Open Settings" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Settings" }).getByText("Sign in again in Claude Code (/mcp)"),
+  ).toBeVisible();
+});

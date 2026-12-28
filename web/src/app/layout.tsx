@@ -100,7 +100,7 @@ export function Layout() {
               (onProfile ? (
                 <ProfilePage key={bot.id} bot={bot} onSettings={setSettings} />
               ) : (
-                <BotPage bot={bot} panel={panel} setPanel={setPanel} />
+                <BotPage bot={bot} panel={panel} setPanel={setPanel} onSettings={setSettings} />
               ))}
             {bot && artifact?.params.name && (
               <ArtifactDialog

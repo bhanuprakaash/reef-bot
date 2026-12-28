@@ -7,6 +7,22 @@ Propose your job and voice as your persona, replacing the whole text: Sam sees i
   "properties": {
     "text": {
       "type": "string"
+    },
+    "needs": {
+      "description": "every one of these sources the job uses, also one that is off: the card has a button to turn it on",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "slack",
+          "github:code",
+          "github:pulls",
+          "github:issues",
+          "github:ci",
+          "coding",
+          "web"
+        ]
+      }
     }
   },
   "required": [

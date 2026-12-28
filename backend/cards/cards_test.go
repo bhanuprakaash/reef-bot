@@ -32,7 +32,7 @@ func TestHeld(t *testing.T) {
 				read = read.With(source)
 			}
 			want := `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":` + tt.want + `}`
-			if got := held(api.CardPersona, read); got != want {
+			if got := held(api.CardPersona, read, nil); got != want {
 				t.Errorf("held(persona, %v) = %s, want %s", read, got, want)
 			}
 		})
@@ -65,7 +65,7 @@ func TestPropose(t *testing.T) {
 		want := func(kind, read string) string {
 			return `{"status":"pending_approval","action":"` + kind + `","visible_to_owner":true` + read + `}`
 		}
-		if got := held(api.CardSend, nil); got != want("send", "") {
+		if got := held(api.CardSend, nil, nil); got != want("send", "") {
 			t.Errorf("held(send) = %s, want %s", got, want("send", ""))
 		}
 		for _, tt := range []struct {
@@ -77,7 +77,7 @@ func TestPropose(t *testing.T) {
 				return ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{Text: "- Sam likes DMs.\n", Date: "2026-12-14"})
 			}, want("memory", "")},
 			{"a persona", func() (protocol.CanUseToolResult, error) {
-				return ProposePersona(ctx, st, c.RunID, "Sam", "You draft Sam's emails.", "", nil)
+				return ProposePersona(ctx, st, c.RunID, "Sam", PersonaChange{Text: "You draft Sam's emails."}, nil)
 			}, want("persona", "")},
 			{"a routine", func() (protocol.CanUseToolResult, error) {
 				return ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Schedule: "daily 8:00"}, "Send the digest.")

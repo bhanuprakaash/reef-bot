@@ -107,3 +107,26 @@ test("github.10 Profile's GitHub row says how much the bot may use, and its menu
   ).json();
   expect(bots.find((b) => b.name === "Reef")?.connections).toEqual([]);
 });
+
+test("setup.39 Turn on for GitHub on the job's card adds GitHub and only the groups the job uses", async ({
+  page,
+  reef,
+}) => {
+  await page.goto(reef.url);
+  await signedIn(page, reef);
+  const res = await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
+  const { id } = await res.json();
+  await page.goto(reef.api(`/bots/${id}`));
+  await page.getByRole("textbox", { name: "Message" }).fill("Tell me which PRs need me.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const lacks = page.getByRole("list", { name: "What this job needs" });
+  await expect(lacks).toContainText("GitHub is off");
+  await page.getByRole("button", { name: "Turn on GitHub" }).click();
+  await expect(lacks).toHaveCount(0);
+  const bots = await (await page.request.get(reef.api("/api/bots"))).json();
+  expect(bots.find((b: { id: number }) => b.id === id).connections).toEqual([
+    "github",
+    "github:ci",
+    "github:pulls",
+  ]);
+});

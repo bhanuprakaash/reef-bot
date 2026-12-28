@@ -211,3 +211,8 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.33` Set on the setup persona's card starts one run by itself, once: it is a new session, told that the owner just set the job. A persona typed in Profile, or one that replaces another, starts none.
 - `setup.34` That run keeps what the setup's session read from outside, so what needs a card after such a read still does.
 - `setup.35` When that run fails or is stopped, no other starts by itself; the owner's next message is told the job was set, and that run keeps what setup read too. The persona, the card's end and the event that starts the run land together or not at all.
+- `setup.36` A persona card keeps the sources its job uses, on or off (Slack, the four GitHub groups, Coding, Web), and `set_persona`'s result names those that are off; a source Reef doesn't have is refused, with the ones it takes, and makes no card.
+- `setup.37` The run that Set starts is told which of its job's sources were off at the click, to start no work that needs them unless it has their tools by then.
+- `setup.38` A persona card has a line with Turn on for each source its job uses that is off for the bot; the click turns it on at once, Coding to explore only, and its line goes. After Set the lines stay under "Job and voice set" while that job is the bot's.
+- `setup.39` Turn on for GitHub adds GitHub and only the groups the job uses.
+- `setup.40` A source whose sign-in doesn't work has no Turn on: its line says so, with Open Settings, which opens Connections.

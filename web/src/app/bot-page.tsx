@@ -20,22 +20,28 @@ export const BotPage = memo(function BotPage({
   bot,
   panel,
   setPanel,
+  onSettings,
 }: {
   bot: Bot;
   panel: boolean;
   setPanel: (open: boolean) => void;
+  onSettings: (page: string) => void;
 }) {
-  return <BotView key={bot.id} bot={bot} panel={panel} setPanel={setPanel} />;
+  return (
+    <BotView key={bot.id} bot={bot} panel={panel} setPanel={setPanel} onSettings={onSettings} />
+  );
 });
 
 function BotView({
   bot,
   panel,
   setPanel,
+  onSettings,
 }: {
   bot: Bot;
   panel: boolean;
   setPanel: (open: boolean) => void;
+  onSettings: (page: string) => void;
 }) {
   const chat = useChat(bot.id);
   // A panel that was open before this bot is just there; only one opened here slides in.
@@ -77,15 +83,13 @@ function BotView({
         </div>
         <Chat
           chat={chat}
-          botId={bot.id}
-          botName={bot.name}
-          zone={bot.timezone}
+          bot={bot}
           colour={botColour(bot)}
-          setup={bot.persona.trim() === ""}
           paused={paused}
           onSkill={setSkill}
           onFile={setFile}
           onPersona={() => navigate(`/bots/${bot.id}/profile`)}
+          onSettings={onSettings}
           onBrief={setRoutine}
           onJob={onJob}
         />

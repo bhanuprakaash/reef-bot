@@ -520,6 +520,67 @@ Web: Not connected yet
 		}
 	})
 
+	// needing has a new bot propose a job that uses needs, with only Slack on, and returns the card.
+	needing := func(t *testing.T, r *reefd, fake *fakeapi.Server, feed *feed, needs string) api.Card {
+		t.Helper()
+		r.connect(t, `["slack","github:pulls"]`)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: _setPersona,
+				Input: `{"text":"You write Sam's update.","needs":` + needs + `}`}},
+			fakeapi.Reply{Text: "Press Set and I start."},
+		)
+		r.send(t, "m1", "Write my weekly update.")
+		snap := feed.until(t, "the card", committed(3))
+		if len(snap.Cards) != 1 {
+			t.Fatalf("cards %+v, want one", snap.Cards)
+		}
+		return snap.Cards[0]
+	}
+	t.Run("setup.36 a persona card keeps the sources its job uses, and the bot is told which are off; one Reef doesn't have is refused with why", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		card := needing(t, r, fake, feed, `["slack","github:pulls","github:ci","coding","web"]`)
+		if want := []string{"slack", "github:pulls", "github:ci", "coding", "web"}; !slices.Equal(card.Needs, want) {
+			t.Errorf("needs %v, want %v", card.Needs, want)
+		}
+		equal(t, "the answer", toolResults(t, fake.Requests()[1])[0],
+			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"off":["GitHub","Coding","Web search"]}`)
+
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _setPersona,
+				Input: `{"text":"You sort Sam's mail.","needs":["gmail"]}`}},
+			fakeapi.Reply{Text: "I can't read email."},
+		)
+		r.send(t, "m2", "Sort my mail.")
+		if n := len(feed.until(t, "the run commits", committed(5)).Cards); n != 1 {
+			t.Errorf("%d cards, want 1", n)
+		}
+		equal(t, "the refusal", toolResults(t, fake.Requests()[3])[0], `Not proposed: needs has "gmail". It takes only `+
+			"slack, github:code, github:pulls, github:issues, github:ci, coding, web; leave out any other source.")
+	})
+	t.Run("setup.37 the run that Set starts is told which sources its job uses were off at the click", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct{ name, needs, want string }{
+			{"off", `["slack","web","coding"]`, "Off when they set it: Coding."},
+			{"none off", `["slack","web"]`, ""},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				r, fake, feed := newBot(t)
+				card := needing(t, r, fake, feed, tt.needs)
+				r.web(t, true) // off when the job was proposed, on at the click
+				fake.Queue(fakeapi.Reply{Text: "Here's a draft."})
+				set(t, r, card.ID)
+				feed.until(t, "the first run on the job commits", committed(4))
+				p := fake.Prompts()[2]
+				if !strings.Contains(p, began) || strings.Contains(p, "Off when they set it") != (tt.want != "") ||
+					!strings.Contains(p, tt.want) {
+					t.Errorf("want the job set and %q:\n%s", tt.want, p)
+				}
+			})
+		}
+	})
+
 	// readThenSet has setup search the web, sets its persona, and wants the follow-up that the bot then
 	// schedules to be a card: in the run Set starts, or when that one fails in the owner's next.
 	readThenSet := func(t *testing.T, fails bool) {
