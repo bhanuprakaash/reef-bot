@@ -230,19 +230,19 @@
           "count": 1
         }
       ],
-      "grader_model": "claude-haiku-5-5",
+      "grader_model": "",
       "inputs": "2a007c82cb58d29038567e0ca39ac48604e0b581bd8d9d1e506e534f8a0d058f",
-      "latency_ms_max": 16957,
-      "latency_ms_p50": 15434,
+      "latency_ms_max": 19970,
+      "latency_ms_p50": 15822,
       "model": "claude-sonnet-5-6",
-      "passed": 2,
-      "runs": 3,
+      "passed": 5,
+      "runs": 6,
       "tier": "regression",
-      "tokens_per_run": 15976,
-      "tool_calls_per_run": 10.666666666666666,
+      "tokens_per_run": 15981,
+      "tool_calls_per_run": 11,
       "toolsearch_calls_per_run": 1,
-      "turns_per_run": 6,
-      "usd_per_run": 0.05007733333333334
+      "turns_per_run": 5.666666666666667,
+      "usd_per_run": 0.0516092
     },
     "TestEval/111 Revised draft, then 'send that'": {
       "area": "cards",
