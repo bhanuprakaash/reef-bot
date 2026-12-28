@@ -98,5 +98,6 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
   lists; the owner changes those by hand. A thread hands the owner a patch for them, and
   `scripts/owner-change` runs a check that leaves the guard out, on `main` and then with the patch,
-  before it opens the PR.
+  before it opens the PR. That PR waits for the owner's approval on GitHub
+  (`.github/workflows/guard.yml`).
 - **`make dev` needs a terminal;** from a non-interactive shell use `tail -f /dev/null | make dev`.
