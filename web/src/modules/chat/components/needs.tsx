@@ -58,24 +58,23 @@ function lacking(bot: Bot, needs: string[]): Lack[] {
   return out;
 }
 
-// firstStep is what the owner does before a source that is off can be turned on here. The bot knows
-// only that it is off and that the card turns it on, so the card has to say what comes before that.
-const firstStep: Record<string, string> = {
-  "Slack isn't set up in Claude Code": "Set it up in Claude Code",
-  "Slack isn't signed in": "Sign in",
-  "GitHub isn't signed in": "Sign in",
-};
+// Out is what a source with no working sign-in says. first is what the owner does before one that is
+// off can be turned on here: the bot knows only that the card turns it on, so the card says it.
+type Out = { says: string; first?: string };
 
-const slackOut: Record<string, string> = {
-  [ConnectionMissing]: "Slack isn't set up in Claude Code",
-  [ConnectionNeedsAuth]: "Slack isn't signed in",
-  [ConnectionFailed]: "Couldn't reach Slack",
+const slackOut: Record<string, Out> = {
+  [ConnectionMissing]: {
+    says: "Slack isn't set up in Claude Code",
+    first: "Set it up in Claude Code",
+  },
+  [ConnectionNeedsAuth]: { says: "Slack isn't signed in", first: "Sign in" },
+  [ConnectionFailed]: { says: "Couldn't reach Slack" },
 };
-const githubOut: Record<string, string> = {
-  [ConnectionMissing]: "GitHub isn't signed in",
-  [ConnectionNeedsAuth]: "GitHub isn't signed in",
-  [ConnectionSigningIn]: "GitHub is signing in…",
-  [ConnectionFailed]: "Couldn't check GitHub",
+const githubOut: Record<string, Out> = {
+  [ConnectionMissing]: { says: "GitHub isn't signed in", first: "Sign in" },
+  [ConnectionNeedsAuth]: { says: "GitHub isn't signed in", first: "Sign in" },
+  [ConnectionSigningIn]: { says: "GitHub is signing in…" },
+  [ConnectionFailed]: { says: "Couldn't check GitHub" },
 };
 
 // Needs says which sources a job uses that the bot can't use now: one that is off has Turn on, and one
@@ -110,14 +109,17 @@ export function Needs({
       const status = data?.find((c) => c.name === l.connection)?.status ?? "";
       const out = (l.connection === "slack" ? slackOut : githubOut)[status];
       const ready = !l.connection || status === ConnectionConnected;
-      const off = `${l.name} ${l.name.endsWith("s") ? "are" : "is"} off`;
-      const step = l.patch && out && firstStep[out];
-      const words = step ? `${off}. ${step} first, then turn it on here.` : (out ?? off);
+      const many = l.name.endsWith("s");
+      const off = `${l.name} ${many ? "are" : "is"} off`;
+      const first = l.patch && out?.first;
+      const words = first
+        ? `${off}. ${first} first, then turn ${many ? "them" : "it"} on here.`
+        : (out?.says ?? off);
       return { ...l, ready, out, words };
     })
-    // The groups of a GitHub that is signed out say so once.
+    // The groups of a GitHub that is signing in or can't be checked say so once.
     .filter((r, i, all) =>
-      r.out ? all.findIndex((o) => o.out === r.out) === i : r.patch !== undefined,
+      r.out ? all.findIndex((o) => o.words === r.words) === i : r.patch !== undefined,
     );
   if (rows.length === 0) return null;
   return (

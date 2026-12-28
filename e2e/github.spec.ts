@@ -108,7 +108,7 @@ test("github.10 Profile's GitHub row says how much the bot may use, and its menu
   expect(bots.find((b) => b.name === "Reef")?.connections).toEqual([]);
 });
 
-test("setup.39 Turn on for GitHub on the job's card adds GitHub and only the groups the job uses", async ({
+test("setup.39 Turn on for GitHub on the job's card adds GitHub and only the groups the job uses; with GitHub signed out, each group that is off says to sign in first", async ({
   page,
   reef,
 }) => {
@@ -135,4 +135,12 @@ test("setup.39 Turn on for GitHub on the job's card adds GitHub and only the gro
   await expect(lacks.getByRole("listitem")).toHaveText([/^GitHub CI is off/]);
   await page.getByRole("button", { name: "Turn on GitHub CI" }).click();
   await expect(lacks).toHaveCount(0);
+
+  await page.request.delete(reef.api("/api/connections/github"));
+  await page.request.patch(reef.api(`/api/bots/${id}`), { data: { connections: ["github"] } });
+  await page.reload();
+  await expect(lacks.getByRole("listitem").locator("span")).toHaveText([
+    "GitHub pull requests are off. Sign in first, then turn them on here.",
+    "GitHub CI is off. Sign in first, then turn it on here.",
+  ]);
 });
