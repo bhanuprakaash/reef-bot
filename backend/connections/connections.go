@@ -392,6 +392,15 @@ func (c *Connections) slackNow(ctx context.Context) (found, error) {
 	return slack, nil
 }
 
+// SlackSignedOut records what a run found: Slack needs a sign-in, though the last probe had one.
+func (c *Connections) SlackSignedOut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.slack.status == api.ConnectionConnected {
+		c.slack.status = api.ConnectionNeedsAuth
+	}
+}
+
 // recheckSlack probes a Slack last seen signed out or not set up, as the owner may have signed in since:
 // the bot would be told it has no Slack while its tools are there. A probe that fails or is slow
 // leaves the run what is known.

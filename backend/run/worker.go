@@ -99,14 +99,14 @@ type Worker struct {
 	log    *slog.Logger
 	pool   pool // every run, and every Send, holds one of its engine slots while its engine lives
 
-	mu   sync.Mutex // guards bots, ctx and told
+	mu   sync.Mutex // guards bots, ctx and worked
 	bots map[int64]*bot
-	// told are the connections whose lost sign-in a reply has said since they last worked. It is not
-	// stored: after a restart the owner hears it once more.
-	told  map[string]bool
-	ctx   context.Context // Run's, nil until it starts and again once it is done
-	abort context.CancelCauseFunc
-	wg    sync.WaitGroup // every bot's goroutine
+	// worked are the connections a run has seen working since a reply last said that their sign-in was
+	// lost. It is not stored: a sign-in lost while Reef was off is only in <known>.
+	worked map[string]bool
+	ctx    context.Context // Run's, nil until it starts and again once it is done
+	abort  context.CancelCauseFunc
+	wg     sync.WaitGroup // every bot's goroutine
 
 	listMu      sync.Mutex // guards listVersion and listSubs
 	listVersion int64      // bumped after every change in any bot, and in the set of bots
@@ -157,7 +157,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, art: art, jobs: jr,
 		conn: connections.New(eng, home, log), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
-		told:     map[string]bool{},
+		worked:   map[string]bool{},
 		listSubs: map[chan struct{}]struct{}{},
 	}
 	for _, b := range bots {

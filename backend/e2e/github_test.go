@@ -395,6 +395,26 @@ func TestGitHub(t *testing.T) {
 			}
 		})
 
+		t.Run("signed out by the owner: no line", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGitHub(t, home, fakegithub.Config{})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+			talk.say(t)
+			if res := request(t, r.client, http.MethodDelete, r.url+"/api/connections/github", ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("DELETE: %d", res.StatusCode)
+			}
+
+			talk.say(t)
+			snap := talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+				t.Errorf("reply %q, want no line for a sign-in the owner ended", reply)
+			}
+		})
+
 		t.Run("rejected refresh in a routine: the next chat reply has the line", func(t *testing.T) {
 			t.Parallel()
 			home, fake := t.TempDir(), fakeapi.New(t)
@@ -558,8 +578,11 @@ func TestGitHub(t *testing.T) {
 		}
 		release()
 		snap := feed.until(t, "the reply", func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == 2 })
-		if reply := snap.Messages[1].Text; reply != "Done.\n\n"+_githubSignIn {
-			t.Errorf("reply %q, want the run to have no GitHub", reply)
+		if reply := snap.Messages[1].Text; reply != "Done." {
+			t.Errorf("reply %q, want no line for a sign-in the owner ended", reply)
+		}
+		if tools := githubTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
+			t.Errorf("the run has GitHub tools %v, want none", tools)
 		}
 		if rec, err := connections.ReadGitHub(home); err != nil || rec != (connections.GitHubRecord{}) {
 			t.Errorf("after the refresh ended the record is %+v, %v, want none", rec, err)

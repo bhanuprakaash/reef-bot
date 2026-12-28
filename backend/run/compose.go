@@ -88,11 +88,13 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
 		t.blocks = timerBlocks(c, marks, open)
 	}
+	wk.setWorked(wk.conn.Statuses()) // before ForRun, which may find a sign-in lost
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
 		return toolset{}, err
 	}
 	t.mcp, t.disallowed, t.statuses = conn.MCPServers, conn.Disallowed, wk.conn.Statuses()
+	wk.setWorked(t.statuses)
 	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
@@ -695,6 +697,9 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if asked {
 			res.Reply, res.LastTool = answer, ""
 		}
+		if slices.Contains(res.NeedsAuth, connections.Slack) {
+			wk.conn.SlackSignedOut()
+		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
 		for _, name := range res.Down {
 			if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
@@ -717,7 +722,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if noSlack != "" {
 			signIn = append(signIn, connections.Slack)
 		}
-		wk.setTold(t, signIn)
+		wk.setSaid(signIn)
 		return nil
 	}
 	// A connector that is on but missing is never among the run's servers, so the run counts it down.
@@ -1002,27 +1007,35 @@ func lost(res engine.Result) []string {
 }
 
 // quiet is whether a reply leaves out the line for a connection without a sign-in: the bot was told of it
-// in <known>, so it says it when a request needs it, and the owner is signing in now or has had the
-// line once. A bot in setup is not told.
+// in <known>, so it says it when a request needs it. Only a working sign-in that was lost, not one the
+// owner ended, gets the line, and once. A bot in setup is not told, so it always gets it.
 func (wk *Worker) quiet(c store.Claim, t toolset, name string) bool {
 	if strings.TrimSpace(c.Persona) == "" || !prompt.NoSignIn(name, t.statuses[name]) {
 		return false
 	}
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
-	return wk.told[name] || t.statuses[name] == api.ConnectionSigningIn
+	ended := name == connections.GitHub && t.statuses[name] != api.ConnectionNeedsAuth
+	return ended || !wk.worked[name]
 }
 
-// setTold records which lines a committed reply had, and forgets those of connections that work.
-func (wk *Worker) setTold(t toolset, said []string) {
+// setWorked records the connections that work, by their statuses around a run's look at them.
+func (wk *Worker) setWorked(statuses map[string]string) {
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
-	for name, status := range t.statuses {
-		if slices.Contains(said, name) {
-			wk.told[name] = true
-		} else if status == api.ConnectionConnected {
-			delete(wk.told, name)
+	for name, status := range statuses {
+		if status == api.ConnectionConnected {
+			wk.worked[name] = true
 		}
+	}
+}
+
+// setSaid forgets that the connections worked whose line a committed reply had, so it is said once.
+func (wk *Worker) setSaid(names []string) {
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	for _, name := range names {
+		delete(wk.worked, name)
 	}
 }
 

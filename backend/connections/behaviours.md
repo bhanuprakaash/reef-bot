@@ -9,14 +9,14 @@ lives with the evals, not here.
 - `slack.2` Slack's own write tools are hidden; a tool outside the allowed reads and our servers is denied.
 - `slack.3` Each Slack read shows its status sentence, with the channel's name once a result has named it ("Checking #eng…"), else "a channel".
 - `slack.4` A long channel reads to the end through the connector's cursor pages.
-- `slack.5` A run without a Slack sign-in is told so in `<known>`, and the first reply after the sign-in was lost gets the "sign in again in Claude Code (/mcp)" line; the replies after it don't, until it is lost again. A run checks a signed-out Slack again first, so the one after the owner signs in has it.
+- `slack.5` A run without a Slack sign-in is told so in `<known>` and adds no line to the reply. A sign-in that worked and is lost gives the next reply the "sign in again in Claude Code (/mcp)" line, once. A run checks a signed-out Slack again first, so the one after the owner signs in has it.
 - `slack.6` Turning a connection on or off for a bot starts a new session on its next run.
 - `slack.7` After a session reads Slack, `set_persona` during setup becomes a card, also in a later resumed run.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
 - `slack.9` ~~First run, after the name, offers to connect Slack and makes a catch-up bot from the template, which replaces the seeded bot.~~ Retired: the Connect Slack step is gone; replaced by `firstrun.1` and `firstrun.4`.
 - `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.
 - `slack.11` A chat run whose Slack failed at start-up gets "Couldn't reach Slack" in its reply and a reefd.log entry, and the next run starts a new session.
-- `slack.12` The first chat run with Slack on but not set up in Claude Code gets the "Not set up in Claude Code" line and a reefd.log entry. The ones after it get no line: `<known>` says it.
+- `slack.12` With Slack on but not set up in Claude Code, a chat run is told so in `<known>` and leaves a reefd.log entry; a bot in setup, which has no such block, gets the "Not set up in Claude Code" line.
 - `slack.13` A chat run with Slack and GitHub on has none of their tools in the request, only named in the deferred list; ToolSearch and all of Reef's tools are in it.
 - `slack.14` The send run has Slack's send loaded in its request, and no ToolSearch.
 - `slack.16` A Slack tool on neither list has no schema in the request, and a call to it is denied at the gate.
@@ -28,7 +28,7 @@ lives with the evals, not here.
 - `github.3` ~~A bot with GitHub on gets GitHub's read-only server with only its groups' tools, always loaded; a bot without it has no GitHub tools.~~ Retired: GitHub's tools are deferred behind ToolSearch; replaced by `github.17`.
 - `github.4` A GitHub tool outside the bot's groups is denied.
 - `github.5` Turning GitHub or one of its groups on or off starts a new session on the next run.
-- `github.6` A token with under an hour left is refreshed before the run; a rejected token or refresh runs without GitHub and the reply gets the sign-in line, once until GitHub works again; when it was lost in a routine's run, the next chat reply gets it.
+- `github.6` A token with under an hour left is refreshed before the run; a rejected token or refresh runs without GitHub and the reply gets the sign-in line, once. When a routine's run lost it, the next chat reply gets the line; when the owner signed out, none does.
 - `github.7` After a session reads GitHub, `set_persona` and `me.md` changes are cards, as after a Slack read.
 - `github.8` Each GitHub read shows its status sentence.
 - `github.9` `<known>` lists each GitHub group that is off for the bot (`bots.43`).
