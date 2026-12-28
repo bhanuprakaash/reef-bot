@@ -64,10 +64,12 @@ designdoc:
 rules:
 	@scripts/rules
 
-# The guard runs from main, so a branch can't weaken it.
+# The guard runs from main, so a branch can't weaken it. Not in CI: there .github/workflows/guard.yml
+# runs it, and a PR it stops can go on once the owner approves.
 guard:
 	@git fetch -q origin main 2>/dev/null || true
-	@if git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
+	@if [ -n "$$GITHUB_ACTIONS" ]; then echo "guard: skipped, the guard workflow runs it"; \
+	elif git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
 # A branch that changes what the evals read must carry a baseline recorded for the areas they feed.
