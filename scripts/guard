@@ -1,17 +1,16 @@
 #!/bin/sh
 # Fails when this branch, since its merge-base with origin/main, touches a file that judges changes.
-# `make check` runs the copy on origin/main, so a branch can't weaken it. The owner changes and
-# merges these files by hand.
+# `make check` and .github/workflows/guard.yml run the copy on origin/main, so a branch can't weaken
+# it. On a PR, that workflow then waits for the owner's approval.
 set -eu
-guarded='.claude/settings.json scripts/check scripts/guard scripts/designdoc scripts/rules backend/.golangci.yml biome.json .claude/agents/reviewer.md REVIEW.md scripts/eval-gate evals/areas backend/e2e/testdata/grader/labels.md'
+guarded='.github/workflows .claude/settings.json scripts/check scripts/guard scripts/designdoc scripts/rules backend/.golangci.yml biome.json .claude/agents/reviewer.md REVIEW.md scripts/eval-gate evals/areas backend/e2e/testdata/grader/labels.md'
 base=$(git merge-base HEAD origin/main)
 # shellcheck disable=SC2086
-touched=$( {
-	git diff --name-only "$base" -- $guarded
-	git ls-files --others --exclude-standard -- $guarded
-} | sort -u)
-if [ -n "$touched" ]; then
-	echo "guard: this branch changes files only the owner changes:"
-	echo "$touched"
+changed=$(git diff --name-only "$base" -- $guarded)
+# shellcheck disable=SC2086
+new=$(git ls-files --others --exclude-standard -- $guarded)
+if [ -n "$changed$new" ]; then
+	echo "guard: this branch changes files that need the owner's approval on the PR:"
+	printf '%s\n' $changed $new
 	exit 1
 fi
