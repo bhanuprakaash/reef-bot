@@ -5,11 +5,18 @@ jobs:
   wait:
     runs-on: ubuntu-latest
     steps: [{run: "sleep 25"}]
-  guard:
+  cancel-real:
     needs: wait
+    runs-on: ubuntu-latest
+    concurrency:
+      group: guard-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps: [{run: "true"}]
+  guard:
+    needs: cancel-real
     runs-on: ubuntu-latest
     steps: [{run: "true"}]
   owner-approval:
-    needs: wait
+    needs: cancel-real
     runs-on: ubuntu-latest
     steps: [{run: "true"}]
