@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# The spending cap of make eval: $30 per PR, one running total per branch. The ledger is
+# reef-eval-spend.tsv in git's common dir, so all worktrees share it: a line per finished eval run
+# with its branch, UTC time, dollars and test (backend/e2e/eval_spend_test.go writes it).
+# Usage: scripts/eval-spend [left [RUN] | trim | branch | ledger]
+#   (none)      what the branch has spent
+#   left [RUN]  the dollars left, for RUN as make eval takes it. Fails when the run's estimate, 3 runs
+#               of each case it picks at evals/baseline.json's usd_per_run, doesn't fit in them.
+#               REEF_EVAL_AREAS filters the cases as it filters the run.
+#   trim        after a run the cap stopped: drops the unfinished cases from .test-results/eval, fails
+#   branch      the branch a run is counted for: EVAL_BRANCH, else the current one
+#   ledger      the ledger's path
+# EVAL_CAP is the cap, 30 when unset. A fresh clone has an empty ledger, so a branch's first run there
+# logs what the cases it changed in evals/baseline.json cost: runs that were never recorded, or that
+# another clone makes later, are not counted.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cap=${EVAL_CAP:-30}
+baseline=evals/baseline.json
+results=.test-results/eval
+ledger=$(cd "$(git rev-parse --git-common-dir)" && pwd)/reef-eval-spend.tsv
+current=$(git symbolic-ref -q --short HEAD || true)
+
+branch() {
+	if [ -n "${EVAL_BRANCH:-}" ]; then
+		echo "$EVAL_BRANCH"
+	elif [ -n "$current" ] && [ "$current" != main ]; then
+		echo "$current"
+	else
+		echo "eval-spend: no branch to count evals for: name the PR's (make eval EVAL_BRANCH=fix/x)" >&2
+		return 1
+	fi
+}
+
+# tally sets spent to what branch $1 has spent, and logged to whether the ledger has a line of it.
+tally() {
+	local base ref=
+	logged=1
+	if [ -f "$ledger" ] && cut -f1 "$ledger" | grep -qxF -- "$1"; then
+		spent=$(awk -F'\t' -v b="$1" '$1 == b { s += $3 } END { printf "%.6f", s }' "$ledger")
+		return
+	fi
+	logged=
+	spent=0
+	[ "$1" = "$current" ] || ref=$1
+	if base=$(git merge-base "${ref:-HEAD}" origin/main 2>/dev/null); then
+		spent=$(jq -n --slurpfile m <(git show "$base:$baseline" 2>/dev/null || echo '{}') \
+			--slurpfile b <(if [ -n "$ref" ]; then git show "$ref:$baseline"; else cat "$baseline"; fi 2>/dev/null || echo '{}') '
+			($m[0].cases // {}) as $mc |
+			[$b[0].cases // {} | to_entries[] | select(.value != $mc[.key]) |
+				($mc[.key] // {}) as $old | .value | # record pools runs at the same inputs with those of main
+				.usd_per_run * (.runs - (if $old.inputs == .inputs then $old.runs else 0 end))] | add // 0')
+	fi
+}
+
+# estimate prints what make eval RUN=$1 is likely to cost.
+estimate() {
+	if [ "$1" = grader ] || [ ! -f "$baseline" ]; then
+		echo 0
+		return
+	fi
+	jq --arg run "$1" --arg areas "${REEF_EVAL_AREAS:-}" '
+		($run | gsub(" "; "_") | split("/")) as $p |
+		[$areas | splits("[ ,]+") | select(length > 0)] as $a |
+		[.cases // {} | to_entries[] |
+			(.key | startswith("TestEvalTidy/")) as $tidy |
+			(.key | sub("^[^/]+/"; "") | gsub(" "; "_")) as $name |
+			.value |
+			select(($a | length) == 0 or (.area as $area | $a | index($area) != null)) |
+			select(
+				if $run == "" then true
+				elif $run == "tidy" then $tidy
+				elif $p[0] == "tidy" then $tidy and ($name | startswith($p[1] // ""))
+				else ($tidy | not) and ($name | test($p[0]))
+				end) |
+			.usd_per_run * 3] | add // 0' "$baseline"
+}
+
+trim() {
+	local f capped
+	for f in "$results"/*.json; do
+		[ -f "$f" ] || continue
+		# A line of capped is <test>/<group>/<case, _ for spaces>/<run>; $f is <test>.json.
+		capped='($lines | split("\n") | map(select(startswith($t + "/")) | sub("^[^/]+/[^/]+/"; "") | sub("/[0-9]+$"; ""))) as $c |
+			def capped: (.name | gsub(" "; "_")) as $n | $c | index($n) != null;'
+		jq -r --arg t "$(basename "$f" .json)" --rawfile lines "$results/capped" \
+			"$capped"' .cases[] | select(capped) | "eval-spend: dropped, not every run of it ran: " + .name' "$f"
+		jq --arg t "$(basename "$f" .json)" --rawfile lines "$results/capped" \
+			"$capped"' .cases |= map(select(capped | not))' "$f" >"$f.tmp"
+		if [ "$(jq '.cases | length' "$f.tmp")" = 0 ]; then
+			rm "$f" "$f.tmp"
+		else
+			mv "$f.tmp" "$f"
+		fi
+	done
+	echo "eval-spend: the spending cap stopped this run. The finished cases in $results can be recorded" \
+		"(scripts/eval-gate record). Ask the owner before running the rest."
+	return 1
+}
+
+case ${1:-} in
+"")
+	b=$(branch)
+	tally "$b"
+	printf '%s: $%.2f of $%s spent\n' "$b" "$spent" "$cap" ;;
+left)
+	b=$(branch)
+	tally "$b"
+	est=$(estimate "${2:-}")
+	sum=$(printf '%s: $%.2f spent, this run is about $%.2f, the cap is $%s' "$b" "$spent" "$est" "$cap")
+	echo "eval-spend: $sum" >&2
+	if awk -v s="$spent" -v e="$est" -v c="$cap" 'BEGIN { exit !(s + e > c) }'; then
+		echo "Stop and ask the owner; with their yes: make eval … EVAL_CAP=<n>" >&2
+		exit 1
+	fi
+	[ -n "$logged" ] || printf '%s\t%s\t%.6f\trecorded before this clone\n' "$b" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$spent" >>"$ledger"
+	awk -v s="$spent" -v c="$cap" 'BEGIN { printf "%.6f\n", c - s }' ;;
+trim) trim ;;
+branch) branch ;;
+ledger) echo "$ledger" ;;
+*)
+	echo "usage: scripts/eval-spend [left [RUN] | trim | branch | ledger]" >&2
+	exit 2 ;;
+esac

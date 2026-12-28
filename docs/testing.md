@@ -39,6 +39,9 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   that matches nothing fails.** `REEF_EVAL_AREAS=<area …>` keeps only the scenarios of those areas
   (`tidy` for the tidy cases); an area no eval has fails. Each run writes its scores as JSON to
   `.test-results/eval/`.
+- **A PR's evals are capped at $30:** `make eval` refuses a run whose estimate doesn't fit what
+  the branch has left (`scripts/eval-spend` prints what it spent), and drops the cases the cap stops
+  midway. Only the owner raises it (`EVAL_CAP=<n>`).
 - **Tool texts are pinned:** each tool server's descriptions and result texts sit in
   `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
@@ -95,5 +98,7 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   When GitHub has no free Mac, `.github/workflows/rerun.yml` reruns a PR's cancelled jobs.
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
   lists. On a PR, `.github/workflows/guard.yml` runs it and waits for the owner's approval of that
-  commit. Locally `make check` stops at such a change; CI runs the rest.
+  commit. Locally `make check` stops at such a change; CI runs the rest. A thread hands the owner a
+  patch, and `scripts/owner-change` runs a check that leaves the guard out, on `main` and then with
+  the patch, before it opens the PR.
 - **`make dev` needs a terminal;** from a non-interactive shell use `tail -f /dev/null | make dev`.

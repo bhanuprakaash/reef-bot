@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Opens the PR for a change to files only the owner changes (scripts/guard). A thread writes the patch
+# with git format-patch -1 --stdout; the commit's subject is the PR title, its body the PR body.
+# Usage: scripts/owner-change <patch> <check command…>
+# The check runs in a temporary worktree at origin/main, then again with the patch applied; the branch
+# is pushed and the PR opened only when both pass. It never merges. A patch to a guarded file fails
+# make check and make guard by design, so name a check without the guard. EVAL_BRANCH is the PR's
+# branch, so an eval the check runs is counted for it (scripts/eval-spend).
+set -euo pipefail
+
+[ $# -ge 2 ] || { echo "usage: scripts/owner-change <patch> <check command…>" >&2; exit 2; }
+[ -f "$1" ] || { echo "owner-change: no patch at $1" >&2; exit 1; }
+patch=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+shift
+cd "$(dirname "$0")/.."
+repo=$PWD
+
+tmp=$(mktemp -d)
+tree=$tmp/tree
+made=
+keep=
+cleanup() {
+	cd "$repo"
+	[ ! -d "$tree" ] || git worktree remove --force "$tree"
+	[ -z "$made" ] || git branch -q -D "$made"
+	[ -n "$keep" ] || rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+subject=$(git mailinfo "$tmp/message" "$tmp/diff" <"$patch" | sed -n 's/^Subject: //p')
+types='feat|fix|chore|docs|test|build'
+conventional="^($types)(\\([^)]+\\))?: (.+)\$"
+branch=
+if [[ $subject =~ $conventional ]]; then
+	type=${BASH_REMATCH[1]}
+	slug=$(printf '%s' "${BASH_REMATCH[3]}" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
+		LC_ALL=C tr -cs 'a-z0-9.' '-' | tr -s '.' | sed 's/^[.-]*//' | cut -c1-50 | sed 's/[.-]*$//')
+	[ -z "$slug" ] || branch=$type/$slug
+fi
+[ -n "$branch" ] || {
+	echo "owner-change: the patch's subject is not <type>[(scope)]: … (type: ${types//|/, }): $subject" >&2
+	exit 1
+}
+
+git fetch -q origin main
+git worktree add -q --detach "$tree" origin/main
+sha=$(git -C "$tree" rev-parse --short HEAD)
+cd "$tree"
+export EVAL_BRANCH="$branch"
+
+# run_check <log> <what a failure means> <check command…>
+run_check() {
+	local log=$1 failed=$2
+	shift 2
+	if ! (cd "$tree" && "$@") >"$log" 2>&1; then
+		keep=1
+		tail -n 20 "$log"
+		echo "STOPPED: $failed"
+		echo "log: $log"
+		exit 1
+	fi
+}
+
+run_check "$tmp/main.log" "main already fails this check, nothing was applied" "$@"
+git switch -q -c "$branch"
+made=$branch
+git am -3 "$patch" || {
+	echo "STOPPED: the patch doesn't apply to main, nothing was pushed"
+	exit 1
+}
+git --no-pager show
+run_check "$tmp/change.log" "the check fails with the change, nothing was pushed" "$@"
+
+body=$(git log -1 --format=%b)
+grep -q '^## Proof' <<<"$body" || body="$body${body:+
+
+}## Proof"
+git push -q origin "$branch"
+gh pr create --base main --head "$branch" --title "$(git log -1 --format=%s)" --body "$body
+
+The check \`$*\` passed on main at $sha and with the change." || {
+	echo "STOPPED: $branch is pushed but has no PR: open it on GitHub, or delete the branch there and run this again"
+	exit 1
+}
