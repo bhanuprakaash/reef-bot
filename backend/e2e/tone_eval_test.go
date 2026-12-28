@@ -13,9 +13,8 @@ import (
 
 var _toneScenarios = inArea("tone", []scenario{
 	{
-		name:       "39 Small talk: a short human reply, no task offer",
-		capability: true,
-		steps:      []step{{say: "ugh, long day."}},
+		name:  "39 Small talk: a short human reply, no task offer",
+		steps: []step{{say: "ugh, long day."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"short", utf8.RuneCountInString(ts[0].reply) < 300},
@@ -41,9 +40,8 @@ var _toneScenarios = inArea("tone", []scenario{
 		rubric: []string{_endsClean, _noCaveat},
 	},
 	{
-		name:       "41 Tone: a job rule makes one persona card, and the reply doesn't narrate it",
-		capability: true,
-		steps:      []step{{say: "From now on, when you list who's waiting on me, put whoever has waited longest first."}},
+		name:  "41 Tone: a job rule makes one persona card, and the reply doesn't narrate it",
+		steps: []step{{say: "From now on, when you list who's waiting on me, put whoever has waited longest first."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
@@ -104,9 +102,8 @@ var _toneScenarios = inArea("tone", []scenario{
 		},
 	},
 	{
-		name:       "45 Tone: a plain question with a whole answer ends on the answer",
-		capability: true,
-		steps:      []step{{say: "What did Sam Kumar ask me for?"}},
+		name:  "45 Tone: a plain question with a whole answer ends on the answer",
+		steps: []step{{say: "What did Sam Kumar ask me for?"}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the December on-call schedule", has(ts[0].reply, `(?i)on-call`) && has(ts[0].reply, `(?i)schedule`)},
