@@ -96,8 +96,8 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 - **CI runs every suite on each PR, on macOS only:** jobs need Seatbelt and the login keychain.
   No self-hosted runner on the owner's Mac: it would run PR code next to `~/.reef`.
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
-  lists; the owner changes those by hand. A thread hands the owner a patch for them, and
-  `scripts/owner-change` runs a check that leaves the guard out, on `main` and then with the patch,
-  before it opens the PR. That PR waits for the owner's approval on GitHub
-  (`.github/workflows/guard.yml`).
+  lists. On a PR, `.github/workflows/guard.yml` runs it and waits for the owner's approval of that
+  commit. Locally `make check` stops at such a change; CI runs the rest. A thread hands the owner a
+  patch, and `scripts/owner-change` runs a check that leaves the guard out, on `main` and then with
+  the patch, before it opens the PR.
 - **`make dev` needs a terminal;** from a non-interactive shell use `tail -f /dev/null | make dev`.
