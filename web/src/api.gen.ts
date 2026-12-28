@@ -824,6 +824,11 @@ export interface Card {
   replyTo?: string; // send: the thread's ts, when a reply
   file?: string; // memory: "me.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
+  /**
+   * Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
+   * "coding" or "web".
+   */
+  needs?: string[];
   text: string; // as the bot proposed it
   final?: string; // what was sent or applied, when the owner edited it
   state: string;

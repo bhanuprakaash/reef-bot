@@ -162,6 +162,9 @@ outside effect.
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
   passed) fails with its reason and does nothing. The same check runs again as a job leaves the
   queue or resumes after a restart: one its bot's switches no longer allow ends failed with why.
+- **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
+  offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
+  as code pushes drafts without asking. The bot has no tool that changes a switch.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.
 

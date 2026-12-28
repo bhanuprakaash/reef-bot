@@ -33,9 +33,17 @@ type memoryInput struct {
 	Date string `json:"date"`
 }
 
+// PersonaChange is a new whole persona: Text replaces Old, the persona now. Needs are the sources the
+// job uses, on or off, and Off the names of those that are off now.
+type PersonaChange struct {
+	Old, Text  string
+	Needs, Off []string
+}
+
 type personaInput struct {
-	Was string `json:"was"` // the hash of the persona when the card was proposed
-	Old string `json:"old"` // that persona, so the card can show what changes
+	Was   string   `json:"was"` // the hash of the persona when the card was proposed
+	Old   string   `json:"old"` // that persona, so the card can show what changes
+	Needs []string `json:"needs,omitempty"`
 }
 
 // MemoryOf is the me.md change a memory card stands for, with final as its text.
@@ -50,6 +58,13 @@ func PersonaOld(c store.Card) string {
 	var in personaInput
 	_ = json.Unmarshal(c.Input, &in)
 	return in.Old
+}
+
+// PersonaNeeds are the sources the job of a persona card uses, on or off.
+func PersonaNeeds(c store.Card) []string {
+	var in personaInput
+	_ = json.Unmarshal(c.Input, &in)
+	return in.Needs
 }
 
 // PersonaIs is true when persona is the one a persona card was proposed over.
@@ -86,27 +101,35 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 	})
 }
 
-// ProposePersona turns the bot's new whole persona into a card and answers the call. current is
-// the persona now: the card is stale if it has changed by the click. read is what the session read
-// from outside when the call is one during setup, else nil. A newer
-// persona card replaces the older pending one.
-func ProposePersona(ctx context.Context, st *store.Store, run int64, owner, text, current string,
+// ProposePersona turns the bot's new whole persona into a card and answers the call. The card is stale
+// if ch.Old is not the persona at the click. read is what the session read from outside when the call is
+// one during setup, else nil. A newer persona card replaces the older pending one.
+func ProposePersona(ctx context.Context, st *store.Store, run int64, owner string, ch PersonaChange,
 	read store.Reads) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(personaInput{Was: digest(current), Old: current})
+	input, _ := json.Marshal(personaInput{Was: digest(ch.Old), Old: ch.Old, Needs: ch.Needs})
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", text), Text: text, Input: input,
+		Kind: api.CardPersona, Key: personaKey(ch), Text: ch.Text, Input: input,
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this persona; don't propose it again.",
 		waiting:  "This persona is already waiting for " + owner + "'s answer.",
 		read:     read,
+		off:      ch.Off,
 	})
 }
 
-// refusals are what the model is told about a card: it waits (and for what the session read), an
-// equal one is waiting, or the owner declined an equal one.
+// personaKey is the key of a persona card. One with the same text and other needs is another proposal,
+// so a corrected list replaces the card that waits.
+func personaKey(ch PersonaChange) string {
+	needs := slices.Compact(slices.Sorted(slices.Values(ch.Needs)))
+	return sameKey(api.CardPersona, append([]string{"", ch.Text}, needs...)...)
+}
+
+// refusals are what the model is told about a card: it waits (and for what the session read, and
+// which sources its job uses are off), an equal one is waiting, or the owner declined an equal one.
 type refusals struct {
 	read              store.Reads
+	off               []string
 	waiting, declined string
 }
 
@@ -140,7 +163,7 @@ func propose(ctx context.Context, st *store.Store, run int64, owner string, n st
 		return deny("This was already proposed: " + described(owner, c) +
 			". Don't propose it again."), nil
 	}
-	return deny(held(n.Kind, say.read)), nil
+	return deny(held(n.Kind, say.read, say.off)), nil
 }
 
 // sameKey is what two equal proposals share: the kind and their texts, whitespace aside.

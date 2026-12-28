@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"reefbot/api"
+	"reefbot/connections"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -21,16 +23,62 @@ func Greeting(name string) string {
 // _setPersona is the one tool of the setup server, as the gate sees it.
 const _setPersona = "mcp__setup__set_persona"
 
-// begins is what tells the bot that the owner set its first job, in the run that Set starts.
-func begins(owner string) string {
-	return "[" + owner + " just set your job. Start on it now: if it needs a routine or a reminder, " +
+// _needs are the sources a job can use, by the names Bot has for them: a connection, or its Coding or Web
+// switch. GitHub is one of its groups, as each is a switch.
+var _needs = []string{"slack", "github:code", "github:pulls", "github:issues", "github:ci", "coding", "web"}
+
+// offNow is the names of those needs the switches leave off: GitHub once when it is off itself, else
+// each of its groups that is.
+func offNow(needs, on []string, coding string, web bool) []string {
+	var off []string
+	for _, n := range needs {
+		name, is := "", slices.Contains(on, n)
+		switch n {
+		case "coding":
+			name, is = "Coding", coding == api.CodingExplore || coding == api.CodingCode
+		case "web":
+			name, is = "Web search", web
+		case connections.Slack:
+			name = "Slack"
+		default:
+			name = "GitHub"
+			if slices.Contains(on, connections.GitHub) {
+				name = connections.GroupName(n)
+			} else {
+				is = false
+			}
+		}
+		if !is && !slices.Contains(off, name) {
+			off = append(off, name)
+		}
+	}
+	return off
+}
+
+// begins is what tells the bot that the owner set its first job, in the run that Set starts. off are the
+// sources the job uses that were off at the click; the owner may turn one on before that run.
+func begins(owner string, off []string) string {
+	s := "[" + owner + " just set your job. Start on it now: if it needs a routine or a reminder, " +
 		"propose that; otherwise do its first piece, or say in one line what you need from them to begin. " +
-		"A research or code job needs their word first: offer it in one line.]"
+		"A research or code job needs their word first: offer it in one line."
+	if len(off) > 0 {
+		s += " Off when they set it: " + strings.Join(off, ", ") + ". Unless you have its tools now, propose no " +
+			"routine and start no work that needs it: do the rest, and say in one line that they can turn it on " +
+			"under the job they just set, then tell you to go on."
+	}
+	return s + "]"
 }
 
 // setupServer is the bot's tool for its persona, which proposes the new persona as a card. While the
-// persona is empty it also has ask.
+// persona is empty the tool also takes needs, and there is ask. With needs after setup, the bot answers a
+// request it lacks a source for with a new persona, for the card's button.
 func setupServer(owner string, setup bool) protocol.Server {
+	needs := ""
+	if setup {
+		needs = `,"needs":{"description":"every one of these sources the job uses, also one that is off: the ` +
+			`card has a button to turn it on","type":"array","items":{"type":"string","enum":["` +
+			strings.Join(_needs, `","`) + `"]}}`
+	}
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
 		Description: "Propose your job and voice as your persona, replacing the whole text: " + owner +
@@ -39,7 +87,7 @@ func setupServer(owner string, setup bool) protocol.Server {
 			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +
 			"first reply, never as opening a chat; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},` +
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}` + needs + `},` +
 			`"required":["text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}
 	if setup {

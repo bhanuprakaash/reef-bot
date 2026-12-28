@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import {
+  type Bot,
   type Card,
   CardAnswered,
   CardPending,
@@ -23,6 +24,7 @@ import { ErrorFallback } from "@/components/error-fallback";
 import { Icon, type IconName } from "@/components/icons";
 import { Block, Placeholder } from "@/components/placeholder";
 import { Wave } from "@/components/wave";
+import { lostConnection } from "@/lib/api-client";
 import { Brief } from "@/modules/chat/components/brief";
 import { botBubble, ownerBubble } from "@/modules/chat/components/bubble";
 import { Cards } from "@/modules/chat/components/card";
@@ -33,7 +35,6 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
-import { lostConnection } from "@/lib/api-client";
 import { artifactPath, fromChat } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -165,31 +166,29 @@ export function Chat({
     lost,
     reconnect,
   },
-  botId,
-  botName,
-  zone,
+  bot,
   colour,
-  setup,
   paused,
   onBrief,
   onJob,
   onSkill,
   onFile,
   onPersona,
+  onSettings,
 }: {
   chat: ChatState;
-  botId: number;
-  botName: string;
-  zone: string;
+  bot: Bot;
   colour: string;
-  setup: boolean;
   paused: boolean;
   onBrief: (timer: number) => void;
   onJob: (job: string) => void;
   onSkill: (name: string) => void;
   onFile: (name: string) => void;
   onPersona: () => void;
+  onSettings: (page: string) => void;
 }) {
+  const { id: botId, name: botName, timezone: zone } = bot;
+  const setup = bot.persona.trim() === "";
   const seen = useRef<Set<string>>(undefined);
   if (loaded && !seen.current) {
     seen.current = new Set(keys({ messages, notices, questions, cards }));
@@ -246,7 +245,13 @@ export function Chat({
     </>
   );
   const cardsOf = (list: Card[], key?: string) => (
-    <Cards key={key} botId={botId} zone={zone} cards={list} live={(id) => live("card", id)} />
+    <Cards
+      key={key}
+      bot={bot}
+      cards={list}
+      live={(id) => live("card", id)}
+      onSettings={onSettings}
+    />
   );
   // A card is stored after the owner's message its run answered, and shows after that run's reply,
   // which introduces it. While the run works there is no reply yet, so it shows after the message. A

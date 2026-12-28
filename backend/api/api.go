@@ -604,12 +604,15 @@ type Card struct {
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
-	Text    string `json:"text"`              // as the bot proposed it
-	Final   string `json:"final,omitempty"`   // what was sent or applied, when the owner edited it
-	State   string `json:"state"`
-	Result  string `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
-	At      int64  `json:"at"`               // unix ms when it was proposed
-	Ended   int64  `json:"ended"`            // unix ms when it last changed state; 0 while pending
+	// Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
+	// "coding" or "web".
+	Needs  []string `json:"needs,omitempty"`
+	Text   string   `json:"text"`            // as the bot proposed it
+	Final  string   `json:"final,omitempty"` // what was sent or applied, when the owner edited it
+	State  string   `json:"state"`
+	Result string   `json:"result,omitempty"` // why it failed or went stale, or what Slack answered
+	At     int64    `json:"at"`               // unix ms when it was proposed
+	Ended  int64    `json:"ended"`            // unix ms when it last changed state; 0 while pending
 	// Routine is a routine card's change; Text is its instruction, which Edit first edits.
 	Routine *RoutineChange `json:"routine,omitempty"`
 	// Followup is a follow-up card's name and time; Text is its instruction.

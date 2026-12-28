@@ -126,6 +126,14 @@ func TestUI(t *testing.T) {
 	}
 	edited := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 		Input: `{"channel_id":"eng","message":"Shipping 4.2 today, 10am"}`}
+	// needing is a setup flow's model script: a first job that uses needs; more is what follows its Set.
+	needing := func(needs string, more ...fakeapi.Reply) func(chan struct{}) []fakeapi.Reply {
+		return func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__setup__set_persona",
+				Input: `{"text":"You write Sam's weekly update.","needs":` + needs + `}`}
+			return append([]fakeapi.Reply{{Tool: &set}, {Text: "Press Set and I start."}}, more...)
+		}
+	}
 	withSlack := map[string]func(t *testing.T, slack *fakeslack.Server){
 		"cards.3":  func(*testing.T, *fakeslack.Server) {},
 		"cards.45": func(*testing.T, *fakeslack.Server) {},
@@ -153,6 +161,8 @@ func TestUI(t *testing.T) {
 		"skills.12":   func(*testing.T, *fakeslack.Server) {},
 		"skills.24":   func(*testing.T, *fakeslack.Server) {},
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
+		"setup.38":    func(*testing.T, *fakeslack.Server) {},
+		"setup.40":    func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"timers.58": func(*testing.T, *fakeslack.Server) {},
@@ -164,6 +174,7 @@ func TestUI(t *testing.T) {
 	withGitHub := map[string]func(t *testing.T, home string, gh *fakegithub.Server){
 		"github.1":  signedInToGitHub,
 		"github.10": func(*testing.T, string, *fakegithub.Server) {},
+		"setup.39":  func(*testing.T, string, *fakegithub.Server) {},
 	}
 	// A flow in ownerUnset starts on the first-run steps.
 	ownerUnset := map[string]bool{"bots.1": true, "firstrun.1": true, "firstrun.2": true,
@@ -515,6 +526,9 @@ func TestUI(t *testing.T) {
 		{"setup.27", asks(write, voice)},
 		{"setup.28", asks(write)},
 		{"setup.29", asks(write, voice)},
+		{"setup.38", needing(`["slack","coding","web"]`, fakeapi.Reply{Text: "Here's a first draft."})},
+		{"setup.39", needing(`["github:pulls","github:ci"]`)},
+		{"setup.40", needing(`["slack"]`)},
 		{"setup.30", func(release chan struct{}) []fakeapi.Reply {
 			return append(asks(write, voice)(release), fakeapi.Reply{Text: "You draft Sam's emails. Right?"})
 		}},
@@ -605,7 +619,7 @@ func TestUI(t *testing.T) {
 		check, slackOn := withSlack[f.id]
 		var slack *fakeslack.Server
 		if slackOn {
-			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34"})
+			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34" || f.id == "setup.40"})
 		}
 		// chat.26 needs a wait long enough to see.
 		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"},
