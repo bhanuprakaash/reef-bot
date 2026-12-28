@@ -70,8 +70,15 @@ func begins(owner string, off []string) string {
 }
 
 // setupServer is the bot's tool for its persona, which proposes the new persona as a card. While the
-// persona is empty it also has ask.
+// persona is empty the tool also takes needs, and there is ask. With needs after setup, the bot answers a
+// request it lacks a source for with a new persona, for the card's button.
 func setupServer(owner string, setup bool) protocol.Server {
+	needs := ""
+	if setup {
+		needs = `,"needs":{"description":"every one of these sources the job uses, also one that is off: the ` +
+			`card has a button to turn it on","type":"array","items":{"type":"string","enum":["` +
+			strings.Join(_needs, `","`) + `"]}}`
+	}
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
 		Description: "Propose your job and voice as your persona, replacing the whole text: " + owner +
@@ -80,10 +87,7 @@ func setupServer(owner string, setup bool) protocol.Server {
 			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +
 			"first reply, never as opening a chat; loops.md is " +
 			"only for one-off promises and people waiting, and how " + owner + " likes things goes to me.md.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},` +
-			`"needs":{"description":"every one of these sources the job uses, also one that is off: the card ` +
-			`has a button to turn it on","type":"array","items":{"type":"string",` +
-			`"enum":["` + strings.Join(_needs, `","`) + `"]}}},` +
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}` + needs + `},` +
 			`"required":["text"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}
 	if setup {

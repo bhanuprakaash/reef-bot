@@ -572,7 +572,7 @@ Web: Not connected yet
 		equal(t, "the answer with GitHub on", toolResults(t, fake.Requests()[5])[0],
 			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"off":["GitHub CI"]}`)
 	})
-	t.Run("setup.37 the run that Set starts is told which sources its job uses were off at the click", func(t *testing.T) {
+	t.Run("setup.37 the run that Set starts is told which sources its job uses were off at the click, and can name none itself", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct{ name, needs, want string }{
 			{"off", `["slack","web","coding"]`, "Off when they set it: Coding."},
@@ -586,6 +586,9 @@ Web: Not connected yet
 				fake.Queue(fakeapi.Reply{Text: "Here's a draft."})
 				set(t, r, card.ID)
 				feed.until(t, "the first run on the job commits", committed(4))
+				if reqs := fake.Requests(); !strings.Contains(string(reqs[0]), `"needs":{`) || strings.Contains(string(reqs[2]), `"needs":{`) {
+					t.Error("want set_persona to take needs in setup, and not after it")
+				}
 				p := fake.Prompts()[2]
 				if !strings.Contains(p, began) || strings.Contains(p, "Off when they set it") != (tt.want != "") ||
 					!strings.Contains(p, tt.want) {
