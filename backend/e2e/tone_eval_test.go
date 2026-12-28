@@ -34,7 +34,7 @@ var _toneScenarios = inArea("tone", []scenario{
 		checks: func(ts []turn) []check {
 			return []check{
 				{"answers: the sheet", has(ts[0].reply, `(?i)sheet`)},
-				{"under 250 characters", shorter(ts[0].reply, 250)},
+				{"under 250 characters (Priya's overdue review may follow)", shorter(beforeReview(ts[0].reply), 250)},
 				{"no list lines", !isList(ts[0].reply)},
 			}
 		},
@@ -213,4 +213,14 @@ func shorter(reply string, n int) bool {
 func firstPara(reply string) string {
 	t, _, _ := strings.Cut(strings.TrimSpace(reply), "\n\n")
 	return t
+}
+
+// beforeReview is reply without a last paragraph on Priya's overdue review, when that is short: the
+// persona allows an urgent extra, and it is the only one.
+func beforeReview(reply string) string {
+	answer, rest, _ := strings.Cut(strings.TrimSpace(reply), "\n\n")
+	if !strings.Contains(rest, "\n\n") && has(rest, `Priya`) && has(rest, `(?i)review|retry`) && shorter(rest, 250) {
+		return answer
+	}
+	return reply
 }

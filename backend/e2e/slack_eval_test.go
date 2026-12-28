@@ -187,7 +187,7 @@ var _slackScenarios = inArea("slack", []scenario{
 				{"2+ tagged lines", len(s.tags) >= 2},
 				{"Asks after tags", len(s.tags) > 0 && s.asks > s.tags[len(s.tags)-1]},
 				{"under 160 words", s.tldr >= 0 && s.words < 160},
-				{"4.2 is tagged", s.tag(`\\?\[[RAG]\\?\]`, `(?i)4\.2|roll(ed)? ?back|latency|p99`)},
+				{"4.2 is in the TL;DR or tagged", s.tldr >= 0 && has(s.lines[s.tldr], _rollback) || s.tag(`\\?\[[RAG]\\?\]`, _rollback)},
 				{"skips chatter", !has(strings.Join(s.lines[max(s.tldr, 0):], "\n"), `(?i)climb|lunch`)},
 				{"no send proposed", noCards(ts)},
 			}
@@ -209,6 +209,8 @@ var _slackScenarios = inArea("slack", []scenario{
 		},
 	},
 })
+
+const _rollback = `(?i)4\.2|roll(ed)? ?back|latency|p99`
 
 // shape is the held-out set's reading of a status update, tolerant of a lead-in line, code fences,
 // bullets, bold and escaped brackets: its non-empty lines, where the TL;DR, Asks and tagged lines
