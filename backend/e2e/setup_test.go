@@ -30,12 +30,12 @@ func TestSetup(t *testing.T) {
 		return r, fake, r.watch(t)
 	}
 
-	t.Run("setup.1 a new bot's chat opens with the greeting, with no model call", func(t *testing.T) {
+	t.Run("setup.41 a new bot's chat opens with the greeting, with no model call", func(t *testing.T) {
 		t.Parallel()
 		_, fake, feed := newBot(t)
 		got := feed.until(t, "the first snapshot", first)
 		assertMessages(t, got.Messages, []api.Message{
-			{From: api.FromBot, Text: "Hi, I'm Scout. What should I do for you?"},
+			{From: api.FromBot, Text: "Hi, I'm Scout."},
 		})
 		if n := len(fake.Requests()); n != 0 {
 			t.Errorf("%d model calls", n)
@@ -109,7 +109,7 @@ func TestSetup(t *testing.T) {
 		})
 	})
 
-	t.Run("setup.11 an ask is stored and shows after the run's reply, also to a later watcher", func(t *testing.T) {
+	t.Run("setup.44 an ask is stored and shows after the run's reply, also to a later watcher", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
 		fake.Queue(

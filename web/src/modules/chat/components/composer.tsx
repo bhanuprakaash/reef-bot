@@ -34,14 +34,12 @@ export function Composer({
   botId,
   botName,
   runId,
-  chips,
   question,
   paused,
 }: {
   botId: number;
   botName: string;
   runId?: number;
-  chips: string[];
   question?: number; // the open setup question, which the text answers
   paused: boolean;
 }) {
@@ -105,21 +103,6 @@ export function Composer({
 
   return (
     <div className="flex flex-col gap-2">
-      {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {chips.map((c) => (
-            <button
-              key={c}
-              type="button"
-              disabled={sending}
-              onClick={() => send(c)}
-              className="motion-state h-7 flex-none rounded-full bg-s3 px-3 text-ui font-medium not-disabled:hover:bg-s4 not-disabled:active:bg-s5 disabled:bg-s2 disabled:text-ink-off"
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      )}
       <form
         onSubmit={submit}
         className="motion-state flex min-h-12 items-end gap-2 rounded-2xl border border-line-3 bg-s2 py-1.75 pr-1.75 pl-4 focus-within:border-s5"

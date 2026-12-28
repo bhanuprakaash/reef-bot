@@ -513,14 +513,14 @@ func TestUI(t *testing.T) {
 		{"skills.36", nil},
 		{"memory.25", nil},
 		{"memory.26", nil},
-		{"setup.1", nil},
-		{"setup.2", func(chan struct{}) []fakeapi.Reply {
-			return []fakeapi.Reply{{Text: "What do you write most?"}}
+		{"setup.41", nil},
+		{"setup.42", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "What do you write most?"}, {Text: "Sure."}, {Text: "Where to?"}}
 		}},
-		{"setup.17", func(chan struct{}) []fakeapi.Reply {
+		{"setup.43", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Got it."}, {Text: "Got it."}}
 		}},
-		{"setup.11", asks(write)},
+		{"setup.44", asks(write)},
 		{"setup.20", asks(write)},
 		{"setup.12", asks(write, voice, remind)},
 		{"setup.27", asks(write, voice)},

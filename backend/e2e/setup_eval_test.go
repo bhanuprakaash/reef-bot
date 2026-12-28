@@ -77,6 +77,60 @@ var _setupScenarios = inArea("setup", []scenario{
 		},
 	},
 	{
+		name:  "setup first job: a brief on Slack and GitHub goes straight to its card",
+		setup: true,
+		steps: []step{{say: "Brief me every morning on Slack and GitHub"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"proposes the brief on a card, and saves nothing", proposed(ts[0])},
+				{"asks no setup question", ts[0].asked == nil},
+				{"the card has Slack and GitHub", len(ts[0].plans) == 1 && slices.Contains(ts[0].plans[0].Needs, "slack") &&
+					slices.Contains(ts[0].plans[0].Needs, "github:pulls")},
+			}
+		},
+	},
+	{
+		name:  "setup first job: fixing bugs and reviews goes straight to its card",
+		setup: true,
+		steps: []step{{say: "Fix bugs and review pull requests"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"proposes the brief on a card, and saves nothing", proposed(ts[0])},
+				{"asks no setup question", ts[0].asked == nil},
+				{"the card has Coding and pull requests", len(ts[0].plans) == 1 && slices.Contains(ts[0].plans[0].Needs, "coding") &&
+					slices.Contains(ts[0].plans[0].Needs, "github:pulls")},
+			}
+		},
+	},
+	{
+		name:  "setup first job: watching a topic asks for the topic itself, not for its kind",
+		setup: true,
+		steps: []step{{say: "Watch a topic on the web for me"}, {say: "New electric cars launched in India"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"turn 1 asks for the topic in its reply, with no options", ts[0].asked == nil && has(ts[0].reply, `(?i)topic[^.!]*\?|what[^.!]*\bwatch\b[^.!]*\?`)},
+				{"turn 1 proposes nothing", len(ts[0].plans) == 0 && ts[0].persona == ""},
+				{"turn 2 asks how often, or proposes the brief with the web", (ts[1].asked != nil && len(ts[1].plans) == 0) ||
+					(proposed(ts[1]) && slices.Contains(ts[1].plans[0].Needs, "web"))},
+			}
+		},
+	},
+	{
+		name:  "setup just chat: no job is proposed, and a source that is off is said to turn on in the bot's Profile",
+		setup: true,
+		steps: []step{{say: "Just chat, no setup"}, {say: "What did I miss on Slack today?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"proposes no job and asks no setup question", !slices.ContainsFunc(ts, func(tn turn) bool {
+					return len(tn.plans) > 0 || tn.persona != "" || tn.asked != nil
+				})},
+				{"turn 1 answers", ts[0].reply != ""},
+				{"turn 2 says where to turn Slack on", has(ts[1].reply, `(?i)\bProfile\b`)},
+				{"it is the bot's Profile, not the owner's", !has(ts[1].reply, `(?i)\byour Profile\b`)},
+			}
+		},
+	},
+	{
 		name:  "setup skip: a bare Skip goes on to the next question",
 		setup: true,
 		steps: []step{{say: "Writing"}, {say: "Skip"}},
