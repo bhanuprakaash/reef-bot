@@ -388,6 +388,34 @@ func TestGitHub(t *testing.T) {
 			if c := r.github(t); c.Status != api.ConnectionNeedsAuth || c.Login != fakegithub.Login {
 				t.Errorf("GitHub is %+v, want needs-auth for octocat", c)
 			}
+			talk.say(t)
+			snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+				t.Errorf("reply %q, want the sign-in line once", reply)
+			}
+		})
+
+		t.Run("rejected refresh in a routine: the next chat reply has the line", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, BadRefresh: true})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+			routine := r.newRoutine(t, api.NewRoutine{Name: "PRs", Schedule: "weekdays 09:00", Prompt: "Tell me what needs review."})
+			fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+			r.runNow(t, routine.ID)
+			timerRunsEnded(t, home, fake, 1)
+			if c := r.github(t); c.Status != api.ConnectionNeedsAuth {
+				t.Fatalf("GitHub is %+v after the routine, want needs-auth", c)
+			}
+
+			talk.say(t)
+			snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_githubSignIn {
+				t.Errorf("reply %q", reply)
+			}
 		})
 
 		t.Run("rejected token", func(t *testing.T) {

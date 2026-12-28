@@ -167,8 +167,9 @@ outside effect.
   as code pushes drafts without asking. The bot has no tool that changes a switch.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
-  has after setup, built from the bot's switches and sign-ins now. So a reply gets a sign-in line of
-  its own only when the sign-in was lost after the bot was told, or in setup.
+  has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
+  only when a request needs it, so Reef itself says a lost sign-in under one reply, whichever run lost
+  it, and not under each one after.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.
 

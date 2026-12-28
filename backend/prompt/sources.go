@@ -68,8 +68,11 @@ func Off(needs []string, s Switches) []string {
 			continue
 		}
 		name := src.name
-		if isGitHub(src) && !slices.Contains(s.Connections, "github") {
+		switch {
+		case isGitHub(src) && !slices.Contains(s.Connections, "github"):
 			name = "GitHub"
+		case src.need == "web":
+			name = "Web search" // as its switch says
 		}
 		if !slices.Contains(off, name) {
 			off = append(off, name)

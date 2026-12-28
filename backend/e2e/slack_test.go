@@ -201,7 +201,7 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.5 a bot is told before a run that Slack is signed out, its next run has Slack once the owner signs in, and a sign-in that expires after that gives the sign-in line", func(t *testing.T) {
+	t.Run("slack.5 a bot is told that Slack is signed out and only the first reply without it has the sign-in line, until the owner signs in and it expires again", func(t *testing.T) {
 		t.Parallel()
 		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
 		talk := newTalk(t, r, fake)
@@ -212,8 +212,8 @@ func TestSlack(t *testing.T) {
 		talk.say(t)
 
 		snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
-			t.Errorf("reply %q, want no sign-in line, as <known> says it", reply)
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
+			t.Errorf("reply %q", reply)
 		}
 		out := "\n- Slack: signed out; sign in via Claude Code (/mcp)\n"
 		if first := userTexts(t, fake.Requests()[0])[0]; !strings.Contains(first, out) {
@@ -223,9 +223,17 @@ func TestSlack(t *testing.T) {
 			t.Errorf("a connector that needs auth has tools %v", tools)
 		}
 
+		talk.say(t)
+		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+			t.Errorf("reply %q, want the sign-in line once", reply)
+		}
+
 		// The owner signs in: a resumed session would keep its tool list without Slack, so the
-		// next run starts a new one. It looks at Slack again by itself.
+		// next run starts a new one. It checks Slack again by itself,
+		// when the last check is over a second old.
 		slack.SignIn(t)
+		time.Sleep(time.Second)
 		talk.say(t)
 		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
 		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
@@ -243,7 +251,7 @@ func TestSlack(t *testing.T) {
 
 		slack.SignOut()
 		talk.say(t)
-		snap = talk.feed.until(t, "the third reply", committed(talk.base+2*talk.n))
+		snap = talk.feed.until(t, "the fourth reply", committed(talk.base+2*talk.n))
 		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
 			t.Errorf("reply %q after the sign-in expired", reply)
 		}
@@ -271,7 +279,7 @@ func TestSlack(t *testing.T) {
 		newSession(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), "two")
 	})
 
-	t.Run("slack.12 a chat run with Slack on but not set up in Claude Code gets the not-set-up line", func(t *testing.T) {
+	t.Run("slack.12 the first chat run with Slack on but not set up in Claude Code gets the not-set-up line", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)
@@ -286,6 +294,11 @@ func TestSlack(t *testing.T) {
 		logged, err := os.ReadFile(filepath.Join(r.home, "logs", "reefd.log"))
 		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d down=false`, r.bot); err != nil || !strings.Contains(string(logged), want) {
 			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
+		}
+		c.ask(t, "two", fakeapi.Reply{Text: "2."})
+		snap = c.feed.until(t, "the second reply", committed(c.msgs))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "2." {
+			t.Errorf("reply %q, want the line once", reply)
 		}
 	})
 

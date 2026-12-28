@@ -47,6 +47,10 @@ const (
 	// every use.
 	_failedTTL  = 30 * time.Second
 	_probeLimit = 30 * time.Second
+	// _recheckTTL and _recheckLimit are how old a signed-out Slack status must be for a run to check it
+	// again first, and how long the run waits for that.
+	_recheckTTL   = time.Second
+	_recheckLimit = 10 * time.Second
 )
 
 var (
@@ -127,15 +131,26 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 	return c.list(slack), nil
 }
 
-// Statuses are the connections' statuses by name, as last known: it never waits, and Slack has none
-// before the first probe.
+// Statuses are the connections' statuses by name, as a run has them. It never waits: a stale Slack
+// status is returned as it is and starts a probe. One never probed is empty and stays so: a probe here
+// would change <known> in the middle of the first session. A GitHub that is signing in again still has
+// its token, so it is connected.
 func (c *Connections) Statuses() map[string]string {
 	c.mu.Lock()
 	slack := c.slack
+	stale := c.probed && time.Since(c.probedAt) > _slackTTL
 	c.mu.Unlock()
+	if stale {
+		c.refreshes.DoChan(Slack, c.probe)
+	}
 	all := map[string]string{}
 	for _, conn := range c.list(slack) {
 		all[conn.Name] = conn.Status
+	}
+	if all[GitHub] == api.ConnectionSigningIn {
+		if rec, err := ReadGitHub(c.home); err == nil && rec.AccessToken != "" {
+			all[GitHub] = api.ConnectionConnected
+		}
 	}
 	return all
 }
@@ -214,17 +229,10 @@ type Run struct {
 func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
 	var run Run
 	if slices.Contains(names, Slack) {
+		c.recheckSlack(ctx)
 		slack, err := c.slackNow(ctx)
 		if err != nil {
 			return Run{}, err
-		}
-		if slack.status == api.ConnectionMissing || slack.status == api.ConnectionNeedsAuth {
-			// The owner may have signed in since: the bot would be told it has no Slack, with its tools there.
-			// A probe that fails leaves Slack as failed, and the run goes on.
-			_, _ = c.probeSlack(ctx)
-			if slack, err = c.slackNow(ctx); err != nil {
-				return Run{}, err
-			}
 		}
 		if slack.status != api.ConnectionMissing {
 			run.MCPServers = map[string]json.RawMessage{Slack: slack.config}
@@ -382,6 +390,22 @@ func (c *Connections) slackNow(ctx context.Context) (found, error) {
 		c.refreshes.DoChan(Slack, c.probe)
 	}
 	return slack, nil
+}
+
+// recheckSlack probes a Slack last seen signed out or not set up, as the owner may have signed in since:
+// the bot would be told it has no Slack while its tools are there. A probe that fails or is slow
+// leaves the run what is known.
+func (c *Connections) recheckSlack(ctx context.Context) {
+	c.mu.Lock()
+	out := c.slack.status == api.ConnectionMissing || c.slack.status == api.ConnectionNeedsAuth
+	due := c.probed && out && time.Since(c.probedAt) > _recheckTTL
+	c.mu.Unlock()
+	if !due {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, _recheckLimit)
+	defer cancel()
+	_, _ = c.probeSlack(ctx)
 }
 
 // probeSlack waits for a probe, the one running or a new one, and returns when it started; a caller

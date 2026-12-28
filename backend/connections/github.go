@@ -46,12 +46,12 @@ var (
 	errRejected      = errors.New("GitHub rejected the token")
 	errBadRefresh    = errors.New("bad_refresh_token")
 	_githubGroupData = []Group{
-		{ID: "code", Name: "Code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
+		{ID: "code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
 			"search_code", "list_branches", "list_commits", "get_commit"}},
-		{ID: "pulls", Name: "Pull requests", Tools: []string{"list_pull_requests", "pull_request_read",
+		{ID: "pulls", Tools: []string{"list_pull_requests", "pull_request_read",
 			"search_pull_requests"}},
-		{ID: "issues", Name: "Issues", Tools: []string{"list_issues", "issue_read", "search_issues"}},
-		{ID: "ci", Name: "CI", Tools: []string{"actions_list", "get_job_logs"}},
+		{ID: "issues", Tools: []string{"list_issues", "issue_read", "search_issues"}},
+		{ID: "ci", Tools: []string{"actions_list", "get_job_logs"}},
 	}
 )
 
@@ -59,7 +59,6 @@ var (
 // connection name, "github:<ID>", in its connections.
 type Group struct {
 	ID    string
-	Name  string
 	Tools []string // GitHub's own tool names
 }
 

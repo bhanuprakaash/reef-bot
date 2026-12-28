@@ -40,7 +40,7 @@ type toolset struct {
 	builtin    []string                   // the built-in tools the model gets
 	github     []string                   // the GitHub tools the model may use
 	signedOut  []string                   // connections that are on but have no usable sign-in
-	before     map[string]string          // each connection's status before the run looked at it
+	statuses   map[string]string          // each connection's status, as <known> tells it
 	tokens     map[string]string          // the token each connection's server got
 	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
@@ -88,12 +88,11 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
 		t.blocks = timerBlocks(c, marks, open)
 	}
-	t.before = wk.conn.Statuses()
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
 		return toolset{}, err
 	}
-	t.mcp, t.disallowed = conn.MCPServers, conn.Disallowed
+	t.mcp, t.disallowed, t.statuses = conn.MCPServers, conn.Disallowed, wk.conn.Statuses()
 	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
@@ -702,15 +701,24 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				signIn = append(signIn, name)
 			}
 		}
-		signIn = slices.DeleteFunc(signIn, func(name string) bool { return toldOut(c, t, name) })
+		signIn = slices.DeleteFunc(signIn, func(name string) bool { return wk.quiet(c, t, name) })
 		base := pl.Base
 		if pl.Resume == "" {
 			base = res.FirstTokens
 		}
-		return wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, wk.noSlack(c, res, t)), meta,
+		noSlack := wk.noSlack(c, res, t)
+		err = wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, noSlack), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Base: base, Mark: pl.Mark, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
+		if err != nil {
+			return err
+		}
+		if noSlack != "" {
+			signIn = append(signIn, connections.Slack)
+		}
+		wk.setTold(t, signIn)
+		return nil
 	}
 	// A connector that is on but missing is never among the run's servers, so the run counts it down.
 	down := res.Down
@@ -993,16 +1001,34 @@ func lost(res engine.Result) []string {
 	return names
 }
 
-// toldOut is whether a connection had no usable sign-in before the run began and the bot was told so in
-// <known>: the bot says it when a request needs it, so its reply gets no line for it. A bot in setup is
-// not told.
-func toldOut(c store.Claim, t toolset, name string) bool {
-	return strings.TrimSpace(c.Persona) != "" && prompt.NoSignIn(name, t.before[name])
+// quiet is whether a reply leaves out the line for a connection without a sign-in: the bot was told of it
+// in <known>, so it says it when a request needs it, and the owner is signing in now or has had the
+// line once. A bot in setup is not told.
+func (wk *Worker) quiet(c store.Claim, t toolset, name string) bool {
+	if strings.TrimSpace(c.Persona) == "" || !prompt.NoSignIn(name, t.statuses[name]) {
+		return false
+	}
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	return wk.told[name] || t.statuses[name] == api.ConnectionSigningIn
+}
+
+// setTold records which lines a committed reply had, and forgets those of connections that work.
+func (wk *Worker) setTold(t toolset, said []string) {
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	for name, status := range t.statuses {
+		if slices.Contains(said, name) {
+			wk.told[name] = true
+		} else if status == api.ConnectionConnected {
+			delete(wk.told, name)
+		}
+	}
 }
 
 // noSlack is the line a chat run's reply gets when its bot has Slack on and the run got none of it:
 // its server didn't connect, or Claude Code has no Slack connector. A server that needs a sign-in
-// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be, or toldOut.
+// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be, or quiet.
 func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 	_, has := t.mcp[connections.Slack]
 	down := slices.Contains(res.Down, connections.Slack) && !slices.Contains(res.NeedsAuth, connections.Slack)
@@ -1010,7 +1036,7 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 		return ""
 	}
 	wk.log.Warn("run has no Slack", "bot", c.Bot, "down", down)
-	if toldOut(c, t, connections.Slack) {
+	if wk.quiet(c, t, connections.Slack) {
 		return ""
 	}
 	return connections.NoSlack(down)
@@ -1024,7 +1050,7 @@ var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
 // its answer before the save and only a save note after, and the owner sees only the final text.
 var _saveAck = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?(?:saved|noted|logged|added|recorded|tracked|tracking|written|put)\b[^\n]*$`)
 
-// reply is the run's reply, with the line a connection in signIn adds (its sign-in has just expired) and
+// reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
 // the Slack line, if any. A run that ended on a memory save replies with the text it wrote beside that
 // save when its own reply is empty or only a short save acknowledgement; any other reply wins.
 func reply(res engine.Result, signIn []string, slack string) string {
@@ -1145,7 +1171,7 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // hold a worktree. It also returns those blocks without the artifacts and the jobs: the text
 // prompt.Build hashes to tell whether a resumed session gets <known> again. A job's own changes must
 // not, because the bot learns of them from the tool result or the wake line.
-func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string, string, error) {
+func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool, statuses map[string]string) (string, string, error) {
 	pending, err := wk.store.PendingCards(ctx, c.Bot)
 	if err != nil {
 		return "", "", err
@@ -1164,7 +1190,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	}
 	unusable := ""
 	if strings.TrimSpace(c.Persona) != "" {
-		unusable = prompt.Unusable(c, wk.conn.Statuses())
+		unusable = prompt.Unusable(c, statuses)
 	}
 	links := ""
 	if slack {
