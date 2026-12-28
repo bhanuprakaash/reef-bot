@@ -8,7 +8,8 @@ meaning is easy to get wrong are here.
 - **Owner:** the person whose Mac, accounts and data Reef Bot works for.
 - **Bot:** one job, one persona, one chat that never ends.
 - **Persona:** the owner's words for a bot: its job and voice, nothing else.
-- **Event:** anything that should start a run: a message, a timer coming due, a job ending.
+- **Event:** anything that should start a run: a message, a timer coming due, a job ending, the owner setting a bot's
+  first job.
 - **Run:** one short model call over pending events.
 - **Engine:** the process that runs Claude for one run or job.
 - **Core prompt:** Reef's instructions, the same for every bot.

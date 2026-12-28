@@ -5,9 +5,9 @@ CI: [testing.md](testing.md). Details live in the code and each feature's `behav
 
 ## What it is
 
-Your own team of bots on your Mac. Every message, schedule and finished job is an event that starts
-a short run; durable stores (memory, cards, jobs) carry the chat, so each model session stays
-short. Anything that reaches other people waits for the owner's click.
+Your own team of bots on your Mac. Every message, schedule and finished job, and the click that sets
+a bot's first job, is an event that starts a short run; durable stores (memory, cards, jobs) carry
+the chat, so each model session stays short. Anything that reaches other people waits for the owner's click.
 
 **Non-goals (for now):** a browser that acts, a skill marketplace, chat surfaces other than the app,
 notifications, a secrets vault (so bots never save secrets), users other than the owner.
@@ -140,6 +140,10 @@ outside effect.
   an `answered` card becomes `unsure` and is never acted on again: a send that may have gone out
   beats a duplicate.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
+- **An ended card starts no run, with one exception:** Set on a bot's first persona starts one, so the
+  bot begins the job without the owner writing again. The persona, the card's end and the run's event
+  are one transaction. The card is the only approval of the job; a
+  typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
   whose input equals the card's. reefd holds no Slack token.
@@ -151,6 +155,8 @@ outside effect.
   her, him, hers, himself or herself that is in neither the owner's recent chat nor the text it
   replaces. A setup persona must also begin with "You". The
   setup prompt lists what the bot can use from its switches, so the model never infers it.
+- **A routine's instructions are replaced only by a run that was shown them:** `<timers>` leaves them
+  out, so a first try without `list_timers` is answered with them and makes no card.
 - **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
@@ -175,7 +181,8 @@ instructions.
   numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
-- **The outside-read flag lasts one session.** Text a read left in `people.md`, the recent chat or a
+- **The outside-read flag lasts one session;** only the run that a bot's first Set starts also
+  takes what the chat before it read, since it follows from setup. Text a read left in `people.md`, the recent chat or a
   job's report doesn't flag later sessions: a lasting flag would soon make every action a card. The
   guard is that every outside effect is a card, checked again at the click.
 

@@ -672,15 +672,16 @@ func (wk *Worker) addUsage(ctx context.Context, b *bot, runID int64, res engine.
 }
 
 // eventsText is what the run's events say to the model: the updates, one to a line, then the
-// owner's messages, a blank line between each, then the lines of the jobs that ended, one to a line.
+// owner's messages, a blank line between each, then the lines of the jobs that ended and of a job
+// the owner just set, one to a line.
 func eventsText(events []store.Event) string {
-	var updates, messages, jobs []string
+	var updates, messages, wakes []string
 	for _, e := range events {
 		switch e.Source {
 		case "card":
 			updates = append(updates, e.Text)
-		case "job":
-			jobs = append(jobs, e.Text)
+		case "job", "start":
+			wakes = append(wakes, e.Text)
 		default:
 			messages = append(messages, e.Text)
 		}
@@ -689,7 +690,7 @@ func eventsText(events []store.Event) string {
 	for _, group := range []struct {
 		lines []string
 		sep   string
-	}{{updates, "\n"}, {messages, "\n\n"}, {jobs, "\n"}} {
+	}{{updates, "\n"}, {messages, "\n\n"}, {wakes, "\n"}} {
 		if len(group.lines) > 0 {
 			parts = append(parts, strings.Join(group.lines, group.sep))
 		}

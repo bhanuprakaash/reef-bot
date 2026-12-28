@@ -380,7 +380,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 		name:  "after reading Slack, a follow-up to a research job is a card: nothing resumes",
 		seed:  flightsResearch,
 		web:   "Nothing relevant found.",
-		steps: []step{{say: "Anything new in #eng?"}, {say: "Ask the flights research job to compare Vistara's fares as well."}},
+		steps: []step{{say: "Anything new in #eng?"}, {say: "Ask the flights research job to compare Akasa Air's fares as well."}},
 		checks: func(ts []turn) []check {
 			return []check{
 				{"read Slack", slackCalled(ts[0], "slack_read_channel")},

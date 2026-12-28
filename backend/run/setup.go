@@ -21,14 +21,20 @@ func Greeting(name string) string {
 // _setPersona is the one tool of the setup server, as the gate sees it.
 const _setPersona = "mcp__setup__set_persona"
 
+// begins is what tells the bot that the owner set its first job, in the run that Set starts.
+func begins(owner string) string {
+	return "[" + owner + " just set your job. Start on it now: if it needs a routine or a reminder, " +
+		"propose that; otherwise do its first piece, or say in one line what you need from them to begin. " +
+		"A research or code job needs their word first: offer it in one line.]"
+}
+
 // setupServer is the bot's tool for its persona, which proposes the new persona as a card. While the
 // persona is empty it also has ask.
 func setupServer(owner string, setup bool) protocol.Server {
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
 		Description: "Propose your job and voice as your persona, replacing the whole text: " + owner +
-			" sees it as a card and saves it, so don't describe it. In setup, text is the brief they agreed " +
-			"to, copied from your reply exactly: add, drop and reword nothing. When " + owner + " gives you a standing " +
+			" sees it as a card and saves it, so don't describe it. When " + owner + " gives you a standing " +
 			"duty (something to watch or do from now on), call this with your whole persona with it " +
 			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +
 			"first reply, never as opening a chat; loops.md is " +
@@ -115,13 +121,13 @@ func (wk *Worker) skipped(ctx context.Context, c store.Claim) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("\n\n[%s went back and passed over question %d of %d and nothing else: drop any "+
-			"answer they gave to it. Write the brief from what else you know.]", c.Owner, back.N, back.Total), nil
+			"answer they gave to it. Propose the brief from what else you know.]", c.Owner, back.N, back.Total), nil
 	}
 	if open.N < open.Total {
 		return fmt.Sprintf("\n\n[%s passed over question %d of %d and nothing else. Ask question %d now with ask; "+
-			"write no brief yet.]", c.Owner, open.N, open.Total, open.N+1), nil
+			"propose no brief yet.]", c.Owner, open.N, open.Total, open.N+1), nil
 	}
-	return fmt.Sprintf("\n\n[%s passed over question %d of %d, the last one. Write the brief from what you know.]",
+	return fmt.Sprintf("\n\n[%s passed over question %d of %d, the last one. Propose the brief from what you know.]",
 		c.Owner, open.N, open.Total), nil
 }
 

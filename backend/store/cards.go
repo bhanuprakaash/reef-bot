@@ -12,10 +12,10 @@ import (
 )
 
 // _afterID is the id the chat knows an event by, for the event a card or notice goes after: an
-// owner message's id, or the id of the reply its timer run or job-end run left. A timer fire put back
-// to wait has no run, and a run that left no reply (a quiet brief, a tidy) has no message, so their
-// cards and notices follow no message (an empty id) and go at the end.
-const _afterID = `CASE WHEN e.source IN ('timer', 'job')
+// owner message's id, or the id of the reply its timer run, job-end run or first run on a job left. A
+// timer fire put back to wait has no run, and a run that left no reply (a quiet brief, a tidy) has no
+// message, so their cards and notices follow no message (an empty id) and go at the end.
+const _afterID = `CASE WHEN e.source IN ('timer', 'job', 'start')
 	THEN COALESCE((SELECT 'r' || o.run_id FROM outbox o WHERE o.run_id = e.run_id), '')
 	ELSE e.source_id END`
 
@@ -111,7 +111,7 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 		now := nowMs()
 		res, err := tx.ExecContext(ctx, `INSERT INTO cards (bot_id, run_id, after_event, kind, key,
 			channel, label, reply_to, text, input, draft_id, draft_hash, state, created_at, updated_at)
-			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job')),
+			VALUES (?, ?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job', 'start')),
 			?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 			bot, runID, runID, n.Kind, n.Key, n.Channel, n.Label, n.ReplyTo, n.Text, string(input),
 			n.DraftID, n.DraftHash, now, now)
@@ -218,6 +218,36 @@ func (s *Store) endCard(ctx context.Context, botID, id int64, told Told,
 		return err
 	})
 	return c, err
+}
+
+// SetPersonaCard ends the bot's answered card by writing text as the persona and moving the card to
+// done, in one transaction. A persona for which was is false is not the one the card saw: it is kept,
+// and the card ends stale. When the bot had none, the same transaction adds the event that starts its
+// first run on the job, which start is told. A card that is not answered is returned as it is.
+// ErrNoCard when the bot has no such card.
+func (s *Store) SetPersonaCard(ctx context.Context, botID, id int64, was func(persona string) bool,
+	text, start string, told Told) (Card, error) {
+	return s.endCard(ctx, botID, id, told, func(tx *sql.Tx) (string, string, error) {
+		var persona string
+		if err := tx.QueryRowContext(ctx, "SELECT persona FROM bots WHERE id = ?", botID).Scan(&persona); err != nil {
+			return "", "", fmt.Errorf("read persona: %w", err)
+		}
+		if !was(persona) {
+			return "stale", "the persona changed since", nil
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE bots SET persona = ? WHERE id = ?", text, botID); err != nil {
+			return "", "", fmt.Errorf("set persona: %w", err)
+		}
+		if persona != "" {
+			return "done", "", nil
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO events (bot_id, source, source_id, payload, created_at)
+			VALUES (?, 'start', ?, json_object('text', ?), ?)`, botID, strconv.FormatInt(id, 10), start, nowMs())
+		if err != nil {
+			return "", "", fmt.Errorf("add start: %w", err)
+		}
+		return "done", "", nil
+	})
 }
 
 // PendingCards returns the bot's pending cards, oldest first.

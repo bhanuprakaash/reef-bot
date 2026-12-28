@@ -67,7 +67,8 @@ type Plan struct {
 	Date   string  // today in the bot's zone, YYYY-MM-DD
 	Spent  float64 // what the resumed session cost before this run; claude reports its total
 	Seen   map[string]string
-	// Outside is what the session this run resumes has read from outside: it starts the run's.
+	// Outside is what the session this run resumes, or for the first run on a job the chat before it, has
+	// read from outside: it starts the run's.
 	Outside store.Reads
 	// Base is the session's first model call's input tokens when it is a resumed one's; a new
 	// session's is known only when its run ends.
@@ -122,6 +123,12 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 				"on what you read before:\n" + snap.Known + known + "\n</known>\n\n" + p.Prompt
 		}
 		return p, nil
+	}
+	// The first run on a job follows from what setup read, though its session is new.
+	if slices.ContainsFunc(c.Events, func(e store.Event) bool { return e.Source == "start" }) {
+		if p.Outside, err = st.ChatReads(ctx, botID); err != nil {
+			return Plan{}, err
+		}
 	}
 	n := _exchanges
 	if c.Timer == nil && now.Sub(last.EndedAt) < _handoffWithin {

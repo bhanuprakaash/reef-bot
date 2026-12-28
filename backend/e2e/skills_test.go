@@ -828,7 +828,7 @@ func TestSkills(t *testing.T) {
 		t.Parallel()
 		d, _ := fridayDeck(t)
 		old := api.Routine{Name: "Friday brief", Schedule: "weekdays 16:00", Prompt: "Send my status.", Skills: []string{"status-update"}}
-		card := newest(t, d.ask(t, "shorter", setRoutine("Friday brief", "weekdays 16:00", "Send my status, shorter.", "")))
+		card := newest(t, d.ask(t, "shorter", _listTimers, setRoutine("Friday brief", "weekdays 16:00", "Send my status, shorter.", "")))
 		wantCard(t, card, "Send my status, shorter.", api.RoutineChange{Name: "Friday brief", Schedule: "weekdays 16:00",
 			Skills: []string{"status-update"}, Next: slot(true, 16, 0), Old: &old})
 		if got := d.set(t, card, `{"accept":true}`); got.State != api.CardDone {
