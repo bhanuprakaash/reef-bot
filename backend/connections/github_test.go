@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"reefbot/api"
 	"reefbot/engine"
 	"reefbot/internal/fakegithub"
 )
@@ -60,6 +61,26 @@ func TestGitHubRejected(t *testing.T) {
 		}
 		if got, err := ReadGitHub(home); err != nil || got != (GitHubRecord{Login: fakegithub.Login}) {
 			t.Errorf("the record is %+v, %v, want the tokens dropped and the login kept", got, err)
+		}
+	})
+}
+
+func TestGitHubSigningInAgain(t *testing.T) {
+	t.Run("bots.43 a bot isn't told that it can't use GitHub while the owner signs in again and the old sign-in still works", func(t *testing.T) {
+		home := t.TempDir()
+		t.Cleanup(func() { _ = DeleteGitHub(home) })
+		t.Setenv("REEF_GITHUB_URL", fakegithub.New(t, fakegithub.Config{}).URL())
+		c := New(engine.Config{}, home, slog.New(slog.DiscardHandler))
+		t.Cleanup(c.Close)
+		c.signing = &signing{cancel: func() {}}
+		if got := c.Statuses()[GitHub]; got != api.ConnectionSigningIn {
+			t.Errorf("a first sign-in is %q, want %q", got, api.ConnectionSigningIn)
+		}
+		if err := writeGitHub(home, GitHubRecord{AccessToken: "gho_1", Login: fakegithub.Login}); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Statuses()[GitHub]; got != api.ConnectionConnected {
+			t.Errorf("signing in again is %q, want %q", got, api.ConnectionConnected)
 		}
 	})
 }

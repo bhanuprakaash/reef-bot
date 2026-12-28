@@ -226,6 +226,13 @@ func (s *Server) URL() string { return s.srv.URL + "/mcp" }
 // which claude reports as not connected.
 func (s *Server) Stop() { s.srv.Close() }
 
+// SignOut is the connector's sign-in expiring: it rejects every call from now on.
+func (s *Server) SignOut() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.needsAuth = true
+}
+
 // SignIn is the owner signing in again in Claude Code: the connector accepts calls, and claude
 // forgets that it was rejected, in its needs-auth cache and in its saved OAuth state.
 func (s *Server) SignIn(t testing.TB) {

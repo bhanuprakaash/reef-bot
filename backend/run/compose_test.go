@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/connections"
 	"reefbot/jobs"
@@ -183,4 +184,29 @@ func TestSpotlight_unknownShape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQuiet(t *testing.T) {
+	t.Run("slack.5 a lost sign-in gets one line after it worked, and none when the owner ended it or it never worked", func(t *testing.T) {
+		wk := &Worker{worked: map[string]bool{}}
+		bot := store.Claim{Persona: "p"}
+		out := toolset{statuses: map[string]string{"slack": api.ConnectionNeedsAuth, "github": api.ConnectionMissing}}
+		if !wk.quiet(bot, out, "slack") {
+			t.Error("a Slack that never worked gets the line")
+		}
+		wk.setWorked(map[string]string{"slack": api.ConnectionConnected, "github": api.ConnectionConnected})
+		if wk.quiet(bot, out, "slack") {
+			t.Error("a Slack that was lost gets no line")
+		}
+		if !wk.quiet(bot, out, "github") {
+			t.Error("a GitHub the owner signed out of gets the line")
+		}
+		if wk.quiet(store.Claim{}, out, "github") {
+			t.Error("a bot in setup gets no line")
+		}
+		wk.setSaid([]string{"slack"})
+		if !wk.quiet(bot, out, "slack") {
+			t.Error("a lost Slack gets the line twice")
+		}
+	})
 }

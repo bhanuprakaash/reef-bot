@@ -388,6 +388,54 @@ func TestGitHub(t *testing.T) {
 			if c := r.github(t); c.Status != api.ConnectionNeedsAuth || c.Login != fakegithub.Login {
 				t.Errorf("GitHub is %+v, want needs-auth for octocat", c)
 			}
+			talk.say(t)
+			snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+				t.Errorf("reply %q, want the sign-in line once", reply)
+			}
+		})
+
+		t.Run("signed out by the owner: no line", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGitHub(t, home, fakegithub.Config{})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+			talk.say(t)
+			if res := request(t, r.client, http.MethodDelete, r.url+"/api/connections/github", ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("DELETE: %d", res.StatusCode)
+			}
+
+			talk.say(t)
+			snap := talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+				t.Errorf("reply %q, want no line for a sign-in the owner ended", reply)
+			}
+		})
+
+		t.Run("rejected refresh in a routine: the next chat reply has the line", func(t *testing.T) {
+			t.Parallel()
+			home, fake := t.TempDir(), fakeapi.New(t)
+			_, env := startGitHub(t, home, fakegithub.Config{SignInLife: 50 * time.Minute, BadRefresh: true})
+			r := start(t, home, fake, env...)
+			talk := newTalk(t, r, fake)
+			r.signInGitHub(t)
+			r.connect(t, _allGroups)
+			routine := r.newRoutine(t, api.NewRoutine{Name: "PRs", Schedule: "weekdays 09:00", Prompt: "Tell me what needs review."})
+			fake.Queue(fakeapi.Reply{Text: "Nothing to tell."})
+			r.runNow(t, routine.ID)
+			timerRunsEnded(t, home, fake, 1)
+			if c := r.github(t); c.Status != api.ConnectionNeedsAuth {
+				t.Fatalf("GitHub is %+v after the routine, want needs-auth", c)
+			}
+
+			talk.say(t)
+			snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_githubSignIn {
+				t.Errorf("reply %q", reply)
+			}
 		})
 
 		t.Run("rejected token", func(t *testing.T) {
@@ -530,8 +578,11 @@ func TestGitHub(t *testing.T) {
 		}
 		release()
 		snap := feed.until(t, "the reply", func(s api.Snapshot) bool { return s.Running == nil && len(s.Messages) == 2 })
-		if reply := snap.Messages[1].Text; reply != "Done.\n\n"+_githubSignIn {
-			t.Errorf("reply %q, want the run to have no GitHub", reply)
+		if reply := snap.Messages[1].Text; reply != "Done." {
+			t.Errorf("reply %q, want no line for a sign-in the owner ended", reply)
+		}
+		if tools := githubTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
+			t.Errorf("the run has GitHub tools %v, want none", tools)
 		}
 		if rec, err := connections.ReadGitHub(home); err != nil || rec != (connections.GitHubRecord{}) {
 			t.Errorf("after the refresh ended the record is %+v, %v, want none", rec, err)
@@ -663,7 +714,7 @@ func TestGitHub(t *testing.T) {
 		r := start(t, home, fake, env...)
 		r.signInGitHub(t)
 		c := newChat(t, r, fake)
-		off := "\nGitHub: Pull requests, CI off for you; the owner turns them on in your Profile."
+		off := "\n- GitHub pull requests, CI: off; turn on the one needed in this bot's Profile (GitHub code, issues: on, use it)"
 
 		r.connect(t, `["github","github:code","github:issues"]`)
 		texts := c.ask(t, "one", fakeapi.Reply{Text: "1."})
@@ -675,7 +726,7 @@ func TestGitHub(t *testing.T) {
 		r.connect(t, _allGroups)
 		texts = c.ask(t, "two", fakeapi.Reply{Text: "2."})
 		newSession(t, texts, "two")
-		if strings.Contains(texts[0], "\nGitHub:") {
+		if strings.Contains(texts[0], "\n- GitHub") {
 			t.Errorf("with every group on the message is:\n%s", texts[0])
 		}
 	})
