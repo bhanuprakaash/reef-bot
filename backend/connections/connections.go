@@ -127,6 +127,19 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 	return c.list(slack), nil
 }
 
+// Statuses are the connections' statuses by name, as last known: it never waits, and Slack has none
+// before the first probe.
+func (c *Connections) Statuses() map[string]string {
+	c.mu.Lock()
+	slack := c.slack
+	c.mu.Unlock()
+	all := map[string]string{}
+	for _, conn := range c.list(slack) {
+		all[conn.Name] = conn.Status
+	}
+	return all
+}
+
 // SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
 // it stands.
 func (c *Connections) SlackFailed(why string) []api.Connection {
@@ -204,6 +217,14 @@ func (c *Connections) ForRun(ctx context.Context, names []string) (Run, error) {
 		slack, err := c.slackNow(ctx)
 		if err != nil {
 			return Run{}, err
+		}
+		if slack.status == api.ConnectionMissing || slack.status == api.ConnectionNeedsAuth {
+			// The owner may have signed in since: the bot would be told it has no Slack, with its tools there.
+			// A probe that fails leaves Slack as failed, and the run goes on.
+			_, _ = c.probeSlack(ctx)
+			if slack, err = c.slackNow(ctx); err != nil {
+				return Run{}, err
+			}
 		}
 		if slack.status != api.ConnectionMissing {
 			run.MCPServers = map[string]json.RawMessage{Slack: slack.config}

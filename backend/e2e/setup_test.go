@@ -544,7 +544,7 @@ Web: Not connected yet
 			t.Errorf("needs %v, want %v", card.Needs, want)
 		}
 		equal(t, "the answer", toolResults(t, fake.Requests()[1])[0],
-			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"off":["GitHub","Coding","Web search"]}`)
+			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"off":["GitHub","Coding","Web"]}`)
 
 		fake.Queue(
 			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _setPersona,

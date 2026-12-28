@@ -663,7 +663,7 @@ func TestGitHub(t *testing.T) {
 		r := start(t, home, fake, env...)
 		r.signInGitHub(t)
 		c := newChat(t, r, fake)
-		off := "\nGitHub: Pull requests, CI off for you; the owner turns them on in your Profile."
+		off := "\n- GitHub pull requests: off; turn on in this bot's Profile\n- GitHub CI: off; turn on in this bot's Profile"
 
 		r.connect(t, `["github","github:code","github:issues"]`)
 		texts := c.ask(t, "one", fakeapi.Reply{Text: "1."})
@@ -675,7 +675,7 @@ func TestGitHub(t *testing.T) {
 		r.connect(t, _allGroups)
 		texts = c.ask(t, "two", fakeapi.Reply{Text: "2."})
 		newSession(t, texts, "two")
-		if strings.Contains(texts[0], "\nGitHub:") {
+		if strings.Contains(texts[0], "\n- GitHub") {
 			t.Errorf("with every group on the message is:\n%s", texts[0])
 		}
 	})

@@ -9,7 +9,7 @@ lives with the evals, not here.
 - `slack.2` Slack's own write tools are hidden; a tool outside the allowed reads and our servers is denied.
 - `slack.3` Each Slack read shows its status sentence, with the channel's name once a result has named it ("Checking #eng…"), else "a channel".
 - `slack.4` A long channel reads to the end through the connector's cursor pages.
-- `slack.5` A connector whose sign-in expired gives the "sign in again in Claude Code (/mcp)" line.
+- `slack.5` A run whose Slack sign-in was already lost says so in `<known>` and adds no line to the reply; it checks Slack again first, so the run after the owner signs in has Slack. A sign-in that expires after the last check gives the "sign in again in Claude Code (/mcp)" line.
 - `slack.6` Turning a connection on or off for a bot starts a new session on its next run.
 - `slack.7` After a session reads Slack, `set_persona` during setup becomes a card, also in a later resumed run.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
@@ -31,7 +31,7 @@ lives with the evals, not here.
 - `github.6` A token with under an hour left is refreshed before the run; a rejected token or refresh runs without GitHub and the reply gets the sign-in line.
 - `github.7` After a session reads GitHub, `set_persona` and `me.md` changes are cards, as after a Slack read.
 - `github.8` Each GitHub read shows its status sentence.
-- `github.9` `<known>` lists the GitHub groups that are off for the bot.
+- `github.9` `<known>` lists each GitHub group that is off for the bot (`bots.43`).
 - `github.10` Profile's GitHub row says how much the bot may use ("Full access", "3 of 4"), and its menu turns Code, Pull requests, Issues and CI on or off, all on for a bot that just turned GitHub on.
 - `github.11` With CI off, `pull_request_read`'s check runs and status are denied with "CI is off for this bot."; the rest of the pull request still reads.
 - `github.12` Stop during a token refresh keeps the sign-in: the next run gets the refreshed token, not the sign-in line.

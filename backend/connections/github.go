@@ -63,34 +63,6 @@ type Group struct {
 	Tools []string // GitHub's own tool names
 }
 
-// GroupName is what the owner calls the group with the connection name conn: "GitHub CI".
-func GroupName(conn string) string {
-	for _, g := range _githubGroupData {
-		if conn == GitHub+":"+g.ID {
-			return "GitHub " + g.Name
-		}
-	}
-	return conn
-}
-
-// GitHubOff is the line <known> gets for a bot with GitHub on and some groups off, naming them in
-// group order; "" when none is off.
-func GitHubOff(names []string) string {
-	if !slices.Contains(names, GitHub) {
-		return ""
-	}
-	var off []string
-	for _, g := range _githubGroupData {
-		if !slices.Contains(names, GitHub+":"+g.ID) {
-			off = append(off, g.Name)
-		}
-	}
-	if len(off) == 0 {
-		return ""
-	}
-	return "GitHub: " + strings.Join(off, ", ") + " off for you; the owner turns them on in your Profile."
-}
-
 // addGitHub gives run GitHub's server with the tools of the groups among names. GitHub's server
 // lists every read tool when it has no X-MCP-Tools, so a bot with no group gets no server. With the
 // token lost the run has none and reports GitHub signed out; with a token that couldn't be read or

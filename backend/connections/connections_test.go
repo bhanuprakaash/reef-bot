@@ -7,12 +7,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"reefbot/api"
 	"reefbot/engine"
+	"reefbot/prompt"
+	"reefbot/store"
 )
 
 func TestNames(t *testing.T) {
@@ -129,5 +132,23 @@ echo '{"jsonrpc":"2.0","id":1,"result":{"connectors":[{"name":"slack","status":"
 	}
 	if got := <-after; got.err != nil || got.conns[0].Status != api.ConnectionConnected {
 		t.Errorf("the call after the sign-in got %+v, %v, want connected", got.conns, got.err)
+	}
+}
+
+func TestEverySourceIsTold(t *testing.T) {
+	t.Parallel()
+	names := slices.Clone(All)
+	for _, g := range _githubGroupData {
+		names = append(names, GitHub+":"+g.ID)
+	}
+	for _, name := range names {
+		t.Run("bots.43 with "+name+" off the bot is told", func(t *testing.T) {
+			t.Parallel()
+			on := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
+			c := store.Claim{Owner: "Sam", Connections: on, Coding: api.CodingCode, Web: true}
+			if prompt.Unusable(c, nil) == "" {
+				t.Errorf("<known> says nothing about %s: add it to prompt's _sources", name)
+			}
+		})
 	}
 }

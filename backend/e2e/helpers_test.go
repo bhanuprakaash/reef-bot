@@ -1801,9 +1801,20 @@ const _starterKnown = "<file name=\"me.md\">\n# Me: who the owner is and how the
 	"- loops.md: Loops: open promises and people waiting\n" +
 	"- people.md: People: who's who and how to reach them"
 
-// _webOff is the line in <known> for a bot with a persona and Web off.
-const _webOff = "\nWeb: off for you, and for your routines and follow-ups, so don't set one that needs the web; " +
-	"the owner turns it on in your Profile."
+// The lines in <known> for a source that is off, for a bot with a persona.
+const (
+	_slackOff  = "\n- Slack: off; turn on in this bot's Profile"
+	_gitHubOut = "\n- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile"
+	_codingOff = "\n- Coding (repo jobs): off; turn on in this bot's Profile"
+	_webOff    = "\n- Web: off; turn on in this bot's Profile"
+	_allOff    = _slackOff + _gitHubOut + _codingOff + _webOff
+)
+
+// unusable is the block in <known> of these lines, for a bot of owner.
+func unusable(owner, lines string) string {
+	return "\nYou can't use these now. Set no routine or follow-up that needs one, and bring one up only when " +
+		owner + " asks for something that needs it:" + lines
+}
 
 // chat is one bot's chat in a sessions test. ask sends a message, has the scripted model reply, and
 // returns the user messages of the model call it made, oldest first: a resumed session's request

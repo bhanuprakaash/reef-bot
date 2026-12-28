@@ -95,8 +95,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **`<skills>` is capped at 12 KB:** past it the bot gets names only and reads a skill with
   `read_skill`, so many skills never push the first message toward the 80,000-token ceiling.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
-  session saw it** (skills, routines, cards, Slack links, GitHub settings and the line that Web is
-  off), in the same session. Jobs and artifacts are left out: their changes reach the bot through the
+  session saw it** (skills, routines, cards, Slack links and what the bot can't use), in the same
+  session. Jobs and artifacts are left out: their changes reach the bot through the
   tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
@@ -165,6 +165,10 @@ outside effect.
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
   as code pushes drafts without asking. The bot has no tool that changes a switch.
+- **A bot always knows which sources it can't use, and what the owner does about each.** One list
+  (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
+  has after setup, built from the bot's switches and sign-ins now. So a reply gets a sign-in line of
+  its own only when the sign-in was lost after the bot was told, or in setup.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.
 

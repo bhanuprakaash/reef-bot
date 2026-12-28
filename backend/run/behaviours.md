@@ -173,6 +173,7 @@ its reason. Model judgement lives with the evals, not here.
 - `bots.40` A sidebar row's last message is its words on one line, without the marks of its Markdown: a link reads as its text, and bold, code, headings, lists and tables lose theirs. Text that only looks like a mark (`2 * 3`, `snake_case`, `<b>`) stays, and so does a message that is marks alone. Only a long message's first 500 characters are read.
 - `bots.41` Pinned bots are tiles at the top of the sidebar, three to a line: the creature at 64 px over the name, cut when too long, with the row's one dot, or its waves while it works, in the corner, and the row's menu, whole at every width of the sidebar. The search narrows them too. The sidebar never scrolls sideways, and a right-to-left name keeps its beginning, on a tile and on a row.
 - `bots.42` Up to 15 bots can be pinned: with 15 pinned a new pin is refused, also when two come at once, and the menu has a greyed Up to 15 pins in place of Pin to the top until one is unpinned. More than 15 from before the limit stay pinned, and pinning waits until fewer than 15 are.
+- `bots.43` `<known>` lists what a bot with a persona can't use now and what the owner does about each: Slack, GitHub (one line when its groups are all off or it is signed out, else one for each group that is off), Coding (its repo edits alone when it is set to explore) and Web, as off, signed out, not set up or signing in. With all of them usable it has no such block. Every connection and GitHub group has its line.
 
 ## Setup
 

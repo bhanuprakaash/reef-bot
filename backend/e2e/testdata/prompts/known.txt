@@ -7,6 +7,8 @@ Memory files (read with read_memory):
 - done.md: Done: closed loops and how they closed
 - loops.md: Loops: open promises and people waiting
 - people.md: People: who's who and how to reach them
+You can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it:
+- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile
 Slack links: none known yet; give the channel and the time instead of a link.
 </known>
 
@@ -20,6 +22,8 @@ Memory files (read with read_memory):
 - done.md: Done: closed loops and how they closed
 - loops.md: Loops: open promises and people waiting
 - people.md: People: who's who and how to reach them
+You can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it:
+- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile
 Slack links: none known yet; give the channel and the time instead of a link.
 </known>
 
@@ -33,7 +37,6 @@ Memory files (read with read_memory):
 - loops.md: Loops: open promises and people waiting
 - people.md: People: who's who and how to reach them
 Slack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>
-GitHub: Code, Issues, CI off for you; the owner turns them on in your Profile.
 </known>
 
 <known>
@@ -45,5 +48,9 @@ Memory files (read with read_memory):
 - done.md: Done: closed loops and how they closed
 - loops.md: Loops: open promises and people waiting
 - people.md: People: who's who and how to reach them
-Web: off for you, and for your routines and follow-ups, so don't set one that needs the web; the owner turns it on in your Profile.
+You can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it:
+- Slack: off; turn on in this bot's Profile
+- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile
+- Coding (repo jobs): off; turn on in this bot's Profile
+- Web: off; turn on in this bot's Profile
 </known>

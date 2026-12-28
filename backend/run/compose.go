@@ -40,6 +40,7 @@ type toolset struct {
 	builtin    []string                   // the built-in tools the model gets
 	github     []string                   // the GitHub tools the model may use
 	signedOut  []string                   // connections that are on but have no usable sign-in
+	before     map[string]string          // each connection's status before the run looked at it
 	tokens     map[string]string          // the token each connection's server got
 	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
@@ -87,6 +88,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
 		t.blocks = timerBlocks(c, marks, open)
 	}
+	t.before = wk.conn.Statuses()
 	conn, err := wk.conn.ForRun(ctx, c.Connections)
 	if err != nil {
 		return toolset{}, err
@@ -490,12 +492,12 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	if why := badPronoun(c.Owner, text, append(said, persona)); why != "" {
 		return deny(why), true, nil
 	}
-	if i := slices.IndexFunc(in.Needs, func(n string) bool { return !slices.Contains(_needs, n) }); i >= 0 {
+	if i := slices.IndexFunc(in.Needs, func(n string) bool { return !slices.Contains(prompt.Needs(), n) }); i >= 0 {
 		return deny(fmt.Sprintf("Not proposed: needs has %q. It takes only %s; leave out any other source.",
-			in.Needs[i], strings.Join(_needs, ", "))), true, nil
+			in.Needs[i], strings.Join(prompt.Needs(), ", "))), true, nil
 	}
 	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, cards.PersonaChange{
-		Old: persona, Text: text, Needs: in.Needs, Off: offNow(in.Needs, c.Connections, c.Coding, c.Web),
+		Old: persona, Text: text, Needs: in.Needs, Off: prompt.Off(in.Needs, prompt.Switches{Connections: c.Connections, Coding: c.Coding, Web: c.Web}),
 	}, read)
 	return res, true, err
 }
@@ -700,6 +702,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 				signIn = append(signIn, name)
 			}
 		}
+		signIn = slices.DeleteFunc(signIn, func(name string) bool { return toldOut(c, t, name) })
 		base := pl.Base
 		if pl.Resume == "" {
 			base = res.FirstTokens
@@ -990,9 +993,16 @@ func lost(res engine.Result) []string {
 	return names
 }
 
+// toldOut is whether a connection had no usable sign-in before the run began and the bot was told so in
+// <known>: the bot says it when a request needs it, so its reply gets no line for it. A bot in setup is
+// not told.
+func toldOut(c store.Claim, t toolset, name string) bool {
+	return strings.TrimSpace(c.Persona) != "" && prompt.NoSignIn(name, t.before[name])
+}
+
 // noSlack is the line a chat run's reply gets when its bot has Slack on and the run got none of it:
 // its server didn't connect, or Claude Code has no Slack connector. A server that needs a sign-in
-// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be.
+// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be, or toldOut.
 func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 	_, has := t.mcp[connections.Slack]
 	down := slices.Contains(res.Down, connections.Slack) && !slices.Contains(res.NeedsAuth, connections.Slack)
@@ -1000,6 +1010,9 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 		return ""
 	}
 	wk.log.Warn("run has no Slack", "bot", c.Bot, "down", down)
+	if toldOut(c, t, connections.Slack) {
+		return ""
+	}
 	return connections.NoSlack(down)
 }
 
@@ -1011,7 +1024,7 @@ var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
 // its answer before the save and only a save note after, and the owner sees only the final text.
 var _saveAck = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?(?:saved|noted|logged|added|recorded|tracked|tracking|written|put)\b[^\n]*$`)
 
-// reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
+// reply is the run's reply, with the line a connection in signIn adds (its sign-in has just expired) and
 // the Slack line, if any. A run that ended on a memory save replies with the text it wrote beside that
 // save when its own reply is empty or only a short save acknowledgement; any other reply wins.
 func reply(res engine.Result, signIn []string, slack string) string {
@@ -1126,9 +1139,8 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 }
 
 // known is the blocks that join memory's in <known>, each with its leading newline: the bot's
-// artifacts folder, for a bot with Web off that it is (in setup <capabilities> says so), for a bot with
-// Slack how to link a message, for a bot with GitHub on and some groups off, which, then the bot's
-// pending cards, then its routines and follow-ups, then its skills, but for those a timer run's timer
+// artifacts folder, what it can't use now (in setup <capabilities> says so), for a bot with Slack how to
+// link a message, then the bot's pending cards, then its routines and follow-ups, then its skills, but for those a timer run's timer
 // names, which its message holds in full, then for a bot whose Coding isn't off its jobs that still
 // hold a worktree. It also returns those blocks without the artifacts and the jobs: the text
 // prompt.Build hashes to tell whether a resumed session gets <known> again. A job's own changes must
@@ -1150,9 +1162,9 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 	if err != nil {
 		return "", "", err
 	}
-	web := ""
-	if !c.Web && strings.TrimSpace(c.Persona) != "" {
-		web = "\nWeb: off for you, and for your routines and follow-ups, so don't set one that needs the web; the owner turns it on in your Profile."
+	unusable := ""
+	if strings.TrimSpace(c.Persona) != "" {
+		unusable = prompt.Unusable(c, wk.conn.Statuses())
 	}
 	links := ""
 	if slack {
@@ -1175,12 +1187,9 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool) (string,
 			return "", "", err
 		}
 	}
-	if off := connections.GitHubOff(c.Connections); off != "" {
-		links += "\n" + off
-	}
-	// Web's line goes first: after "give the channel and the time instead of a link", the bot made up
-	// Slack links (evals 118 and "after reading Slack").
-	seen := web + links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
+	// What it can't use goes first: with a line of it after "give the channel and the time instead of a
+	// link", the bot made up Slack links (evals 118 and "after reading Slack").
+	seen := unusable + links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
 	return made + seen + coding, seen, nil
 }
 
@@ -1407,7 +1416,8 @@ func (wk *Worker) applyPersona(ctx context.Context, b *bot, c store.Card, final 
 	}
 	var off []string
 	if i := slices.IndexFunc(bots, func(have store.Bot) bool { return have.ID == b.id }); i >= 0 {
-		off = offNow(cards.PersonaNeeds(c), bots[i].Connections, bots[i].Coding, bots[i].Web)
+		off = prompt.Off(cards.PersonaNeeds(c),
+			prompt.Switches{Connections: bots[i].Connections, Coding: bots[i].Coding, Web: bots[i].Web})
 	}
 	var out cards.Outcome
 	if err == nil {

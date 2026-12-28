@@ -201,7 +201,7 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.5 a connector whose sign-in expired gives the sign-in line", func(t *testing.T) {
+	t.Run("slack.5 a bot is told before a run that Slack is signed out, its next run has Slack once the owner signs in, and a sign-in that expires after that gives the sign-in line", func(t *testing.T) {
 		t.Parallel()
 		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
 		talk := newTalk(t, r, fake)
@@ -212,17 +212,20 @@ func TestSlack(t *testing.T) {
 		talk.say(t)
 
 		snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
-			t.Errorf("reply %q", reply)
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
+			t.Errorf("reply %q, want no sign-in line, as <known> says it", reply)
+		}
+		out := "\n- Slack: signed out; sign in via Claude Code (/mcp)\n"
+		if first := userTexts(t, fake.Requests()[0])[0]; !strings.Contains(first, out) {
+			t.Errorf("the first message:\n%s\nwant it to hold %q", first, out)
 		}
 		if tools := slackTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
 			t.Errorf("a connector that needs auth has tools %v", tools)
 		}
 
 		// The owner signs in: a resumed session would keep its tool list without Slack, so the
-		// next run starts a new one.
+		// next run starts a new one. It looks at Slack again by itself.
 		slack.SignIn(t)
-		r.connections(t, http.MethodPost)
 		talk.say(t)
 		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
 		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
@@ -233,6 +236,16 @@ func TestSlack(t *testing.T) {
 		newSession(t, userTexts(t, last), "go")
 		if tools := slackTools(deferred(t, last)); !slices.Contains(tools, "mcp__slack__slack_read_channel") {
 			t.Errorf("after signing in the tools are %v, want Slack's reads", tools)
+		}
+		if first := userTexts(t, last)[0]; strings.Contains(first, "- Slack:") {
+			t.Errorf("after signing in the first message still names Slack:\n%s", first)
+		}
+
+		slack.SignOut()
+		talk.say(t)
+		snap = talk.feed.until(t, "the third reply", committed(talk.base+2*talk.n))
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
+			t.Errorf("reply %q after the sign-in expired", reply)
 		}
 	})
 
@@ -442,8 +455,8 @@ func TestSlack(t *testing.T) {
 		r := start(t, home, fake)
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
-		none := _webOff + "\nSlack links: none known yet; give the channel and the time instead of a link.\n</known>"
-		known := _webOff + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n</known>"
+		none := unusable("", _gitHubOut+_codingOff+_webOff) + "\nSlack links: none known yet; give the channel and the time instead of a link.\n</known>"
+		known := unusable("", _gitHubOut+_codingOff+_webOff) + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n</known>"
 
 		// opening is the message that opened the session of the request at index i.
 		opening := func(i int) string { return userTexts(t, fake.Requests()[i])[0] }

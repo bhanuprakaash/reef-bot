@@ -87,10 +87,10 @@ func TestWeb(t *testing.T) {
 			t.Errorf("with Web off the message is:\n%s\nwant it to hold %q", msg, _webOff)
 		}
 		r.web(t, true)
-		if msg := first(r); strings.Contains(msg, "\nWeb:") {
+		if msg := first(r); strings.Contains(msg, "Web:") {
 			t.Errorf("with Web on the message is:\n%s", msg)
 		}
-		if msg := first(r.as(r.create(t, "Scout"))); strings.Contains(msg, "\nWeb:") {
+		if msg := first(r.as(r.create(t, "Scout"))); strings.Contains(msg, "Web:") {
 			t.Errorf("in setup the message is:\n%s", msg)
 		}
 	})
