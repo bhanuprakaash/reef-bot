@@ -7,12 +7,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"reefbot/api"
 	"reefbot/engine"
+	"reefbot/prompt"
+	"reefbot/store"
 )
 
 func TestNames(t *testing.T) {
@@ -130,4 +133,78 @@ echo '{"jsonrpc":"2.0","id":1,"result":{"connectors":[{"name":"slack","status":"
 	if got := <-after; got.err != nil || got.conns[0].Status != api.ConnectionConnected {
 		t.Errorf("the call after the sign-in got %+v, %v, want connected", got.conns, got.err)
 	}
+}
+
+func TestEverySourceIsTold(t *testing.T) {
+	t.Parallel()
+	names := slices.Clone(All)
+	for _, g := range _githubGroupData {
+		names = append(names, GitHub+":"+g.ID)
+	}
+	for _, name := range names {
+		t.Run("bots.43 with "+name+" off the bot is told", func(t *testing.T) {
+			t.Parallel()
+			on := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
+			c := store.Claim{Owner: "Sam", Connections: on, Coding: api.CodingCode, Web: true}
+			if prompt.Unusable(c, nil) == "" {
+				t.Errorf("<known> says nothing about %s: add it to prompt's _sources", name)
+			}
+		})
+	}
+}
+
+func TestSlackStaysSignedOut(t *testing.T) {
+	t.Run("slack.5 a Slack that is signed out stays so when the check before a run fails, and one a run finds signed out is so", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		script := filepath.Join(dir, "engine")
+		// With its status file gone, the probe fails.
+		body := `#!/bin/sh
+status=$(cat "$DIR/status") || exit 1
+read line
+echo '{"jsonrpc":"2.0","id":1,"result":{"connectors":[{"name":"slack","status":"'$status'","config":{"type":"http","url":"http://slack.test"}}]}}'
+`
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "status"), []byte("needs-auth"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg := engine.Config{Path: script, Dir: dir, Env: []string{"PATH=/usr/bin:/bin", "DIR=" + dir}, Stderr: io.Discard}
+		c := New(cfg, t.TempDir(), slog.New(slog.DiscardHandler))
+		t.Cleanup(c.Close)
+		run := func(want string) {
+			t.Helper()
+			if _, err := c.ForRun(context.Background(), []string{Slack}); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.Statuses()[Slack]; got != want {
+				t.Errorf("Slack is %q, want %q", got, want)
+			}
+		}
+
+		run(api.ConnectionNeedsAuth)
+		if err := os.Remove(filepath.Join(dir, "status")); err != nil {
+			t.Fatal(err)
+		}
+		c.mu.Lock()
+		c.probedAt = time.Now().Add(-time.Minute)
+		checked := c.probedAt
+		c.mu.Unlock()
+		run(api.ConnectionNeedsAuth)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.probedAt.After(checked) {
+			t.Error("the second run didn't check Slack again")
+		}
+		for _, status := range []string{api.ConnectionConnected, api.ConnectionFailed} {
+			c.slack.status = status
+			c.mu.Unlock()
+			c.SlackSignedOut()
+			c.mu.Lock()
+			if c.slack.status != api.ConnectionNeedsAuth {
+				t.Errorf("a run found %s Slack signed out: %q, want %q", status, c.slack.status, api.ConnectionNeedsAuth)
+			}
+		}
+	})
 }

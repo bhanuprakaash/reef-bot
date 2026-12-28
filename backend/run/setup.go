@@ -9,8 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"reefbot/api"
-	"reefbot/connections"
+	"reefbot/prompt"
 	"reefbot/protocol"
 	"reefbot/store"
 )
@@ -22,38 +21,6 @@ func Greeting(name string) string {
 
 // _setPersona is the one tool of the setup server, as the gate sees it.
 const _setPersona = "mcp__setup__set_persona"
-
-// _needs are the sources a job can use, by the names Bot has for them: a connection, or its Coding or Web
-// switch. GitHub is one of its groups, as each is a switch.
-var _needs = []string{"slack", "github:code", "github:pulls", "github:issues", "github:ci", "coding", "web"}
-
-// offNow is the names of those needs the switches leave off: GitHub once when it is off itself, else
-// each of its groups that is.
-func offNow(needs, on []string, coding string, web bool) []string {
-	var off []string
-	for _, n := range needs {
-		name, is := "", slices.Contains(on, n)
-		switch n {
-		case "coding":
-			name, is = "Coding", coding == api.CodingExplore || coding == api.CodingCode
-		case "web":
-			name, is = "Web search", web
-		case connections.Slack:
-			name = "Slack"
-		default:
-			name = "GitHub"
-			if slices.Contains(on, connections.GitHub) {
-				name = connections.GroupName(n)
-			} else {
-				is = false
-			}
-		}
-		if !is && !slices.Contains(off, name) {
-			off = append(off, name)
-		}
-	}
-	return off
-}
 
 // begins is what tells the bot that the owner set its first job, in the run that Set starts. off are the
 // sources the job uses that were off at the click; the owner may turn one on before that run.
@@ -77,7 +44,7 @@ func setupServer(owner string, setup bool) protocol.Server {
 	if setup {
 		needs = `,"needs":{"description":"every one of these sources the job uses, also one that is off: the ` +
 			`card has a button to turn it on","type":"array","items":{"type":"string","enum":["` +
-			strings.Join(_needs, `","`) + `"]}}`
+			strings.Join(prompt.Needs(), `","`) + `"]}}`
 	}
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",

@@ -46,12 +46,12 @@ var (
 	errRejected      = errors.New("GitHub rejected the token")
 	errBadRefresh    = errors.New("bad_refresh_token")
 	_githubGroupData = []Group{
-		{ID: "code", Name: "Code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
+		{ID: "code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
 			"search_code", "list_branches", "list_commits", "get_commit"}},
-		{ID: "pulls", Name: "Pull requests", Tools: []string{"list_pull_requests", "pull_request_read",
+		{ID: "pulls", Tools: []string{"list_pull_requests", "pull_request_read",
 			"search_pull_requests"}},
-		{ID: "issues", Name: "Issues", Tools: []string{"list_issues", "issue_read", "search_issues"}},
-		{ID: "ci", Name: "CI", Tools: []string{"actions_list", "get_job_logs"}},
+		{ID: "issues", Tools: []string{"list_issues", "issue_read", "search_issues"}},
+		{ID: "ci", Tools: []string{"actions_list", "get_job_logs"}},
 	}
 )
 
@@ -59,36 +59,7 @@ var (
 // connection name, "github:<ID>", in its connections.
 type Group struct {
 	ID    string
-	Name  string
 	Tools []string // GitHub's own tool names
-}
-
-// GroupName is what the owner calls the group with the connection name conn: "GitHub CI".
-func GroupName(conn string) string {
-	for _, g := range _githubGroupData {
-		if conn == GitHub+":"+g.ID {
-			return "GitHub " + g.Name
-		}
-	}
-	return conn
-}
-
-// GitHubOff is the line <known> gets for a bot with GitHub on and some groups off, naming them in
-// group order; "" when none is off.
-func GitHubOff(names []string) string {
-	if !slices.Contains(names, GitHub) {
-		return ""
-	}
-	var off []string
-	for _, g := range _githubGroupData {
-		if !slices.Contains(names, GitHub+":"+g.ID) {
-			off = append(off, g.Name)
-		}
-	}
-	if len(off) == 0 {
-		return ""
-	}
-	return "GitHub: " + strings.Join(off, ", ") + " off for you; the owner turns them on in your Profile."
 }
 
 // addGitHub gives run GitHub's server with the tools of the groups among names. GitHub's server
