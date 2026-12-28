@@ -189,5 +189,6 @@ func Unusable(c store.Claim, status map[string]string) string {
 		return ""
 	}
 	return "\nYou can't use these now. Set no routine or follow-up that needs one, and bring one up only when " +
-		c.Owner + " asks for something that needs it:\n- " + strings.Join(lines, "\n- ")
+		c.Owner + " asks for something that needs it; to an answer you have without it, don't add that you " +
+		"couldn't check it:\n- " + strings.Join(lines, "\n- ")
 }

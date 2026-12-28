@@ -11,7 +11,7 @@ import (
 func TestUnusable(t *testing.T) {
 	t.Parallel()
 	const (
-		head   = "\nYou can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it:"
+		head   = "\nYou can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it; to an answer you have without it, don't add that you couldn't check it:"
 		coding = "\n- Coding (repo jobs): off; turn on in this bot's Profile"
 		web    = "\n- Web: off; turn on in this bot's Profile"
 	)

@@ -1813,7 +1813,7 @@ const (
 // unusable is the block in <known> of these lines, for a bot of owner.
 func unusable(owner, lines string) string {
 	return "\nYou can't use these now. Set no routine or follow-up that needs one, and bring one up only when " +
-		owner + " asks for something that needs it:" + lines
+		owner + " asks for something that needs it; to an answer you have without it, don't add that you couldn't check it:" + lines
 }
 
 // chat is one bot's chat in a sessions test. ask sends a message, has the scripted model reply, and
