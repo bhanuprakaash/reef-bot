@@ -63,6 +63,16 @@ type Group struct {
 	Tools []string // GitHub's own tool names
 }
 
+// GroupName is what the owner calls the group with the connection name conn: "GitHub CI".
+func GroupName(conn string) string {
+	for _, g := range _githubGroupData {
+		if conn == GitHub+":"+g.ID {
+			return "GitHub " + g.Name
+		}
+	}
+	return conn
+}
+
 // GitHubOff is the line <known> gets for a bot with GitHub on and some groups off, naming them in
 // group order; "" when none is off.
 func GitHubOff(names []string) string {

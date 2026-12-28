@@ -557,6 +557,20 @@ Web: Not connected yet
 		}
 		equal(t, "the refusal", toolResults(t, fake.Requests()[3])[0], `Not proposed: needs has "gmail". It takes only `+
 			"slack, github:code, github:pulls, github:issues, github:ci, coding, web; leave out any other source.")
+
+		r.connect(t, `["github","github:pulls"]`)
+		fake.Queue(
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_3", Name: _setPersona,
+				Input: `{"text":"You write Sam's update.","needs":["github:pulls","github:ci"]}`}},
+			fakeapi.Reply{Text: "Press Set and I start."},
+		)
+		r.send(t, "m3", "No Slack, please.")
+		cards := feed.until(t, "the run commits", committed(7)).Cards
+		if len(cards) != 2 || cards[0].State != api.CardReplaced || !slices.Equal(cards[1].Needs, []string{"github:pulls", "github:ci"}) {
+			t.Errorf("cards %+v, want the same persona with other needs in place of the first", cards)
+		}
+		equal(t, "the answer with GitHub on", toolResults(t, fake.Requests()[5])[0],
+			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"off":["GitHub CI"]}`)
 	})
 	t.Run("setup.37 the run that Set starts is told which sources its job uses were off at the click", func(t *testing.T) {
 		t.Parallel()

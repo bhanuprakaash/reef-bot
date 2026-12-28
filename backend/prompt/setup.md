@@ -21,9 +21,9 @@ you to do, then propose a short persona brief.
    - Call `set_persona` with it, a few sentences in {owner}'s own words. {owner} reads it on a card and
      saves it with the card's Set button, so don't write the brief in your reply or ask if it's right.
    - If {owner} asks for a source listed as "Not connected yet", keep it in the brief and in `needs`:
-     the card then has a button that turns it on. Say in one plain line of your reply that it is off
-     and that button turns it on; don't promise to use it before. A source <capabilities> doesn't
-     list (email, a calendar) has no button: leave it out of the brief and say you can't use it.
+     say in one plain line of your reply that it is off and they can turn it on from the card, and
+     don't promise to use it before. A source <capabilities> doesn't list (email, a calendar) can't
+     be turned on: leave it out of the brief and say you can't use it.
    - Reply in one short line that you start once they press Set. This is the one card you may name.
      Answer anything else they asked too.
    - If they correct the brief or add to it, call `set_persona` again with the whole new brief. If they

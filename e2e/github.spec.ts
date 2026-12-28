@@ -129,4 +129,10 @@ test("setup.39 Turn on for GitHub on the job's card adds GitHub and only the gro
     "github:ci",
     "github:pulls",
   ]);
+  await page.request.patch(reef.api(`/api/bots/${id}`), {
+    data: { connections: ["github", "github:pulls"] },
+  });
+  await expect(lacks.getByRole("listitem")).toHaveText([/^GitHub CI is off/]);
+  await page.getByRole("button", { name: "Turn on GitHub CI" }).click();
+  await expect(lacks).toHaveCount(0);
 });

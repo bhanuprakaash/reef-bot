@@ -108,7 +108,7 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner strin
 	read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(ch.Old), Old: ch.Old, Needs: ch.Needs})
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardPersona, Key: sameKey(api.CardPersona, "", ch.Text), Text: ch.Text, Input: input,
+		Kind: api.CardPersona, Key: personaKey(ch), Text: ch.Text, Input: input,
 		Replaces: true,
 	}, refusals{
 		declined: owner + " already declined this persona; don't propose it again.",
@@ -116,6 +116,13 @@ func ProposePersona(ctx context.Context, st *store.Store, run int64, owner strin
 		read:     read,
 		off:      ch.Off,
 	})
+}
+
+// personaKey is the key of a persona card. One with the same text and other needs is another proposal,
+// so a corrected list replaces the card that waits.
+func personaKey(ch PersonaChange) string {
+	needs := slices.Compact(slices.Sorted(slices.Values(ch.Needs)))
+	return sameKey(api.CardPersona, append([]string{"", ch.Text}, needs...)...)
 }
 
 // refusals are what the model is told about a card: it waits (and for what the session read, and

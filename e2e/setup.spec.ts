@@ -537,7 +537,7 @@ test("setup.38 the job's card has Turn on for each source the job uses that is o
   expect((await settings()).web).toBe(true);
 
   await page.request.patch(bot, { data: { web: false } });
-  await expect(lacks(page)).toBeVisible();
+  await expect(turnOn(page, "Web search")).toBeEnabled();
   await page.request.patch(bot, { data: { persona: "You plan Sam's week." } });
   await expect(lacks(page)).toHaveCount(0);
 });

@@ -27,8 +27,8 @@ const _setPersona = "mcp__setup__set_persona"
 // switch. GitHub is one of its groups, as each is a switch.
 var _needs = []string{"slack", "github:code", "github:pulls", "github:issues", "github:ci", "coding", "web"}
 
-// offNow is the names of those needs the switches leave off, GitHub once. A GitHub group is on only
-// with GitHub itself.
+// offNow is the names of those needs the switches leave off: GitHub once when it is off itself, else
+// each of its groups that is.
 func offNow(needs, on []string, coding string, web bool) []string {
 	var off []string
 	for _, n := range needs {
@@ -41,7 +41,12 @@ func offNow(needs, on []string, coding string, web bool) []string {
 		case connections.Slack:
 			name = "Slack"
 		default:
-			name, is = "GitHub", is && slices.Contains(on, connections.GitHub)
+			name = "GitHub"
+			if slices.Contains(on, connections.GitHub) {
+				name = connections.GroupName(n)
+			} else {
+				is = false
+			}
 		}
 		if !is && !slices.Contains(off, name) {
 			off = append(off, name)
@@ -59,7 +64,7 @@ func begins(owner string, off []string) string {
 	if len(off) > 0 {
 		s += " Off when they set it: " + strings.Join(off, ", ") + ". Unless you have its tools now, propose no " +
 			"routine and start no work that needs it: do the rest, and say in one line that they can turn it on " +
-			"with the button under the job they just set, then tell you to go on."
+			"under the job they just set, then tell you to go on."
 	}
 	return s + "]"
 }
