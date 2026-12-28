@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -238,12 +239,12 @@ func TestTidyCodePass(t *testing.T) {
 			return out
 		}
 		waiting := b.r.watch(t).until(t, "the snapshot", first)
-		if got := cards(waiting); len(got) != 1 || got[0] != wantCard {
+		if got := cards(waiting); len(got) != 1 || !reflect.DeepEqual(got[0], wantCard) {
 			t.Fatalf("cards %+v, want %+v", got, wantCard)
 		}
 		equal(t, "me.md", readFile(t, b.shared("me.md")), me)
 		b.night(t)
-		if got := cards(b.r.watch(t).until(t, "the snapshot", first)); len(got) != 1 || got[0] != wantCard {
+		if got := cards(b.r.watch(t).until(t, "the snapshot", first)); len(got) != 1 || !reflect.DeepEqual(got[0], wantCard) {
 			t.Errorf("cards after another night %+v, want the one %+v", got, wantCard)
 		}
 

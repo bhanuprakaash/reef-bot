@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import {
+  type Bot,
   CardAnswered,
   type Card as CardData,
   CardDiscarded,
@@ -25,6 +26,7 @@ import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
 import { answerCard, said, sendMessage } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
+import { Needs } from "@/modules/chat/components/needs";
 import { kindLabel } from "@/utils/job";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
@@ -283,19 +285,20 @@ type Stack = {
 };
 
 function Card({
-  botId,
-  zone,
+  bot,
   card,
   stack,
   held,
+  onSettings,
 }: {
-  botId: number;
-  zone: string;
+  bot: Bot;
   card: CardData;
   stack?: Stack;
   // held: an Approve all or Discard all is still answering this card.
   held?: boolean;
+  onSettings: (page: string) => void;
 }) {
+  const { id: botId, timezone: zone } = bot;
   // The owner's edit, while the text is open for editing.
   const [edit, setEdit] = useState<string>();
   const answer = useMutation({
@@ -372,6 +375,11 @@ function Card({
     "Job and voice"
   );
 
+  // Once set, a card tells of what its job lacks only while that job is still the bot's.
+  const needs = card.needs &&
+    (!ended || (card.state === CardDone && shown.trim() === bot.persona.trim())) && (
+      <Needs bot={bot} needs={card.needs} onSettings={onSettings} />
+    );
   const editor = (
     <div className="border-t border-line p-2">
       <TextArea
@@ -405,6 +413,7 @@ function Card({
             </button>
           )}
         </div>
+        {needs && <div className="w-110 max-w-full self-center empty:hidden">{needs}</div>}
         {redraft.error && (
           <small role="alert" className="self-center text-ui text-del">
             {redraft.error.message}
@@ -483,6 +492,7 @@ function Card({
           </>
         )}
       </div>
+      {needs}
       {answer.isError && (
         <small role="alert" className="text-ui text-del">
           Couldn't {card.kind === CardSend ? "send" : "do that"}: {answer.error.message}
@@ -581,27 +591,27 @@ const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPendin
 
 // Stacked shows one of the pending me.md changes and steps through the rest.
 function Stacked({
-  botId,
-  zone,
+  bot,
   pending,
   all,
   held,
+  onSettings,
 }: {
-  botId: number;
-  zone: string;
+  bot: Bot;
   pending: CardData[];
   all: (accept: boolean) => void;
   held: boolean;
+  onSettings: (page: string) => void;
 }) {
   const [at, setAt] = useState(0);
   const now = Math.min(at, pending.length - 1);
   return (
     <Card
       key={pending[now].id}
-      botId={botId}
-      zone={zone}
+      bot={bot}
       card={pending[now]}
       held={held}
+      onSettings={onSettings}
       stack={{ at: now, of: pending.length, step: (by) => setAt(now + by), all }}
     />
   );
@@ -614,15 +624,15 @@ function Stacked({
 // message, not in the stack: the stack goes once one change is left, while that change's answer is
 // still on its way.
 export function Cards({
-  botId,
-  zone,
+  bot,
   cards,
   live,
+  onSettings,
 }: {
-  botId: number;
-  zone: string;
+  bot: Bot;
   cards: CardData[];
   live: (id: number) => boolean;
+  onSettings: (page: string) => void;
 }) {
   const [alls, setAlls] = useState<Record<string, { ids: number[]; busy: boolean; error: string }>>(
     {},
@@ -632,7 +642,7 @@ export function Cards({
       setAlls((a) => ({ ...a, [after]: { ids, busy, error } }));
     set(true);
     try {
-      for (const id of ids) await answerCard(botId, id, { accept });
+      for (const id of ids) await answerCard(bot.id, id, { accept });
       set(false);
     } catch (err) {
       set(false, said(err));
@@ -657,7 +667,7 @@ export function Cards({
     if (pending.length < 2)
       return (
         <Live key={c.id} on={live(c.id)}>
-          <Card botId={botId} zone={zone} card={c} held={allOf(c)?.busy} />
+          <Card bot={bot} card={c} held={allOf(c)?.busy} onSettings={onSettings} />
           {stacked(c) && failed(c)}
         </Live>
       );
@@ -665,9 +675,9 @@ export function Cards({
       c === pending[0] && (
         <Live key={`stack ${c.after}`} on={pending.some((p) => live(p.id))}>
           <Stacked
-            botId={botId}
-            zone={zone}
+            bot={bot}
             pending={pending}
+            onSettings={onSettings}
             all={(accept) =>
               answerAll(
                 c.after,

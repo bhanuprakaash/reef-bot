@@ -321,7 +321,7 @@ func apiCard(c store.Card) api.Card {
 	case api.CardMemory:
 		card.File, card.Old = cards.MemoryFile, cards.MemoryOf(c, "").Old
 	case api.CardPersona:
-		card.Old = cards.PersonaOld(c)
+		card.Old, card.Needs = cards.PersonaOld(c), cards.PersonaNeeds(c)
 	case api.CardRoutine:
 		card.Routine = cards.RoutineOf(c)
 	case api.CardFollowup:

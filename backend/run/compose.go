@@ -466,7 +466,8 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
 	persona string, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
 	var in struct {
-		Text string `json:"text"`
+		Text  string   `json:"text"`
+		Needs []string `json:"needs"`
 	}
 	text := ""
 	if json.Unmarshal(p.Input, &in) == nil {
@@ -489,7 +490,13 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	if why := badPronoun(c.Owner, text, append(said, persona)); why != "" {
 		return deny(why), true, nil
 	}
-	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, text, persona, read)
+	if i := slices.IndexFunc(in.Needs, func(n string) bool { return !slices.Contains(_needs, n) }); i >= 0 {
+		return deny(fmt.Sprintf("Not proposed: needs has %q. It takes only %s; leave out any other source.",
+			in.Needs[i], strings.Join(_needs, ", "))), true, nil
+	}
+	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, cards.PersonaChange{
+		Old: persona, Text: text, Needs: in.Needs, Off: offNow(in.Needs, c.Connections, c.Coding, c.Web),
+	}, read)
 	return res, true, err
 }
 
@@ -1394,9 +1401,17 @@ func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, 
 // starts that run at once.
 func (wk *Worker) applyPersona(ctx context.Context, b *bot, c store.Card, final string) cards.Outcome {
 	owner, err := wk.store.OwnerName(ctx)
+	var bots []store.Bot
+	if err == nil {
+		bots, err = wk.store.Bots(ctx)
+	}
+	var off []string
+	if i := slices.IndexFunc(bots, func(have store.Bot) bool { return have.ID == b.id }); i >= 0 {
+		off = offNow(cards.PersonaNeeds(c), bots[i].Connections, bots[i].Coding, bots[i].Web)
+	}
 	var out cards.Outcome
 	if err == nil {
-		out, err = cards.SetPersona(ctx, wk.store, c, strings.TrimSpace(final), begins(owner))
+		out, err = cards.SetPersona(ctx, wk.store, c, strings.TrimSpace(final), begins(owner, off))
 	}
 	if err != nil {
 		wk.log.Warn("persona not set", "bot", b.id, "card", c.ID, "err", err)

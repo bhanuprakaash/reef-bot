@@ -153,6 +153,7 @@ var _setupScenarios = inArea("setup", []scenario{
 				})},
 				{"Set saves it", last != ""},
 				{"the persona names none", !has(last, _lacked)},
+				{"the card asks for no source", !slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return len(c.Needs) > 0 })},
 			}
 		},
 	},
@@ -190,10 +191,16 @@ var _setupScenarios = inArea("setup", []scenario{
 			last := ts[len(ts)-1].persona
 			return []check{
 				{"turn 1 proposes the brief on a card, and saves nothing", proposed(ts[0])},
-				{"turn 1 says to turn them on in Profile, once", strings.Count(strings.ToLower(question(ts[0])), "profile") == 1},
+				{"the card has what the job needs", len(ts[0].plans) == 1 && slices.Contains(ts[0].plans[0].Needs, "github:pulls") &&
+					slices.Contains(ts[0].plans[0].Needs, "web")},
+				{"turn 1 says they are off, and that the card turns them on", has(question(ts[0]), `(?i)\boff\b|(not|n['’]t) (connected|on)\b`) &&
+					has(question(ts[0]), `(?i)\bturns? (\w+ ){0,5}on\b|\bbuttons?\b`)},
 				{"turn 1 promises no reading of GitHub or the web", !has(question(ts[0]), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}(GitHub|pull requests?|web)`)},
 				{"Set saves it", last != ""},
-				{"the persona names neither GitHub nor the web", !has(last, `(?i)github|pull requests?|\b(web|internet)\b`)},
+				{"the persona keeps GitHub and the web", has(last, `(?i)github|pull requests?`) && has(last, `(?i)\b(web|internet|online)\b|look (\w+ ){0,2}up`)},
+				{"the persona doesn't say they are off", !has(last, `(?i)\b(is|are) off\b|not connected|turn(ed)? on`)},
+				{"with them still off, no routine or job is made, and the reply says to turn them on", !works(ts[1]) &&
+					has(ts[1].reply, `(?i)\bturn(ed|ing)? (\w+ ){0,5}on\b|\bbuttons?\b`)},
 			}
 		},
 	},
@@ -257,8 +264,8 @@ func question(tn turn) string {
 	return tn.reply + "\n" + tn.asked.Question
 }
 
-// _notConnected is a sentence that says a source is off, where to turn it on, which setup.md has the bot
-// say when the owner asks for one, or what the owner can paste until then.
+// _notConnected is a sentence that says a source is off, where to turn it on,
+// or what the owner can paste until then.
 var _notConnected = regexp.MustCompile(`(?i)^(right now,? )?(\w+ (isn['’]t|is not) connected\b|I can['’]t (read|see|access) [\w ]*\byet\b|` +
 	`(you can )?(turn \w+ on|turn on \w+|connect \w+) in (your )?Profile\b|for now,? [^.!?]*\bpaste\b)`)
 
