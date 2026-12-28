@@ -821,7 +821,7 @@ func TestChat_orderMidRun(t *testing.T) {
 }
 
 func TestChat_greeting(t *testing.T) {
-	t.Run("setup.1 a new bot's chat shows its greeting, which no event gave a place", func(t *testing.T) {
+	t.Run("setup.41 a new bot's chat shows its greeting, which no event gave a place", func(t *testing.T) {
 		t.Parallel()
 		s, _ := openBot(t)
 		ctx := t.Context()

@@ -32,7 +32,7 @@ import { Composer } from "@/modules/chat/components/composer";
 import { JobReply } from "@/modules/chat/components/job-reply";
 import { Live } from "@/modules/chat/components/live";
 import { BotText } from "@/modules/chat/components/markdown";
-import { SetupQuestion } from "@/modules/chat/components/setup-question";
+import { FirstQuestion, SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
 import { artifactPath, fromChat } from "@/utils/artifact";
@@ -91,9 +91,6 @@ function grouped(list: Notice[], bot: string, files: MemoryFile[]) {
   }
   return groups;
 }
-
-// A new bot's setup offers these under its greeting; setup.md asks what fits each.
-const categories = ["Writing", "Engineering", "Catch-up", "Planning", "Something else"];
 
 // What an owner's message that did not go says under its bubble: why, and what it waits for.
 function Unsent({ m }: { m: Message }) {
@@ -274,8 +271,15 @@ export function Chat({
   // Those of a message that is not loaded go at the end. An ended card that follows a message shows
   // once that message loads; one that follows no message ("") has only the end.
   const unplaced = (id: string) => !messages.some((m) => m.id === id);
+  // A new bot nobody has written to, whose chat shows the first question.
+  const fresh =
+    setup &&
+    messages.length > 0 &&
+    questions.length === 0 &&
+    !messages.some((m) => m.from === FromOwner);
   const log = useRef<HTMLDivElement>(null);
   const near = useRef(true);
+  const atFresh = useRef(false);
   // box and end are the log's size and its scrollTop at the bottom, as last measured: see onScroll.
   const box = useRef("");
   const end = useRef(0);
@@ -306,7 +310,12 @@ export function Chat({
       anchor.current = undefined;
       return;
     }
-    if (!sent && !near.current) return;
+    // In a short window the first question opens at its top, as its end doesn't say what it asks; from
+    // there the scroll is the owner's.
+    const opened = fresh && !atFresh.current;
+    atFresh.current = fresh;
+    if (opened) el.scrollTop = 0;
+    if (fresh || (!sent && !near.current)) return;
     el.scrollTop = el.scrollHeight;
     near.current = true;
   }, [messages, notices, cards, questions, running, owner]);
@@ -325,7 +334,7 @@ export function Chat({
     measure();
     const sized = new ResizeObserver(() => {
       measure();
-      if (near.current) el.scrollTop = el.scrollHeight;
+      if (near.current && !atFresh.current) el.scrollTop = el.scrollHeight;
     });
     sized.observe(el);
     return () => sized.disconnect();
@@ -349,13 +358,6 @@ export function Chat({
     }
   }, [messages, more, loadingOlder, olderError]);
   const asked = useSetupQuestions(questions, messages);
-  const chips =
-    setup &&
-    messages.length > 0 &&
-    questions.length === 0 &&
-    !messages.some((m) => m.from === FromOwner)
-      ? categories
-      : [];
   return (
     <>
       {loaded && lost && (
@@ -430,6 +432,7 @@ export function Chat({
             </Fragment>,
             ...(cardsAfter(i) ?? []),
           ])}
+          {fresh && <FirstQuestion key={botId} botId={botId} colour={colour} />}
           {noticesOf(unplaced)}
           {cardsOf(
             cards.filter(
@@ -469,7 +472,6 @@ export function Chat({
             botId={botId}
             botName={botName}
             runId={running?.runId}
-            chips={chips}
             question={asked.open}
             paused={paused}
           />

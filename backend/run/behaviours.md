@@ -177,8 +177,8 @@ its reason. Model judgement lives with the evals, not here.
 
 ## Setup
 
-- `setup.1` A new bot's chat opens with the greeting and category chips, with no model call.
-- `setup.2` A chip sends its word as the owner's message.
+- `setup.1` ~~A new bot's chat opens with the greeting and category chips, with no model call.~~ Retired: the greeting asks nothing and a question card replaces the chips; replaced by `setup.41`.
+- `setup.2` ~~A chip sends its word as the owner's message.~~ Retired: the chips are gone; replaced by `setup.42`.
 - `setup.3` While the persona is empty, a run gets `setup.md` in its place and `set_persona`.
 - `setup.4` ~~`set_persona` replaces the persona, leaves a `✎ persona` notice, and Profile shows it.~~ Retired: the notice reads as the design's; replaced by `setup.23`.
 - `setup.5` ~~Once the persona is set, the next run uses the normal prompt and has no `set_persona`.~~ Retired: replaced by `setup.8` and `cards.15`.
@@ -187,13 +187,13 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.8` Once the persona is set, the next run uses the normal prompt; `set_persona` stays, as a card.
 - `setup.9` ~~The greeting's chips show until the owner sends something, then go, also after a reload.~~ Retired: they also go once a setup question shows; replaced by `setup.17`.
 - `setup.10` While the persona is empty a run has an `ask` tool (a question, 2 to 4 options, which question this is and how many it plans); once the persona is set it has none.
-- `setup.11` An `ask` shows as a setup question under the bot's message: "n of m" with pips, the question, numbered options, Something else, and Back, Skip and Next; the composer says "Or type your answer". It is stored, so a reload shows it.
+- `setup.11` ~~An `ask` shows as a setup question under the bot's message: "n of m" with pips, the question, numbered options, Something else, and Back, Skip and Next; the composer says "Or type your answer". It is stored, so a reload shows it.~~ Retired: the count and pips are gone; replaced by `setup.44`.
 - `setup.12` Picking an option (a click or its number key) and Next (or Enter) sends the option's words as the owner's message; the question folds into one line with the answer and Change.
 - `setup.13` Something else sends the typed words; Skip sends "Skip"; a message typed in the composer answers the open question too.
 - `setup.14` Change on an answered question, or Back on the next one, reopens it; Next then sends the new answer as the owner's message.
 - `setup.15` ~~`set_persona` replaces the persona, leaves a "Set <bot>'s job and voice" notice, and the profile shows it.~~ Retired: setup's persona is a card too; replaced by `setup.23`.
 - `setup.16` A run that asked a setup question replies with the `answer` it gave beside the question, or with nothing; the model's own text, before or after the ask, is dropped.
-- `setup.17` The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.
+- `setup.17` ~~The greeting's chips show until the bot asks a setup question or the owner sends, whichever comes first; then they go and stay gone, also after the question is answered and after a reload.~~ Retired: the chips are gone; replaced by `setup.43`.
 - `setup.18` A second `ask` in one run is refused ("You already asked this turn. End your turn with no more text."), and so is one with fewer than 2 different options ("give 2 to 4 different options"); neither shows a question.
 - `setup.19` A later session sees each setup question in `<recent_chat>`: the bot's reply carries "I asked: <question> (a / b / c)".
 - `setup.20` While a setup question is open, keys typed in a dialog stay in the dialog: a digit types and Enter adds a line; no option is picked and nothing is sent.
@@ -217,3 +217,7 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.38` A persona card has a line with Turn on for each source its job uses that is off for the bot; the click turns it on at once, Coding to explore only, and its line goes. After Set the lines stay under "Job and voice set" while that job is the bot's.
 - `setup.39` Turn on for GitHub adds GitHub and only the groups the job uses; with GitHub on, each group the job uses that is off has its own line, signed in or not.
 - `setup.40` A source whose sign-in doesn't work has no Turn on, and its line has Open Settings, which opens Connections. One that is off and signed out says that it is off and to sign in first; once it is signed in, the line has Turn on.
+- `setup.41` A new bot's chat opens with "Hi, I'm <name>." and, under it, the question "What should I do for you?" with no model call: four whole jobs, "Just chat, no setup" and Something else, with no Back or Skip. In a window too short for it, it shows from its top.
+- `setup.42` A click on one of the first question's jobs sends its words as the owner's message, once; a number key picks one and Enter sends it, and Something else sends the typed words with Next or Enter. A send that failed leaves the question with its sentence, and a click sends it again.
+- `setup.43` The first question shows until the bot asks a setup question or the owner sends, whichever comes first; then it goes and stays gone, also after the question is answered and after a reload.
+- `setup.44` An `ask` shows as a setup question under the bot's message: the question, numbered options, Something else, and Back, Skip and Next, with no count of the questions; the composer says "Or type your answer". It is stored, so a reload shows it.

@@ -428,7 +428,7 @@ func uiFixtures() map[string]uiFixture {
 		}},
 		// Scout asks its first question with no owner message before it: a reply that asked, stored
 		// like any other.
-		"setup.17": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+		"setup.43": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
 			db := openDB(t, r.home)
 			now := time.Now().UnixMilli()
 			res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)

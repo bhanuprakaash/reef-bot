@@ -7,9 +7,18 @@ import { clearHeldDraft, setHeldDraft, takeHeldDraft } from "@/utils/held-draft"
 
 const skip = "Skip";
 
+// Each was tried with the real model: it leads to the right job's card, or for the last to none.
+const jobs = [
+  "Brief me every morning on Slack and GitHub",
+  "Watch a topic on the web for me",
+  "Fix bugs and review pull requests",
+  "Draft posts and messages for me",
+  "Just chat, no setup",
+];
+
 // A setup question the bot asked with its ask tool. Open it lists numbered options; once
 // answered it folds into one row with Change. While the bot works (busy) it takes no answer: the run
-// may be asking the next question. The pips and checks are the bot's colour (--bot); the
+// may be asking the next question. The checks are the bot's colour (--bot); the
 // options are the greys every control uses.
 export function SetupQuestion({
   botId,
@@ -39,10 +48,9 @@ export function SetupQuestion({
         <Open
           botId={botId}
           id={question.id}
+          label={`Question ${question.n}`}
           question={question.question}
           options={question.options}
-          n={question.n}
-          of={question.of}
           initial={answer}
           busy={busy}
           onSame={onClose}
@@ -75,13 +83,35 @@ export function SetupQuestion({
   );
 }
 
+// A new bot's first question, which Reef asks itself with no model call. Its options are whole jobs,
+// so most need no second question, and a click on one sends it: nothing is set before the job's card.
+export function FirstQuestion({ botId, colour }: { botId: number; colour: string }) {
+  // The question goes once the stream brings the message; until then it takes no second answer.
+  const [sent, setSent] = useState(false);
+  return (
+    <div
+      data-setup-question="first"
+      style={{ "--bot": colour } as CSSProperties}
+      className="w-115 max-w-full self-start"
+    >
+      <Open
+        botId={botId}
+        label="First question"
+        question="What should I do for you?"
+        options={jobs}
+        busy={sent}
+        onSent={() => setSent(true)}
+      />
+    </div>
+  );
+}
+
 function Open({
   botId,
   id,
+  label,
   question,
   options,
-  n,
-  of,
   initial,
   busy,
   onSame,
@@ -89,20 +119,20 @@ function Open({
   onBack,
 }: {
   botId: number;
-  id: number;
+  id?: number; // none on a new bot's first question
+  label: string;
   question: string;
   options: string[];
-  n: number;
-  of: number;
   initial?: string; // the answer it has, when it was reopened
   busy: boolean;
-  onSame: () => void;
+  onSame?: () => void;
   onSent: (message: string, text: string) => void;
   onBack?: () => void;
 }) {
   // A send that fails after the owner switched bots leaves its answer and sentence in the bot's held
   // draft; the question takes them when it opens again, once.
-  const slot = `question ${id}`;
+  const slot = `question ${id ?? "first"}`;
+  const isFirst = id === undefined;
   const [held] = useState(() => takeHeldDraft(botId, slot));
   const start = held.text || initial;
   const first = start === undefined ? -1 : options.indexOf(start);
@@ -124,7 +154,7 @@ function Open({
 
   async function send(text: string) {
     // The answer it has already changes nothing, so it costs no run.
-    if (text === initial) return onSame();
+    if (text === initial) return onSame?.();
     setProblem("");
     setSending(true);
     try {
@@ -183,23 +213,9 @@ function Open({
 
   return (
     <section
-      aria-label={`Question ${n} of ${of}`}
+      aria-label={label}
       className="flex flex-col gap-3.5 rounded-2xl border border-line-2 bg-s1 p-4"
     >
-      <div className="flex items-center gap-2.5">
-        <span className="flex-none text-meta text-ink-3">
-          {n} of {of}
-        </span>
-        <div aria-hidden="true" className="flex flex-1 gap-1">
-          {Array.from({ length: of }, (_, i) => (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: the pips are positions
-              key={i}
-              className={`h-0.75 flex-1 rounded-xs ${i < n ? "bg-(--bot)" : "bg-s4"}`}
-            />
-          ))}
-        </div>
-      </div>
       <div className="flex flex-col gap-0.5">
         <h3 className="text-chat font-medium">{question}</h3>
         <span className="text-ui text-ink-2">Pick one</span>
@@ -213,6 +229,7 @@ function Open({
             onClick={() => {
               setPicked(i);
               setOther("");
+              if (isFirst && !sending && !busy) void send(o);
             }}
             className={`motion-state flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 text-left text-body ${
               i === picked && !other.trim()
@@ -254,35 +271,41 @@ function Open({
           />
         </label>
       </div>
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          disabled={!onBack || sending}
-          onClick={onBack}
-          className={ghostButton}
-        >
-          <Icon name="chevronLeft" size={14} />
-          Back
-        </button>
-        <span className="flex-1" />
-        <button
-          type="button"
-          disabled={sending || busy}
-          onClick={() => void send(skip)}
-          className={ghostButton}
-        >
-          Skip
-        </button>
-        <button
-          type="button"
-          disabled={!answer || sending || busy}
-          onClick={next}
-          className={primaryButton}
-        >
-          Next
-          <Icon name="chevronRight" size={14} />
-        </button>
-      </div>
+      {(!isFirst || other.trim()) && (
+        <div className="flex items-center gap-1.5">
+          {!isFirst && (
+            <button
+              type="button"
+              disabled={!onBack || sending}
+              onClick={onBack}
+              className={ghostButton}
+            >
+              <Icon name="chevronLeft" size={14} />
+              Back
+            </button>
+          )}
+          <span className="flex-1" />
+          {!isFirst && (
+            <button
+              type="button"
+              disabled={sending || busy}
+              onClick={() => void send(skip)}
+              className={ghostButton}
+            >
+              Skip
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!answer || sending || busy}
+            onClick={next}
+            className={primaryButton}
+          >
+            Next
+            <Icon name="chevronRight" size={14} />
+          </button>
+        </div>
+      )}
       {problem && (
         <p role="alert" className="text-ui text-del">
           {problem}

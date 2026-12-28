@@ -69,7 +69,7 @@ func TestBots(t *testing.T) {
 		b.send(t, "m1", "hello")
 		got := feed.until(t, "the new bot answers", committed(3))
 		assertMessages(t, got.Messages, []api.Message{
-			{From: api.FromBot, Text: "Hi, I'm Scout. What should I do for you?"},
+			{From: api.FromBot, Text: "Hi, I'm Scout."},
 			{ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusDone},
 			{From: api.FromBot, Text: "Scout here."},
 		})

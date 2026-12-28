@@ -16,7 +16,7 @@ import (
 
 // Greeting is a new bot's first message, written by Reef with no model call.
 func Greeting(name string) string {
-	return "Hi, I'm " + name + ". What should I do for you?"
+	return "Hi, I'm " + name + "."
 }
 
 // _setPersona is the one tool of the setup server, as the gate sees it.
