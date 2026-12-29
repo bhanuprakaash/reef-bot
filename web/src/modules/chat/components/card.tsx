@@ -50,6 +50,9 @@ const tones: Record<Tone, { icon: IconName; text: string }> = {
   bad: { icon: "x", text: "text-del" },
 };
 
+// A name as two are compared: without case, a leading # or @ and surrounding space.
+const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerCase();
+
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -73,7 +76,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       switch (card.kind) {
         case CardSend:
           return ok(
-            edited ? `Edited and sent · ${at}` : `Sent to ${card.label || card.channel} · ${at}`,
+            edited
+              ? `Edited and sent · ${at}`
+              : `Sent to ${card.name || card.label || card.channel} · ${at}`,
           );
         case CardMemory:
           return ok(`${lead ? "Edited and saved to" : "Saved to"} ${card.file}`);
@@ -457,14 +462,22 @@ function Card({
         ) : card.kind === CardSend ? (
           <>
             <Line label="To" first>
-              {card.label ? (
+              {card.name || card.label ? (
                 <>
-                  {card.label} · <span className="font-mono">{card.channel}</span>
+                  {card.name || card.label} · <span className="font-mono">{card.channel}</span>
                 </>
               ) : (
                 <span className="font-mono">{card.channel}</span>
               )}
               {card.replyTo && " in a thread"}
+              {card.name && card.label && plain(card.name) !== plain(card.label) && (
+                <span className="block text-warn">The bot wrote “{card.label}”</span>
+              )}
+              {!card.name && /^[A-Z][A-Z0-9_]*$/.test(card.channel ?? "") && (
+                <span className="block text-warn">
+                  Reef hasn’t seen this id in Slack, so the name isn’t checked
+                </span>
+              )}
             </Line>
             {editing ? editor : <p className={`${body} border-t border-line`}>{shown}</p>}
           </>

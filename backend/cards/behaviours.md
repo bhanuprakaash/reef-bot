@@ -48,3 +48,5 @@ lives with the evals, not here.
 - `cards.47` After setup too, a persona or `me.md` change the bot proposes is refused, with a reason it can act on and no card, when it has a he or she word (those of `setup.25`) that is in neither the owner's last 20 exchanges, this run's message nor the text it replaces.
 - `cards.48` After an outside read, a `follow_up` to a code job is a job card that runs nothing; one click, however many, runs it once.
 - `cards.49` After an outside read, `remember` or `edit_memory` on `people.md`, under any spelling of its name, makes a memory card for `people.md` and writes nothing until Approve; with nothing read from outside it is written at once.
+- `cards.50` A send card shows the name Slack gives for its channel id, as any bot's Slack read showed it; when the bot wrote another name the card shows both, and an id Reef has never seen says the name isn't checked.
+- `cards.51` The text of a Slack message can't give an id its name.

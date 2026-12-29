@@ -178,6 +178,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 				if name == connections.Slack {
 					maps.Copy(names, connections.Names(in.Response))
 					wk.learnHost(ctx, in.Response)
+					wk.learnNames(ctx, in.Response)
 				}
 			}
 			if source == "" {
@@ -1271,6 +1272,14 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 	}
 	if err := wk.store.SetSlackHost(context.WithoutCancel(ctx), host); err != nil {
 		wk.log.Warn("slack host not stored", "err", err)
+	}
+}
+
+// learnNames keeps the names a Slack result gives for ids, for a send card to show.
+func (wk *Worker) learnNames(ctx context.Context, result []byte) {
+	err := wk.store.SetSlackNames(context.WithoutCancel(ctx), connections.SlackNames(result))
+	if err != nil {
+		wk.log.Warn("slack names not stored", "err", err)
 	}
 }
 

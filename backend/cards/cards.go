@@ -67,6 +67,18 @@ func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
 	return "Preparing a message to " + channel + " for your approval…", true
 }
 
+// sendInput is a send card's Input: the name Slack gave for its channel when it was proposed.
+type sendInput struct {
+	Name string `json:"name,omitempty"`
+}
+
+// SendName is the name Slack gave for a send card's channel, "" when Reef had never seen it.
+func SendName(c store.Card) string {
+	var in sendInput
+	_ = json.Unmarshal(c.Input, &in)
+	return in.Name
+}
+
 // Draft is the saved progress item a proposed text came from, as it was when the card was made;
 // the zero Draft says there is none.
 type Draft struct {
@@ -91,12 +103,17 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 		in.Text == "" {
 		return deny("channel, to and text are required"), nil
 	}
+	name, err := st.SlackName(ctx, in.Channel)
+	if err != nil {
+		return deny("Not sent: the card could not be made. Tell " + owner + "."), err
+	}
+	input, _ := json.Marshal(sendInput{Name: name})
 	draft := draftOf(in.Text)
 	key, _ := json.Marshal([]string{api.CardSend, in.Channel, in.ReplyTo, in.Text})
 	sum := sha256.Sum256(key)
 	c, existing, err := st.AddCard(ctx, run, store.NewCard{
 		Kind: api.CardSend, Key: hex.EncodeToString(sum[:]), Channel: in.Channel, Label: in.To,
-		ReplyTo: in.ReplyTo, Text: in.Text, DraftID: draft.ID, DraftHash: draft.Hash, Replaces: true,
+		ReplyTo: in.ReplyTo, Text: in.Text, Input: input, DraftID: draft.ID, DraftHash: draft.Hash, Replaces: true,
 	}, Told(owner))
 	switch {
 	case err != nil:

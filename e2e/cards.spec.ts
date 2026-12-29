@@ -86,6 +86,28 @@ test("cards.11 a card answered in one tab shows its outcome in the other with no
   await expect(card(other).getByRole("button")).toHaveCount(0);
 });
 
+test("cards.50 a send card shows Slack's name for its id, the bot's word when it differs, and says when the id was never seen", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  await expect(card(page)).toHaveCount(3);
+  const [lena, eng, unseen] = [card(page).nth(0), card(page).nth(1), card(page).nth(2)];
+  const unchecked = "Reef hasn’t seen this id in Slack, so the name isn’t checked";
+  await expect(lena).toContainText("Lena Ortiz · U_LENA");
+  await expect(lena.getByText("The bot wrote “Priya Shah”")).toBeVisible();
+  await expect(eng).toContainText("#eng · C_ENG");
+  await expect(eng.getByText(/The bot wrote/)).toHaveCount(0);
+  await expect(eng.getByText(unchecked)).toHaveCount(0);
+  await expect(unseen).toContainText("Sam · U_NEW");
+  await expect(unseen.getByText(unchecked)).toBeVisible();
+  await page.screenshot({ path: "test-results/cards-names.png" });
+
+  await lena.getByRole("button", { name: "Send" }).click();
+  await expect(lena).toHaveText(/^Sent to Lena Ortiz · \d{1,2}:\d{2}$/);
+});
+
 test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
   page,
   reef,

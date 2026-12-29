@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -71,6 +72,13 @@ var (
 	_channel = regexp.MustCompile(`#([\p{L}\p{N}_-]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 	// _id is what a channel id looks like; a channel's name never does, as Slack's are lowercase.
 	_id = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	// _named are the lines a Slack result gives an id's name on: the name first, then the id. A person
+	// is on a From:, message or Name: line, and a channel, with its "#", on a Channel: or numbered one.
+	_named = []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^(?:From:|=== Message from) ([^<\n]+?) <[^<>\n]*> \((?:ID: )?([A-Z][A-Z0-9_]*)\)`),
+		regexp.MustCompile(`(?m)^Name: (.+)\nUser ID: ([A-Z][A-Z0-9_]*)`),
+		regexp.MustCompile(`(?m)^(?:Channel:|\d+\.) (#[^ \n]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`),
+	}
 	// _host is the start of a message link in a Slack result, up to the path.
 	_host = regexp.MustCompile(`https://[A-Za-z0-9.-]+\.slack\.com/archives/`)
 )
@@ -293,6 +301,33 @@ func Names(result []byte) map[string]string {
 	names := map[string]string{}
 	for _, m := range _channel.FindAllSubmatch(result, -1) {
 		names[string(m[2])] = string(m[1])
+	}
+	return names
+}
+
+// SlackNames reads the names a Slack tool result gives for ids, as name by id ("U0SAM": "Sam Lee",
+// "C0ENG": "#eng"). Only the start of a line counts: each line of a message's own text starts with
+// "> ", so a message can't give a name. The lines are those of the decoded text, as in the raw JSON a
+// "\n" a message holds reads like a line break.
+func SlackNames(result []byte) map[string]string {
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(result, &blocks)
+	names := map[string]string{}
+	for _, b := range blocks {
+		texts := []string{b.Text}
+		var fields map[string]string
+		if json.Unmarshal([]byte(b.Text), &fields) == nil {
+			texts = slices.Collect(maps.Values(fields))
+		}
+		for _, text := range texts {
+			for _, re := range _named {
+				for _, m := range re.FindAllStringSubmatch(text, -1) {
+					names[m[2]] = m[1]
+				}
+			}
+		}
 	}
 	return names
 }

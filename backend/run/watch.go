@@ -318,6 +318,8 @@ func apiCard(c store.Card) api.Card {
 		card.Ended = c.Updated.UnixMilli()
 	}
 	switch c.Kind {
+	case api.CardSend:
+		card.Name = cards.SendName(c)
 	case api.CardMemory:
 		ch := cards.MemoryOf(c, "")
 		card.File, card.Old = ch.File, ch.Old

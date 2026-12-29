@@ -138,6 +138,7 @@ func TestUI(t *testing.T) {
 		"cards.3":  func(*testing.T, *fakeslack.Server) {},
 		"cards.45": func(*testing.T, *fakeslack.Server) {},
 		"cards.46": func(*testing.T, *fakeslack.Server) {},
+		"cards.50": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -389,6 +390,20 @@ func TestUI(t *testing.T) {
 			sent := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__slack__slack_send_message",
 				Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
 			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
+		}},
+		{"cards.50", func(chan struct{}) []fakeapi.Reply {
+			var out []fakeapi.Reply
+			for i, c := range []call{
+				slackCall("read_channel", `{"channel_id":"C_ENG"}`),
+				sendCall(`{"channel":"U_LENA","to":"Priya Shah","text":"Offer letter"}`),
+				sendCall(`{"channel":"C_ENG","to":"eng","text":"Shipping 4.2"}`),
+				sendCall(`{"channel":"U_NEW","to":"Sam","text":"Hi"}`),
+			} {
+				out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
+			}
+			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_5",
+				Name: "mcp__slack__slack_send_message", Input: `{"channel_id":"U_LENA","message":"Offer letter"}`}},
+				fakeapi.Reply{Text: "Sent."})
 		}},
 		{"cards.21", stack},
 		{"cards.22", stack},

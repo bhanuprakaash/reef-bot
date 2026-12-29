@@ -946,6 +946,28 @@ func (s *Store) SetSlackHost(ctx context.Context, host string) error {
 	return nil
 }
 
+// SlackName returns the name Slack gives for the user or channel id, "" when no read has shown it.
+func (s *Store) SlackName(ctx context.Context, id string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, "SELECT name FROM slack_names WHERE id = ?", id).Scan(&name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read slack name: %w", err)
+	}
+	return name, nil
+}
+
+// SetSlackNames keeps the names, by id, that a Slack read showed; the latest name of an id stays.
+func (s *Store) SetSlackNames(ctx context.Context, names map[string]string) error {
+	for id, name := range names {
+		_, err := s.db.ExecContext(ctx, `INSERT INTO slack_names (id, name) VALUES (?, ?)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name`, id, name)
+		if err != nil {
+			return fmt.Errorf("set slack name: %w", err)
+		}
+	}
+	return nil
+}
+
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
 func (s *Store) AddMessage(ctx context.Context, botID int64, id, text string) error {
 	return s.AddAnswer(ctx, botID, id, text, 0)

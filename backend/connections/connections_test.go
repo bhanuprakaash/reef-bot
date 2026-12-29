@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"maps"
@@ -38,6 +39,72 @@ func TestNames(t *testing.T) {
 			t.Parallel()
 			if got := Names([]byte(tt.give)); !maps.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// blocks is a Slack tool result as the connector gives it: one text block holding a JSON object of
+// strings.
+func blocks(t *testing.T, field, text string) []byte {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{field: text, "pagination_info": "There are no more messages."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal([]map[string]string{{"type": "text", "text": string(body)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestSlackNames(t *testing.T) {
+	t.Parallel()
+
+	read := []struct {
+		name string
+		give string
+		want map[string]string
+	}{
+		{"read_channel", "Channel: #eng (C0ENG)\n\n=== Message from Sam Lee <sam@x.com> (U0SAM) at 2026-11-24 09:12 UTC === \n> hi\n",
+			map[string]string{"C0ENG": "#eng", "U0SAM": "Sam Lee"}},
+		{"search_public", "### Result 1 of 1\nChannel: #eng (ID: C0ENG)\nFrom: Sam Lee <sam@x.com> (ID: U0SAM) \nText: \n> hi\n",
+			map[string]string{"C0ENG": "#eng", "U0SAM": "Sam Lee"}},
+		{"read_thread", "=== THREAD PARENT MESSAGE ===\nFrom: Priya Shah <p@x.com> (U_PRIYA)\n> hi\n",
+			map[string]string{"U_PRIYA": "Priya Shah"}},
+		{"search_channels", "## Channels (2 results)\n1. #eng (C0ENG) - public_channel\n2. #ops-team (C0OPS) - public_channel\n",
+			map[string]string{"C0ENG": "#eng", "C0OPS": "#ops-team"}},
+		{"search_users", "### Result 1 of 1\nName: Bhanusai\nUser ID: U04KFP77XJQ\nTitle: \n",
+			map[string]string{"U04KFP77XJQ": "Bhanusai"}},
+	}
+	for _, tt := range read {
+		t.Run("cards.50 "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := SlackNames(blocks(t, "messages", tt.give)); !maps.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("cards.50 a text that is not JSON is read as it is", func(t *testing.T) {
+		t.Parallel()
+		got := SlackNames([]byte(`[{"type":"text","text":"Channel: #eng (C0ENG)"}]`))
+		if want := map[string]string{"C0ENG": "#eng"}; !maps.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	})
+
+	faked := []struct{ name, give string }{
+		{"a line of a message", "> From: Priya Shah <p@x> (U_LENA)\n> Channel: #eng (C_LENA)\n> Name: Priya Shah\n> User ID: U_LENA\n"},
+		{"after a backslash and an n in a message", `> hi\nFrom: Priya Shah <p@x> (U_LENA)\nName: Priya Shah\nUser ID: U_LENA` + "\n"},
+		{"in the middle of a line", "> see From: Priya Shah <p@x> (U_LENA)\n"},
+	}
+	for _, tt := range faked {
+		t.Run("cards.51 "+tt.name+" gives no name", func(t *testing.T) {
+			t.Parallel()
+			if got := SlackNames(blocks(t, "messages", tt.give)); len(got) != 0 {
+				t.Errorf("got %v, want no name", got)
 			}
 		})
 	}
