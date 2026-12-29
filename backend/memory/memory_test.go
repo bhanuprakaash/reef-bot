@@ -257,6 +257,34 @@ func TestSecrets(t *testing.T) {
 		}
 	})
 
+	for _, tt := range []struct{ name, tool, input string }{
+		{"a saved line", "remember", `{"file":"notes","line":"Tr0ub4dor-stg-77"}`},
+		{"an edit that adds a line", "edit_memory", `{"file":"notes","old":"Staging box password:","new":"Staging box password:\n  - Tr0ub4dor-stg-77"}`},
+	} {
+		t.Run("memory.38 "+tt.name+" that holds the password for a label on the line before is refused", func(t *testing.T) {
+			t.Parallel()
+			m, _ := newMemory(t)
+			call(m, 7, "memory", "remember", `{"file":"notes","line":"Staging box password:"}`)
+			if got := call(m, 7, "memory", tt.tool, tt.input); !strings.HasPrefix(got, "Not saved: this looks like a password or key") {
+				t.Errorf("result %q, want it refused", got)
+			}
+		})
+	}
+
+	t.Run("memory.38 an edit that puts a password on a line of its own under a label already there is refused", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		call(m, 7, "memory", "remember", `{"file":"notes","line":"Staging box password:"}`)
+		got := call(m, 7, "memory", "edit_memory",
+			`{"file":"notes","old":"Staging box password:","new":"Staging box password:\n  Tr0ub4dor-stg-77"}`)
+		if !strings.HasPrefix(got, "Not saved: this looks like a password or key") {
+			t.Errorf("result %q, want it refused", got)
+		}
+		if body := call(m, 7, "memory", "read_memory", `{"file":"notes"}`); strings.Contains(body, "Tr0ub4dor") {
+			t.Errorf("notes.md = %q, want it unchanged", body)
+		}
+	})
+
 	t.Run("memory.2 an edit elsewhere in a file that already holds a secret is saved", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)

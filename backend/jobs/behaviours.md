@@ -84,6 +84,7 @@ lives with the evals, not here.
 
 - `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.
 - `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
+- `jobs.92` A chat reply of a run that started a code job, and doesn't say where the work goes, ends with a line that does: a draft PR on GitHub or Azure DevOps, a pushed branch on another remote, a branch that stays when the repo has none, also when the reply promised a PR. Jobs in repos with different remotes add no line.
 - `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only, into the brief's `ref` when the remote has that branch, else the remote's default branch; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …"; a push that fails gives "not pushed: …".
 - `jobs.33` A follow-up on a pushed job is verified again, its verifier told every follow-up's words so far after the brief, oldest first, the later winning, and pushes the same branch; no second PR is opened.
 - `jobs.53` The draft PR's URL is stored as soon as `gh` or `az` returns it, before the job ends, not with the end that a stop or a quit skips.

@@ -609,3 +609,24 @@ test("setup.40 a source with no working sign-in has no Turn on: the card says to
   await turnOn(page, "Slack").click();
   await expect(lacks(page)).toHaveCount(0);
 });
+
+test("setup.45 when the sign-ins can't be loaded, the card says so and has Open Settings, not a dead Turn on", async ({
+  page,
+  reef,
+}) => {
+  await page.route("**/api/connections", (route) => route.fulfill({ status: 500, body: "down" }));
+  await openNewBot(page, reef);
+  await page.getByRole("textbox", { name: "Message" }).fill("Write my weekly update.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(lacks(page)).toContainText("Couldn't check the Slack sign-in", {
+    timeout: 20_000, // the app asks four times first
+  });
+  await expect(turnOn(page, "Slack")).toHaveCount(0);
+  await expect(turnOn(page, "Coding")).toBeEnabled();
+  await page.screenshot({ path: "test-results/setup-needs-unchecked.png" });
+  await page.unroute("**/api/connections");
+  await lacks(page).getByRole("button", { name: "Open Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(turnOn(page, "Slack")).toBeEnabled();
+});

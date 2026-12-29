@@ -44,6 +44,7 @@ type toolset struct {
 	tokens     map[string]string          // the token each connection's server got
 	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
+	lands      *jobs.Landings             // where the code jobs the run started leave their work
 	// blocks are the <bookmarks> and <ledger> of a timer run's first message, with their newlines.
 	blocks string
 	// described is the tool list as bytes for the session hash: claude keeps a resumed session's
@@ -65,7 +66,7 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 // job tools for a bot whose Coding isn't off or whose Web is on, in a timer run notify_owner, and
 // the built-in tools for its artifacts and ToolSearch, with WebSearch for a bot with Web on.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
-	t := toolset{servers: append(memoryServers(c), timers.Servers()...)}
+	t := toolset{servers: append(memoryServers(c), timers.Servers()...), lands: &jobs.Landings{}}
 	if c.Timer != nil {
 		followup := c.Timer.Kind == api.TimerFollowup
 		t.servers = append(t.servers, briefs.Servers(c.Owner, followup)...)
@@ -130,7 +131,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Tools:    t.builtin,
 		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside),
-		CallTool: wk.callTool(ctx, b, c, pl, t.staged),
+		CallTool: wk.callTool(ctx, b, c, pl, t),
 		Hooks: []protocol.HookMatcher{
 			{Event: "PostToolUse", Matcher: _outsideReads},
 			{Event: "PostToolUseFailure", Matcher: _outsideReads},
@@ -447,8 +448,10 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
 		return deny("a line is required"), true, nil
-	} else if why := memory.SecretIn(in.Line); why != "" {
-		return deny(why), true, nil
+	} else if _, secret, err := wk.memory.MeMatches(b.id, "", in.Line); err != nil {
+		return deny("could not read me.md"), true, err
+	} else if secret != "" {
+		return deny(secret), true, nil
 	}
 	said, err := wk.ownerSaid(ctx, c)
 	if err != nil {
@@ -616,10 +619,10 @@ func deny(message string) protocol.CanUseToolResult {
 
 // callTool passes a call of one of our tools to the package that owns it.
 func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan,
-	staged *briefs.Staged) func(protocol.CallToolParams) protocol.CallToolResult {
+	t toolset) func(protocol.CallToolParams) protocol.CallToolResult {
 	return func(p protocol.CallToolParams) protocol.CallToolResult {
 		if p.Server == briefs.Server {
-			return staged.Call(c.Owner, p)
+			return t.staged.Call(c.Owner, p)
 		}
 		if p.Server == timers.Server {
 			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
@@ -633,7 +636,7 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return res
 		}
 		if p.Server == jobs.Server {
-			return wk.jobs.Call(ctx, b.id, jobs.Access{Coding: c.Coding, Web: c.Web}, ownerEvents(c), p)
+			return wk.jobs.Call(ctx, b.id, jobs.Access{Coding: c.Coding, Web: c.Web}, ownerEvents(c), p, t.lands)
 		}
 		if p.Server == skills.Server {
 			res, saved := wk.skills.Call(b.id, c.Owner, p)
@@ -712,7 +715,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 			base = res.FirstTokens
 		}
 		noSlack := wk.noSlack(c, res, t)
-		err = wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, noSlack), meta,
+		err = wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, noSlack, t.lands), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Base: base, Mark: pl.Mark, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
 				Outside: outside})
@@ -1060,22 +1063,32 @@ func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
 // answer beside the save and then has nothing to add.
 var _memorySaves = []string{"memory.remember", "memory.edit_memory"}
 
-// _saveAck matches a reply that only acknowledges a save ("I've noted it."). The model often writes
-// its answer before the save and only a save note after, and the owner sees only the final text.
-var _saveAck = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?(?:saved|noted|logged|added|recorded|tracked|tracking|written|put)\b[^\n]*$`)
+// The model often writes its answer before a save and only a save note after, and the owner sees only
+// the final text. _saveNote matches a reply that starts as such a note; _saveAck one that says nothing
+// more ("I've noted it.", "I've added that to your notes.").
+var (
+	_saveNote = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?(?:saved|noted|logged|added|recorded|tracked|tracking|written|put)\b[^\n]*$`)
+	_saveAck  = regexp.MustCompile(`^I(?:'ve| have|'ll)? (?:also |now |just )?\w+ (?:it|that|this|them|both|those|these)(?: down)?` +
+		`(?: (?:to|in|on|under) (?:your|my|the) (?:notes?|memory|loops|open loops|list))?[.!]?$`)
+)
 
-// reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired) and
-// the Slack line, if any. A run that ended on a memory save replies with the text it wrote beside that
-// save when its own reply is empty or only a short save acknowledgement; any other reply wins.
-func reply(res engine.Result, signIn []string, slack string) string {
+// reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired), the
+// Slack line and the line on where a job it started leaves its work, if any. A run that ended on a
+// memory save replies with the text it wrote beside that save when its own reply is empty or only
+// acknowledges the save, and with both when its reply is short, starts as such a note and says more.
+func reply(res engine.Result, signIn []string, slack string, lands *jobs.Landings) string {
 	out := res.Reply
 	if slices.Contains(_memorySaves, res.LastTool) {
 		own, text := strings.TrimSpace(out), strings.TrimSpace(res.LastText)
-		if text != "" && (own == "" || len(own) <= 120 && _saveAck.MatchString(own)) {
+		switch note := len(own) <= 120 && _saveNote.MatchString(own); {
+		case text == "":
+		case own == "" || note && _saveAck.MatchString(own):
 			out = text
+		case note:
+			out = text + "\n\n" + own
 		}
 	}
-	for _, line := range []string{connections.SignIn(signIn), slack} {
+	for _, line := range []string{connections.SignIn(signIn), slack, lands.Line(out)} {
 		switch {
 		case line == "":
 		case out == "":

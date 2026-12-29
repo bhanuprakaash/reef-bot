@@ -18,7 +18,8 @@ func IsMe(name string) bool {
 }
 
 // MeMatches is how many times old is in me.md now, and, when that is once, why the edit may not put
-// with in its place, "" when it may (SecretIn). Nothing matches the empty text.
+// with in its place, "" when it may (SecretIn). Nothing matches the empty text: with is then a line
+// to add.
 func (m *Memory) MeMatches(botID int64, old, with string) (n int, secret string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -30,7 +31,7 @@ func (m *Memory) MeMatches(botID int64, old, with string) (n int, secret string,
 		return 0, "", fmt.Errorf("read me.md: %w", err)
 	}
 	if old == "" {
-		return 0, "", nil
+		return 0, secretAdded(body, body+"\n- "+with), nil
 	}
 	if n = strings.Count(body, old); n == 1 {
 		secret = secretAdded(body, replaced(body, old, with))

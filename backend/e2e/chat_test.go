@@ -307,7 +307,7 @@ func TestMessage(t *testing.T) {
 		})
 	})
 
-	t.Run("chat.77 a run that ends on a memory save replies with the text it wrote beside that save when its own reply is empty or only a save acknowledgement", func(t *testing.T) {
+	t.Run("chat.84 a run that ends on a memory save replies with the text it wrote beside that save when its own reply is empty or only a save acknowledgement, and with both when the reply says more", func(t *testing.T) {
 		t.Parallel()
 		saved := fakeapi.Reply{Text: "Booked for 5.", Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__remember",
 			Input: `{"file":"notes.md","line":"Dinner is at 5"}`}}
@@ -331,6 +331,11 @@ func TestMessage(t *testing.T) {
 			{"remember", []fakeapi.Reply{saved, none, none}, "Booked for 5."},
 			{"edit_memory", []fakeapi.Reply{first, edited, none, none}, "Booked for 5."},
 			{"a save acknowledgement of its own gives way to the text beside the save", []fakeapi.Reply{saved, {Text: "I've noted it."}}, "Booked for 5."},
+			{"an acknowledgement that names the notes gives way too", []fakeapi.Reply{saved, {Text: "I've added that to your notes."}}, "Booked for 5."},
+			{"an acknowledgement that goes on to the answer keeps it", []fakeapi.Reply{saved, {Text: "I've noted it. The review is at 5 PM, not 4."}},
+				"Booked for 5.\n\nI've noted it. The review is at 5 PM, not 4."},
+			{"an answer that starts like an acknowledgement keeps it", []fakeapi.Reply{saved, {Text: "I put the wrong date in: it is the 9th."}},
+				"Booked for 5.\n\nI put the wrong date in: it is the 9th."},
 			{"a real one-sentence answer of its own wins", []fakeapi.Reply{sentSaved, {Text: "It hasn't gone out yet."}}, "It hasn't gone out yet."},
 			{"a reply of several sentences shorter than the text beside the save wins", []fakeapi.Reply{longSaved, {Text: "Not yet. I'll tell you."}}, "Not yet. I'll tell you."},
 			{"another tool is not a save", []fakeapi.Reply{read, none, none}, ""},

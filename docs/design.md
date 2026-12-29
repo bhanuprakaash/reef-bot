@@ -102,7 +102,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run
   that ends on `remember` or `edit_memory` can reply with the text it wrote beside that call
-  (`chat.77`).
+  (`chat.84`). A run that started a code job gets a line on where the work goes when its reply has
+  none (`jobs.92`).
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
@@ -168,7 +169,7 @@ outside effect.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
   has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
-  only when a request needs it. Reef itself adds a line only for a sign-in that worked and was lost, under
+  only when a request needs it. On sources, Reef itself adds a line only for a sign-in that worked and was lost, under
   the next reply and once, whichever run lost it. A bot in setup has no such block and gets the line.
 - **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
   unanswered cards can't grow the prompt.

@@ -89,7 +89,7 @@ export function Needs({
   onSettings: (page: string) => void;
 }) {
   const lacks = lacking(bot, needs);
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: connectionsKey,
     queryFn: getConnections,
     enabled: lacks.some((l) => l.connection),
@@ -107,7 +107,11 @@ export function Needs({
   const rows = lacks
     .map((l) => {
       const status = data?.find((c) => c.name === l.connection)?.status ?? "";
-      const out = (l.connection === "slack" ? slackOut : githubOut)[status];
+      const slack = l.connection === "slack";
+      const out: Out | undefined =
+        l.connection && l.patch && error && !data
+          ? { says: `Couldn't check the ${slack ? "Slack" : "GitHub"} sign-in` }
+          : (slack ? slackOut : githubOut)[status];
       const ready = !l.connection || status === ConnectionConnected;
       const many = l.name.endsWith("s");
       const off = `${l.name} ${many ? "are" : "is"} off`;

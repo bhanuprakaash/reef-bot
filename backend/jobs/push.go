@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"reefbot/store"
@@ -22,6 +23,10 @@ var (
 		regexp.MustCompile(`^https://(?:[^@/]+@)?dev\.azure\.com/([^/]+)/([^/]+)/_git/([^/]+?)/?$`),
 		regexp.MustCompile(`^(?:ssh://)?git@ssh\.dev\.azure\.com[:/]v3/([^/]+)/([^/]+)/([^/]+?)/?$`),
 	}
+	// _saysBranch and _saysPR match a reply that says what becomes of a job's branch, or that a PR
+	// follows. A branch or a PR that is only named says neither.
+	_saysBranch = regexp.MustCompile(`(?i)\b(?:pushe[ds]|no remote|stays?\b[^.\n]{0,30}\bbranch|branch\b[^.\n]{0,30}\bstays?)\b`)
+	_saysPR     = regexp.MustCompile(`(?i)\b(?:draft (?:pull request|PR)|open(?:s|ed|ing)?\b[^.\n]{0,30}\b(?:pull request|PR)|(?:pull request|PR)\b[^.\n]{0,30}\b(?:opens?|opened|follows?|once|when))\b`)
 	// _head finds the branch the remote's HEAD names in `git ls-remote --symref`.
 	_head = regexp.MustCompile(`(?m)^ref: refs/heads/(\S+)\tHEAD$`)
 )
@@ -56,6 +61,35 @@ func (r *Runner) push(ctx context.Context, j store.Job, b Brief, end store.JobEn
 		return "", ""
 	}
 	return pr, pr
+}
+
+// Landings are where the code jobs a run started leave their work, each place once.
+type Landings struct{ remotes []string }
+
+func (l *Landings) add(j store.Job) {
+	if j.Kind == KindCode && !slices.Contains(l.remotes, j.Remote) {
+		l.remotes = append(l.remotes, j.Remote)
+	}
+}
+
+// Line tells the owner where the work goes when reply leaves it out, as the model often does. "" when
+// the run started no code job, or jobs in repos with different remotes.
+func (l *Landings) Line(reply string) string {
+	if len(l.remotes) != 1 || _saysBranch.MatchString(reply) {
+		return ""
+	}
+	remote := l.remotes[0]
+	switch {
+	case remote == "" && _saysPR.MatchString(reply): // start's result tells the model of a PR, whatever the repo
+		return "No draft PR will open, though: the repo has no remote, so the work stays on its own branch."
+	case remote == "":
+		return "The work stays on its own branch: the repo has no remote to push it to."
+	case !_github.MatchString(remote) && azure(remote) == nil:
+		return "Its branch is pushed once the work is checked."
+	case _saysPR.MatchString(reply):
+		return ""
+	}
+	return "A draft PR opens once the work is checked."
 }
 
 // azure is the organization, project and repo of an Azure DevOps remote, nil for any other.

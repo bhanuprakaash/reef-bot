@@ -55,6 +55,22 @@ func TestJobs(t *testing.T) {
 				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
 	})
 
+	t.Run("jobs.92 the reply of a run that started a code job says where the work goes when the model leaves it out", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		gitIn(t, c.repo, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+		c.job("Land", held())
+		start := startCall("Land it", c.repo)
+		c.fake.Queue(
+			fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: start.name, Input: start.input}},
+			fakeapi.Reply{Match: _bot, Text: "I've started the fix."},
+		)
+		c.r.send(t, "m1", "fix it")
+		got := c.feed.until(t, "the reply", committed(2))
+		equal(t, "the reply", got.Messages[1].Text, "I've started the fix.\n\nA draft PR opens once the work is checked.")
+		c.jobCalled(t, "Land", 1)
+	})
+
 	t.Run("jobs.80 a job's change redraws its own bot's chat and no other's", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

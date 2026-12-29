@@ -520,6 +520,19 @@ Web: Not connected yet
 		}
 	})
 
+	t.Run("setup.33 Set starts the first run also when the bot's persona was only spaces", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		res := request(t, r.client, http.MethodPatch, fmt.Sprintf("%s/api/bots/%d", r.url, r.bot), `{"persona":" \n"}`)
+		if res.StatusCode >= 300 {
+			t.Fatalf("a blank persona in Profile: %d", res.StatusCode)
+		}
+		card := propose(t, r, fake, feed, "m1", "You plan.", 3)
+		fake.Queue(fakeapi.Reply{Text: "Shall I do that at 9?"})
+		set(t, r, card.ID)
+		feed.until(t, "the first run on the job commits", committed(4))
+	})
+
 	// needing has a new bot propose a job that uses needs, with only Slack on, and returns the card.
 	needing := func(t *testing.T, r *reefd, fake *fakeapi.Server, feed *feed, needs string) api.Card {
 		t.Helper()
