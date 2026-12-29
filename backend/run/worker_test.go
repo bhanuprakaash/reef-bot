@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"reefbot/engine"
+	"reefbot/jobs"
 	"reefbot/prompt"
 	"reefbot/store"
 )
@@ -35,7 +36,7 @@ func TestFinish(t *testing.T) {
 			if err := wk.Stop(ctx, id, c.RunID); err != nil {
 				t.Fatal(err)
 			}
-			return wk.commit(ctx, c, "hello", engine.Result{Reply: "hi"}, prompt.Plan{}, store.Reads{}, toolset{})
+			return wk.commit(ctx, c, "hello", engine.Result{Reply: "hi"}, prompt.Plan{}, store.Reads{}, toolset{lands: &jobs.Landings{}})
 		})
 		if err != nil {
 			t.Fatalf("finish = %v, want nil: the stop stands", err)
