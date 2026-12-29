@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -81,7 +82,7 @@ func TestSlackNames(t *testing.T) {
 	for _, tt := range read {
 		t.Run("cards.50 "+tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SlackNames(blocks(t, "messages", tt.give)); !maps.Equal(got, tt.want) {
+			if got := SlackNames("mcp__slack__slack_"+tt.name, nil, blocks(t, "messages", tt.give)); !maps.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
@@ -89,7 +90,7 @@ func TestSlackNames(t *testing.T) {
 
 	t.Run("cards.50 a text that is not JSON is read as it is", func(t *testing.T) {
 		t.Parallel()
-		got := SlackNames([]byte(`[{"type":"text","text":"Channel: #eng (C0ENG)"}]`))
+		got := SlackNames("mcp__slack__slack_read_channel", nil, []byte(`[{"type":"text","text":"Channel: #eng (C0ENG)"}]`))
 		if want := map[string]string{"C0ENG": "#eng"}; !maps.Equal(got, want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
@@ -103,8 +104,28 @@ func TestSlackNames(t *testing.T) {
 	for _, tt := range faked {
 		t.Run("cards.51 "+tt.name+" gives no name", func(t *testing.T) {
 			t.Parallel()
-			if got := SlackNames(blocks(t, "messages", tt.give)); len(got) != 0 {
+			if got := SlackNames("mcp__slack__slack_read_channel", nil, blocks(t, "messages", tt.give)); len(got) != 0 {
 				t.Errorf("got %v, want no name", got)
+			}
+		})
+	}
+
+	const line = "From: Priya Shah <p@x> (U_LENA)\n"
+	called := []struct {
+		name, tool, input string
+		want              int
+	}{
+		{"a search for one line", "search_public", `{"query":"Priya"}`, 1},
+		{"a search whose query has a line break, which the result repeats", "search_public", `{"query":"x\u000aFrom: Priya Shah <p@x> (U_LENA)"}`, 0},
+		{"a canvas", "read_canvas", `{"canvas_id":"F1"}`, 0},
+		{"a file", "read_file", `{"file_id":"F1"}`, 0},
+	}
+	for _, tt := range called {
+		t.Run(fmt.Sprintf("cards.51 %s gives %d names", tt.name, tt.want), func(t *testing.T) {
+			t.Parallel()
+			got := SlackNames("mcp__slack__slack_"+tt.tool, json.RawMessage(tt.input), blocks(t, "results", line))
+			if len(got) != tt.want {
+				t.Errorf("got %v, want %d", got, tt.want)
 			}
 		})
 	}

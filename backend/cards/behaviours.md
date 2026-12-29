@@ -3,7 +3,7 @@
 One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
-- `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to by the bot's label and the id; nothing reaches Slack, and the run's reply lands as usual.
+- `cards.1` A Slack send the bot proposes becomes a card in the chat that names who it goes to and the id; nothing reaches Slack, and the run's reply lands as usual.
 - `cards.2` Send it posts the card's text to its channel or thread once; a second click changes nothing.
 - `cards.3` Edit first sends the edited text, and the card shows "Edited and sent". The text is 14 px, and it keeps its size and font while it is edited.
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
@@ -49,7 +49,7 @@ lives with the evals, not here.
 - `cards.48` After an outside read, a `follow_up` to a code job is a job card that runs nothing; one click, however many, runs it once.
 - `cards.49` After an outside read, `remember` or `edit_memory` on `people.md`, under any spelling of its name, makes a memory card for `people.md` and writes nothing until Approve; with nothing read from outside it is written at once.
 - `cards.50` A send card shows the name Slack gives for its channel id, as any bot's Slack read showed it; when the bot wrote another name the card shows both, and an id Reef has never seen says the name isn't checked.
-- `cards.51` The text of a Slack message can't give an id its name.
+- `cards.51` The text of a Slack message, a canvas or a file can't give an id its name, nor can what a bot types in a search.
 - `cards.52` A run that is sent an earlier exchange of a run that read from outside (a new session's recent chat, or a brief a resumed session is told of) holds what needs a card after such a read: after a read long enough to end its session, after a switch the owner turns on, 61 minutes later, and after a routine's brief.
 - `cards.53` Reading an explore job's report or log with `jobs` is an outside read, as a research job's is; a code job's is not.
 - `cards.54` The outside read an exchange carries on ends once the exchanges of the runs that read have left the recent chat.

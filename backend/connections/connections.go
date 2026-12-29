@@ -5,6 +5,7 @@
 package connections
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,8 @@ var (
 	_reads = prefixed("read_channel read_thread read_canvas read_file read_list read_list_comments " +
 		"read_user_profile search_channels search_emojis search_public search_public_and_private " +
 		"search_users list_user_channels list_channel_members get_reactions")
+	// _naming are the reads whose results SlackNames knows the lines of.
+	_naming = prefixed("read_channel read_thread search_channels search_public search_public_and_private search_users")
 	// _writes are the known Slack writes, hidden from the model: a send goes through our
 	// own tool.
 	_writes = prefixed("send_message send_message_draft schedule_message add_reaction add_list_comment " +
@@ -308,8 +311,15 @@ func Names(result []byte) map[string]string {
 // SlackNames reads the names a Slack tool result gives for ids, as name by id ("U0SAM": "Sam Lee",
 // "C0ENG": "#eng"). Only the start of a line counts: each line of a message's own text starts with
 // "> ", so a message can't give a name. The lines are those of the decoded text, as in the raw JSON a
-// "\n" a message holds reads like a line break.
-func SlackNames(result []byte) map[string]string {
+// "\n" a message holds reads like a line break. Only the tools whose results are known to do so count, as
+// a canvas or a file may hold any line. A search repeats its query, which the bot writes, so a call with
+// a line break in its input gives no name.
+func SlackNames(tool string, input json.RawMessage, result []byte) map[string]string {
+	var in any
+	_ = json.Unmarshal(input, &in)
+	if sent, _ := json.Marshal(in); !slices.Contains(_naming, tool) || bytes.Contains(sent, []byte(`\n`)) {
+		return nil
+	}
 	var blocks []struct {
 		Text string `json:"text"`
 	}

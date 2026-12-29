@@ -176,7 +176,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 				if name == connections.Slack {
 					maps.Copy(names, connections.Names(in.Response))
 					wk.learnHost(ctx, in.Response)
-					wk.learnNames(ctx, in.Response)
+					wk.learnNames(ctx, in.Tool, p.Input, in.Response)
 				}
 			}
 			if source == "" {
@@ -1280,9 +1280,14 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 	}
 }
 
-// learnNames keeps the names a Slack result gives for ids, for a send card to show.
-func (wk *Worker) learnNames(ctx context.Context, result []byte) {
-	err := wk.store.SetSlackNames(context.WithoutCancel(ctx), connections.SlackNames(result))
+// learnNames keeps the names the result of a Slack call gives for ids, for a send card to show. hook is
+// the hook's input.
+func (wk *Worker) learnNames(ctx context.Context, tool string, hook, result json.RawMessage) {
+	var in struct {
+		Input json.RawMessage `json:"tool_input"`
+	}
+	_ = json.Unmarshal(hook, &in)
+	err := wk.store.SetSlackNames(context.WithoutCancel(ctx), connections.SlackNames(tool, in.Input, result))
 	if err != nil {
 		wk.log.Warn("slack names not stored", "err", err)
 	}
