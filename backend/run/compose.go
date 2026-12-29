@@ -347,7 +347,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
-	var persona string
+	var persona, file string
 	var brief jobs.Brief
 	var up struct {
 		ID   string `json:"id"`
@@ -358,7 +358,18 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case cards.SendTool:
 		a = Action{Kind: api.CardSend}
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
+		var in struct {
+			File string `json:"file"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		var shared bool
+		if file, shared = memory.SharedName(in.File); !shared {
+			return res, false
+		}
 		a = Action{Kind: api.CardMemory}
+		if file != "me.md" {
+			a.Kind = _peopleChange
+		}
 	case _setPersona:
 		if persona, err = wk.store.Persona(write, b.id); err != nil {
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -402,7 +413,8 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		})
 		ok = true
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
-		res, ok, err = wk.memoryCard(write, b, c, p)
+		res, err = wk.memoryCard(write, b, c, p, file, outside)
+		ok = true
 	case _setPersona:
 		res, ok, err = wk.personaCard(write, c, p, persona, outside)
 	case timers.SetRoutine:
@@ -422,51 +434,55 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	return res, ok
 }
 
+// memoryCard makes the card of a remember or edit_memory on file, a shared one. outside is what the
+// session has read.
 func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, file string, outside store.Reads) (protocol.CanUseToolResult, error) {
 	var in struct {
-		File string `json:"file"`
 		Line string `json:"line"`
 		Old  string `json:"old"`
 		New  string `json:"new"`
 	}
-	if json.Unmarshal(p.Input, &in) != nil || !memory.IsMe(in.File) {
-		return protocol.CanUseToolResult{}, false, nil
-	}
-	ch := cards.MemoryChange{Text: strings.TrimPrefix(in.Line, "- ")}
+	// The error is ignored: a field of the wrong type must not send the call on to the tool, which
+	// writes, and the other fields are still read.
+	_ = json.Unmarshal(p.Input, &in)
+	ch := cards.MemoryChange{File: file, Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
-		n, secret, err := wk.memory.MeMatches(b.id, in.Old, in.New)
+		n, secret, err := wk.memory.SharedMatches(b.id, file, in.Old, in.New)
 		switch {
 		case err != nil:
-			return deny("could not read me.md"), true, err
+			return deny("could not read " + file), err
 		case n != 1:
-			return deny(fmt.Sprintf(`"old" matched %d times in me.md; it must match exactly once`, n)),
-				true, nil
+			return deny(fmt.Sprintf(`"old" matched %d times in %s; it must match exactly once`, n, file)), nil
 		case secret != "":
-			return deny(secret), true, nil
+			return deny(secret), nil
 		}
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
-		return deny("a line is required"), true, nil
-	} else if _, secret, err := wk.memory.MeMatches(b.id, "", in.Line); err != nil {
-		return deny("could not read me.md"), true, err
+		return deny("a line is required"), nil
+	} else if _, secret, err := wk.memory.SharedMatches(b.id, file, "", in.Line); err != nil {
+		return deny("could not read " + file), err
 	} else if secret != "" {
-		return deny(secret), true, nil
+		return deny(secret), nil
 	}
-	said, err := wk.ownerSaid(ctx, c)
-	if err != nil {
-		return deny("could not propose the change to me.md"), true, err
-	}
-	if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
-		return deny(why), true, nil
+	// A me.md change waits whatever the session read, so its held result names no read.
+	read := outside
+	if file == "me.md" {
+		read = nil
+		said, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			return deny("could not propose the change to me.md"), err
+		}
+		if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
+			return deny(why), nil
+		}
 	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		loc = time.UTC
 	}
 	ch.Date = time.Now().In(loc).Format(time.DateOnly)
-	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
-	return res, true, err
+	return cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, read)
 }
 
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
@@ -860,8 +876,8 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	if err != nil {
 		return err
 	}
-	ch := cards.MemoryChange{Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
-	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
+	ch := cards.MemoryChange{File: "me.md", Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
+	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil)
 	return err
 }
 
@@ -1344,17 +1360,17 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 	return apiCard(c), nil
 }
 
-// applyMemory writes the owner's approved change to me.md, unless the file no longer has what an
-// edit replaces exactly once.
+// applyMemory writes the owner's approved change to a shared file, unless the file no longer has
+// what an edit replaces exactly once.
 func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Outcome {
 	ch := cards.MemoryOf(c, final)
-	err := wk.memory.ApplyMe(botID, ch.Date, ch.Old, ch.Text)
+	err := wk.memory.ApplyShared(botID, ch.File, ch.Date, ch.Old, ch.Text)
 	switch {
 	case errors.Is(err, memory.ErrNoMatch):
 		return cards.Outcome{State: api.CardStale, Result: "the file changed since"}
 	case err != nil:
-		wk.log.Warn("me.md not written", "bot", botID, "err", err)
-		return cards.Outcome{State: api.CardFailed, Result: "me.md could not be written"}
+		wk.log.Warn(ch.File+" not written", "bot", botID, "err", err)
+		return cards.Outcome{State: api.CardFailed, Result: ch.File + " could not be written"}
 	}
 	return cards.Outcome{State: api.CardDone}
 }

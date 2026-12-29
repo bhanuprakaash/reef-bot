@@ -25,6 +25,22 @@ func TestPolicyCheck(t *testing.T) {
 		{"an explore follow-up after a read", Action{Kind: _jobFollowUp, Job: jobs.KindExplore}, read, false},
 		{"a code follow-up with nothing read", Action{Kind: _jobFollowUp, Job: jobs.KindCode}, nil, false},
 	}
+	for _, tt := range []struct {
+		name string
+		read store.Reads
+		card bool
+	}{
+		{"a people.md change after a read", read, true},
+		{"a people.md change with nothing read", nil, false},
+	} {
+		t.Run("cards.49 "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			want := Verdict{Card: tt.card}
+			if got := p.Check(Action{Kind: _peopleChange}, time.Now(), Options{Outside: tt.read}); got != want {
+				t.Errorf("Check(a people.md change, read %v) = %+v, want %+v", tt.read, got, want)
+			}
+		})
+	}
 	for _, tt := range tests {
 		t.Run("cards.48 "+tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -1,5 +1,5 @@
 // Package cards is what a bot proposes and the owner clicks: an action that runs only on the
-// click, with no model judgement. A send, a me.md change, a persona change, a routine, a
+// click, with no model judgement. A send, a me.md or people.md change, a persona change, a routine, a
 // follow-up, a skill and a job are the kinds so far (own.go has the middle two, timers.go the next
 // two, skills.go and jobs.go the last two). The bot's
 // call is turned into a

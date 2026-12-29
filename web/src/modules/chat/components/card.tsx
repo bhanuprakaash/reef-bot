@@ -96,7 +96,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
           card.kind === CardSend
             ? "May have been sent — check Slack"
             : card.kind === CardMemory
-              ? "May have been saved — check me.md"
+              ? `May have been saved — check ${card.file}`
               : card.kind === CardPersona
                 ? "May have been set — check the persona"
                 : card.kind === CardSkill
@@ -275,7 +275,7 @@ function Head({
   );
 }
 
-// Stack is what a card on screen knows of the pending me.md changes stacked with it: which one it
+// Stack is what a card on screen knows of the pending memory changes stacked with it: which one it
 // is, and how to step to another or answer them all.
 type Stack = {
   at: number;
@@ -586,10 +586,10 @@ function Card({
   );
 }
 
-// The me.md changes still waiting for the owner's answer stack as one card.
+// The memory changes still waiting for the owner's answer stack as one card.
 const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPending;
 
-// Stacked shows one of the pending me.md changes and steps through the rest.
+// Stacked shows one of the pending memory changes and steps through the rest.
 function Stacked({
   bot,
   pending,
@@ -618,7 +618,7 @@ function Stacked({
 }
 
 // Cards are the cards in order: each its own card or outcome line, except that two or more pending
-// me.md changes after the same message stack as one where the first of them is. live says a card
+// memory changes after the same message stack as one where the first of them is. live says a card
 // arrived after the chat loaded. Approve all and Discard all answer a stack's changes one after
 // another, in order, each waiting for the one before. Their state lives here, one per stack by its
 // message, not in the stack: the stack goes once one change is left, while that change's answer is

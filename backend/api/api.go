@@ -602,7 +602,7 @@ type Card struct {
 	Channel string `json:"channel,omitempty"` // send: the channel or user id, as the bot gave it
 	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
-	File    string `json:"file,omitempty"`    // memory: "me.md"
+	File    string `json:"file,omitempty"`    // memory: "me.md" or "people.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
 	// Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
 	// "coding" or "web".

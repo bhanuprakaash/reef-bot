@@ -11,8 +11,12 @@ import (
 	"reefbot/store"
 )
 
-// _jobFollowUp is the Action kind of a follow_up to a job.
-const _jobFollowUp = "jobFollowUp"
+const (
+	// _jobFollowUp is the Action kind of a follow_up to a job.
+	_jobFollowUp = "jobFollowUp"
+	// _peopleChange is the Action kind of a change to people.md; one to me.md is api.CardMemory.
+	_peopleChange = "peopleChange"
+)
 
 // Policy is a bot's switches: the run's, at propose, or the bot's now, at a click.
 type Policy struct {
@@ -21,7 +25,7 @@ type Policy struct {
 	Web         bool
 }
 
-// Action is what a bot or a card wants to do. Kind is a card kind, or _jobFollowUp.
+// Action is what a bot or a card wants to do. Kind is a card kind, _jobFollowUp or _peopleChange.
 type Action struct {
 	Kind string
 	Job  string    // job kind, for a job or a follow-up to one
@@ -47,7 +51,7 @@ func (p Policy) Check(a Action, now time.Time, o Options) Verdict {
 	switch a.Kind {
 	case api.CardSend, api.CardMemory, api.CardRoutine, api.CardPersona:
 		return Verdict{Card: true}
-	case api.CardFollowup, api.CardSkill:
+	case api.CardFollowup, api.CardSkill, _peopleChange:
 		return Verdict{Card: outside}
 	case api.CardJob, _jobFollowUp:
 		return Verdict{Card: outside && a.Job != jobs.KindExplore}
