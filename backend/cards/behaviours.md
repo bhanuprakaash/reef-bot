@@ -46,3 +46,4 @@ lives with the evals, not here.
 - `cards.45` A card shows under the reply of the run that made it, not above it; while that run works it shows under the owner's message, and a card being edited when the reply arrives stays open with its text.
 - `cards.46` While a card's answer is on its way its other buttons stay in place, disabled, so the row doesn't change under the pointer.
 - `cards.47` After setup too, a persona or `me.md` change the bot proposes is refused, with a reason it can act on and no card, when it has a he or she word (those of `setup.25`) that is in neither the owner's last 20 exchanges, this run's message nor the text it replaces.
+- `cards.48` After an outside read, a `follow_up` to a code job is a job card that runs nothing; one click, however many, runs it once.

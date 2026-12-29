@@ -49,10 +49,8 @@ func (p Policy) Check(a Action, now time.Time, o Options) Verdict {
 		return Verdict{Card: true}
 	case api.CardFollowup, api.CardSkill:
 		return Verdict{Card: outside}
-	case api.CardJob:
+	case api.CardJob, _jobFollowUp:
 		return Verdict{Card: outside && a.Job != jobs.KindExplore}
-	case _jobFollowUp:
-		return Verdict{Card: outside && a.Job == jobs.KindResearch}
 	}
 	return Verdict{}
 }

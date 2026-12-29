@@ -856,10 +856,10 @@ export interface Card {
  * JobChange is the job a job card starts or continues.
  */
 export interface JobChange {
-  repo: string; // the repo it works in, by name and path; "" for research
+  repo: string; // the repo it works in, by name and path; "" for research and a follow-up
   path: string;
   kind: string; // code, explore or research
-  job?: string; // the research job a follow-up card continues
+  job?: string; // the job a follow-up card continues
   started?: string; // the job a done start card started
 }
 /**

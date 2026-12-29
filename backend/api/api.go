@@ -625,10 +625,10 @@ type Card struct {
 
 // JobChange is the job a job card starts or continues.
 type JobChange struct {
-	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research
+	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
 	Path    string `json:"path"`
 	Kind    string `json:"kind"`              // code, explore or research
-	Job     string `json:"job,omitempty"`     // the research job a follow-up card continues
+	Job     string `json:"job,omitempty"`     // the job a follow-up card continues
 	Started string `json:"started,omitempty"` // the job a done start card started
 }
 

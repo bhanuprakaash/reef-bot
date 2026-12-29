@@ -414,7 +414,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case jobs.StartTool:
 		res, ok, err = wk.jobCard(ctx, c, p, brief, outside)
 	case jobs.FollowUpTool:
-		res, ok, err = wk.followUpCard(write, c, up.ID, up.Text, outside)
+		res, ok, err = wk.followUpCard(write, c, up.ID, a.Job, up.Text, outside)
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -583,15 +583,15 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	return res, true, err
 }
 
-// followUpCard makes the card of a follow_up to research job id. A run with no owner's message makes
+// followUpCard makes the card of a follow_up to job id, of kind. A run with no owner's message makes
 // no card: the call itself answers it.
-func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, text string,
+func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, kind, text string,
 	read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	owner := ownerEvents(c)
 	if len(owner) == 0 {
 		return protocol.CanUseToolResult{}, false, nil
 	}
-	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, text, owner, read)
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, kind, text, owner, read)
 	return res, true, err
 }
 
@@ -1437,8 +1437,8 @@ func (wk *Worker) applyJob(ctx context.Context, botID int64, c store.Card) cards
 	return cards.Outcome{State: api.CardDone, Result: result}
 }
 
-// applyFollowUp sends the follow-up the owner approved to its research job, with the bot's Coding and
-// Web as they are now.
+// applyFollowUp sends the follow-up the owner approved to its job, with the bot's Coding and Web as
+// they are now.
 func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, in cards.JobStart) cards.Outcome {
 	bots, err := wk.store.Bots(ctx)
 	i := slices.IndexFunc(bots, func(b store.Bot) bool { return b.ID == botID })
