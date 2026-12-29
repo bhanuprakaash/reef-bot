@@ -239,12 +239,12 @@ func spotlight(source, id string, response json.RawMessage) protocol.HookResult 
 }
 
 // jobRead is the kind of outside read that reading the bot's job id is, "" for none. An explore or
-// research job's report holds text from a repo's files or from pages, which others write; a code
-// job's is not one, nor is a job it can't read.
+// research job's report holds text from a repo's files or from pages, which others write, and a job
+// the store can't read may be one; a code job's is not one, nor is a job the bot hasn't.
 func (wk *Worker) jobRead(ctx context.Context, bot int64, id string) string {
 	j, ok, err := wk.store.Job(ctx, bot, id)
 	switch {
-	case err != nil || !ok || j.Kind == jobs.KindCode:
+	case err == nil && (!ok || j.Kind == jobs.KindCode):
 		return ""
 	case j.Kind == jobs.KindExplore:
 		return store.ReadExplore
@@ -398,10 +398,11 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 			return res, false
 		}
 		j, found, err := wk.store.Job(write, b.id, up.ID)
-		if err != nil || !found {
-			if err != nil {
-				wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-			}
+		if err != nil { // whether it needs a card isn't known, so it doesn't run
+			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
+			return deny("could not read job " + up.ID), true
+		}
+		if !found {
 			return res, false
 		}
 		a = Action{Kind: _jobFollowUp, Job: j.Kind}
@@ -899,6 +900,10 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	if err != nil {
 		return err
 	}
+	// The tidy writes people.md with no card, so it isn't shown a change the owner hasn't approved.
+	pending = slices.DeleteFunc(pending, func(c store.Card) bool {
+		return c.Kind == api.CardMemory && cards.MemoryOf(c, "").File != "me.md"
+	})
 	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending, time.Now()),
 		memory.TidyPrompt(c.Owner, files), time.Now())
 	if err != nil {
@@ -1481,8 +1486,10 @@ func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, 
 		wk.log.Warn("follow-up not sent", "bot", botID, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: "the follow-up could not be sent"}
 	}
-	res := wk.jobs.FollowUp(ctx, botID, jobs.Access{Coding: bots[i].Coding, Web: bots[i].Web}, in.Events,
-		in.Job, c.Text)
+	// A job takes a follow-up once for the same ids, as a retried run asks again. A card is clicked once,
+	// so its own id, negative to be no event's, keeps it apart from another follow-up to that message.
+	res := wk.jobs.FollowUp(ctx, botID, jobs.Access{Coding: bots[i].Coding, Web: bots[i].Web},
+		append(in.Events, -c.ID), in.Job, c.Text)
 	var said string
 	if len(res.Content) > 0 {
 		said = res.Content[0].Text

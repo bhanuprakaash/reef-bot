@@ -441,6 +441,41 @@ func TestJobsPush(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.48 two follow-up cards from one message each run the job, one after the other", func(t *testing.T) {
+		t.Parallel()
+		p := forgedJob(t, "U49", "https://github.com/acme/widgets.git", nil)
+		c, id := p.c, p.id
+		c.r.web(t, true)
+		c.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{ID: "toolu_web_49", Name: "WebSearch",
+			Input: `{"query":"news"}`}}, fakeapi.Reply{Match: _searchType, Text: "Nothing new."})
+		c.say("any news? and add b.txt, and c.txt", followUpCall(id, "add b.txt"), followUpCall(id, "add c.txt"))
+		snap := c.ended(t, 5)
+		if len(snap.Cards) != 2 {
+			t.Fatalf("cards %+v, want one for each follow_up", snap.Cards)
+		}
+		for i, file := range []string{"b.txt", "c.txt"} {
+			c.job("U49", bash("toolu_"+file, "echo x > "+file+" && git add "+file+" && git commit -qm 'Add "+file+"'"),
+				finishes(_success))
+			c.verifier("U49", bash("toolu_v_"+file, "test -f a.txt"), passes())
+			c.wakes("It ended again.")
+			var done api.Card
+			decode(t, request(t, c.r.client, http.MethodPost,
+				fmt.Sprintf("%s/api/bots/%d/cards/%d", c.r.url, c.r.bot, snap.Cards[i].ID), `{"accept":true}`), &done)
+			if done.State != api.CardDone {
+				t.Fatalf("the click on %s left %+v, want done", file, done)
+			}
+			c.ended(t, 6+i)
+			jobIn(t, c.home, id, "done")
+			var run int
+			if err := openDB(t, c.home).QueryRow("SELECT run_no FROM jobs WHERE id = ?", id).Scan(&run); err != nil || run != i+2 {
+				t.Errorf("after %s: run %d (%v), want %d", file, run, err, i+2)
+			}
+			if got := strings.Count(pushes(p.bare), "\n"); got != i+2 {
+				t.Errorf("after %s: the remote took %d pushes, want %d", file, got, i+2)
+			}
+		}
+	})
+
 	t.Run("jobs.48 a stopped job's follow-up is refused until its old session has ended", func(t *testing.T) {
 		t.Parallel()
 		const github = "https://github.com/acme/widgets.git"

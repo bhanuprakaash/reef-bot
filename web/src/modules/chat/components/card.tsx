@@ -473,7 +473,7 @@ function Card({
               {card.name && card.label && plain(card.name) !== plain(card.label) && (
                 <span className="block text-warn">The bot wrote “{card.label}”</span>
               )}
-              {!card.name && /^[A-Z][A-Z0-9_]*$/.test(card.channel ?? "") && (
+              {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (
                 <span className="block text-warn">
                   Reef hasn’t seen this id in Slack, so the name isn’t checked
                 </span>

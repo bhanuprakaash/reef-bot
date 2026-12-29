@@ -199,7 +199,7 @@ carry instructions.
   outside (in a new session's recent chat, or a brief told to a resumed one) counts as having read `chat`.
   `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat: one that
   never ends would soon make every action a card. The run a bot's first Set starts also takes what the chat
-  before it read, since it follows from setup. Text a read left in `people.md` doesn't flag. The guard is
+  before it read, since it follows from setup. Text a read left in memory, the ledger or a card doesn't flag. The guard is
   that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web

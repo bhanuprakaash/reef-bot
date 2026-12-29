@@ -966,14 +966,16 @@ func (s *Store) SlackName(ctx context.Context, id string) (string, error) {
 
 // SetSlackNames keeps the names, by id, that a Slack read showed; the latest name of an id stays.
 func (s *Store) SetSlackNames(ctx context.Context, names map[string]string) error {
-	for id, name := range names {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO slack_names (id, name) VALUES (?, ?)
-			ON CONFLICT (id) DO UPDATE SET name = excluded.name`, id, name)
-		if err != nil {
-			return fmt.Errorf("set slack name: %w", err)
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for id, name := range names {
+			_, err := tx.ExecContext(ctx, `INSERT INTO slack_names (id, name) VALUES (?, ?)
+				ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE name != excluded.name`, id, name)
+			if err != nil {
+				return fmt.Errorf("set slack name: %w", err)
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // AddMessage stores an owner's chat message as a pending event. The same id twice stores one.
