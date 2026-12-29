@@ -312,6 +312,10 @@ func secretWritten(tool string, input json.RawMessage) string {
 			times = -1
 		}
 		after = strings.Replace(before, in.Old, in.New, times)
+		// Edit also matches text that differs in its quotes or line ends, so a miss here can still be written.
+		if !strings.Contains(before, in.Old) {
+			after = in.New
+		}
 	}
 	return memory.SecretAdded(before, after)
 }
@@ -597,9 +601,9 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	}
 	before := ""
 	if old := prop.Change.Old; old != nil {
-		before = old.Prompt
+		before = old.Name + "\n" + old.Prompt
 	}
-	if why := memory.SecretAdded(before, prop.Prompt); why != "" {
+	if why := memory.SecretAdded(before, prop.Change.Name+"\n"+prop.Change.RenameTo+"\n"+prop.Prompt); why != "" {
 		return deny(why), true, nil
 	}
 	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&

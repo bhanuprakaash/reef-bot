@@ -364,6 +364,7 @@ func TestBotWritesNoSecret(t *testing.T) {
 			scheduleCall("staging", written, secret),
 			scheduleCall(secret, written, "Log in to staging."),
 			setRoutine("Staging", "daily 09:00", secret, ""),
+			setRoutine(secret, "daily 09:00", "Log in to staging.", ""),
 			setPersona("You keep the staging box. " + secret),
 			writeFileCall(note, secret+"\n"),
 		}
@@ -433,5 +434,18 @@ func TestBotWritesNoSecret(t *testing.T) {
 			}
 		}
 		equal(t, "the artifact after the refusals", readFile(t, note), kept)
+
+		// Edit matches curly quotes with straight ones, and line ends of either kind.
+		loose := "The “staging” box\r\nis up\r\n"
+		writeFile(t, note, loose)
+		d.ask(t, "add it", readFileCall(note), edit(note, "The \"staging\" box", secret, false),
+			edit(note, "box\nis up", secret, false))
+		got = d.results(t)
+		for _, answer := range got[len(got)-2:] {
+			if !strings.Contains(answer, refused) {
+				t.Errorf("a loose match was answered %q, want the refusal", answer)
+			}
+		}
+		equal(t, "the artifact after the loose matches", readFile(t, note), loose)
 	})
 }

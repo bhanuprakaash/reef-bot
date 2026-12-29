@@ -180,9 +180,9 @@ outside effect, but for that draft PR and those web searches.
   passed) fails with its reason and does nothing. The same check runs again as a job leaves the
   queue or resumes in its session (a no fails it, with why) and before its push (a no only skips that).
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
-  offers Turn on for each, the same update as Profile's switch. A routine card does so for the
-  sources its instruction names (`prompt.Named`), by their words, so it can miss one; Coding turns on to explore, never code,
-  as code pushes drafts without asking. The bot has no tool that changes a switch.
+  offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
+  as code pushes drafts without asking. A routine card does so for the sources its instruction names
+  (`prompt.Named`); it goes by the words, so it can miss one. The bot has no tool that changes a switch.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
   has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
