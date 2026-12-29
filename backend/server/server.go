@@ -63,6 +63,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/bots/{bot}/jobs", s.jobs)
 	mux.HandleFunc("GET /api/bots/{bot}/jobs/{job}", s.job)
 	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/stop", s.stopJob)
+	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/not-saved/{run}/show", s.showNotSaved)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
 	mux.HandleFunc("POST /api/bots/{bot}/timers", s.createRoutine)
 	mux.HandleFunc("PATCH /api/bots/{bot}/timers/{timer}", s.updateRoutine)
@@ -414,6 +415,22 @@ func (s *server) job(w http.ResponseWriter, r *http.Request) {
 func (s *server) stopJob(w http.ResponseWriter, r *http.Request) {
 	if err := s.wk.StopJob(r.Context(), botID(r), r.PathValue("job")); err != nil {
 		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// showNotSaved opens in Finder the folder of what a run of the job left that is no artifact -> 204;
+// run.ErrNoJob -> 404, also for a run with no such folder.
+func (s *server) showNotSaved(w http.ResponseWriter, r *http.Request) {
+	n, _ := strconv.Atoi(r.PathValue("run")) // no run is 0, so a word finds no folder
+	dir, err := s.wk.NotSavedFolder(r.Context(), botID(r), r.PathValue("job"), n)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if out, err := exec.CommandContext(r.Context(), "open", dir).CombinedOutput(); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("open %s: %w: %s", dir, err, out))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

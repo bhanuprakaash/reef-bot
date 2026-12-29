@@ -152,6 +152,11 @@ func (s *Store) JobsBefore(ctx context.Context, bot int64, before string, n int)
 		WHERE bot_id = ? AND id = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?`, bot, bot, before, n)
 }
 
+// StoppedJobs returns every bot's stopped jobs.
+func (s *Store) StoppedJobs(ctx context.Context) ([]Job, error) {
+	return s.jobs(ctx, "WHERE state = 'stopped'")
+}
+
 // QueuedBots returns each bot with a queued job once, in no set order, so the queue can redraw
 // every place that moved.
 func (s *Store) QueuedBots(ctx context.Context) ([]int64, error) {
@@ -379,6 +384,11 @@ func (s *Store) SetJobUSD(ctx context.Context, id string, usd float64) error {
 // SetJobPR records the URL of the job's draft PR.
 func (s *Store) SetJobPR(ctx context.Context, id, pr string) error {
 	return s.setJob(ctx, "pr = ?", id, pr)
+}
+
+// AddJobReport adds more to the end of the job's report.
+func (s *Store) AddJobReport(ctx context.Context, id, more string) error {
+	return s.setJob(ctx, "report = report || ?", id, more)
 }
 
 // JobBeat records that the job's session sent a message.

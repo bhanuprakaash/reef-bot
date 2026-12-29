@@ -319,13 +319,14 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 // verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
-	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
-	if j.Kind == KindResearch {
-		folder = r.scratch(j.ID) // holds the report until it is copied
-	}
+	folder := r.jobFiles(j) // made for each session, emptied and removed at its end
 	defer func() {
-		if r.ctx.Err() == nil { // a quit leaves the files for the session that resumes
-			_ = os.RemoveAll(folder)
+		stopped := errors.Is(context.Cause(ctx), errStopped)
+		if r.ctx.Err() != nil && !stopped { // a quit leaves the files for the session that resumes
+			return
+		}
+		if err := r.sweep(write, j, folder, stopped); err != nil {
+			r.broke(err)
 		}
 	}()
 	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
@@ -488,13 +489,11 @@ const _kept = ".kept"
 // when the job answered (see answered). A name the bot already has is updated in place, a new version
 // in its History; files stop at the bot's artifact budget. The names added or updated are
 // end.Artifacts, those of a session that was cut off before it ended included, and the names whose
-// commit failed are end.Uncommitted. The report gains a line for them and for each file left out,
-// which is what the bot tells the owner from.
+// commit failed are end.Uncommitted. What is left is moved to not-saved (see leave). The report gains
+// a line for the artifacts, for each file left out and for what was moved, which is what the bot
+// tells the owner from.
 func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
-	from, left := r.files(j.ID), []string(nil)
-	if j.Kind == KindResearch {
-		from = r.scratch(j.ID)
-	}
+	from, left := r.jobFiles(j), []string(nil)
 	if b, err := os.ReadFile(filepath.Join(from, _kept)); err == nil {
 		end.Artifacts = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
@@ -508,7 +507,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 			left = append(left, "Not saved: "+name+".")
 		}
 	}
-	entries, _ := os.ReadDir(from) // none when the job never started
+	entries, _ := entriesOf(from) // leave reports an error
 	var budget int64
 	have := map[string]int64{} // each artifact's size, by lowercase name: the volume treats case-only names as one file
 	if len(entries) > 0 {
@@ -545,7 +544,8 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	if len(end.Artifacts) > 0 {
 		lines = append([]string{"Artifacts added or updated: " + strings.Join(end.Artifacts, ", ") + "."}, left...)
 	}
-	end.Report = paragraphs(end.Report, strings.Join(lines, "\n"))
+	moved, _ := r.leave(j, from) // the session's sweep tries a failed move again, and keeps the folder
+	end.Report = paragraphs(end.Report, strings.Join(append(lines, moved...), "\n"))
 	return end
 }
 

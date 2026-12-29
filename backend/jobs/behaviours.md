@@ -116,6 +116,15 @@ lives with the evals, not here.
 - `jobs.87` A job its bot's switches no longer allow, such as with Coding turned off, ends failed with why and runs no session: when it leaves the queue, and when it was interrupted by a reefd restart.
 - `jobs.40` Deleting a bot stops its running jobs, removes their folders and its job rows; branches stay, and an explore job's repo folder is left alone.
 
+## Files not saved
+
+- `jobs.102` What a job leaves that becomes no artifact (in a subfolder, a link, a dotfile, a hard link, over 25 MB, over the artifact budget, or anything of a job the owner stopped, which makes no artifacts) is moved to `bots/<id>/not-saved/<job>-run<n>/`, not deleted, and named in the job's report and detail.
+- `jobs.103` A follow-up that leaves a file of the same name keeps both, each under its run.
+- `jobs.104` Files not saved stay over a restart, those of a stopped job reefd was killed under too, and the nightly tidy removes them 3 days after the job last ended.
+- `jobs.105` A bot keeps at most 250 MB of files not saved: a file or folder that would pass it is deleted and named in the report.
+- `jobs.106` Deleting a bot while its job runs moves what the job left to `deleted/`, with the bot's artifacts.
+- `jobs.107` A job open in the side panel lists, for each run, the files not saved, with Show in Finder, which opens that run's folder.
+
 ## Sandbox
 
 - `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own folder.

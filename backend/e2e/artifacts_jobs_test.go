@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,26 @@ func noticesOf(snap api.Snapshot, tool string) []string {
 		}
 	}
 	return out
+}
+
+// _movedLine starts the report's line for the files that were moved, not saved as artifacts.
+const _movedLine = "Not saved as artifacts, kept with this job for 3 days: "
+
+// notSavedDir is the folder of what a run of the bot's job left that is no artifact.
+func notSavedDir(c *coder, id string, run int) string {
+	return filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10), "not-saved", fmt.Sprintf("%s-run%d", id, run))
+}
+
+// notSavedOf is the job's files not saved, as its detail lists them.
+func notSavedOf(t *testing.T, c *coder, id string) (api.JobDetail, string) {
+	t.Helper()
+	var d api.JobDetail
+	decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/jobs/%s", c.r.bot, id)), &d)
+	var runs []string
+	for _, n := range d.NotSaved {
+		runs = append(runs, fmt.Sprintf("run %d: %s", n.Run, strings.Join(n.Files, " ")))
+	}
+	return d, strings.Join(runs, "; ")
 }
 
 func TestJobsArtifacts(t *testing.T) {
@@ -84,7 +105,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 		equal(t, "the worktree", gitIn(t, worktreeOf(c.home, id), "status", "--porcelain"), "")
 
-		want := "Artifacts added or updated: chart.csv, notes.md.\nSkipped big.bin: over 25 MB."
+		want := "Artifacts added or updated: chart.csv, notes.md.\nSkipped big.bin: over 25 MB.\n" + _movedLine + "big.bin."
 		equal(t, "the report", jobIn(t, c.home, id, "done"), _success+"\n\n"+want)
 		if shown := c.shown(t, id, 5); !strings.Contains(shown, "report:\n"+_success+"\n\n"+want) {
 			t.Errorf("jobs showed %q, want the report with %q", shown, want)
@@ -348,5 +369,184 @@ func TestJobsArtifacts(t *testing.T) {
 				t.Errorf("cards %+v, want one pending persona card: the bot read its own artifact", snap.Cards)
 			}
 		})
+	})
+
+	t.Run("jobs.102 what a job leaves that is no artifact is moved to the run's folder and named in the report and the detail", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		if _, err := openDB(t, c.home).Exec("INSERT INTO settings (key, value) VALUES ('artifact_budget', '20')"); err != nil {
+			t.Fatal(err)
+		}
+		c.job("N102", bash("toolu_n102", `D="$PWD-artifacts"; echo ok > $D/good.md; mkdir $D/site; echo page > $D/site/index.html; `+
+			`ln -s /etc/hosts $D/link.md; echo seed > $D/.seed; ln $D/.seed $D/hard.csv; truncate -s 26M $D/big.bin; `+
+			`echo 'more than twenty bytes' > $D/wide.txt`), commits(), finishes(_success))
+		c.verifier("N102", passes())
+		c.say("go", startCall("N102 x", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+
+		report := _success + "\n\nArtifacts added or updated: good.md.\nSkipped big.bin: over 25 MB.\nNot saved: hard.csv.\n" +
+			"Skipped wide.txt: artifacts full.\n" + _movedLine + ".seed, big.bin, hard.csv, link.md, site, wide.txt."
+		equal(t, "the report", jobIn(t, c.home, id, "done"), report)
+		_, listed := notSavedOf(t, c, id)
+		equal(t, "the detail's files not saved", listed, "run 1: .seed big.bin hard.csv link.md site wide.txt")
+		dir := notSavedDir(c, id, 1)
+		equal(t, "the file in the subfolder", readFile(t, filepath.Join(dir, "site", "index.html")), "page\n")
+		equal(t, "the dotfile", readFile(t, filepath.Join(dir, ".seed")), "seed\n")
+		equal(t, "the hard link", readFile(t, filepath.Join(dir, "hard.csv")), "seed\n")
+		equal(t, "the file over the budget", readFile(t, filepath.Join(dir, "wide.txt")), "more than twenty bytes\n")
+		if to, err := os.Readlink(filepath.Join(dir, "link.md")); err != nil || to != "/etc/hosts" {
+			t.Errorf("link.md leads to %q, %v; want the link itself, to /etc/hosts", to, err)
+		}
+		if info, err := os.Stat(filepath.Join(dir, "big.bin")); err != nil || info.Size() != 26<<20 {
+			t.Errorf("big.bin: %v, %v; want its 26 MB", info, err)
+		}
+		folderGone(t, filesDir(c.home, id))
+
+		show := fmt.Sprintf("%s/api/bots/%d/jobs/%s/not-saved/", c.r.url, c.r.bot, id)
+		if res := request(t, c.r.client, http.MethodPost, show+"1/show", ""); res.StatusCode != http.StatusNoContent {
+			t.Errorf("show run 1: %d, want 204", res.StatusCode)
+		}
+		for _, path := range []string{show + "2/show", show + "x/show",
+			fmt.Sprintf("%s/api/bots/%d/jobs/j000000/not-saved/1/show", c.r.url, c.r.bot),
+		} {
+			if res := request(t, c.r.client, http.MethodPost, path, ""); res.StatusCode != http.StatusNotFound {
+				t.Errorf("POST %s: %d, want 404", path, res.StatusCode)
+			}
+		}
+		equal(t, "what was opened", readFile(t, filepath.Join(c.r.bin, "opened")), dir+"\n")
+	})
+
+	t.Run("jobs.102 what a job the owner stopped left is moved, named in its report, and makes no artifact", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("N102s", bash("toolu_n102s", `D="$PWD-artifacts"; echo note > $D/note.md; mkdir $D/site; echo page > $D/site/index.html`), held())
+		c.say("go", startCall("N102s x", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "N102s", 2)
+
+		stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, id)
+		if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("stop: %d", res.StatusCode)
+		}
+		d, listed := notSavedOf(t, c, id) // at once, as the panel reads it
+		equal(t, "the detail's files not saved", listed, "run 1: note.md site")
+		if !strings.HasPrefix(d.Report, "No report from the job (the owner stopped it).") ||
+			!strings.HasSuffix(d.Report, "\n\n"+_movedLine+"note.md, site.") {
+			t.Errorf("the report %q, want our words for a stopped job and then the files kept", d.Report)
+		}
+		equal(t, "note.md", readFile(t, filepath.Join(notSavedDir(c, id, 1), "note.md")), "note\n")
+		equal(t, "the file in the subfolder", readFile(t, filepath.Join(notSavedDir(c, id, 1), "site", "index.html")), "page\n")
+		folderGone(t, filesDir(c.home, id))
+		if _, err := os.Stat(filepath.Join(c.r.artifactsDir(), "note.md")); err == nil {
+			t.Error("the stopped job's file became an artifact")
+		}
+	})
+
+	t.Run("jobs.103 a follow-up that leaves a file of the same name keeps both, a row for each run", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		leaves := func(body string) fakeapi.Reply {
+			return bash("toolu_n103_"+body, `mkdir "$PWD-artifacts/site" && echo `+body+` > "$PWD-artifacts/site/index.html"`)
+		}
+		c.job("N103", leaves("one"), commits(), finishes(_success))
+		c.verifier("N103", passes())
+		c.say("go", startCall("N103 x", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+
+		c.job("N103", leaves("two"), finishes(_success))
+		c.verifier("N103", passes())
+		c.say("again", followUpCall(id, "again"))
+		c.wakes("Again.")
+		c.ended(t, 6)
+		equal(t, "the follow-up's report", jobIn(t, c.home, id, "done"), _success+"\n\n"+_movedLine+"site.")
+		_, listed := notSavedOf(t, c, id)
+		equal(t, "the detail's files not saved", listed, "run 2: site; run 1: site")
+		for run, want := range map[int]string{1: "one\n", 2: "two\n"} {
+			equal(t, fmt.Sprintf("run %d's file", run), readFile(t, filepath.Join(notSavedDir(c, id, run), "site", "index.html")), want)
+		}
+	})
+
+	t.Run("jobs.104 files not saved stay over a restart, a killed stopped job's too, until the tidy 3 days after the job ended", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		// An explore job holds no worktree: the tidy picks it for these files alone. It works in the repo,
+		// so it finds its files folder, the only one yet, by its place.
+		c.job("N104", bash("toolu_n104", "cd "+c.home+"-worktrees/j*-artifacts && mkdir site && echo page > site/index.html"),
+			finishes(_answers))
+		c.say("look", exploreCall("N104 x", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		file := filepath.Join(notSavedDir(c, id, 1), "site", "index.html")
+
+		c.job("N104b", bash("toolu_n104b", `echo note > "$PWD-artifacts/note.md"`), held())
+		c.say("go", startCall("N104b x", c.repo))
+		c.ended(t, 5)
+		killed := c.jobsStarted(t, 2)[1]
+		c.jobCalled(t, "N104b", 2)
+		c.r.kill(t)
+		// As a reefd killed between Stop's write and the move leaves the job.
+		if _, err := openDB(t, c.home).Exec("UPDATE jobs SET state = 'stopped', report = 'Cut off.', ended_at = ? WHERE id = ?",
+			time.Now().UnixMilli(), killed); err != nil {
+			t.Fatal(err)
+		}
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		equal(t, "a file not saved after a restart", readFile(t, file), "page\n")
+		equal(t, "the killed job's file", readFile(t, filepath.Join(notSavedDir(c, killed, 1), "note.md")), "note\n")
+		_, report := jobState(t, c.home, killed)
+		equal(t, "the killed job's report", report, "Cut off.\n\n"+_movedLine+"note.md.")
+		folderGone(t, filesDir(c.home, killed))
+
+		c.fake.Queue(fakeapi.Reply{Text: "Nothing to tidy."}) // the first night's memory pass
+		night := func(endedAgo time.Duration, slot time.Time, ran int) {
+			c.r.quit(t)
+			if _, err := openDB(t, c.home).Exec("UPDATE jobs SET ended_at = ? WHERE id = ?", time.Now().Add(-endedAgo).UnixMilli(), id); err != nil {
+				t.Fatal(err)
+			}
+			setNext(t, c.home, number(t, c.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", c.r.bot), slot)
+			c.r = start(t, c.home, c.fake)
+			timerRunsEnded(t, c.home, c.fake, ran)
+		}
+		base := thisMinute()
+		night(3*24*time.Hour-time.Hour, base.Add(-time.Minute), 1)
+		equal(t, "a file not saved of a job that ended 2 days 23 hours ago", readFile(t, file), "page\n")
+		night(3*24*time.Hour+time.Hour, base.Add(-2*time.Minute), 2)
+		if _, err := os.Stat(notSavedDir(c, id, 1)); !os.IsNotExist(err) {
+			t.Errorf("the run's folder of a job that ended 3 days 1 hour ago: %v, want it removed", err)
+		}
+		equal(t, "the file of the job that just ended", readFile(t, filepath.Join(notSavedDir(c, killed, 1), "note.md")), "note\n")
+	})
+
+	t.Run("jobs.106 deleting a bot while its job runs moves what the job left to deleted/", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("N106", bash("toolu_n106", `echo note > "$PWD-artifacts/note.md"`), held())
+		c.say("go", startCall("N106 x", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "N106", 2)
+		c.r.create(t, "Other")
+
+		del := fmt.Sprintf("%s/api/bots/%d", c.r.url, c.r.bot)
+		if res := request(t, c.r.client, http.MethodDelete, del, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %d", res.StatusCode)
+		}
+		moved, err := filepath.Glob(filepath.Join(c.home, "deleted", fmt.Sprintf("%d-*-artifacts", c.r.bot), "(not saved)",
+			id+"-run1", "note.md"))
+		if err != nil || len(moved) != 1 {
+			t.Fatalf("note.md in deleted/: %q, %v; want it there once", moved, err)
+		}
+		equal(t, "note.md", readFile(t, moved[0]), "note\n")
+		if _, err := os.Stat(filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10))); !os.IsNotExist(err) {
+			t.Errorf("the deleted bot's folder: %v, want it gone", err)
+		}
 	})
 }

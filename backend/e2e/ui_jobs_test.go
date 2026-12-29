@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -30,10 +31,11 @@ type jobsFlow struct {
 // one Bash call before it reports, so it has a step to show while it is held. A queued job is one the
 // flow expects never to start: the bot starts it and says "On it", and nothing more is queued for it.
 // A job with read is started after the bot reads Slack, so it waits as a card for Start. A job is a code
-// job unless kind says explore or research; those have no commit and no verifier.
+// job unless kind says explore or research; those have no commit and no verifier. leaves is a command a
+// job that ends runs before it reports.
 type uiJob struct {
 	repo, goal, wake   string
-	kind               string
+	kind, leaves       string
 	hold               <-chan struct{}
 	step, queued, read bool
 }
@@ -54,6 +56,24 @@ func jobsFlows() map[string]jobsFlow {
 			}
 		}},
 		"jobs.63": {jobs: one("Your retry fix is **done**.")},
+		// The job leaves a subfolder. REEF_HOOK then has it read as followed up, that second run having
+		// left a file too.
+		"jobs.107": {
+			jobs: func(chan struct{}) []uiJob {
+				return []uiJob{{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "Your retry fix is **done**.",
+					leaves: `mkdir "$PWD-artifacts/site" && echo page > "$PWD-artifacts/site/index.html"`}}
+			},
+			hook: func(t *testing.T, r *reefd, _ string) {
+				writeFile(t, filepath.Join(uiNotSaved(t, r, 2), "trace.log"), "trace\n")
+				if _, err := openDB(t, r.home).Exec("UPDATE jobs SET run_no = 2"); err != nil {
+					t.Error(err)
+				}
+			},
+			after: func(t *testing.T, r *reefd, _ *fakeapi.Server) {
+				equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")),
+					uiNotSaved(t, r, 1)+"\n"+uiNotSaved(t, r, 2)+"\n")
+			},
+		},
 		// The job's row is read as a verifier left a failed one: its report says success.
 		"jobs.85": {
 			jobs: one("Your retry fix is **done**."),
@@ -202,6 +222,16 @@ func jobsFlows() map[string]jobsFlow {
 	}
 }
 
+// uiNotSaved is the folder of what a run of the flow's only job left that is no artifact.
+func uiNotSaved(t *testing.T, r *reefd, run int) string {
+	t.Helper()
+	var id string
+	if err := openDB(t, r.home).QueryRow("SELECT id FROM jobs").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(r.home, "bots", strconv.FormatInt(r.bot, 10), "not-saved", fmt.Sprintf("%s-run%d", id, run))
+}
+
 // queueJobs makes each job's repo, a git repo in a temp folder, and queues the model's replies: the
 // bot's start and its words after it, the job's commit if it ends, its report, and for a job that ends
 // the verifier's pass and the bot's words.
@@ -238,6 +268,11 @@ func queueJobs(t *testing.T, fake *fakeapi.Server, jobs []uiJob) {
 			commit := commits()
 			commit.Match = "Goal: " + j.goal
 			fake.Queue(commit)
+		}
+		if j.leaves != "" {
+			leave := bash(fmt.Sprintf("toolu_leave%d", i), j.leaves)
+			leave.Match = "Goal: " + j.goal
+			fake.Queue(leave)
 		}
 		report := fakeapi.Reply{Match: "Goal: " + j.goal, Text: _success, Pause: j.hold}
 		switch j.kind {

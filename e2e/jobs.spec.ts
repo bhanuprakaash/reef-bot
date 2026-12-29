@@ -15,6 +15,9 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
+//   jobs.107: "Fix the payments retry backoff" in payments-api leaves the folder site and ends with "Your
+//     retry fix is done.", one model call more than a code job's six. reef.hook() has it read as
+//     followed up, its second run having left trace.log.
 //   jobs.85: "Fix the payments retry backoff" in payments-api ends with "Your retry fix is done.";
 //     reef.hook() has it read as a failed job whose report says success and whose error says its check
 //     exited 1.
@@ -121,6 +124,37 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
     await expect(other).toHaveText(new RegExp(`^${kind} j[0-9a-f]{6} · done$`));
     await expect(other.getByRole("img", crab)).toBeVisible();
   }
+});
+
+test("jobs.107 a job open in the side panel lists each run's files not saved, with Show in Finder", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 7]);
+
+  const badge = bot(page, "Your retry fix is done.").getByRole("button", {
+    name: /^Open job j[0-9a-f]{6}$/,
+  });
+  await badge.click();
+  const detail = jobRegion(page);
+  await expect(detail.getByText("Not saved", { exact: true })).toBeVisible();
+  await expect(detail.getByText("site", { exact: true })).toBeVisible();
+  const show = detail.getByRole("button", { name: "Show in Finder" });
+  await Promise.all([page.waitForResponse(/\/not-saved\/1\/show$/), show.click()]);
+  await expect(detail.getByRole("alert")).toBeHidden();
+  await page.screenshot({ path: "test-results/jobs-not-saved.png" });
+
+  await reef.hook();
+  await page.reload();
+  await expect(badge).toBeVisible();
+  if (await detail.isHidden()) await badge.click();
+  await expect(detail.getByText("Not saved · run 2", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Not saved · run 1", { exact: true })).toBeVisible();
+  await expect(detail.getByText("trace.log", { exact: true })).toBeVisible();
+  await expect(show).toHaveCount(2);
+  await Promise.all([page.waitForResponse(/\/not-saved\/2\/show$/), show.first().click()]);
 });
 
 async function centreX(loc: Locator): Promise<number> {

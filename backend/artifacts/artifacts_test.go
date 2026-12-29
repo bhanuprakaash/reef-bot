@@ -588,3 +588,146 @@ func TestPeek(t *testing.T) {
 		}
 	})
 }
+
+func TestAdd_overEdit(t *testing.T) {
+	t.Parallel()
+	add := func(t *testing.T, a *Artifacts, job, name, body string) error {
+		t.Helper()
+		_, err := a.Add(1, job, name, strings.NewReader(body))
+		return err
+	}
+	// history is each change of name, newest first, as "<words>: <content>".
+	history := func(t *testing.T, a *Artifacts, name string) string {
+		t.Helper()
+		d, err := a.Detail(1, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range d.History {
+			body, err := a.Content(1, name, v.Version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, v.Change+": "+string(body))
+		}
+		return strings.Join(out, "")
+	}
+
+	t.Run("art.40 the owner's edit, and a file they made, are committed before a job replaces them", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		if err := add(t, a, "7", "notes.md", "first\n"); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(a.Dir(1), "notes.md"), "edited\n")
+		write(t, filepath.Join(a.Dir(1), "mine.md"), "by hand\n")
+		for _, name := range []string{"notes.md", "mine.md"} {
+			if err := add(t, a, "8", name, "second\n"); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(must(a.Content(1, name, ""))); got != "second\n" {
+				t.Errorf("%s = %q, want the job's", name, got)
+			}
+		}
+		if got, want := history(t, a, "notes.md"), "Updated notes.md: second\nYou updated notes.md: edited\n"+
+			"Added notes.md: first\n"; got != want {
+			t.Errorf("notes.md's History:\n%s\nwant:\n%s", got, want)
+		}
+		if got, want := history(t, a, "mine.md"), "Updated mine.md: second\nYou added mine.md: by hand\n"; got != want {
+			t.Errorf("mine.md's History:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	t.Run("art.40 a job's file whose commit failed is committed as no edit of the owner's", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		lock := filepath.Join(a.Dir(1), ".git", "index.lock")
+		write(t, lock, "")
+		if err := add(t, a, "7", "report.md", "one\n"); !errors.Is(err, ErrNotCommitted) {
+			t.Fatalf("Add = %v, want ErrNotCommitted", err)
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+		if err := add(t, a, "8", "report.md", "two\n"); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := history(t, a, "report.md"), "Updated report.md: two\nAdded report.md: one\n"; got != want {
+			t.Errorf("History:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	t.Run("art.40 when the edit can't be committed the owner's file stays", func(t *testing.T) {
+		t.Parallel()
+		a := New(t.TempDir())
+		if err := add(t, a, "7", "notes.md", "first\n"); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(a.Dir(1), "notes.md")
+		write(t, path, "edited\n")
+		write(t, filepath.Join(a.Dir(1), ".git", "index.lock"), "")
+
+		err := add(t, a, "8", "notes.md", "second\n")
+		if err == nil || errors.Is(err, ErrNotCommitted) {
+			t.Errorf("Add = %v, want a failure that isn't ErrNotCommitted", err)
+		}
+		if got := string(must(os.ReadFile(path))); got != "edited\n" {
+			t.Errorf("notes.md = %q, want the owner's edit", got)
+		}
+		if entries := must(os.ReadDir(a.Dir(1))); len(entries) != 2 { // .git and the file
+			t.Errorf("the folder holds %d entries, want .git and notes.md only", len(entries))
+		}
+	})
+}
+
+func TestRetire_notSaved(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.106 a bot with no artifacts folder still takes its files not saved to deleted/", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		left := filepath.Join(NotSaved(home, 1), "j1-run1")
+		if err := os.MkdirAll(left, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(left, "note.md"), "note\n")
+
+		if err := New(home).Retire(1, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		moved := filepath.Join(home, "deleted", "1-20260102T030405Z-artifacts", "(not saved)", "j1-run1", "note.md")
+		if got := string(must(os.ReadFile(moved))); got != "note\n" {
+			t.Errorf("note.md = %q, want it in deleted/", got)
+		}
+		if _, err := os.Stat(filepath.Join(home, "bots", "1")); err == nil {
+			t.Error("the bot's folder is still there")
+		}
+	})
+}
+
+// It sets HOME, so it can't run in parallel.
+func TestAdd_ownersGitIgnore(t *testing.T) {
+	t.Run("art.40 a file the owner made is committed first though their own git ignores its kind", func(t *testing.T) {
+		config := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", config)
+		if err := os.MkdirAll(filepath.Join(config, "git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(config, "git", "ignore"), "*.log\n")
+		a := New(t.TempDir())
+		if err := a.Ensure(1); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(a.Dir(1), "run.log"), "by hand\n")
+		if _, err := a.Add(1, "8", "run.log", strings.NewReader("second\n")); err != nil {
+			t.Fatal(err)
+		}
+		d := must(a.Detail(1, "run.log"))
+		if len(d.History) != 2 || d.History[1].Change != "You added run.log" {
+			t.Errorf("History %+v, want the owner's file and then the job's", d.History)
+		}
+	})
+}

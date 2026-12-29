@@ -16,7 +16,7 @@ import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
-import { getJob, stopJob } from "@/lib/api-client";
+import { getJob, showNotSaved, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
 import { stateLabel, took } from "@/utils/job";
 
@@ -82,8 +82,9 @@ export function JobPanel({
     placeholderData: keepPreviousData,
   });
   const stop = useMutation({ mutationFn: () => stopJob(bot.id, job.id) });
+  const show = useMutation({ mutationFn: (run: number) => showNotSaved(bot.id, job.id, run) });
   const d = detail.data;
-  const error = detail.error ?? stop.error;
+  const error = detail.error ?? stop.error ?? show.error;
   const why = d && d.error !== d.report ? d.error : "";
   const now = useNow(job.state === JobRunning);
   const line = status(job, now, d?.checks.some((c) => c.exit !== 0) ?? false);
@@ -185,6 +186,24 @@ export function JobPanel({
               )}
             </dl>
           )}
+          {d?.not_saved.map((n) => (
+            <div
+              key={n.run}
+              className="flex items-center gap-2.5 rounded-xl border border-line-2 bg-s1 px-3 py-2.5"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span>Not saved{d.runs > 1 && ` · run ${n.run}`}</span>
+                <span className="truncate text-meta text-ink-3">{n.files.join(", ")}</span>
+              </span>
+              <Button
+                variant="secondary"
+                busy={show.isPending && show.variables === n.run}
+                onClick={() => show.mutate(n.run)}
+              >
+                Show in Finder
+              </Button>
+            </div>
+          ))}
           {d?.report && <div className={note}>{d.report}</div>}
           {job.state === JobNeedsInput && (
             <span className="text-ink-2">Answer in the chat; the job picks up from here.</span>
