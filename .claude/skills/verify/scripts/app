@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The app for a hand check, on a temp home: app start | stop. Everything it leaves is in .dev/verify.
+# The app (TestVerifyApp) and its browser (chat.mjs hold) each run while the file "on" is there, two
+# hours at most, so stop also ends an app that is still starting.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here/../../../.."
+dir=$PWD/.dev/verify
+
+running() {
+	local pid
+	while read -r pid; do kill -0 "$pid" 2>/dev/null && return 0; done < <(cat "$dir/pids" 2>/dev/null)
+	return 1
+}
+
+stop() {
+	rm -f "$dir/on"
+	for _ in $(seq 600); do
+		running || { rm -f "$dir/pids"; return 0; }
+		sleep 0.2
+	done
+	echo "verify: still running after 2 minutes: $(tr '\n' ' ' <"$dir/pids")"
+	return 1
+}
+
+# until_file <file> <pid> <log>: waits up to 5 minutes for the file the process makes.
+until_file() {
+	for _ in $(seq 1500); do
+		[ ! -e "$1" ] || return 0
+		kill -0 "$2" 2>/dev/null || break
+		sleep 0.2
+	done
+	tail -n 30 "$3"
+	echo "verify: it didn't start, see $3"
+	stop
+	exit 1
+}
+
+case ${1:-} in
+start)
+	if running; then echo "verify: already running, stop it first: $0 stop"; exit 1; fi
+	rm -rf "$dir"
+	mkdir -p "$dir"
+	touch "$dir/on"
+	engine=engine/dist/reef-engine
+	browser=
+	[ -x /opt/pw-browsers/chromium ] || browser=e2e/node_modules/.chromium
+	make -s ui "$engine" $browser >"$dir/build.log" 2>&1 || { tail -n 30 "$dir/build.log"; exit 1; }
+	(cd backend && REEF_VERIFY_DIR=$dir REEF_ENGINE=$OLDPWD/$engine exec go test -tags eval -count=1 -timeout=3h -v -run '^TestVerifyApp$' ./e2e) \
+		>"$dir/app.log" 2>&1 </dev/null &
+	echo $! >"$dir/pids"
+	until_file "$dir/app.json" $! "$dir/app.log"
+	node "$here/chat.mjs" hold >"$dir/browser.log" 2>&1 </dev/null &
+	echo $! >>"$dir/pids"
+	until_file "$dir/browser" $! "$dir/browser.log"
+	echo "up: $(cat "$dir/app.json")"
+	;;
+stop)
+	stop
+	echo "stopped; said.txt, slack.txt and the pictures are in $dir"
+	;;
+*) echo "usage: $0 start | stop"; exit 2 ;;
+esac
