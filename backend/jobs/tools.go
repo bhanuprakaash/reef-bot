@@ -299,7 +299,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		j, was, err := r.Stop(context.WithoutCancel(ctx), bot, a.ID)
+		j, was, err := r.Stop(context.WithoutCancel(ctx), bot, a.ID, "the bot stopped it")
 		switch {
 		case errors.Is(err, ErrNoJob):
 			return fail("no job " + a.ID)

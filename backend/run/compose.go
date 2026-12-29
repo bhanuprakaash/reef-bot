@@ -1765,7 +1765,7 @@ func (wk *Worker) Jobs(ctx context.Context, botID int64, before string) (api.Job
 // StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.
 // ErrNoJob when it has none by this id.
 func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
-	_, _, err := wk.jobs.Stop(ctx, botID, id)
+	_, _, err := wk.jobs.Stop(ctx, botID, id, "the owner stopped it")
 	return err
 }
 

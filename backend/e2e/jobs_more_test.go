@@ -520,7 +520,7 @@ func TestJobsMore(t *testing.T) {
 			t.Fatalf("results %q", got)
 		}
 		_, report := jobState(t, c.home, id)
-		if !strings.HasPrefix(report, "No report from the job (the owner stopped it). Last activity: none. This run took ") ||
+		if !strings.HasPrefix(report, "No report from the job (the bot stopped it). Last activity: none. This run took ") ||
 			!strings.Contains(got[1], id+": stopped (run 1)") || !strings.Contains(got[1], "report:\n"+report) {
 			t.Errorf("the report %q, and jobs showed %q", report, got[1])
 		}

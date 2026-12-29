@@ -161,6 +161,7 @@ lives with the evals, not here.
 - `jobs.88` A job's time is its current run's: it counts from when the run left the queue, so neither the wait nor an earlier run is in it, and a restart that resumes the run goes on counting. A run stopped in the queue has no time: "Ran" then gives the runs before it, or is not shown when there were none.
 - `jobs.89` A job open in the side panel names its model after its repo and kind ("payments-api · code · Sonnet"): what its latest run works on, whatever the setting says since, also when Reef restarts while that work is checked or pushed; for a queued job, what the setting says now. A job from before it was kept names none.
 - `jobs.90` The report of a job stopped in the queue doesn't say how long its run took.
+- `jobs.108` A job the bot stopped with `stop` has the report "No report from the job (the bot stopped it)…"; one the owner stopped with Stop says "the owner stopped it".
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.85` A job that failed after its session, such as on a check that exited non-zero, shows why in its detail and in the side panel ("Why"), beside the report it wrote.
 - `jobs.115` An open page gets each phase of a code job, verifying and pushing, as its step.
