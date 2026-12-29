@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -270,9 +271,10 @@ const _artifactCalls = "^(Read|Write|Edit)$"
 // _artifactTools matches the artifact tools the hook checks before a call.
 const _artifactTools = "^(Read|Write|Edit|Glob)$"
 
-// artifactGuard denies a call of an artifact tool that the gate would deny. Claude Code allows a Read or
-// Glob in its working folder, which every bot shares, and any call in its project folder, where the
-// transcripts and the auto-memory of every bot are, without asking the gate; a hook's deny beats that.
+// artifactGuard denies a call of an artifact tool that the gate would deny, and a Write or Edit that
+// adds a password or key. Claude Code allows a Read or Glob in its working folder, which every bot
+// shares, and any call in its project folder, where the transcripts and the auto-memory of every bot
+// are, without asking the gate; a hook's deny beats that.
 func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.HookResult {
 	var in struct {
 		Tool  string          `json:"tool_name"`
@@ -280,11 +282,38 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 	}
 	_ = json.Unmarshal(input, &in)
 	why := wk.art.Check(botID, in.Tool, in.Input)
+	if why == "" && (in.Tool == "Write" || in.Tool == "Edit") {
+		why = secretWritten(in.Tool, in.Input)
+	}
 	if why == "" {
 		return protocol.HookResult{}
 	}
 	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{
 		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
+}
+
+// secretWritten is why a Write or Edit of an artifact is refused for a password or key it adds, ""
+// when it adds none.
+func secretWritten(tool string, input json.RawMessage) string {
+	var in struct {
+		Path    string `json:"file_path"`
+		Content string `json:"content"`
+		Old     string `json:"old_string"`
+		New     string `json:"new_string"`
+		All     bool   `json:"replace_all"`
+	}
+	_ = json.Unmarshal(input, &in)
+	// A file that isn't there, or can't be read, compares as "".
+	body, _ := os.ReadFile(filepath.Clean(in.Path))
+	before, after := string(body), in.Content
+	if tool == "Edit" {
+		times := 1
+		if in.All {
+			times = -1
+		}
+		after = strings.Replace(before, in.Old, in.New, times)
+	}
+	return memory.SecretAdded(before, after)
 }
 
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
@@ -348,7 +377,8 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 
 // ownCard turns a call that would change what is the owner's own, or speak as them, into a card, and
 // answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
-// ok is false and the call itself answers it.
+// ok is false and the call itself answers it. A follow-up or a skill that adds a password or key is
+// refused here, whether or not it would be a card.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
@@ -385,8 +415,22 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case timers.SetRoutine:
 		a = Action{Kind: api.CardRoutine}
 	case timers.ScheduleFollowup:
+		var in struct {
+			Name   string `json:"name"`
+			Prompt string `json:"prompt"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		if why := memory.SecretAdded("", in.Name+"\n"+in.Prompt); why != "" {
+			return deny(why), true
+		}
 		a = Action{Kind: api.CardFollowup}
 	case skills.SetSkill:
+		sk := skills.Parse(p.Input)
+		// A skill that can't be read compares as "", so what it holds counts as added.
+		old, _ := wk.skills.Raw(b.id, sk.Name)
+		if why := memory.SecretAdded(old, sk.Name+"\n"+sk.Description+"\n"+sk.Text); why != "" {
+			return deny(why), true
+		}
 		a = Action{Kind: api.CardSkill}
 	case jobs.StartTool:
 		if brief, err = jobs.ParseBrief(p.Input); err != nil {
@@ -505,6 +549,9 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	if text == "" {
 		return deny("could not save your persona"), true, nil
 	}
+	if why := memory.SecretAdded(persona, text); why != "" {
+		return deny(why), true, nil
+	}
 	var read store.Reads // set during setup, as what the session read
 	if strings.TrimSpace(persona) == "" {
 		read = outside
@@ -546,6 +593,13 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	case err != nil:
 		return deny("could not read your routines"), true, err
 	case why != "":
+		return deny(why), true, nil
+	}
+	before := ""
+	if old := prop.Change.Old; old != nil {
+		before = old.Prompt
+	}
+	if why := memory.SecretAdded(before, prop.Prompt); why != "" {
 		return deny(why), true, nil
 	}
 	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&

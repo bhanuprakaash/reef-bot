@@ -31,12 +31,13 @@ var (
 // memory is plain text that later runs read. A password made of letters alone passes, since
 // "password: ask Priya" looks the same; so does one with no ":", "=" or "is" before it.
 func SecretIn(text string) string {
-	return secretAdded("", text)
+	return SecretAdded("", text)
 }
 
-// secretAdded is SecretIn for an edit: only a secret that before doesn't hold as often counts. It
-// reads the whole texts, as the label of a new value may stand on a line the edit leaves alone.
-func secretAdded(before, after string) string {
+// SecretAdded is SecretIn for an edit, also of what is no memory file: only a secret that before
+// doesn't hold as often counts. It reads the whole texts, as the label of a new value may stand on a
+// line the edit leaves alone.
+func SecretAdded(before, after string) string {
 	had := secrets(before)
 	for _, value := range secrets(after) {
 		i := slices.Index(had, value)

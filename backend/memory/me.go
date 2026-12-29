@@ -33,10 +33,10 @@ func (m *Memory) SharedMatches(botID int64, file, old, with string) (n int, secr
 		return 0, "", fmt.Errorf("read %s: %w", file, err)
 	}
 	if old == "" {
-		return 0, secretAdded(body, body+"\n- "+with), nil
+		return 0, SecretAdded(body, body+"\n- "+with), nil
 	}
 	if n = strings.Count(body, old); n == 1 {
-		secret = secretAdded(body, replaced(body, old, with))
+		secret = SecretAdded(body, replaced(body, old, with))
 	}
 	return n, secret, nil
 }
