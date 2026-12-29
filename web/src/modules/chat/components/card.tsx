@@ -42,7 +42,8 @@ const accept = {
   skill: "Save it",
   job: "Start",
 };
-// What has not happened while a card waits. A follow-up to a job says it is not sent.
+// What has not happened while a card waits. A follow-up to a job says it is not sent, and a routine's
+// removal that it is not removed.
 const notYet = {
   send: "Not sent yet",
   memory: "Not saved yet",
@@ -353,7 +354,11 @@ function Card({
         ? "Starting…"
         : "Saving…"
     : "";
-  const todo = job?.job ? notYet.send : notYet[card.kind as keyof typeof notYet];
+  const todo = job?.job
+    ? notYet.send
+    : r?.remove
+      ? "Not removed yet"
+      : notYet[card.kind as keyof typeof notYet];
   const stand = wait || (editing ? "Editing" : pending ? `${todo} · needs your OK` : "");
 
   const icon = job ? (
