@@ -70,9 +70,15 @@ type NewCard struct {
 // Told words how a card ended, for the event the bot is told it by; c has its new state.
 type Told func(c Card) string
 
+// _notReasked leaves out a card the owner discarded when run ? holds a message they sent after that, as
+// they may be asking for it.
+const _notReasked = ` AND NOT (c.state = 'discarded' AND EXISTS (SELECT 1 FROM events m
+	WHERE m.bot_id = c.bot_id AND m.run_id = ? AND m.source = 'chat' AND m.created_at > c.updated_at))`
+
 // AddCard stores a pending card for the run unless the run already has it: a card of the same
 // kind and key whose after_event the run took, which a retried run finds again. existing is that
-// card, in its state now, and nothing is stored. Otherwise the bot's older pending cards that n
+// card, in its state now, and nothing is stored; one the owner discarded and has written since is not it.
+// Otherwise the bot's older pending cards that n
 // replaces end as replaced, each telling the bot by told, in the same transaction. The run must
 // still hold its events.
 func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
@@ -84,7 +90,7 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 			return fmt.Errorf("find run: %w", err)
 		}
 		found, err := cards(ctx, tx, `WHERE c.bot_id = ? AND c.kind = ? AND c.key = ?
-			AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`, bot, n.Kind, n.Key, runID)
+			AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`+_notReasked, bot, n.Kind, n.Key, runID, runID)
 		if err != nil {
 			return err
 		}
@@ -134,13 +140,11 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 }
 
 // SameCards returns the cards of the kind and key the run's bot has, from any run, oldest first. A
-// discarded one is left out when the run holds a message the owner sent after the discard, as they
-// may be asking for it. A run with no such message, such as a tidy or a routine, still gets it.
+// discarded one is left out when the run holds a message the owner sent after the discard. A run with no
+// such message, such as a tidy or a routine, still gets it.
 func (s *Store) SameCards(ctx context.Context, runID int64, kind, key string) ([]Card, error) {
 	return s.cards(ctx, `WHERE c.kind = ? AND c.key = ?
-		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)
-		AND NOT (c.state = 'discarded' AND EXISTS (SELECT 1 FROM events m WHERE m.bot_id = c.bot_id
-			AND m.run_id = ? AND m.source = 'chat' AND m.created_at > c.updated_at))`, kind, key, runID, runID)
+		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)`+_notReasked, kind, key, runID, runID)
 }
 
 // SameRunCards is SameCards limited to the cards the run's own events started.

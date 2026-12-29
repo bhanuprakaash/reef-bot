@@ -392,6 +392,21 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.57 a discarded persona gets a card again from a later message", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		haiku := setPersona("Answer in haiku.")
+		discarded := newest(t, d.ask(t, "be poetic", haiku))
+		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+			t.Fatalf("discard: %+v", got)
+		}
+		snap := d.ask(t, "no, do it", haiku)
+		d.heard(t, "no, do it", "[Update: Sam discarded your persona change]")
+		if again := newest(t, snap); again.ID == discarded.ID || again.State != api.CardPending {
+			t.Errorf("cards %+v, want a second, pending one", snap.Cards)
+		}
+	})
+
 	t.Run("cards.59 a pending persona card is stale once the persona changed, and sets nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

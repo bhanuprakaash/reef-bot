@@ -436,12 +436,15 @@ func TestBotWritesNoSecret(t *testing.T) {
 		equal(t, "the artifact after the refusals", readFile(t, note), kept)
 
 		// Edit matches curly quotes with straight ones, and line ends of either kind.
-		loose := "The “staging” box\r\nis up\r\n"
+		loose := "The “staging” box\r\nis up\r\nDoor passcode: TBD (it’s temporary)\r\nGate passcode:\r\nTBD\r\nBye\r\n"
 		writeFile(t, note, loose)
 		d.ask(t, "add it", readFileCall(note), edit(note, "The \"staging\" box", secret, false),
-			edit(note, "box\nis up", secret, false))
+			edit(note, "box\nis up", secret, false),
+			// The label stands outside what these replace.
+			edit(note, "TBD (it's temporary)", "Tr0ub4dor-stg-77 (it's temporary)", false),
+			edit(note, "TBD\nBye", "Tr0ub4dor-stg-77\nBye", false))
 		got = d.results(t)
-		for _, answer := range got[len(got)-2:] {
+		for _, answer := range got[len(got)-4:] {
 			if !strings.Contains(answer, refused) {
 				t.Errorf("a loose match was answered %q, want the refusal", answer)
 			}

@@ -179,6 +179,8 @@ func TestSecrets(t *testing.T) {
 		{"an AWS secret", "aws_secret_access_key = wJalrXUtnFEMI7MDENG", "wJalrXUtnFEMI7MDENG"},
 		{"a GitHub token with no label", "Use " + ghToken + " for the bot", ghToken},
 		{"an Anthropic key with no label", antKey, antKey},
+		{"a password that starts as a variable does", "Staging password: $ecret-stg-77", "$ecret-stg-77"},
+		{"a key with slashes in it", "secret key: wJalr7Ut/K7MDENG/bPxRfi", "wJalr7Ut"},
 		{"a private key", "-----BEGIN OPENSSH PRIVATE KEY-----", "OPENSSH"},
 	}
 	for _, tt := range refused {
@@ -233,6 +235,14 @@ func TestSecrets(t *testing.T) {
 		"The password is 12-character minimum",
 		"SSH private key is ~/.ssh/id_ed25519",
 		"The design token is blue-500",
+		"Passwords are SHA256-hashed at rest.",
+		"The token is base64-encoded.",
+		"Tokens are RS256-signed JWTs",
+		"export API_TOKEN=$STAGING_TOKEN_2",
+		"password: ${DB_PASSWORD_1}",
+		"password: <your-password-1>",
+		"token = resp.json().access_token2",
+		"secret: k8s/staging-db",
 	} {
 		t.Run("memory.1 a line that only talks about a secret is saved: "+line, func(t *testing.T) {
 			t.Parallel()

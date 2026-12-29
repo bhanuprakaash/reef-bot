@@ -292,6 +292,9 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
 }
 
+// _plainText writes curly quotes as straight ones and every line end as one newline.
+var _plainText = strings.NewReplacer("\r\n", "\n", "‘", "'", "’", "'", "“", `"`, "”", `"`)
+
 // secretWritten is why a Write or Edit of an artifact is refused for a password or key it adds, ""
 // when it adds none.
 func secretWritten(tool string, input json.RawMessage) string {
@@ -311,9 +314,9 @@ func secretWritten(tool string, input json.RawMessage) string {
 		if in.All {
 			times = -1
 		}
-		after = strings.Replace(before, in.Old, in.New, times)
-		// Edit also matches text that differs in its quotes or line ends, so a miss here can still be written.
-		if !strings.Contains(before, in.Old) {
+		// Edit also matches text that differs only in its quotes or line ends.
+		before, in.Old = _plainText.Replace(before), _plainText.Replace(in.Old)
+		if after = strings.Replace(before, in.Old, in.New, times); !strings.Contains(before, in.Old) {
 			after = in.New
 		}
 	}

@@ -20,8 +20,10 @@ var (
 		"(?:api|private|(?:secret[ _-]?)?access|secret)[ _-]?key|secret))s?(?:_\\w+)?[\"'`*]*" +
 		`(?:\s+(?:for|to|on|of|in)\s[^\n:=]{1,40}?|\s*\([^)\n]{1,40}\))?` +
 		"\\s*(?::|=|\\s(?:is|are)[\\s:])[\\s\"'`*]*(?:- )?[\\s\"'`*]*(?:\\d{4}-\\d\\d-\\d\\d: )?[\\s\"'`*]*([^\\s\"'`*]+)")
-	// _plain is a labelled value that is no secret: a ticket, "12-character", a path, a link, 1Password.
-	_plain   = regexp.MustCompile(`^(?:[A-Z]+-\d+$|\d+-char|~?/|\w+://|(?i:1password))`)
+	// _plain is a labelled value that is no secret: a ticket, "12-character", "SHA256-hashed", a path, a
+	// link, 1Password, or what stands for a value in code: $NAME, ${NAME}, <name>, {{name}}, resp.json().
+	_plain = regexp.MustCompile(`^(?:[A-Z]+-\d+$|\d+-char|\w+-(?:hashed|encoded|signed|encrypted)$|~?/|` +
+		`[a-z0-9-]+(?:/[a-z0-9-]+)+$|\w+://|(?i:1password)|\$[A-Z_][A-Z0-9_]*$|\$\{\w+\}$|<[^>]*>$|\{\{|\w+(?:\.\w+)+\()`)
 	_digit   = regexp.MustCompile(`\d`)
 	_letter  = regexp.MustCompile(`[A-Za-z]`)
 	_numeric = regexp.MustCompile(`^\d+$`)
