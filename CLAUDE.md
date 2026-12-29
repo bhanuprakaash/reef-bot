@@ -21,6 +21,8 @@
 ## Definition of done
 
 - `make check` and `make e2e-affected` pass locally; CI is green on the PR.
+- A change you can see in the app was used by hand with the `verify` skill
+  (`.claude/skills/verify/SKILL.md`), and the PR quotes the exact messages sent to the bot.
 - Every acceptance line of the issue is proved by running the real thing and ticked in the issue
   (`gh issue edit <n> --body`). A line you couldn't prove stays unticked with a short note; a line
   only the owner can check goes under "Only you can check" with exact steps.
