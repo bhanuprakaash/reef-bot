@@ -90,6 +90,9 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 		j := store.Job{ID: "j1", Bot: 1, Kind: KindCode}
 		from := r.files(j.ID)
 		outside := filepath.Join(t.TempDir(), "secret.txt")
+		if err := os.MkdirAll(filepath.Join(from, ".claude", ".cc-writes"), 0o700); err != nil { // claude's own, empty
+			t.Fatal(err)
+		}
 		for path, body := range map[string]string{
 			outside:                          "secret\n",
 			filepath.Join(from, "chart.csv"): "a,b\n",
@@ -117,7 +120,7 @@ func TestKeep_moveEachFileOnce(t *testing.T) {
 			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
 		}
 		if want := "Done.\n\nArtifacts added or updated: chart.csv.\nNot saved: hard.csv.\n" +
-			"Not saved as artifacts, kept with this job for 3 days: .hidden, hard.csv, link.csv."; end.Report != want {
+			"Not saved as artifacts: .hidden, hard.csv, link.csv. They were moved to " + r.runFolder(j, 0) + ", where they stay for 3 days."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if _, err := os.Stat(filepath.Join(from, "chart.csv")); err == nil {
@@ -155,7 +158,7 @@ func TestKeep_sizeLimit(t *testing.T) {
 
 		end := r.keep(j, store.JobEnd{State: store.JobDone, Report: "Done."})
 		if want := "Done.\n\nArtifacts added or updated: fits.bin.\nSkipped over.bin: over 25 MB.\n" +
-			"Not saved as artifacts, kept with this job for 3 days: over.bin."; end.Report != want {
+			"Not saved as artifacts: over.bin. They were moved to " + r.runFolder(j, 0) + ", where they stay for 3 days."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if got, want := names(t, art), []string{"fits.bin"}; !slices.Equal(got, want) {
@@ -245,7 +248,7 @@ func TestKeep_budget(t *testing.T) {
 			t.Errorf("artifacts %v, want %v", end.Artifacts, want)
 		}
 		if want := "Done.\n\nArtifacts added or updated: a.txt, c.txt, keep.txt.\nSkipped b.txt: artifacts full.\n" +
-			"Not saved as artifacts, kept with this job for 3 days: b.txt."; end.Report != want {
+			"Not saved as artifacts: b.txt. They were moved to " + r.runFolder(j, 0) + ", where they stay for 3 days."; end.Report != want {
 			t.Errorf("report %q, want %q", end.Report, want)
 		}
 		if got, want := names(t, art), []string{"a.txt", "c.txt", "keep.txt"}; !slices.Equal(got, want) {

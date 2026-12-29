@@ -29,12 +29,14 @@ func noticesOf(snap api.Snapshot, tool string) []string {
 	return out
 }
 
-// _movedLine starts the report's line for the files that were moved, not saved as artifacts.
-const _movedLine = "Not saved as artifacts, kept with this job for 3 days: "
-
 // notSavedDir is the folder of what a run of the bot's job left that is no artifact.
 func notSavedDir(c *coder, id string, run int) string {
 	return filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10), "not-saved", fmt.Sprintf("%s-run%d", id, run))
+}
+
+// movedLine is the report's line for the files that were moved to that folder.
+func movedLine(c *coder, id string, run int, files string) string {
+	return "Not saved as artifacts: " + files + ". They were moved to " + notSavedDir(c, id, run) + ", where they stay for 3 days."
 }
 
 // notSavedOf is the job's files not saved, as its detail lists them.
@@ -105,7 +107,7 @@ func TestJobsArtifacts(t *testing.T) {
 		folderGone(t, from)
 		equal(t, "the worktree", gitIn(t, worktreeOf(c.home, id), "status", "--porcelain"), "")
 
-		want := "Artifacts added or updated: chart.csv, notes.md.\nSkipped big.bin: over 25 MB.\n" + _movedLine + "big.bin."
+		want := "Artifacts added or updated: chart.csv, notes.md.\nSkipped big.bin: over 25 MB.\n" + movedLine(c, id, 1, "big.bin")
 		equal(t, "the report", jobIn(t, c.home, id, "done"), _success+"\n\n"+want)
 		if shown := c.shown(t, id, 5); !strings.Contains(shown, "report:\n"+_success+"\n\n"+want) {
 			t.Errorf("jobs showed %q, want the report with %q", shown, want)
@@ -387,7 +389,7 @@ func TestJobsArtifacts(t *testing.T) {
 		id := c.soleJob(t)
 
 		report := _success + "\n\nArtifacts added or updated: good.md.\nSkipped big.bin: over 25 MB.\nNot saved: hard.csv.\n" +
-			"Skipped wide.txt: artifacts full.\n" + _movedLine + ".seed, big.bin, hard.csv, link.md, site, wide.txt."
+			"Skipped wide.txt: artifacts full.\n" + movedLine(c, id, 1, ".seed, big.bin, hard.csv, link.md, site, wide.txt")
 		equal(t, "the report", jobIn(t, c.home, id, "done"), report)
 		_, listed := notSavedOf(t, c, id)
 		equal(t, "the detail's files not saved", listed, "run 1: .seed big.bin hard.csv link.md site wide.txt")
@@ -434,7 +436,7 @@ func TestJobsArtifacts(t *testing.T) {
 		d, listed := notSavedOf(t, c, id) // at once, as the panel reads it
 		equal(t, "the detail's files not saved", listed, "run 1: note.md site")
 		if !strings.HasPrefix(d.Report, "No report from the job (the owner stopped it).") ||
-			!strings.HasSuffix(d.Report, "\n\n"+_movedLine+"note.md, site.") {
+			!strings.HasSuffix(d.Report, "\n\n"+movedLine(c, id, 1, "note.md, site")) {
 			t.Errorf("the report %q, want our words for a stopped job and then the files kept", d.Report)
 		}
 		equal(t, "note.md", readFile(t, filepath.Join(notSavedDir(c, id, 1), "note.md")), "note\n")
@@ -464,7 +466,7 @@ func TestJobsArtifacts(t *testing.T) {
 		c.say("again", followUpCall(id, "again"))
 		c.wakes("Again.")
 		c.ended(t, 6)
-		equal(t, "the follow-up's report", jobIn(t, c.home, id, "done"), _success+"\n\n"+_movedLine+"site.")
+		equal(t, "the follow-up's report", jobIn(t, c.home, id, "done"), _success+"\n\n"+movedLine(c, id, 2, "site"))
 		_, listed := notSavedOf(t, c, id)
 		equal(t, "the detail's files not saved", listed, "run 2: site; run 1: site")
 		for run, want := range map[int]string{1: "one\n", 2: "two\n"} {
@@ -502,7 +504,7 @@ func TestJobsArtifacts(t *testing.T) {
 		equal(t, "a file not saved after a restart", readFile(t, file), "page\n")
 		equal(t, "the killed job's file", readFile(t, filepath.Join(notSavedDir(c, killed, 1), "note.md")), "note\n")
 		_, report := jobState(t, c.home, killed)
-		equal(t, "the killed job's report", report, "Cut off.\n\n"+_movedLine+"note.md.")
+		equal(t, "the killed job's report", report, "Cut off.\n\n"+movedLine(c, killed, 1, "note.md"))
 		folderGone(t, filesDir(c.home, killed))
 
 		c.fake.Queue(fakeapi.Reply{Text: "Nothing to tidy."}) // the first night's memory pass

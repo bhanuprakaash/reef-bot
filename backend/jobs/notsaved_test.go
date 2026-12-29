@@ -38,18 +38,21 @@ func TestLeave_cap(t *testing.T) {
 				t.Errorf("leave of %s = %q, %v; want %q", j.ID, lines, err, want)
 			}
 		}
-		const kept = "Not saved as artifacts, kept with this job for 3 days: "
+		kept := func(files, run string) string {
+			return "Not saved as artifacts: " + files + ". They were moved to " +
+				filepath.Join(r.home, "bots", run) + ", where they stay for 3 days."
+		}
 
 		sparse(t, r, "j1", map[string]int64{"a.bin": 200})
-		left(job("j1", 1), kept+"a.bin.")
+		left(job("j1", 1), kept("a.bin", "1/not-saved/j1-run1"))
 
 		// The same run again after a crash: its file is replaced, so it counts once.
 		sparse(t, r, "j1", map[string]int64{"a.bin": 200})
-		left(job("j1", 1), kept+"a.bin.")
+		left(job("j1", 1), kept("a.bin", "1/not-saved/j1-run1"))
 
 		// Another job of the bot: a folder that would pass the cap goes whole, a file that fits stays.
 		sparse(t, r, "j2", map[string]int64{"big/inner.bin": 60, "fits.bin": 40})
-		left(job("j2", 1), kept+"fits.bin.", "Deleted, over the 250 MB kept for files not saved: big.")
+		left(job("j2", 1), kept("fits.bin", "1/not-saved/j2-run1"), "Deleted, over the 250 MB kept for files not saved: big.")
 		for _, path := range []string{
 			filepath.Join(r.files("j2"), "big"),
 			filepath.Join(r.home, "bots", "1", "not-saved", "j2-run1", "big"),
@@ -60,7 +63,7 @@ func TestLeave_cap(t *testing.T) {
 		}
 
 		sparse(t, r, "j3", map[string]int64{"other.bin": 200})
-		left(job("j3", 2), kept+"other.bin.")
+		left(job("j3", 2), kept("other.bin", "2/not-saved/j3-run1"))
 	})
 }
 

@@ -85,7 +85,7 @@ func (r *Runner) sweep(ctx context.Context, j store.Job, from string, stopped bo
 }
 
 // leave moves what is in a job's folder from, but _kept and what holds no data (a pipe, a socket, a
-// device), into its run's folder, a link as the link: nothing is followed or read. One that would take
+// device, an empty folder), into its run's folder, a link as the link: nothing is followed or read. One that would take
 // the bot's not-saved files past _notSavedCap is deleted. lines are for the job's report. An error
 // means something is still in from, which must then stay.
 func (r *Runner) leave(j store.Job, from string) (lines []string, err error) {
@@ -118,7 +118,9 @@ func (r *Runner) leave(j store.Job, from string) (lines []string, err error) {
 		for i := range names {
 			names[i] = short(names[i], 100)
 		}
-		lines = append(lines, "Not saved as artifacts, kept with this job for 3 days: "+strings.Join(names, ", ")+".")
+		// The job's own report names them where it left them, so this one says where they are now.
+		lines = append(lines, "Not saved as artifacts: "+strings.Join(names, ", ")+". They were moved to "+to+
+			", where they stay for 3 days.")
 	}
 	if len(deleted) > 0 {
 		lines = append(lines, "Deleted, over the 250 MB kept for files not saved: "+strings.Join(deleted, ", ")+".")
@@ -126,19 +128,19 @@ func (r *Runner) leave(j store.Job, from string) (lines []string, err error) {
 	return append(lines, failed...), errors.Join(errs...)
 }
 
-// moveAside moves the entry at path into the folder to, replacing one of its name there, which this
+// moveAside moves the entry at path into the folder to, but a folder with no file in it, replacing one of its name there, which this
 // run left before a crash. over says it was deleted instead, as the bot's not-saved files would pass
 // _notSavedCap with it.
 func (r *Runner) moveAside(bot int64, path, to string) (over bool, err error) {
-	size, err := weigh(path)
-	if err != nil {
+	size, files, err := weigh(path)
+	if err != nil || files == 0 { // claude leaves an empty .claude folder beside what it writes
 		return false, err
 	}
 	dst := filepath.Join(to, filepath.Base(path))
 	if err := os.RemoveAll(dst); err != nil {
 		return false, err
 	}
-	used, err := weigh(artifacts.NotSaved(r.home, bot))
+	used, _, err := weigh(artifacts.NotSaved(r.home, bot))
 	if err != nil {
 		return false, err
 	}
@@ -151,10 +153,10 @@ func (r *Runner) moveAside(bot int64, path, to string) (over bool, err error) {
 	return false, os.Rename(path, dst)
 }
 
-// weigh is the bytes of root and all in it, by Lstat, so no link is followed; 0 when there is no root.
+// weigh is the bytes and the number of files of root and all in it, by Lstat, so no link is followed; 0 when there is no root.
 // On the way each folder is made its owner's to read and write: a read-only one, such as in a Go
 // module cache, can't be renamed or removed.
-func weigh(root string) (size int64, err error) {
+func weigh(root string) (size int64, files int, err error) {
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -163,14 +165,15 @@ func weigh(root string) (size int64, err error) {
 		if err != nil {
 			return err
 		}
-		size += info.Size()
 		if d.IsDir() {
 			return os.Chmod(path, info.Mode().Perm()|0o700)
 		}
+		size += info.Size()
+		files++
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	return size, err
+	return size, files, err
 }

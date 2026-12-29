@@ -118,7 +118,7 @@ lives with the evals, not here.
 
 ## Files not saved
 
-- `jobs.102` What a job leaves that becomes no artifact (in a subfolder, a link, a dotfile, a hard link, over 25 MB, over the artifact budget, or anything of a job the owner stopped, which makes no artifacts) is moved to `bots/<id>/not-saved/<job>-run<n>/`, not deleted, and named in the job's report and detail.
+- `jobs.102` What a job leaves that becomes no artifact (in a subfolder, a link, a dotfile, a hard link, over 25 MB, over the artifact budget, or anything of a job the owner stopped, which makes no artifacts) is moved to `bots/<id>/not-saved/<job>-run<n>/`, not deleted, and named in the job's report, with that place, and in its detail. A folder with no file in it is not kept.
 - `jobs.103` A follow-up that leaves a file of the same name keeps both, each under its run.
 - `jobs.104` Files not saved stay over a restart, those of a stopped job reefd was killed under too, and the nightly tidy removes them 3 days after the job last ended.
 - `jobs.105` A bot keeps at most 250 MB of files not saved: a file or folder that would pass it is deleted and named in the report.
