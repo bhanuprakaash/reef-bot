@@ -1,0 +1,11 @@
+#!/bin/sh
+# The git pre-push hook: runs scripts/rules on the checked-out branch, as a pushed commit title can't
+# be fixed without a force-push. package.json's prepare copies it into the git folder's hooks. It is
+# not core.hooksPath to a folder in the repo: a coding job can write that folder in its worktree, and
+# reefd's own git calls there would run what it wrote outside the sandbox.
+# It fetches first because a cloud clone starts with an old origin/main, and scripts/rules then
+# blames commits that are already merged. It downloads the Go modules first because on a first run
+# `go list` prints its download lines to stderr, and scripts/rules reads them as package names.
+git fetch -q origin main 2>/dev/null || true
+(cd backend && go mod download)
+exec scripts/rules
