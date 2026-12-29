@@ -179,6 +179,9 @@ fn sealed_webview() -> objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration
                 msg_send![WKPreferences::class(), _features];
             for i in 0..features.count() {
                 let feature = features.objectAtIndex(i);
+                if !feature.respondsToSelector(sel!(key)) {
+                    continue;
+                }
                 let key: Retained<NSString> = msg_send![&*feature, key];
                 if matches!(
                     key.to_string().as_str(),
