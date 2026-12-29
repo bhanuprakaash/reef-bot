@@ -140,6 +140,7 @@ func TestUI(t *testing.T) {
 		"cards.46": func(*testing.T, *fakeslack.Server) {},
 		"cards.50": func(*testing.T, *fakeslack.Server) {},
 		"cards.60": func(*testing.T, *fakeslack.Server) {},
+		"cards.61": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -393,6 +394,11 @@ func TestUI(t *testing.T) {
 			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
 		}},
 		{"cards.56", nil},
+		{"cards.61", func(release chan struct{}) []fakeapi.Reply {
+			out := proposal()(release)
+			out[1].Text = "Sent it to the eng team."
+			return out
+		}},
 		{"cards.60", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
 				Input: `{"name":"Eng brief","schedule":"daily 09:00","prompt":"Read #eng and tell Sam what is new."}`}

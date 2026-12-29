@@ -42,6 +42,16 @@ const accept = {
   skill: "Save it",
   job: "Start",
 };
+// What has not happened while a card waits. A follow-up to a job says it is not sent.
+const notYet = {
+  send: "Not sent yet",
+  memory: "Not saved yet",
+  persona: "Not set yet",
+  routine: "Not set yet",
+  followup: "Not set yet",
+  skill: "Not saved yet",
+  job: "Not started yet",
+};
 type Tone = "ok" | "closed" | "look" | "bad";
 const tones: Record<Tone, { icon: IconName; text: string }> = {
   ok: { icon: "check", text: "text-ok" },
@@ -343,7 +353,8 @@ function Card({
         ? "Starting…"
         : "Saving…"
     : "";
-  const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "");
+  const todo = job?.job ? notYet.send : notYet[card.kind as keyof typeof notYet];
+  const stand = wait || (editing ? "Editing" : pending ? `${todo} · needs your OK` : "");
 
   const icon = job ? (
     <span className="text-brand-claude">

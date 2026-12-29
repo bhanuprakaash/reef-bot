@@ -59,3 +59,4 @@ lives with the evals, not here.
 - `cards.58` The same `me.md` change while one is pending is refused ("This change to me.md is already waiting for <owner>'s answer.").
 - `cards.59` A pending persona card is stale once the persona changed, and sets nothing.
 - `cards.60` A routine card that neither removes nor pauses says which sources its instruction names are off, with Turn on for each: Slack (the word, or a channel like `#eng`), web search, and GitHub's groups in text that says GitHub (all four when it names none).
+- `cards.61` A pending card says beside its title what has not happened yet, also under a reply that says it has: "Not sent yet · needs your OK" (a send, a follow-up to a job), "Not saved yet …" (memory, skill), "Not set yet …" (persona, routine, follow-up) or "Not started yet …" (job).

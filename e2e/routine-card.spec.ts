@@ -19,7 +19,7 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
 
   const cards = page.locator("[data-card]");
   const card = cards.last();
-  await expect(card).toContainText("Needs your OK");
+  await expect(card).toContainText("Not set yet · needs your OK");
   await expect(card).toContainText("New routine");
   await expect(card).toContainText("Morning brief");
   await expect(card).toContainText(

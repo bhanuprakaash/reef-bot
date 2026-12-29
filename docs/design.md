@@ -157,6 +157,7 @@ outside effect, but for that draft PR and those web searches.
 - **A discarded change stays declined until the owner writes again:** only a run that holds a message
   they sent after the discard gets a card for it again, so a tidy, a routine or a retry can't nag.
 - **A job card shows the ref, checks and limits its brief has,** as Start takes them with the goal.
+- **A waiting card says what has not happened yet,** as a reply above it can claim it has.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's
   text never is: each of its lines starts with `> `.

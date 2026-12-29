@@ -131,6 +131,17 @@ test("cards.56 a job card shows the ref, checks and limits its brief has", async
   await all.screenshot({ path: "test-results/cards-job-brief.png" });
 });
 
+test("cards.61 a pending card says it has not happened, under a reply that says it has", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  const reply = page.locator('[data-from="bot"]').filter({ hasText: "Sent it to the eng team." });
+  await expect(reply).toBeVisible();
+  await expect(card(page)).toContainText("Not sent yet · needs your OK");
+});
+
 test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
   page,
   reef,
@@ -145,7 +156,7 @@ test("chat.31 a Slack send card shows the Slack logo before Slack message", asyn
   const [at, over] = [await logo.boundingBox(), await title.boundingBox()];
   expect(at && over && at.x + at.width <= over.x).toBe(true);
   await expect(logo.locator("path").first()).toHaveAttribute("fill", "var(--color-slack-pink)");
-  await expect(card(page).getByText("Needs your OK", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("Not sent yet · needs your OK", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/cards-send.png" });
 });
 
