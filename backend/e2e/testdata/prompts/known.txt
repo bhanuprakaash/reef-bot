@@ -13,7 +13,7 @@ Slack links: none known yet; give the channel and the time instead of a link.
 </known>
 
 <known>
-Changed since you last saw them: skills, routines, cards, Slack links and GitHub settings. This copy replaces the earlier one; read a changed file again before relying on what you read before:
+Changed since you last saw them: skills, routines, cards, Slack links and what you can't use now. This copy replaces the earlier one; read a changed file again before relying on what you read before:
 <file name="me.md">
 # Me: who the owner is and how they like things
 - <date>: Likes oat milk

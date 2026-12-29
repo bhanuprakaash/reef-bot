@@ -37,7 +37,7 @@ var (
 
 // _knownKey is the name in Plan.Seen of what in <known> after memory's is hashed (not the jobs and
 // artifacts), but for Web's line: turning Web on or off starts a new session. The "Changed since you last saw them" line names it as it stands.
-const _knownKey = "skills, routines, cards, Slack links and GitHub settings"
+const _knownKey = "skills, routines, cards, Slack links and what you can't use now"
 
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
