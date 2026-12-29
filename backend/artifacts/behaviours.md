@@ -11,7 +11,7 @@ lives with the evals, not here.
 - `art.6` Reading an artifact a job made sets the outside-read flag; reading one the bot made does not.
 - `art.7` Profile › Artifacts lists the bot's artifacts newest first; the side panel shows the newest three with View all.
 - `art.8` An artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only.
-- `art.9` An HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside.
+- `art.9` An HTML artifact runs in a sealed frame with no fetches and no access to Reef; the dialog fits the window and the page scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
 - `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
@@ -40,4 +40,6 @@ lives with the evals, not here.
 - `art.35` An opened page can't take its frame to another site.
 - `art.36` Closing an artifact while it is being deleted goes back one page, and the delete still happens.
 - `art.37` The search in Profile › Artifacts finds artifacts by name, in any case, among all the bot has, not only those loaded; what it finds pages with Show more, and with nothing found it says so with Clear search.
+- `art.38` A click on a contents link in an opened page scrolls to its part, and Close still takes one step back to where the page was opened.
+- `art.39` The dialog of an opened page says "no network" only in a window with WebRTC off, as the Mac app's is.
 - `art.40` A job that replaces an artifact differing from its last commit commits that first: History shows the owner's edit as "You updated <name>" ("You added <name>" for a file they made), readable as it was, then the job's version. When that commit fails the owner's file stays and the job's is not saved.

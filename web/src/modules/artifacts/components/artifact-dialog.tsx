@@ -8,6 +8,7 @@ import { OpenFailed } from "@/components/open-failed";
 import { Block, Placeholder } from "@/components/placeholder";
 import { getArtifact, missing } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
+import { noWebRTC } from "@/modules/artifacts/components/html-frame";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
 import { Viewer } from "@/modules/artifacts/components/viewer";
 import { kindIcon, kindLabel } from "@/utils/artifact";
@@ -163,7 +164,7 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
               <History artifact={artifact} version={version} timezone={bot.timezone} />
             </div>
             <p className="flex-none px-6 pt-3 pb-4 text-xs text-ink-3">
-              {sealed && "Runs sealed: no network, no Reef, no cookies. "}
+              {sealed && `Runs sealed: ${noWebRTC ? "no network, " : ""}no Reef, no cookies. `}
               {bot.name} keeps this. Ask it in the chat to change it.
             </p>
           </>

@@ -94,6 +94,7 @@ fn main() {
             // No title bar: the traffic lights sit in the sidebar's top row, 32 px high under 12 px.
             #[cfg(target_os = "macos")]
             let builder = builder
+                .with_webview_configuration(sealed_webview())
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .traffic_light_position(tauri::LogicalPosition::new(16.0, 29.0));
@@ -143,6 +144,51 @@ fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+// WebKit with WebRTC and early connections off: an artifact's page could send data out through them,
+// and its CSP can't stop it. The calls are private, so each is made only if it is there: one that a
+// macOS update drops would otherwise crash Reef at launch.
+#[cfg(target_os = "macos")]
+fn sealed_webview() -> objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration> {
+    use objc2::{
+        msg_send,
+        rc::Retained,
+        runtime::{NSObject, NSObjectProtocol},
+        sel, ClassType, MainThreadMarker,
+    };
+    use objc2_foundation::{NSArray, NSSet, NSString};
+    use objc2_web_kit::{WKPreferences, WKWebViewConfiguration};
+
+    let mtm = MainThreadMarker::new().expect("setup runs on the main thread");
+    // SAFETY: the private selectors are sent with the argument and return types WebKit declares.
+    unsafe {
+        let config = WKWebViewConfiguration::new(mtm);
+        if config.respondsToSelector(sel!(_setAllowedNetworkHosts:)) {
+            let hosts = NSSet::from_retained_slice(&[NSString::from_str("127.0.0.1")]);
+            let _: () = msg_send![&*config, _setAllowedNetworkHosts: &*hosts];
+        }
+        let preferences = config.preferences();
+        if WKPreferences::class()
+            .class_method(sel!(_features))
+            .is_some()
+            && preferences.respondsToSelector(sel!(_setEnabled:forFeature:))
+        {
+            let features: Retained<NSArray<NSObject>> =
+                msg_send![WKPreferences::class(), _features];
+            for i in 0..features.count() {
+                let feature = features.objectAtIndex(i);
+                let key: Retained<NSString> = msg_send![&*feature, key];
+                if matches!(
+                    key.to_string().as_str(),
+                    "PeerConnectionEnabled" | "LinkPreconnect"
+                ) {
+                    let _: () = msg_send![&*preferences, _setEnabled: false, forFeature: &*feature];
+                }
+            }
+        }
+        config
     }
 }
 
