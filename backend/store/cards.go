@@ -133,10 +133,14 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 	return c, existing, err
 }
 
-// SameCards returns the cards of the kind and key the run's bot has, from any run, oldest first.
+// SameCards returns the cards of the kind and key the run's bot has, from any run, oldest first. A
+// discarded one is left out when the run holds a message the owner sent after the discard, as they
+// may be asking for it. A run with no such message, such as a tidy or a routine, still gets it.
 func (s *Store) SameCards(ctx context.Context, runID int64, kind, key string) ([]Card, error) {
 	return s.cards(ctx, `WHERE c.kind = ? AND c.key = ?
-		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)`, kind, key, runID)
+		AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)
+		AND NOT (c.state = 'discarded' AND EXISTS (SELECT 1 FROM events m WHERE m.bot_id = c.bot_id
+			AND m.run_id = ? AND m.source = 'chat' AND m.created_at > c.updated_at))`, kind, key, runID, runID)
 }
 
 // SameRunCards is SameCards limited to the cards the run's own events started.

@@ -154,6 +154,8 @@ outside effect, but for that draft PR and those web searches.
   are one transaction. The card is the only approval of the job; a
   typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
+- **A discarded change stays declined until the owner writes again:** only a run that holds a message
+  they sent after the discard gets a card for it again, so a tidy, a routine or a retry can't nag.
 - **A job card shows the ref, checks and limits its brief has,** as Start takes them with the goal.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's

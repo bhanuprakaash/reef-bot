@@ -15,7 +15,7 @@ lives with the evals, not here.
 - `cards.10` ~~A new session's first message lists the pending cards in `<cards>`.~~ Retired: replaced by `cards.38`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
 - `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
-- `cards.13` The same `me.md` change while one is pending, or after it was discarded, is refused ("already waiting for <owner>'s answer" or "already declined this change to me.md; don't propose it again").
+- `cards.13` ~~The same `me.md` change while one is pending, or after it was discarded, is refused ("already waiting for <owner>'s answer" or "already declined this change to me.md; don't propose it again").~~ Retired: a discard holds only until the owner writes again; replaced by `cards.57` and `cards.58`.
 - `cards.14` A memory card whose old text no longer matches at the click is stale and writes nothing.
 - `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
 - `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.
@@ -32,7 +32,7 @@ lives with the evals, not here.
 - `cards.27` Every ended card's line ("Saved to me.md", "Discarded" and the rest of `cards.19`) sits centred in the chat column.
 - `cards.28` A pending card stays in the chat after its message leaves the last 40, and can still be answered; once answered it stays, with its outcome.
 - `cards.29` A newer `set_persona` replaces the older pending persona card; an equal one is refused ("This persona is already waiting for <owner>'s answer.").
-- `cards.30` A persona the owner discarded is refused ("<owner> already declined this persona; don't propose it again."); a pending persona card is stale once the persona changed, and sets nothing.
+- `cards.30` ~~A persona the owner discarded is refused ("<owner> already declined this persona; don't propose it again."); a pending persona card is stale once the persona changed, and sets nothing.~~ Retired: a discard holds only until the owner writes again; replaced by `cards.57` and `cards.59`.
 - `cards.31` Deleting a bot stops its Send in progress before the bot is gone: no engine or claude of the Send is left.
 - `cards.32` A Send whose engine never answers ends at its limit (2 minutes to the engine's first message, then 10 minutes): the card fails with nothing sent, and the Send is not run again.
 - `cards.33` A delete that fails after it stopped a Send in progress leaves the card failed, as the Send ended, not answered; the bot works again and Slack was sent nothing.
@@ -55,3 +55,6 @@ lives with the evals, not here.
 - `cards.54` The outside read an exchange carries on ends once the exchanges of the runs that read have left the recent chat.
 - `cards.55` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
 - `cards.56` A job card shows under its goal what its brief has of: the ref it starts from ("From"), each check command ("Checks") and its limits ("Limits", "60 min · $5", or one of the two). A card without them shows none of those rows.
+- `cards.57` A `me.md`, `people.md`, persona, routine or skill change the owner discarded gets a card again from a run that holds a message they sent after the discard. A run with none, such as the nightly tidy, a routine, or a run for a message sent before the discard, is refused ("<owner> already declined …; don't propose it again.").
+- `cards.58` The same `me.md` change while one is pending is refused ("This change to me.md is already waiting for <owner>'s answer.").
+- `cards.59` A pending persona card is stale once the persona changed, and sets nothing.
