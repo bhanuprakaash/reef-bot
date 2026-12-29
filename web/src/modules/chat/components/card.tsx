@@ -53,6 +53,9 @@ const tones: Record<Tone, { icon: IconName; text: string }> = {
 // A name as two are compared: without case, a leading # or @ and surrounding space.
 const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerCase();
 
+// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it.
+const names = (name: string) => name.split(", ").map(plain);
+
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -470,12 +473,12 @@ function Card({
                 <span className="font-mono">{card.channel}</span>
               )}
               {card.replyTo && " in a thread"}
-              {card.name && card.label && plain(card.name) !== plain(card.label) && (
+              {card.name && card.label && !names(card.name).includes(plain(card.label)) && (
                 <span className="block text-warn">The bot wrote “{card.label}”</span>
               )}
               {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (
                 <span className="block text-warn">
-                  Reef hasn’t seen this id in Slack, so the name isn’t checked
+                  Slack hasn’t shown Reef a name for this id, so the name isn’t checked
                 </span>
               )}
             </Line>

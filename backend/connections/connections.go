@@ -76,12 +76,14 @@ var (
 	// _id is what a channel id looks like; a channel's name never does, as Slack's are lowercase.
 	_id = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	// _named are the lines a Slack result gives an id's name on: the name first, then the id. A person
-	// is on a From:, message or Name: line, and a channel, with its "#", on a Channel: or numbered one.
+	// is on a From:, message or Name: line, and a channel, with its "#", on a Channel: or numbered one; a DM's id starts with D and names nobody there.
 	_named = []*regexp.Regexp{
 		regexp.MustCompile(`(?m)^(?:From:|=== Message from) ([^<\n]+?) <[^<>\n]*> \((?:ID: )?([A-Z][A-Z0-9_]*)\)`),
 		regexp.MustCompile(`(?m)^Name: (.+)\nUser ID: ([A-Z][A-Z0-9_]*)`),
-		regexp.MustCompile(`(?m)^(?:Channel:|\d+\.) (#[^ \n]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`),
+		regexp.MustCompile(`(?m)^(?:Channel:|\d+\.) (#[^ \n]+) \((?:ID: )?([CG][A-Z0-9_]*)\)`),
 	}
+	// _dm is the first line of read_channel on a DM: "Channel: DM (D0DM)".
+	_dm = regexp.MustCompile(`^Channel: .+ \((D[A-Z0-9_]*)\)`)
 	// _host is the start of a message link in a Slack result, up to the path.
 	_host = regexp.MustCompile(`https://[A-Za-z0-9.-]+\.slack\.com/archives/`)
 )
@@ -332,10 +334,19 @@ func SlackNames(tool string, input json.RawMessage, result []byte) map[string]st
 			texts = slices.Collect(maps.Values(fields))
 		}
 		for _, text := range texts {
-			for _, re := range _named {
+			var people []string // in the order the text names them
+			for i, re := range _named {
 				for _, m := range re.FindAllStringSubmatch(text, -1) {
 					names[m[2]] = m[1]
+					if i == 0 && !slices.Contains(people, m[1]) {
+						people = append(people, m[1])
+					}
 				}
+			}
+			// One writer alone may be the owner, so only two or more say whose DM it is.
+			if m := _dm.FindStringSubmatch(text); m != nil && len(people) > 1 {
+				slices.Sort(people)
+				names[m[1]] = strings.Join(people, ", ")
 			}
 		}
 	}

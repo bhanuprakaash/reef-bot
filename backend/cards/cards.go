@@ -72,7 +72,7 @@ type sendInput struct {
 	Name string `json:"name,omitempty"`
 }
 
-// SendName is the name Slack gave for a send card's channel, "" when Reef had never seen it.
+// SendName is the name Slack gave for a send card's channel, "" when it gave none.
 func SendName(c store.Card) string {
 	var in sendInput
 	_ = json.Unmarshal(c.Input, &in)
