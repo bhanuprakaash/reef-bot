@@ -447,6 +447,22 @@ func TestJobsArtifacts(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.102 a bot that stops a job and reads it at once is told where what it left is", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("N102t", bash("toolu_n102t", `echo note > "$PWD-artifacts/note.md"`), held())
+		c.say("go", startCall("N102t x", c.repo))
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "N102t", 2)
+
+		c.say("stop it", stopCall(id), jobsCall(map[string]any{"id": id}))
+		c.ended(t, 4)
+		if shown := c.results(t)[1]; !strings.Contains(shown, movedLine(c, id, 1, "note.md")) {
+			t.Errorf("jobs showed %q, want where note.md is", shown)
+		}
+	})
+
 	t.Run("jobs.103 a follow-up that leaves a file of the same name keeps both, a row for each run", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

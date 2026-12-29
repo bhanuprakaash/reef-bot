@@ -26,24 +26,9 @@ func Row(j store.Job) api.Job {
 	return out
 }
 
-// Detail is the bot's job as its dialog shows it. ErrNoJob when the bot has none by this id. For a
-// stopped job whose session is still ending it waits until that is over: the dialog reads a job once
-// for each state, and the session's end is what moves the files it left.
+// Detail is the bot's job as its dialog shows it. ErrNoJob when the bot has none by this id.
 func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetail, error) {
-	j, ok, err := r.st.Job(ctx, bot, id)
-	if err == nil && ok && j.State == store.JobStopped {
-		r.mu.Lock()
-		s := r.active[id]
-		r.mu.Unlock()
-		if s != nil {
-			select {
-			case <-s.done:
-			case <-ctx.Done():
-				return api.JobDetail{}, context.Cause(ctx)
-			}
-			j, ok, err = r.st.Job(ctx, bot, id)
-		}
-	}
+	j, ok, err := r.settled(ctx, bot, id)
 	switch {
 	case err != nil:
 		return api.JobDetail{}, err
@@ -62,6 +47,27 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
 		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo, Model: model, NotSaved: r.notSavedRuns(j),
 	}, nil
+}
+
+// settled is the bot's job, a stopped one once its session is over: the session's end moves the files it
+// left and adds them to its report, and both the dialog and a bot that called stop read the job at once.
+func (r *Runner) settled(ctx context.Context, bot int64, id string) (j store.Job, ok bool, err error) {
+	j, ok, err = r.st.Job(ctx, bot, id)
+	if err != nil || !ok || j.State != store.JobStopped {
+		return j, ok, err
+	}
+	r.mu.Lock()
+	s := r.active[id]
+	r.mu.Unlock()
+	if s == nil {
+		return j, ok, nil
+	}
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+		return j, false, context.Cause(ctx)
+	}
+	return r.st.Job(ctx, bot, id)
 }
 
 // NotSavedFolder is the folder of what that run of the bot's job left that is no artifact. ErrNoJob
