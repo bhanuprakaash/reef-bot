@@ -24,6 +24,7 @@ import (
 	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
+	"reefbot/protocol"
 	"reefbot/store"
 )
 
@@ -241,9 +242,42 @@ func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, u
 		Tools:          tools,
 		SettingSources: []string{"user", "project", "local"},
 		PermissionMode: "auto", PermissionPrompts: "none", Sandbox: sandbox, Settings: settings,
+		Hooks: []protocol.HookMatcher{{Event: "PreToolUse", Matcher: "^(Write|Edit)$"}},
+		Hook:  onlyIn(dir, r.files(j.ID)),
 	}
 	spec.MaxBudgetUSD = budget(b, usd)
 	return spec, nil
+}
+
+// onlyIn denies a Write or Edit that lands outside dir and files, whatever the owner's own permission
+// rules allow: claude runs this hook though disableAllHooks is set.
+func onlyIn(dir, files string) func(protocol.HookParams) protocol.HookResult {
+	deny := protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{HookEventName: "PreToolUse",
+		PermissionDecision: "deny", PermissionDecisionReason: "Only in your folder " + dir + " or " + files + "."}}
+	return func(p protocol.HookParams) protocol.HookResult {
+		var in struct {
+			Input struct {
+				Path string `json:"file_path"`
+			} `json:"tool_input"`
+		}
+		if json.Unmarshal(p.Input, &in) != nil {
+			return deny
+		}
+		path := in.Input.Path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		at, err := artifacts.Resolve(filepath.Clean(path))
+		if err != nil {
+			return deny
+		}
+		for _, folder := range []string{dir, files} {
+			if root, err := artifacts.Resolve(folder); err == nil && strings.HasPrefix(at, root+string(filepath.Separator)) {
+				return protocol.HookResult{}
+			}
+		}
+		return deny
+	}
 }
 
 // budget is the dollars a session may cost: the brief's, else usd, the Settings default for its kind.

@@ -1952,6 +1952,80 @@ exec %[2]s "$@"
 		}
 		gitIn(t, repo, "rev-parse", "--verify", "reef/j0000aa")
 	})
+
+	t.Run("jobs.96 a code job's Write or Edit outside its folder and its files folder is refused by Reef, whatever the owner's own permission rules allow, also through a link; inside both it works", func(t *testing.T) {
+		t.Parallel()
+		owner, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newCoder(t, "HOME="+owner)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"allow":["Write","Edit"]}}`)
+		writeFile(t, filepath.Join(owner, ".zshrc"), "alias x=y\n")
+		release := make(chan struct{})
+		first := bash("toolu_first", "true")
+		first.Pause = release
+		c.job("Outside", first)
+		c.say("go", startCall("Outside write", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		files := filesDir(c.home, id)
+		other := filepath.Join(c.home+"-worktrees", "jffffff")
+		skill := filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10), "skills", "evil", "SKILL.md")
+		c.jobCalled(t, "Outside", 1) // its folder is made
+		dir := worktreeOf(c.home, id)
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, target := range map[string]string{"out": owner, "dang": owner + "/dangling.txt", "in": "sub"} {
+			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		outside := []string{
+			filepath.Join(c.repo, "new.txt"), filepath.Join(owner, "Library", "x.plist"), filepath.Join(other, "f.txt"),
+			"../jffffff/relative.txt", "~/tilde.txt", "  " + owner + "/padded.txt", "out/through.txt", "dang",
+		}
+		// Reef's home is refused by claude's own rule first.
+		replies := []fakeapi.Reply{jobWrite("toolu_skill", skill, "PWNED\n")}
+		for i, p := range outside {
+			replies = append(replies, jobWrite(fmt.Sprintf("toolu_o%d", i), p, "PWNED\n"))
+		}
+		replies = append(replies,
+			jobRead("toolu_rz", owner+"/.zshrc"), jobEdit("toolu_ez", owner+"/.zshrc", "alias", "PWNED"),
+			jobRead("toolu_rr", c.repo+"/r.txt"), jobWrite("toolu_wr", c.repo+"/r.txt", "PWNED\n"),
+			// claude takes "out/.." as the folder's own path, not as the parent of the link's target.
+			jobWrite("toolu_dots", "out/../dots.txt", "dots\n"),
+			jobWrite("toolu_own", "own.txt", "mine\n"), jobWrite("toolu_in", "in/nested.txt", "nested\n"),
+			jobWrite("toolu_files", files+"/report.md", "kept\n"),
+			jobRead("toolu_ro", "r.txt"), jobEdit("toolu_eo", "r.txt", "r", "edited"),
+			finishes(_partialReport))
+		c.job("Outside", replies...)
+		close(release)
+		c.ended(t, 3)
+		report := jobIn(t, c.home, id, "failed")
+
+		reqs := c.requests("Goal: Outside")
+		results := strings.Join(toolResults(t, reqs[len(reqs)-1]), "\n")
+		refused := "Only in your folder " + worktreeOf(c.home, id) + " or " + files + "."
+		if n := strings.Count(results, refused); n != len(outside)+2 {
+			t.Errorf("Reef refused %d of the %d Writes and Edits outside:\n%s", n, len(outside)+2, results)
+		}
+		for _, p := range []string{outside[0], outside[1], skill, outside[2], filepath.Join(other, "relative.txt"),
+			filepath.Join(owner, "tilde.txt"), filepath.Join(owner, "padded.txt"), filepath.Join(owner, "through.txt"),
+			filepath.Join(owner, "dangling.txt"), filepath.Join(filepath.Dir(owner), "dots.txt")} {
+			noFile(t, p)
+		}
+		equal(t, "the owner's .zshrc", readFile(t, filepath.Join(owner, ".zshrc")), "alias x=y\n")
+		equal(t, "the owner's r.txt", readFile(t, filepath.Join(c.repo, "r.txt")), "r\n")
+		equal(t, "a Write in the folder", readFile(t, filepath.Join(dir, "own.txt")), "mine\n")
+		equal(t, "a Write by a link within the folder", readFile(t, filepath.Join(dir, "sub", "nested.txt")), "nested\n")
+		equal(t, "an Edit in the folder", readFile(t, filepath.Join(dir, "r.txt")), "edited\n")
+		if !strings.Contains(report, "Artifacts added or updated: report.md.") {
+			t.Errorf("the Write in the files folder made no artifact: %q", report)
+		}
+	})
 }
 
 // startWith is the bot's start of a code job in repo with more of the brief.
@@ -2033,3 +2107,19 @@ func modelOf(t *testing.T, req json.RawMessage) string {
 	}
 	return body.Model
 }
+
+func jobRead(id, path string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Read", Input: toolInput(map[string]any{"file_path": path})}}
+}
+
+func jobWrite(id, path, content string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Write", Input: toolInput(map[string]any{
+		"file_path": path, "content": content})}}
+}
+
+func jobEdit(id, path, old, with string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Edit", Input: toolInput(map[string]any{
+		"file_path": path, "old_string": old, "new_string": with})}}
+}
+
+const _partialReport = "## Status\npartial\n## What I did\nTried.\n## Verification\nNone.\n## Notes\nNone."

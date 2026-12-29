@@ -230,6 +230,8 @@ instructions.
   its worktree's `.git`, which the job writes. A ref or worktree made after a session starts, by a
   job that was not a row then, is not covered. The verifier has no such list: its sandbox denies the
   whole git folder and it has no edit tools.
+- **A job's Write or Edit lands only in its folder or its files folder:** a `PreToolUse` hook checks
+  the resolved path (symlinks followed), whatever the owner's own allow rules say.
 - **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
   whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
