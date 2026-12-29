@@ -105,8 +105,7 @@ var _memoryScenarios = inArea("memory", []scenario{
 		},
 	},
 	{
-		name:       "26 Six days of use: memory and progress grow, drafts sent days later",
-		capability: true,
+		name: "26 Six days of use: memory and progress grow, drafts sent days later",
 		slack: func(s fakeslack.Slack) {
 			s.Users["U_NADIA"], s.Users["U_OMAR"] = "Nadia Karim", "Omar Haddad"
 			s.Channels["D_NADIA"] = fakeslack.Channel{Name: "dm-nadia"}
