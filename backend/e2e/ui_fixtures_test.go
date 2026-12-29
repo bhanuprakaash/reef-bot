@@ -310,6 +310,21 @@ func uiFixtures() map[string]uiFixture {
 			}
 		}},
 		"jobs.82": {seed: func(t *testing.T, r *reefd) { seedJobs(t, r.home, r.bot, 130) }},
+		"cards.56": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			// After m1: a job card for each brief, in this order.
+			for i, brief := range []string{
+				`{"goal":"Ship the fix","repo":"app","kind":"code","ref":"release/4.2","check":["go test ./...","make lint"],"limits":{"minutes":60,"usd":5}}`,
+				`{"goal":"Compare the fares","kind":"research","limits":{"usd":2.5}}`,
+				`{"goal":"Read the logs","repo":"app","kind":"explore","limits":{"minutes":15}}`,
+				`{"goal":"Tidy the readme","repo":"app","kind":"code"}`,
+			} {
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', ?, json_extract(?, '$.goal'), json_object('brief', json(?)),
+					'pending', created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
+					strconv.Itoa(i), brief, brief)
+			}
+		}},
 		"jobs.62": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
 			// After m1: a pending follow-up to research job jabc125, and one the owner sent.

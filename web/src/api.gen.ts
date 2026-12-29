@@ -888,6 +888,14 @@ export interface JobChange {
   kind: string; // code, explore or research
   job?: string; // the job a follow-up card continues
   started?: string; // the job a done start card started
+  /**
+   * Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
+   * verifier runs and its limits, each only when the brief has it.
+   */
+  ref?: string;
+  check?: string[];
+  minutes?: number /* float64 */;
+  usd?: number /* float64 */;
 }
 /**
  * CodingSettings are the models the coding agent runs on, which must differ, and the default cost

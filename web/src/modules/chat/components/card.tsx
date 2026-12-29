@@ -333,6 +333,9 @@ function Card({
   const r = card.routine;
   const sk = card.skill;
   const job = card.job;
+  const limits = [job?.minutes && `${job.minutes} min`, job?.usd && `$${job.usd}`]
+    .filter(Boolean)
+    .join(" · ");
   const wait = asked
     ? card.kind === CardSend || job?.job
       ? "Sending…"
@@ -511,6 +514,17 @@ function Card({
                 Replaces: <s className="text-ink-3">{card.old}</s>
               </p>
             )}
+            {job?.ref && (
+              <Line label="From">
+                <span className="font-mono">{job.ref}</span>
+              </Line>
+            )}
+            {job?.check && (
+              <Line label="Checks">
+                <span className="whitespace-pre-wrap font-mono">{job.check.join("\n")}</span>
+              </Line>
+            )}
+            {limits && <Line label="Limits">{limits}</Line>}
           </>
         )}
       </div>

@@ -652,6 +652,12 @@ type JobChange struct {
 	Kind    string `json:"kind"`              // code, explore or research
 	Job     string `json:"job,omitempty"`     // the job a follow-up card continues
 	Started string `json:"started,omitempty"` // the job a done start card started
+	// Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
+	// verifier runs and its limits, each only when the brief has it.
+	Ref     string   `json:"ref,omitempty"`
+	Check   []string `json:"check,omitempty"`
+	Minutes float64  `json:"minutes,omitempty"`
+	USD     float64  `json:"usd,omitempty"`
 }
 
 // CodingSettings are the models the coding agent runs on, which must differ, and the default cost

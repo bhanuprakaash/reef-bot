@@ -65,16 +65,19 @@ func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, 
 	})
 }
 
+// BriefOf is the brief of the job start a job card stands for; zero for a follow-up card.
+func BriefOf(c store.Card) jobs.Brief {
+	var b jobs.Brief
+	_ = json.Unmarshal(JobOf(c).Brief, &b)
+	return b
+}
+
 // JobKind is the kind of the job a job card starts or continues.
 func JobKind(c store.Card) string {
 	if in := JobOf(c); in.Job != "" {
 		return cmp.Or(in.Kind, jobs.KindResearch)
 	}
-	var b struct {
-		Kind string `json:"kind"`
-	}
-	_ = json.Unmarshal(JobOf(c).Brief, &b)
-	return b.Kind
+	return BriefOf(c).Kind
 }
 
 // describedJob is how a job card stands, for a card that is no longer pending.

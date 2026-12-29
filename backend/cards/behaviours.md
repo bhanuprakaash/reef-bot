@@ -54,3 +54,4 @@ lives with the evals, not here.
 - `cards.53` Reading an explore job's report or log with `jobs` is an outside read, as a research job's is; a code job's is not.
 - `cards.54` The outside read an exchange carries on ends once the exchanges of the runs that read have left the recent chat.
 - `cards.55` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
+- `cards.56` A job card shows under its goal what its brief has of: the ref it starts from ("From"), each check command ("Checks") and its limits ("Limits", "60 min · $5", or one of the two). A card without them shows none of those rows.

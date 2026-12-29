@@ -391,6 +391,7 @@ func TestUI(t *testing.T) {
 				Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
 			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
 		}},
+		{"cards.56", nil},
 		{"cards.50", func(chan struct{}) []fakeapi.Reply {
 			var out []fakeapi.Reply
 			for i, c := range []call{

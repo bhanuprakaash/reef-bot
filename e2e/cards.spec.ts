@@ -110,6 +110,27 @@ test("cards.50 a send card shows Slack's name for its id, the bot's word when it
   await expect(lena).toHaveText(/^Sent to Lena Ortiz · \d{1,2}:\d{2}$/);
 });
 
+test("cards.56 a job card shows the ref, checks and limits its brief has", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  // backend/e2e/ui_fixtures_test.go seeds the four cards.
+  await expect(card(page)).toHaveCount(4);
+  const [all, usd, minutes, none] = [0, 1, 2, 3].map((n) => card(page).nth(n));
+  const row = (on: typeof all, label: string) =>
+    on.getByText(label, { exact: true }).locator("xpath=following-sibling::span");
+  await expect(row(all, "From")).toHaveText("release/4.2");
+  await expect(row(all, "Checks")).toHaveText("go test ./...\nmake lint", { useInnerText: true });
+  await expect(row(all, "Limits")).toHaveText("60 min · $5");
+  await expect(row(usd, "Limits")).toHaveText("$2.5");
+  await expect(row(minutes, "Limits")).toHaveText("15 min");
+  await expect(usd.getByText(/^(From|Checks)$/)).toHaveCount(0);
+  await expect(none).toContainText("Tidy the readme");
+  await expect(none.getByText(/^(From|Checks|Limits)$/)).toHaveCount(0);
+  await all.screenshot({ path: "test-results/cards-job-brief.png" });
+});
+
 test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
   page,
   reef,
