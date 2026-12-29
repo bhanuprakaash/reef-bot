@@ -7,7 +7,9 @@ CI: [testing.md](testing.md). Details live in the code and each feature's `behav
 
 Your own team of bots on your Mac. Every message, schedule and finished job, and the click that sets
 a bot's first job, is an event that starts a short run; durable stores (memory, cards, jobs) carry
-the chat, so each model session stays short. Anything that reaches other people waits for the owner's click.
+the chat, so each model session stays short. Anything that reaches other people waits for the owner's click,
+with two exceptions: the draft PR of a code job the owner asked for with nothing read from outside, and the
+bot's own web searches, whose words go to the search provider, also after an outside read.
 
 **Non-goals (for now):** a browser that acts, a skill marketplace, chat surfaces other than the app,
 notifications, a secrets vault (so bots never save secrets), users other than the owner.
@@ -130,7 +132,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 ## Cards
 
 A card is a stored proposal the owner answers with a click: how a bot does anything with lasting or
-outside effect.
+outside effect, but for that draft PR and those web searches.
 
 - **The bot's call never runs.** The gate denies it, stores the card and returns a fixed JSON result:
   `pending_approval`, the card's kind, and what the session read when the card waits only for that.
@@ -146,6 +148,9 @@ outside effect.
   are one transaction. The card is the only approval of the job; a
   typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
+- **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
+  the card was only the bot's word. A name counts only at the start of a result's line, where a message's
+  text never is: each of its lines starts with `> `.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
   whose input equals the card's. reefd holds no Slack token.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
@@ -176,11 +181,11 @@ outside effect.
 
 ## Outside reads
 
-Text from outside (Slack, GitHub, web search, a research job's report, a job's artifact) can carry
-instructions.
+Text from outside (Slack, GitHub, web search, an explore or research job's report, a job's artifact) can
+carry instructions.
 
 - **After an outside read, actions the bot could take alone become cards:**
-  `schedule_followup`, `set_skill`, a code or research `start`, a research `follow_up`.
+  `schedule_followup`, `set_skill`, a code or research `start` or `follow_up`, a `people.md` change.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
 - **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
@@ -190,10 +195,12 @@ instructions.
   numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
-- **The outside-read flag lasts one session;** only the run that a bot's first Set starts also
-  takes what the chat before it read, since it follows from setup. Text a read left in `people.md`, the recent chat or a
-  job's report doesn't flag later sessions: a lasting flag would soon make every action a card. The
-  guard is that every outside effect is a card, checked again at the click.
+- **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from
+  outside (in a new session's recent chat, or a brief told to a resumed one) counts as having read `chat`.
+  `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat: one that
+  never ends would soon make every action a card. The run a bot's first Set starts also takes what the chat
+  before it read, since it follows from setup. Text a read left in `people.md` doesn't flag. The guard is
+  that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 
