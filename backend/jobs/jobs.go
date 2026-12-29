@@ -425,10 +425,11 @@ func (r *Runner) Released(bot int64) {
 	r.mu.Unlock()
 }
 
-// removeFolder removes the job's folder, its branch brought into the owner's repo first.
+// removeFolder removes the job's folder, its branch brought into the owner's repo first. A done job's
+// is there already, and the owner may have deleted it since.
 func (r *Runner) removeFolder(ctx context.Context, j store.Job) error {
 	dir := r.worktree(j.ID)
-	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() {
+	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() && j.State != store.JobDone {
 		// The repo may be gone, or the owner changed the branch: the folder goes all the same.
 		if err := bring(ctx, j.Repo, dir, j.Branch); err != nil {
 			r.log.Warn("job branch not brought into its repo", "job", j.ID, "err", err)

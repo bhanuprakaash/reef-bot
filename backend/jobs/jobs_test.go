@@ -169,7 +169,7 @@ func TestTidy_holdsTheJobsItRemoves(t *testing.T) {
 	if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+	if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobFailed, Report: "ok"}, "ended"); err != nil || !applied {
 		t.Fatalf("EndJob = %v, %v", applied, err)
 	}
 	if err := clone(ctx, repo, r.worktree("j000001"), "reef/j000001", sha); err != nil {

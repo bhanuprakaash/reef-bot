@@ -95,6 +95,10 @@ func clone(ctx context.Context, repo, dir, branch, base string) error {
 			return err
 		}
 	}
+	// A repo that is itself a partial clone may lack files of base, and checkout ends well all the same.
+	if missing, err := git(ctx, dir, "ls-files", "--deleted"); err != nil || missing != "" {
+		return errors.Join(err, fmt.Errorf("files missing from the checkout of %s", base))
+	}
 	if url, err := git(ctx, repo, "remote", "get-url", "origin"); err == nil {
 		if _, err := git(ctx, dir, "remote", "add", "origin", strings.TrimSpace(url)); err != nil {
 			return err
@@ -117,7 +121,7 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 	last, err := git(ctx, repo, "log", "-g", "-1", "--no-show-signature", "--format=%gs", ref, "--")
 	if err == nil && last != "" && !strings.HasPrefix(last, "reef: ") {
 		return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job's own commits "+
-			"are in %s", branch, repo, dir)
+			"are in %s until that folder is removed, 3 days after the job ends", branch, repo, dir)
 	}
 	_, err = run(ctx, []string{"GIT_REFLOG_ACTION=reef"}, "git", "-C", repo, "-c", "core.logAllRefUpdates=true",
 		"fetch", "-q", "--no-tags", "--no-write-fetch-head",

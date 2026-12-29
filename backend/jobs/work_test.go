@@ -609,3 +609,37 @@ func TestBring_fifoInTheJobsFolder(t *testing.T) {
 		t.Fatal("bring is still waiting on the FIFO 10s after its context ended")
 	}
 }
+
+func TestClone_missingFiles(t *testing.T) {
+	t.Run("jobs.95 a clone that lacks files of the job's base is refused", func(t *testing.T) {
+		repo, base, must := ownerRepo(t)
+		blob := must(repo, "rev-parse", base+":r.txt")
+		if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
+			t.Fatal(err)
+		}
+		if err := clone(t.Context(), repo, filepath.Join(t.TempDir(), "job"), "reef/j000001", base); err == nil {
+			t.Error("a clone with no r.txt in its checkout was taken as whole")
+		}
+	})
+}
+
+func TestRemoveFolder_doneJobsBranchDeleted(t *testing.T) {
+	for state, want := range map[string]string{store.JobDone: "", store.JobStopped: "reef/j000001"} {
+		t.Run("jobs.39 a "+state+" job's branch missing from the repo as its folder is removed", func(t *testing.T) {
+			repo, base, must := ownerRepo(t)
+			home := t.TempDir()
+			t.Cleanup(func() { _ = os.RemoveAll(home + "-worktrees") })
+			r := New(nil, engine.Config{}, home, nil, time.Minute, func(context.Context) string { return "" },
+				allowAll, slog.New(slog.DiscardHandler))
+			if err := clone(t.Context(), repo, r.worktree("j000001"), "reef/j000001", base); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.removeFolder(t.Context(), store.Job{ID: "j000001", Repo: repo, Branch: "reef/j000001", State: state}); err != nil {
+				t.Fatal(err)
+			}
+			if got := must(repo, "branch", "--list", "reef/*", "--format=%(refname:short)"); got != want {
+				t.Errorf("the repo's reef branches are %q, want %q", got, want)
+			}
+		})
+	}
+}

@@ -47,7 +47,7 @@ lives with the evals, not here.
 - `jobs.73` ~~A code `start` in a repo whose refs are in reftable format is refused with the reason: no job and no worktree is made, and an explore `start` there runs.~~ Retired: a job's commit no longer rewrites the owner's reftable list; replaced by `jobs.94`.
 - `jobs.93` A code job's Bash and Write change nothing in the owner's git folder or checkout, also in the session a restart resumes; the job goes on to `done`.
 - `jobs.94` Commit, amend, rebase, merge, stash, tag and gc work in a code job, with the owner's identity, in an ordinary repo, a linked worktree, a submodule and a repo in reftable format; the job ends `done`.
-- `jobs.95` A code job cut off before its first message, with its folder half made and a branch left, starts again from a whole clone and ends `done`.
+- `jobs.95` A code job cut off before its first message, with its folder half made and a branch left, starts again from a whole clone and ends `done`; a clone that lacks files of the job's base is refused.
 - `jobs.97` The job's branch comes into the owner's repo when its session ends, however it ends, Stop included, before the verifier runs; a branch the owner changed since is left as it is and the job fails with why.
 
 ## Needs input and follow-ups
@@ -109,7 +109,7 @@ lives with the evals, not here.
 
 ## Cleanup
 
-- `jobs.39` The nightly tidy removes a job's folder 3 days after the job last ended and keeps its branch.
+- `jobs.39` The nightly tidy removes a job's folder 3 days after the job last ended and keeps its branch; a done job's branch the owner deleted stays deleted.
 - `jobs.83` Each start removes the job and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
 - `jobs.86` The nightly tidy removes a job's folder without holding up `Stop`: while a removal is slow, stopping a job returns at once.
