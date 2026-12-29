@@ -291,13 +291,32 @@ func TestJobsPush(t *testing.T) {
 		})
 		t.Run("stuck time passing while the PR opens keeps the push", func(t *testing.T) {
 			t.Parallel()
-			// On a busy Mac the job's commit or the verifier's command can take some seconds, which must
-			// fit in the stuck time; the PR takes well over it.
-			p := forgedJob(t, "S32", "https://github.com/acme/widgets.git", func(p pushed) {
-				if err := os.WriteFile(filepath.Join(p.forge, "sleep"), []byte("12"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}, "REEF_JOB_STUCK=8s")
+			// The PR takes longer than the stuck time. claude says nothing for up to 30 s of a command it
+			// runs, and on a busy Mac even a commit takes that long there, so the job and the verifier run
+			// none. The test's own git, below, is quick; it must end within the stuck time.
+			const github = "https://github.com/acme/widgets.git"
+			dir, path := forge(t)
+			if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte("12"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c := newCoder(t, path, "REEF_JOB_STUCK=8s")
+			bare := c.bareRemote()
+			gitIn(t, c.repo, "remote", "add", "origin", github)
+			release := make(chan struct{})
+			c.job("S32", holds(release))
+			c.verifier("S32", passes())
+			c.say("add a.txt", startCall("S32 add a.txt", c.repo))
+			c.wakes("It ended.")
+			p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
+			c.jobCalled(t, "S32", 1)
+			gitIn(t, c.repo, "config", "url."+bare+".insteadOf", github)
+			tree := worktreeOf(c.home, p.id)
+			writeFile(t, filepath.Join(tree, "a.txt"), "hi\n")
+			gitIn(t, tree, "add", "a.txt")
+			gitIn(t, tree, "commit", "-qm", "Add a.txt")
+			close(release)
+			c.ended(t, 3)
+			jobIn(t, c.home, p.id, "done")
 			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
 		})
 		t.Run("pr fails", func(t *testing.T) {

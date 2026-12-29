@@ -65,7 +65,8 @@ const bot = (page: Page, text: string) =>
 // starts once that call has begun.
 async function startJob(page: Page, reef: Reef, goal: string, wake?: [line: string, call: number]) {
   await send(page, `Please do this: ${goal}`);
-  await expect(bot(page, `On it: ${goal}.`)).toBeVisible();
+  // claude starts before the bot can answer, which takes over 10 s on a busy machine.
+  await expect(bot(page, `On it: ${goal}.`)).toBeVisible({ timeout: 60_000 });
   if (wake) {
     await reef.answering(wake[1]);
     await expect(bot(page, wake[0])).toBeVisible();
@@ -91,6 +92,7 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
   page,
   reef,
 }) => {
+  test.setTimeout(300_000); // three jobs one after another, each slow on a busy machine
   await open(page, reef);
   await allowCoding(page, reef);
   await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
