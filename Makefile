@@ -103,7 +103,8 @@ ui: $(UI)
 # Rebuilt only when web/ changes. reefd embeds backend/cmd/reefd/ui.
 $(UI): node_modules $(shell find web -path web/node_modules -prune -o -path web/dist -prune -o -type f -print)
 	cd web && bun x vite build
-	rsync -a --delete --exclude .gitkeep web/dist/ backend/cmd/reefd/ui/
+	find backend/cmd/reefd/ui -mindepth 1 ! -name .gitkeep -delete
+	cp -R web/dist/. backend/cmd/reefd/ui/
 
 # Real model, the owner's claude. reefd runs while its stdin is open; Ctrl-C stops it, then the
 # trap stops Vite.
