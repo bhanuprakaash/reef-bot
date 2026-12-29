@@ -2018,7 +2018,7 @@ func TestJobsMore(t *testing.T) {
 		tree := worktreeOf(home, "j0000aa")
 		gitIn(t, repo, "clone", "-q", repo, tree)
 		gitIn(t, tree, "checkout", "-q", "-b", "reef/j0000aa")
-		if _, err := openDB(t, home).Exec("UPDATE jobs SET ended_at = ? WHERE id = 'j0000aa'",
+		if _, err := openDB(t, home).Exec("UPDATE jobs SET state = 'failed', ended_at = ? WHERE id = 'j0000aa'",
 			time.Now().Add(-4*24*time.Hour).UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
