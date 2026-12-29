@@ -626,8 +626,8 @@ type Card struct {
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md" or "people.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
-	// Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
-	// "coding" or "web".
+	// Needs are the sources a persona's job uses, or a routine's instruction names (none when it removes
+	// or pauses the routine), on or off: a connection as Bot.Connections names it, "coding" or "web".
 	Needs  []string `json:"needs,omitempty"`
 	Text   string   `json:"text"`            // as the bot proposed it
 	Final  string   `json:"final,omitempty"` // what was sent or applied, when the owner edited it

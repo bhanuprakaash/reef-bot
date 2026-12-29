@@ -852,8 +852,8 @@ export interface Card {
   file?: string; // memory: "me.md" or "people.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   /**
-   * Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
-   * "coding" or "web".
+   * Needs are the sources a persona's job uses, or a routine's instruction names (none when it removes
+   * or pauses the routine), on or off: a connection as Bot.Connections names it, "coding" or "web".
    */
   needs?: string[];
   text: string; // as the bot proposed it

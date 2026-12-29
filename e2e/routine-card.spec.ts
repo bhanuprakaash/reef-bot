@@ -78,3 +78,22 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
   await expect(remove).toContainText("Routine removed: Dawn brief");
   await expect(panel.getByText("No routines yet")).toBeVisible();
 });
+
+test("cards.60 a pending routine card says its instruction's source is off and offers Turn on", async ({
+  page,
+  reef,
+}) => {
+  await page.goto(reef.url);
+  await page.getByRole("textbox", { name: "Message" }).fill("Brief me on eng");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const card = page.locator("[data-card]");
+  await expect(card).toContainText("New routine");
+  await expect(card).toContainText("Slack is off");
+  const turnOn = card.getByRole("button", { name: "Turn on Slack" });
+  await expect(turnOn).toBeEnabled();
+  await page.screenshot({ path: "test-results/cards-routine-needs.png" });
+  await turnOn.click();
+  await expect(card).not.toContainText("Slack is off");
+  await expect(card.getByRole("button", { name: "Set it" })).toBeVisible();
+});

@@ -392,7 +392,8 @@ function Card({
     "Job and voice"
   );
 
-  // Once set, a card tells of what its job lacks only while that job is still the bot's.
+  // Once set, a persona card tells of what its job lacks only while that job is still the bot's, and
+  // a routine card no longer does.
   const needs = card.needs &&
     (!ended || (card.state === CardDone && shown.trim() === bot.persona.trim())) && (
       <Needs bot={bot} needs={card.needs} onSettings={onSettings} />

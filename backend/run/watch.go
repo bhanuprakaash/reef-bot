@@ -9,6 +9,7 @@ import (
 	"reefbot/briefs"
 	"reefbot/cards"
 	"reefbot/jobs"
+	"reefbot/prompt"
 	"reefbot/store"
 )
 
@@ -327,6 +328,9 @@ func apiCard(c store.Card) api.Card {
 		card.Old, card.Needs = cards.PersonaOld(c), cards.PersonaNeeds(c)
 	case api.CardRoutine:
 		card.Routine = cards.RoutineOf(c)
+		if !card.Routine.Remove && !card.Routine.Paused {
+			card.Needs = prompt.Named(c.Text)
+		}
 	case api.CardFollowup:
 		card.Followup = cards.FollowupOf(c)
 	case api.CardSkill:

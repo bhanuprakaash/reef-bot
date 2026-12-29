@@ -58,3 +58,4 @@ lives with the evals, not here.
 - `cards.57` A `me.md`, `people.md`, persona, routine or skill change the owner discarded gets a card again from a run that holds a message they sent after the discard. A run with none, such as the nightly tidy, a routine, or a run for a message sent before the discard, is refused ("<owner> already declined …; don't propose it again.").
 - `cards.58` The same `me.md` change while one is pending is refused ("This change to me.md is already waiting for <owner>'s answer.").
 - `cards.59` A pending persona card is stale once the persona changed, and sets nothing.
+- `cards.60` A routine card that neither removes nor pauses says which sources its instruction names are off, with Turn on for each: Slack (the word, or a channel like `#eng`), web search, and GitHub's groups in text that says GitHub (all four when it names none).

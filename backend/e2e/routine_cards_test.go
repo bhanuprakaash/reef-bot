@@ -51,6 +51,23 @@ func TestRoutineCards(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.60 a routine card names a source its instruction uses that is off; one that removes or pauses it names none", func(t *testing.T) {
+		t.Parallel()
+		d := shapes(t)
+		d.r.connect(t, `[]`)
+		const does = "Read #eng in Slack and tell Sam what is new."
+		snap := d.ask(t, "brief me on eng", setRoutine("Eng brief", "daily 09:00", does, ""),
+			setRoutine("Later", "daily 09:00", does, `,"paused":true`),
+			setRoutine("Standup", "weekdays 09:00", "Summarise Slack.", `,"remove":true`))
+		var needs [][]string
+		for _, c := range snap.Cards {
+			needs = append(needs, c.Needs)
+		}
+		if want := [][]string{{"slack"}, nil, nil}; !reflect.DeepEqual(needs, want) {
+			t.Errorf("the cards' needs %q, want %q", needs, want)
+		}
+	})
+
 	t.Run("timers.44 a call with nothing to propose is answered with why, and makes no card", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
