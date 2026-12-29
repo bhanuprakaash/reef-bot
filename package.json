@@ -7,6 +7,9 @@
     "desktop",
     "e2e"
   ],
+  "scripts": {
+    "prepare": "cp scripts/pre-push \"$(git rev-parse --git-common-dir)/hooks/\" || true"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "typescript": "7.0.2"
