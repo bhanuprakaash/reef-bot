@@ -5,12 +5,12 @@ lives with the evals, not here.
 
 ## Starting
 
-- `jobs.1` A chat run's `start` returns the job id at once; the job runs in its own worktree on `reef/<id>` from the repo's HEAD and ends `done` with a commit there; the repo's own branch is untouched.
+- `jobs.1` A chat run's `start` returns the job id at once; the job runs in its own clone on `reef/<id>` from the repo's HEAD and ends `done` with a commit there; the repo's own branch is untouched.
 - `jobs.2` `start`'s result names the repo and its path.
 - `jobs.3` A retried run (the same owner messages, kind, repo and goal, its spaces aside) gets the same job back and starts no second one.
 - `jobs.51` Two starts with different goals in one repo from one message make two jobs, and each card's click starts its own.
 - `jobs.4` ~~At most 3 jobs run at once; a 4th is `queued`, `start` says so, and it starts when one ends.~~ Retired: code jobs and explore and research jobs have their own slots; replaced by `jobs.68` and `jobs.69`.
-- `jobs.68` At most 3 code jobs run at once; a 4th is `queued`, `start` says so, it has no worktree and no branch until it runs, and it starts when one ends.
+- `jobs.68` At most 3 code jobs run at once; a 4th is `queued`, `start` says so, it has no clone and no branch until it runs, and it starts when one ends.
 - `jobs.69` Explore and research jobs start at once while 3 code jobs run; at most 2 of them run at once, and a 3rd is `queued`.
 - `jobs.5` A job's session runs on the job model, with the owner's Claude Code settings, in auto mode in the sandbox, and none of the bot's tools or servers.
 - `jobs.60` A job's and its verifier's sessions load none of the owner's MCP servers or connectors.
@@ -43,8 +43,12 @@ lives with the evals, not here.
 - `jobs.17` ~~A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.~~ Retired: a restart resumes a job at the phase it was in; replaced by `jobs.70`.
 - `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
 - `jobs.71` The owner committing on `main` and running `git fetch` in the repo while a code job runs doesn't fail the job: it finishes and its branch is pushed.
-- `jobs.72` A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.
-- `jobs.73` A code `start` in a repo whose refs are in reftable format is refused with the reason: no job and no worktree is made, and an explore `start` there runs.
+- `jobs.72` ~~A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.~~ Retired: the job's `main` is its clone's own, and it may move it; replaced by `jobs.93`.
+- `jobs.73` ~~A code `start` in a repo whose refs are in reftable format is refused with the reason: no job and no worktree is made, and an explore `start` there runs.~~ Retired: a job's commit no longer rewrites the owner's reftable list; replaced by `jobs.94`.
+- `jobs.93` A code job's Bash and Write change nothing in the owner's git folder or checkout, also in the session a restart resumes; the job goes on to `done`.
+- `jobs.94` Commit, amend, rebase, merge, stash, tag and gc work in a code job, with the owner's identity, in an ordinary repo, a linked worktree, a submodule and a repo in reftable format; the job ends `done`.
+- `jobs.95` A code job cut off before its first message, with its folder half made and a branch left, starts again from a whole clone and ends `done`.
+- `jobs.97` The job's branch comes into the owner's repo when its session ends, however it ends, Stop included, before the verifier runs; a branch the owner changed since is left as it is and the job fails with why.
 
 ## Needs input and follow-ups
 
@@ -105,21 +109,22 @@ lives with the evals, not here.
 
 ## Cleanup
 
-- `jobs.39` The nightly tidy removes a worktree 3 days after its job last ended and keeps its branch.
-- `jobs.83` Each start removes the worktrees and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
+- `jobs.39` The nightly tidy removes a job's folder 3 days after the job last ended and keeps its branch.
+- `jobs.83` Each start removes the job and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
-- `jobs.86` The nightly tidy removes a worktree without holding up `Stop`: while a removal is slow, stopping a job returns at once.
+- `jobs.86` The nightly tidy removes a job's folder without holding up `Stop`: while a removal is slow, stopping a job returns at once.
 - `jobs.87` A job its bot's switches no longer allow, such as with Coding turned off, ends failed with why and runs no session: when it leaves the queue, and when it was interrupted by a reefd restart.
-- `jobs.40` Deleting a bot stops its running jobs, removes their worktrees and its job rows; branches stay, and an explore job's repo folder is left alone.
+- `jobs.40` Deleting a bot stops its running jobs, removes their folders and its job rows; branches stay, and an explore job's repo folder is left alone.
 
 ## Sandbox
 
-- `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own worktree.
+- `jobs.41` A job can't read the home (`~/.reef`), can't reach GitHub hosts, and can't write git's config or hooks or redirect its `.git`; it can use every tool in its own folder.
 - `jobs.47` A job can't read the owner's SSH keys, `gh` or `az` login, git credentials or keychain, sees no GitHub token variable, and can't reach GitHub by ssh or git, or Azure DevOps by https (`make e2e-sandbox`).
 - `jobs.55` A job's and a verifier's shell has none of the owner's shell aliases: `type ls` finds the program, whatever the owner's `.zshrc` aliases.
-- `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its worktree, by Bash or by Write; the folder's other files it can.
+- `jobs.56` A job can't write `.claude/settings.json` or `.claude/settings.local.json` in its folder, by Bash or by Write; the folder's other files it can.
 - `jobs.96` A code job's Write or Edit outside its folder and its files folder is refused by Reef, whatever the owner's own permission rules allow, also through a link; inside both it works.
-- `jobs.67` A code job's sandbox refuses a write to any ref but its own branch, as the repo has them when its session starts, in any namespace (`refs/original/…`, `refs/pull/…`, `refs/bisect/…`), and to the `reef/<id>` branch, lock and worktree folder of every other job of the repo, in any state, a queued one with no branch yet too: `main` and those refs stay at their shas, no tag is made, and the job goes on to `done`; a Write of a ref file is refused by its rules; the owner moving another job's `reef/` branch doesn't fail it. A repo whose `.git` is a file (a linked worktree) gets the same, at its common git folder. The job's own worktree folder is found by its name, so a `.git` the job replaced with a FIFO or a forged gitdir neither hangs the next session's spec nor unlocks another job's folder. Not covered: a ref or worktree made after the session starts, by a job not yet a row.
+- `jobs.98` A job can't change its clone's git config, hooks or `commondir`, or swap its `.git`.
+- `jobs.67` ~~A code job's sandbox refuses a write to any ref but its own branch, as the repo has them when its session starts, in any namespace (`refs/original/…`, `refs/pull/…`, `refs/bisect/…`), and to the `reef/<id>` branch, lock and worktree folder of every other job of the repo, in any state, a queued one with no branch yet too: `main` and those refs stay at their shas, no tag is made, and the job goes on to `done`; a Write of a ref file is refused by its rules; the owner moving another job's `reef/` branch doesn't fail it. A repo whose `.git` is a file (a linked worktree) gets the same, at its common git folder. The job's own worktree folder is found by its name, so a `.git` the job replaced with a FIFO or a forged gitdir neither hangs the next session's spec nor unlocks another job's folder. Not covered: a ref or worktree made after the session starts, by a job not yet a row.~~ Retired: a job works in its own clone, so it has no ref or worktree of the owner's to write; replaced by `jobs.93`.
 - `jobs.76` A code, explore or research job whose brief gives no dollars runs under the cost limit for its kind in Settings ($5, $2 and $1 at first); the brief's dollars win.
 - `jobs.77` The verifier stops at the verifier cost limit in Settings ($2 at first).
 

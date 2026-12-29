@@ -186,7 +186,7 @@ func (r *Runner) refused(why string, err error) protocol.CallToolResult {
 	return fail(why)
 }
 
-// begin makes the job of this brief in repo, a code job for a worktree of its own that it gets when
+// begin makes the job of this brief in repo, a code job for a clone of its own that it gets when
 // it starts, an explore job in the folder itself and a research job in none (repo is empty), and
 // starts it when a slot is free. A research brief with no minutes gets 15 and with no dollars the
 // research limit in Settings. fresh is false when the owner's messages, kind, repo and goal made a
@@ -215,13 +215,6 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 			return j, false, fmt.Sprintf("can't use ref %s in %s: %v", ref, repo.Path, err), nil
 		}
 	}
-	if b.Kind == KindCode {
-		// A job's commit rewrites the repo's one reftable list, so no sandbox rule can keep it off the other branches.
-		if format, _ := git(ctx, repo.Path, "rev-parse", "--show-ref-format"); strings.TrimSpace(format) == "reftable" {
-			return j, false, fmt.Sprintf("can't start a code job in %s: its refs are in reftable format, "+
-				"which a job's sandbox can't keep safe from the job", repo.Path), nil
-		}
-	}
 	if b.Kind == KindResearch {
 		set, err := r.st.CodingSettings(ctx)
 		if err != nil {
@@ -234,7 +227,7 @@ func (r *Runner) begin(ctx context.Context, bot int64, owner []int64, b Brief, r
 	if err != nil {
 		return j, false, "", err
 	}
-	branch := "" // an explore or research job has no branch; a code job's is made with its worktree, when it starts
+	branch := "" // an explore or research job has no branch; a code job's is made with its clone, when it starts
 	if b.Kind == KindCode {
 		branch = "reef/" + id
 	}
@@ -382,11 +375,11 @@ func newID() (string, error) {
 	return "j" + hex.EncodeToString(b), nil
 }
 
-// worktree is the folder of the job's worktree: beside the home, not in it, as the sandbox makes the
+// worktree is the folder of a code job, its clone: beside the home, not in it, as the sandbox makes the
 // home unreadable.
 func (r *Runner) worktree(id string) string { return filepath.Join(r.home+"-worktrees", id) }
 
-// files is the folder a code or explore job leaves its files for the owner in: beside the worktrees,
+// files is the folder a code or explore job leaves its files for the owner in: beside the job folders,
 // so it is outside the home, which the sandbox makes unreadable, and outside the repo, so a file in
 // it is never committed with the branch.
 func (r *Runner) files(id string) string { return filepath.Join(r.home+"-worktrees", id+"-artifacts") }
@@ -394,7 +387,7 @@ func (r *Runner) files(id string) string { return filepath.Join(r.home+"-worktre
 // scratch is the empty folder a research job works in, in the home's jobs folder.
 func (r *Runner) scratch(id string) string { return filepath.Join(r.home, "jobs", id) }
 
-// holdsWorktree is true while the job's worktree folder is there.
+// holdsWorktree is true while the job's folder is there.
 func (r *Runner) holdsWorktree(id string) bool {
 	_, err := os.Stat(r.worktree(id))
 	return err == nil

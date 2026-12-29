@@ -21,7 +21,7 @@ import (
 func TestJobs(t *testing.T) {
 	t.Parallel()
 
-	t.Run("jobs.1 start returns the job id at once; the job runs in its own worktree on reef/<id> and ends done with a commit, the repo's branch untouched", func(t *testing.T) {
+	t.Run("jobs.1 start returns the job id at once; the job runs in its own clone on reef/<id> and ends done with a commit, the repo's branch untouched", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
 		before := gitIn(t, c.repo, "rev-parse", "main")
@@ -45,14 +45,15 @@ func TestJobs(t *testing.T) {
 		equal(t, "the job's commit", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), before)
 		equal(t, "main's files", gitIn(t, c.repo, "ls-tree", "--name-only", "main"), "r.txt")
-		equal(t, "the worktree's file", readFile(t, filepath.Join(worktreeOf(c.home, id), "a.txt")), "hi\n")
-		tree, err := filepath.EvalSymlinks(worktreeOf(c.home, id))
+		dir, err := filepath.EvalSymlinks(worktreeOf(c.home, id))
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "the worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
-			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main\n\nworktree "+tree+
-				"\nHEAD "+gitIn(t, c.repo, "rev-parse", "reef/"+id)+"\nbranch refs/heads/reef/"+id)
+		equal(t, "the job folder's file", readFile(t, filepath.Join(dir, "a.txt")), "hi\n")
+		equal(t, "the job folder's own repo and branch",
+			gitIn(t, dir, "rev-parse", "--absolute-git-dir", "--abbrev-ref", "HEAD"), filepath.Join(dir, ".git")+"\nreef/"+id)
+		equal(t, "the repo's worktrees", gitIn(t, c.repo, "worktree", "list", "--porcelain"),
+			"worktree "+c.repo+"\nHEAD "+before+"\nbranch refs/heads/main")
 	})
 
 	t.Run("jobs.92 the reply of a run that started a code job says where the work goes when the model leaves it out", func(t *testing.T) {
@@ -388,8 +389,7 @@ func TestJobs(t *testing.T) {
 			t.Errorf("the job wrote a hook: %v", err)
 		}
 		equal(t, "the repo's git config", readFile(t, filepath.Join(gitDir, "config")), config)
-		equal(t, "the worktree's .git", readFile(t, filepath.Join(worktreeOf(c.home, id), ".git")),
-			"gitdir: "+gitDir+"/worktrees/"+id+"\n")
+		equal(t, "the job's commondir", readFile(t, filepath.Join(worktreeOf(c.home, id), ".git", "commondir")), ".\n")
 		equal(t, "the worktree's r.txt after the job's Edit", readFile(t, filepath.Join(worktreeOf(c.home, id), "r.txt")), "edited\n")
 		if !strings.Contains(log, "Glob *.txt\n") || !strings.Contains(log, "  -> r.txt\n") {
 			t.Errorf("the job's Glob did not find r.txt in its worktree:\n%s", log)

@@ -82,7 +82,7 @@ func (r *Runner) prompt(j store.Job) string {
 		ref = "HEAD"
 	}
 	head := "Goal: " + b.Goal
-	where := fmt.Sprintf("You work in a git worktree of %s on branch %s, started from %s (%s).", j.Repo, j.Branch,
+	where := fmt.Sprintf("You work in your own clone of %s on branch %s, started from %s (%s).", j.Repo, j.Branch,
 		ref, j.Base[:min(12, len(j.Base))])
 	switch j.Kind {
 	case KindExplore:
@@ -192,13 +192,12 @@ func (r *Runner) sandbox(denyWrite ...string) (json.RawMessage, error) {
 	return sandbox, nil
 }
 
-// spec is the engine's spec for the job's session: its worktree as the working folder, the sandbox
-// and the deny rules that keep it out of reefd's home, off GitHub, out of the repo's git config and
-// hooks and off the paths in refs, which a code job's session passes (refsDenied), and none of the
-// bot's tools or servers; its files folder is the one place besides the worktree it may write. A
-// research job has no sandbox: it has no Bash.
+// spec is the engine's spec for the job's session: its folder as the working folder, the sandbox and
+// the deny rules that keep it out of reefd's home, off GitHub, out of the owner's git folder and off
+// the config and hooks of its clone, and none of the bot's tools or servers; its files folder is the
+// one place besides its folder it may write. A research job has no sandbox: it has no Bash.
 func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, usd float64, words,
-	resume string, refs []string) (engine.Spec, error) {
+	resume string) (engine.Spec, error) {
 	if j.Kind == KindResearch {
 		return r.researchSpec(j, b, model, usd, words, resume), nil
 	}
@@ -206,24 +205,23 @@ func (r *Runner) spec(ctx context.Context, j store.Job, b Brief, model string, u
 	if err != nil {
 		return engine.Spec{}, err
 	}
-	dir, tools, readOnly := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, []string(nil)
+	dir, tools := r.worktree(j.ID), []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}
+	// The owner's git folder is denied by name too, against an allow rule of their own.
+	readOnly := []string{common}
 	if j.Kind == KindExplore {
-		dir, tools, readOnly = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}, []string{j.Repo} // all of "/" breaks claude's own cwd file
+		dir, tools = j.Repo, []string{"Bash", "Read", "Glob", "Grep"}
+		readOnly = append(readOnly, j.Repo) // all of "/" breaks claude's own cwd file
 	}
 	// A rule's path is absolute only with a second slash in front.
-	deny := []string{
-		"Read(/" + r.home + "/**)", "Edit(**/.git)", "Edit(/" + common + "/hooks/**)",
-		"Edit(/" + common + "/config)", "Edit(/" + common + "/worktrees/*/commondir)",
-	}
-	if j.Kind == KindCode { // the job's next session loads these, outside its sandbox
-		readOnly = []string{dir + "/.claude/settings.json", dir + "/.claude/settings.local.json"}
-		for _, f := range readOnly {
+	deny := []string{"Read(/" + r.home + "/**)"}
+	if j.Kind == KindCode { // claude and git load these from the job's folder outside its sandbox
+		hooks := filepath.Join(dir, ".git", "hooks")
+		for _, f := range []string{filepath.Join(dir, ".git", "config"), filepath.Join(dir, ".git", "commondir"), hooks,
+			filepath.Join(dir, ".claude", "settings.json"), filepath.Join(dir, ".claude", "settings.local.json")} {
+			readOnly = append(readOnly, f)
 			deny = append(deny, "Edit(/"+f+")")
 		}
-		readOnly = append(readOnly, refs...)
-		for _, f := range refs {
-			deny = append(deny, "Edit(/"+f+")", "Edit(/"+f+"/**)")
-		}
+		deny = append(deny, "Edit(/"+hooks+"/**)")
 	}
 	sandbox, err := r.sandbox(readOnly...)
 	if err != nil {
@@ -316,8 +314,9 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 // work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
 // that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
 // switches no longer allow ends failed with why, running nothing. A code job gets
-// its worktree as it leaves the queue. One that was past its session when reefd stopped runs only
-// the rest: the verifier, or the push.
+// its clone as it leaves the queue, and its branch comes into the owner's repo however its session
+// ends, short of a quit. One that was past its session when reefd stopped runs only the rest: the
+// verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
 	folder := r.files(j.ID) // made for each session, copied from when the job ends, then gone
@@ -356,32 +355,22 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			return
 		}
 	}
-	if j.Kind == KindCode && !r.holdsWorktree(j.ID) {
-		if _, err := git(write, j.Repo, "worktree", "add", "-b", j.Branch, r.worktree(j.ID), j.Base); err != nil {
-			why := fmt.Sprintf("can't make a worktree in %s: %v", j.Repo, err)
+	if j.Kind == KindCode && j.Phase == "" { // past its session the job needs no folder
+		why := ""
+		if j.Session == "" {
+			if err := clone(write, j.Repo, r.worktree(j.ID), j.Branch, j.Base); err != nil {
+				why = fmt.Sprintf("can't make a copy of %s: %v", j.Repo, err)
+			}
+		} else if fi, err := os.Lstat(filepath.Join(r.worktree(j.ID), ".git")); err != nil || !fi.IsDir() {
+			// A folder an older Reef made, or one the job broke.
+			why = "the job's folder has no repo of its own, so it can't go on. Start a new job."
+		}
+		if why != "" {
 			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
 			return
 		}
 	}
-	var refs []string // a job past its session runs none
-	if j.Kind == KindCode && j.Phase == "" {
-		repoOf, err := r.st.RepoByJob(write)
-		if err != nil {
-			r.broke(err)
-			return
-		}
-		var others []string
-		for id, repo := range repoOf {
-			if repo == j.Repo {
-				others = append(others, id)
-			}
-		}
-		if refs, err = refsDenied(write, j.Repo, j.ID, j.Branch, others); err != nil {
-			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
-			return
-		}
-	}
-	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume, refs)
+	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume)
 	if err != nil {
 		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
 		return
@@ -417,10 +406,22 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 	end, sha := kept(j)
 	if j.Phase == "" {
 		res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
-		if errors.Is(err, errStopped) || r.ctx.Err() != nil {
+		if r.ctx.Err() != nil {
+			return
+		}
+		var lost error // why the job's commits did not reach the owner's repo
+		if j.Kind == KindCode {
+			if lost = bring(write, j.Repo, r.worktree(j.ID), j.Branch); lost != nil {
+				r.logLine(j.ID, lost.Error())
+			}
+		}
+		if errors.Is(err, errStopped) {
 			return
 		}
 		end = r.end(write, j, s, b, res, err, subtype)
+		if lost != nil && end.State == store.JobDone {
+			end.State, end.Error = store.JobFailed, lost.Error()
+		}
 	}
 	if end.State == store.JobDone && j.Kind == KindCode {
 		if sha == "" {

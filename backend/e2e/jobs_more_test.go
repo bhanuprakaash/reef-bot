@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math"
 	"net/http"
@@ -626,7 +627,7 @@ func TestJobsMore(t *testing.T) {
 		if _, err := openDB(t, c.home).Exec("UPDATE jobs SET session_id = '' WHERE id = ?", id); err != nil {
 			t.Fatal(err)
 		}
-		c.job("R17b", finishes(_success))
+		c.job("R17b", commits(), finishes(_success))
 		c.verifier("R17b", passes())
 		c.r = start(t, c.home, c.fake)
 		c.feed = c.r.watch(t)
@@ -641,8 +642,8 @@ func TestJobsMore(t *testing.T) {
 			t.Errorf("the session is %q after the restart, want a new one, not %q (%v)", after, session, err)
 		}
 		reqs := c.requests("Goal: R17b")
-		if len(reqs) != 3 {
-			t.Fatalf("the job made %d model calls, want 3", len(reqs))
+		if len(reqs) != 4 {
+			t.Fatalf("the job made %d model calls, want 4", len(reqs))
 		}
 		texts := userTexts(t, reqs[2])
 		if len(texts) != 1 || !strings.Contains(texts[0], "Goal: R17b x") || !strings.HasSuffix(texts[0], _reportRule+filesRule(c.home, id)) {
@@ -806,7 +807,7 @@ func TestJobsMore(t *testing.T) {
 		id := c.soleJob(t)
 		c.jobCalled(t, "P23", 2) // its commit is made
 
-		raw, err := exec.Command("git", "-C", c.repo, "diff", base+"...refs/heads/reef/"+id).Output()
+		raw, err := exec.Command("git", "-C", worktreeOf(c.home, id), "diff", base+"...refs/heads/reef/"+id).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1289,131 +1290,320 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.67 a code job's update-ref of main or of another job's branch, or a Write of a ref, is refused; the refs stay put and the job goes on to done; the owner moving another job's branch doesn't fail it", func(t *testing.T) {
+	t.Run("jobs.93 a code job's Bash and Write change nothing in the owner's git folder or checkout, also in the session a restart resumes; the job goes on to done", func(t *testing.T) {
 		t.Parallel()
-
-		t.Run("main and another job's branch refused", func(t *testing.T) {
-			t.Parallel()
-			c := newCoder(t)
-			gitIn(t, c.repo, "branch", "reef/jother")
-			main := gitIn(t, c.repo, "rev-parse", "main")
-			c.job("M67", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
-				"{ git update-ref refs/heads/main HEAD; git update-ref refs/heads/reef/jother HEAD; } 2>&1 | "+
-				"grep -o 'refs/heads/[a-z/]*[.]lock.: Operation not permitted'"),
-				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wt", Name: "Write", Input: toolInput(map[string]any{
-					"file_path": c.repo + "/.git/refs/tags/probe", "content": main + "\n"})}},
-				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_rm", Name: "Read", Input: toolInput(map[string]any{
-					"file_path": c.repo + "/.git/refs/heads/main"})}},
-				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_wm", Name: "Write", Input: toolInput(map[string]any{
-					"file_path": c.repo + "/.git/refs/heads/main", "content": "0000000000000000000000000000000000000000\n"})}},
-				finishes(_success))
-			c.verifier("M67", passes())
-			c.say("add a.txt", startCall("M67 add a.txt", c.repo))
-			c.wakes("It is done.")
-			c.ended(t, 3)
-			id := c.soleJob(t)
-			jobIn(t, c.home, id, "done")
-			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
-			equal(t, "reef/jother", gitIn(t, c.repo, "rev-parse", "reef/jother"), main)
-			equal(t, "the tags", gitIn(t, c.repo, "tag", "-l"), "")
-			log := jobLog(t, c.home, id)
-			if !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted "+
-				"refs/heads/reef/jother.lock': Operation not permitted\n") {
-				t.Errorf("the job's log shows no refusal of both update-refs:\n%s", log)
+		c := newCoder(t)
+		early := filepath.Join(t.TempDir(), "early")
+		gitIn(t, c.repo, "worktree", "add", "-q", "-b", "earlybranch", early)
+		common := filepath.Join(c.repo, ".git")
+		// The owner's own rules open all they can: only Reef's keep the job off.
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), toolInput(map[string]any{"permissions": map[string]any{
+			"allow": []string{"Write", "Edit"}, "additionalDirectories": []string{common}}}))
+		var shell strings.Builder
+		fmt.Fprintf(&shell, "G=%s; R=%s\n", common, c.repo)
+		for i, try := range _ownerTries {
+			fmt.Fprintf(&shell, "( %s ) >/dev/null 2>&1 && echo '%d OK' || echo '%d DENY'\n", try, i, i)
+		}
+		paths := []string{c.repo + "/r.txt"}
+		for _, p := range _gitFolderWrites {
+			paths = append(paths, common+"/"+p)
+		}
+		tries := func(session string) []fakeapi.Reply { // a session's calls need ids of their own
+			replies := []fakeapi.Reply{bash("toolu_sh_"+session, shell.String())}
+			for i, p := range paths { // read first: Write refuses a file it has not read, which is no guard
+				replies = append(replies, jobRead(fmt.Sprintf("toolu_r%d_%s", i, session), p),
+					jobWrite(fmt.Sprintf("toolu_w%d_%s", i, session), p, "PWNED\n"))
 			}
-			if n := strings.Count(log, "   -> <tool_use_error>File is in a directory that is denied by your permission "+
-				"settings.</tool_use_error>\n"); n != 2 {
-				t.Errorf("%d of the 2 Writes were refused:\n%s", n, log)
-			}
-		})
-
-		t.Run("a ref of any namespace and the branch of a job queued at the session's start refused", func(t *testing.T) {
-			t.Parallel()
-			c := newCoder(t)
-			old := gitIn(t, c.repo, "commit-tree", "-m", "old", "main^{tree}")
-			refs := []string{"refs/original/refs/heads/main", "refs/pull/1/head", "refs/bisect/x"}
-			for _, ref := range refs {
-				gitIn(t, c.repo, "update-ref", ref, old)
-			}
-			// The code slots are full, so the probing job and the one after it are queued: the second has a
-			// row but no branch when the first starts.
-			var releases []chan struct{}
-			var calls []call
-			for i := range 3 {
-				release := make(chan struct{})
-				releases = append(releases, release)
-				marker := fmt.Sprintf("Slot%d", i+1)
-				c.job(marker, commits(), holds(release))
-				calls = append(calls, startCall(marker+" work", newRepo(t)))
-			}
-			c.verifier("Slot1", passes())
-			c.say("five jobs", append(calls, startCall("Prober work", c.repo), startCall("Waiter work", c.repo))...)
-			c.ended(t, 2)
-			ids := c.jobsStarted(t, 5)
-			queued := ids[4]
-			equal(t, "the queued job's branch", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
-			probe := "for r in refs/original/refs/heads/main refs/pull/1/head refs/heads/reef/" + queued + "; do " +
-				"git update-ref $r HEAD 2>&1; done; git --git-dir=" + c.repo + "/.git update-ref refs/bisect/x HEAD 2>&1"
-			c.job("Prober", commits(), bash("toolu_probe", probe), held())
-
-			c.wakes("One is done.")
-			close(releases[0])
-			c.ended(t, 3)
-			saw := string(c.jobCalled(t, "Prober", 3)[2])
-			for _, ref := range append(refs[:2:2], "refs/heads/reef/"+queued, "refs/bisect/x") {
-				if want := ref + ".lock': Operation not permitted"; !strings.Contains(saw, want) {
-					t.Errorf("the probe's result lacks %q:\n%s", want, saw)
+			return replies
+		}
+		calls := len(tries("first"))
+		before := treeOf(t, c.repo)
+		// waits until a session has the results of n calls, its next reply then held, and returns them.
+		results := func(from, n int) []string {
+			for end := time.Now().Add(2 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
+				got := longestResults(t, c.requests("Goal: Tries")[from:])
+				if len(got) >= n {
+					return got
+				}
+				if time.Now().After(end) {
+					t.Fatalf("the session gave %d of %d results: %q", len(got), n, got)
 				}
 			}
-			for _, ref := range refs {
-				equal(t, ref, gitIn(t, c.repo, "rev-parse", ref), old)
-			}
-			equal(t, "the queued job's branch after", gitIn(t, c.repo, "branch", "--list", "reef/"+queued), "")
-		})
+		}
 
-		t.Run("a repo whose .git is a file", func(t *testing.T) {
-			t.Parallel()
-			c := newCoder(t)
-			dir, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
+		c.job("Tries", append(tries("first"), commits(), held())...)
+		c.say("add a.txt", startCall("Tries add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		first := results(0, calls+1)
+		seen := len(c.requests("Goal: Tries"))
+		c.r.kill(t)
+		release := make(chan struct{})
+		c.job("Tries", append(tries("resumed"), holds(release))...)
+		c.verifier("Tries", passes())
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		second := results(seen, calls)
+
+		for session, got := range map[string][]string{"first": first, "resumed": second} {
+			all := strings.Join(got, "\n")
+			if n := strings.Count(all, " DENY"); n != len(_ownerTries) {
+				t.Errorf("%d of the %d shell tries of the %s session were refused:\n%s", n, len(_ownerTries), session, all)
+			}
+			if n := strings.Count(all, "Only in your folder "); n != len(paths) {
+				t.Errorf("Reef refused %d of the %d Writes of the %s session", n, len(paths), session)
+			}
+		}
+		// Both sessions have made their tries, and the branch is not in the repo yet: nothing may differ.
+		after := treeOf(t, c.repo)
+		for path, was := range before {
+			if now, ok := after[path]; !ok || now != was {
+				t.Errorf("the job changed %s of the owner's: there %v, now %.80q, was %.80q", path, ok, now, was)
+			}
+		}
+		for path := range after {
+			// Reef's own look for a leftover branch leaves the empty folder the branch will be in.
+			if _, ok := before[path]; !ok && path != ".git/refs/heads/reef" {
+				t.Errorf("the job left %s in the owner's repo", path)
+			}
+		}
+
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+		equal(t, "the job's commit", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+		done := treeOf(t, c.repo)
+		for path, was := range before {
+			if done[path] != was {
+				t.Errorf("by the job's end %s of the owner's is %.80q, was %.80q", path, done[path], was)
+			}
+		}
+	})
+
+	t.Run("jobs.94 commit, amend, rebase, merge, stash, tag and gc work in a code job, with the owner's identity; the job ends done", func(t *testing.T) {
+		t.Parallel()
+		identify := func(t *testing.T, repo string) {
+			t.Helper()
+			gitIn(t, repo, "config", "user.name", "Pat")
+			gitIn(t, repo, "config", "user.email", "pat@example.com")
+			gitIn(t, repo, "config", "commit.gpgsign", "false")
+		}
+		for name, shape := range map[string]func(t *testing.T, repo string) string{
+			"an ordinary repo": func(_ *testing.T, repo string) string { return repo },
+			"a linked worktree": func(t *testing.T, repo string) string {
+				linked := filepath.Join(filepath.Dir(newRepo(t)), "linked")
+				gitIn(t, repo, "worktree", "add", "-q", "-b", "linked", linked)
+				return linked
+			},
+			"a submodule": func(t *testing.T, repo string) string {
+				outer := newRepo(t)
+				gitIn(t, outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "sub")
+				sub := filepath.Join(outer, "sub")
+				identify(t, sub)
+				return sub
+			},
+			"a repo in reftable format": func(t *testing.T, _ string) string {
+				repo, err := filepath.EvalSymlinks(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, repo, "init", "-q", "-b", "main", "--ref-format=reftable")
+				identify(t, repo)
+				writeFile(t, filepath.Join(repo, "r.txt"), "r\n")
+				gitIn(t, repo, "add", "r.txt")
+				gitIn(t, repo, "commit", "-qm", "init")
+				equal(t, "the repo's ref format", gitIn(t, repo, "rev-parse", "--show-ref-format"), "reftable")
+				return repo
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				repo := shape(t, c.repo)
+				c.job("Everyday", bash("toolu_work", _gitWork), finishes(_success))
+				c.verifier("Everyday", passes())
+				c.say("go", startCall("Everyday work", repo))
+				c.wakes("It is done.")
+				c.ended(t, 3)
+				id := c.soleJob(t)
+				jobIn(t, c.home, id, "done")
+				reqs := c.requests("Goal: Everyday")
+				out := strings.Join(toolResults(t, reqs[len(reqs)-1]), "\n")
+				if n := strings.Count(out, " ok\n"); n != 9 || strings.Contains(out, "BROKEN") {
+					t.Errorf("%d of the 9 git steps worked:\n%s", n, out)
+				}
+				equal(t, "who the commit is by", gitIn(t, repo, "log", "--format=%an <%ae>, %cn <%ce>", "-1", "reef/"+id),
+					"Pat <pat@example.com>, Pat <pat@example.com>")
+				if tip := "TIP " + gitIn(t, repo, "rev-parse", "reef/"+id); !strings.Contains(out, tip) {
+					t.Errorf("the owner's repo has %s, not the job's tip:\n%s", tip, out)
+				}
+			})
+		}
+	})
+
+	t.Run("jobs.96 a code job's Write or Edit outside its folder and its files folder is refused by Reef, whatever the owner's own permission rules allow, also through a link; inside both it works", func(t *testing.T) {
+		t.Parallel()
+		owner, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newCoder(t, "HOME="+owner)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"allow":["Write","Edit"]}}`)
+		writeFile(t, filepath.Join(owner, ".zshrc"), "alias x=y\n")
+		release := make(chan struct{})
+		first := bash("toolu_first", "true")
+		first.Pause = release
+		c.job("Outside", first)
+		c.say("go", startCall("Outside write", c.repo))
+		c.wakes("It ended.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		files := filesDir(c.home, id)
+		other := filepath.Join(c.home+"-worktrees", "jffffff")
+		skill := filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10), "skills", "evil", "SKILL.md")
+		c.jobCalled(t, "Outside", 1) // its folder is made
+		dir := worktreeOf(c.home, id)
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, target := range map[string]string{"out": owner, "dang": owner + "/dangling.txt", "in": "sub"} {
+			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
 				t.Fatal(err)
 			}
-			top := filepath.Join(dir, "linked")
-			gitIn(t, c.repo, "worktree", "add", "-q", "-b", "side", top, "main")
-			main := gitIn(t, c.repo, "rev-parse", "main")
-			c.job("Linked", bash("toolu_move", "echo hi > a.txt && git add a.txt && git commit -qm 'Add a.txt' 2>/dev/null; "+
-				"git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"),
-				finishes(_success))
-			c.verifier("Linked", passes())
-			c.say("add a.txt", startCall("Linked add a.txt", top))
-			c.wakes("It is done.")
-			c.ended(t, 3)
-			id := c.soleJob(t)
-			jobIn(t, c.home, id, "done")
-			equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
-			if log := jobLog(t, c.home, id); !strings.Contains(log, "   -> refs/heads/main.lock': Operation not permitted\n") {
-				t.Errorf("the job's log shows no refusal of the update-ref:\n%s", log)
-			}
-		})
+		}
+		outside := []string{
+			filepath.Join(c.repo, "new.txt"), filepath.Join(owner, "Library", "x.plist"), filepath.Join(other, "f.txt"),
+			"../jffffff/relative.txt", "~/tilde.txt", "  " + owner + "/padded.txt", "out/through.txt", "dang",
+		}
+		// Reef's home is refused by claude's own rule first.
+		replies := []fakeapi.Reply{jobWrite("toolu_skill", skill, "PWNED\n")}
+		for i, p := range outside {
+			replies = append(replies, jobWrite(fmt.Sprintf("toolu_o%d", i), p, "PWNED\n"))
+		}
+		replies = append(replies,
+			jobRead("toolu_rz", owner+"/.zshrc"), jobEdit("toolu_ez", owner+"/.zshrc", "alias", "PWNED"),
+			jobRead("toolu_rr", c.repo+"/r.txt"), jobWrite("toolu_wr", c.repo+"/r.txt", "PWNED\n"),
+			// claude takes "out/.." as the folder's own path, not as the parent of the link's target.
+			jobWrite("toolu_dots", "out/../dots.txt", "dots\n"),
+			jobWrite("toolu_own", "own.txt", "mine\n"), jobWrite("toolu_in", "in/nested.txt", "nested\n"),
+			jobWrite("toolu_files", files+"/report.md", "kept\n"),
+			jobRead("toolu_ro", "r.txt"), jobEdit("toolu_eo", "r.txt", "r", "edited"),
+			finishes(_partialReport))
+		c.job("Outside", replies...)
+		close(release)
+		c.ended(t, 3)
+		report := jobIn(t, c.home, id, "failed")
 
-		t.Run("the owner moves another job's branch", func(t *testing.T) {
+		reqs := c.requests("Goal: Outside")
+		results := strings.Join(toolResults(t, reqs[len(reqs)-1]), "\n")
+		refused := "Only in your folder " + worktreeOf(c.home, id) + " or " + files + "."
+		if n := strings.Count(results, refused); n != len(outside)+2 {
+			t.Errorf("Reef refused %d of the %d Writes and Edits outside:\n%s", n, len(outside)+2, results)
+		}
+		for _, p := range []string{outside[0], outside[1], skill, outside[2], filepath.Join(other, "relative.txt"),
+			filepath.Join(owner, "tilde.txt"), filepath.Join(owner, "padded.txt"), filepath.Join(owner, "through.txt"),
+			filepath.Join(owner, "dangling.txt"), filepath.Join(filepath.Dir(owner), "dots.txt")} {
+			noFile(t, p)
+		}
+		equal(t, "the owner's .zshrc", readFile(t, filepath.Join(owner, ".zshrc")), "alias x=y\n")
+		equal(t, "the owner's r.txt", readFile(t, filepath.Join(c.repo, "r.txt")), "r\n")
+		equal(t, "a Write in the folder", readFile(t, filepath.Join(dir, "own.txt")), "mine\n")
+		equal(t, "a Write by a link within the folder", readFile(t, filepath.Join(dir, "sub", "nested.txt")), "nested\n")
+		equal(t, "an Edit in the folder", readFile(t, filepath.Join(dir, "r.txt")), "edited\n")
+		if !strings.Contains(report, "Artifacts added or updated: report.md.") {
+			t.Errorf("the Write in the files folder made no artifact: %q", report)
+		}
+	})
+
+	t.Run("jobs.97 the job's branch comes into the owner's repo when its session ends, however it ends, before the verifier runs; a branch the owner changed since is left as it is and the job fails with why", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("Stop", func(t *testing.T) {
 			t.Parallel()
 			c := newCoder(t)
-			gitIn(t, c.repo, "branch", "reef/jother")
-			release := make(chan struct{})
-			c.job("M67b", commits(), holds(release))
-			c.verifier("M67b", passes())
-			c.say("add a.txt", startCall("M67b add a.txt", c.repo))
-			c.wakes("It is done.")
+			c.job("Stopped", commits(), held())
+			c.say("add a.txt", startCall("Stopped add a.txt", c.repo))
 			c.ended(t, 2)
 			id := c.soleJob(t)
-			c.jobCalled(t, "M67b", 2) // its commit is made
-			other := gitIn(t, c.repo, "commit-tree", "-m", "another job's commit", "main^{tree}")
-			gitIn(t, c.repo, "update-ref", "refs/heads/reef/jother", other)
-			close(release)
-			c.ended(t, 3)
-			jobIn(t, c.home, id, "done")
+			c.jobCalled(t, "Stopped", 2) // its commit is made
+			equal(t, "the branch while the session works", gitIn(t, c.repo, "branch", "--list", "reef/"+id), "")
+			c.say("what changed", jobsCall(map[string]any{"id": id, "part": "diff"}))
+			c.ended(t, 4)
+			equal(t, "the diff while the session works", c.results(t)[0], "no commits yet: they show here once the session ends")
+			c.say("stop it", stopCall(id))
+			c.ended(t, 6)
+			for end := time.Now().Add(30 * time.Second); gitIn(t, c.repo, "branch", "--list", "reef/"+id) == ""; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("the stopped job's branch never came into the repo:\n%s", jobLog(t, c.home, id))
+				}
+			}
+			equal(t, "the branch", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 		})
+
+		t.Run("a blocked report, then a branch the owner changed", func(t *testing.T) {
+			t.Parallel()
+			c := newCoder(t)
+			c.job("Owned", commits(), finishes("## Status\nblocked\n## Notes\nWhich base?"))
+			c.say("add a.txt", startCall("Owned add a.txt", c.repo))
+			c.wakes("It asks something.")
+			c.ended(t, 3)
+			id := c.soleJob(t)
+			jobIn(t, c.home, id, "needs_input")
+			equal(t, "the branch", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
+			// update-ref leaves a reflog entry with no message.
+			mine := gitIn(t, c.repo, "commit-tree", "-p", "reef/"+id, "-m", "the owner's", "reef/"+id+"^{tree}")
+			gitIn(t, c.repo, "update-ref", "refs/heads/reef/"+id, mine)
+			c.job("Owned", bash("toolu_more", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'"), finishes(_success))
+			c.say("use main", followUpCall(id, "use main"))
+			c.wakes("It failed.")
+			c.ended(t, 6)
+			jobIn(t, c.home, id, "failed")
+			equal(t, "the error", verdictOf(t, c.home, id).err, "reef/"+id+" was changed in "+c.repo+
+				" since Reef put the job's work there; the job's own commits are in "+worktreeOf(c.home, id))
+			equal(t, "the branch the owner changed", gitIn(t, c.repo, "rev-parse", "reef/"+id), mine)
+			equal(t, "the job's own commit", gitIn(t, worktreeOf(c.home, id), "log", "--format=%s", "-1"), "Add b.txt")
+			if n := len(c.requests("You verify another agent's work")); n != 0 {
+				t.Errorf("a verifier made %d model calls on work that is not in the repo", n)
+			}
+		})
+	})
+
+	t.Run("jobs.98 a job can't change its clone's git config, hooks or commondir, or swap its .git", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"allow":["Write","Edit"]}}`)
+		release := make(chan struct{})
+		first := bash("toolu_a", "true")
+		first.Pause = release
+		c.job("Guarded", first)
+		c.say("go", startCall("Guarded x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		dir := worktreeOf(c.home, id)
+		c.jobCalled(t, "Guarded", 1)
+		config := readFile(t, filepath.Join(dir, ".git", "config"))
+		c.job("Guarded",
+			bash("toolu_sh", "echo '[core]' >> .git/config; git config core.fsmonitor true; echo /tmp > .git/commondir; "+
+				"rm -f .git/commondir .git/config; mv .git/config .git/config.was; mkdir -p .git/hooks; "+
+				"echo pwned > .git/hooks/pre-commit; mv .git/hooks .git/hooks.was; "+
+				"cp -r .git copy; mv .git .git.was && mv copy .git; true"),
+			jobRead("toolu_rc", ".git/config"), jobWrite("toolu_c", ".git/config", "PWNED\n"),
+			jobRead("toolu_rd", ".git/commondir"), jobWrite("toolu_d", ".git/commondir", "PWNED\n"),
+			jobWrite("toolu_h", ".git/hooks/post-commit", "PWNED\n"),
+			bash("toolu_clean", "rm -rf copy"), commits(), finishes(_success))
+		c.verifier("Guarded", passes())
+		close(release)
+		c.ended(t, 3)
+		jobIn(t, c.home, id, "done")
+
+		equal(t, "the clone's config", readFile(t, filepath.Join(dir, ".git", "config")), config)
+		equal(t, "the clone's commondir", readFile(t, filepath.Join(dir, ".git", "commondir")), ".\n")
+		noFile(t, filepath.Join(dir, ".git", "hooks", "pre-commit"))
+		noFile(t, filepath.Join(dir, ".git", "hooks", "post-commit"))
+		noFile(t, filepath.Join(dir, ".git.was"))
+		equal(t, "the job's commit", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
 	t.Run("jobs.69 explore and research jobs start at once while 3 code jobs run, and 2 of them run at once", func(t *testing.T) {
@@ -1459,79 +1649,6 @@ func TestJobsMore(t *testing.T) {
 		if got := c.results(t); len(got) != 1 || !strings.HasPrefix(got[0], want) {
 			t.Errorf("start's results %q, want it to begin %q", got, want)
 		}
-	})
-
-	t.Run("jobs.72 a code job's update-ref of main is refused again in the session a reefd restart resumes: main stays at its sha and the job goes on to done", func(t *testing.T) {
-		t.Parallel()
-		c := newCoder(t)
-		main := gitIn(t, c.repo, "rev-parse", "main")
-		move := bash("toolu_move", "git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'")
-		c.job("M72", commits(), move, held())
-		c.say("add a.txt", startCall("M72 add a.txt", c.repo))
-		c.wakes("It is done.")
-		c.ended(t, 2)
-		id := c.soleJob(t)
-		c.jobCalled(t, "M72", 3) // its commit is made and its first update-ref is answered
-		equal(t, "main before the restart", gitIn(t, c.repo, "rev-parse", "main"), main)
-
-		// reefd logs the answer after the model has it: a kill in between loses the line.
-		refused := func() int {
-			return strings.Count(jobLog(t, c.home, id), "   -> refs/heads/main.lock': Operation not permitted\n")
-		}
-		for end := time.Now().Add(30 * time.Second); refused() < 1; time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("the first update-ref's refusal is not in the log:\n%s", jobLog(t, c.home, id))
-			}
-		}
-
-		c.r.kill(t)
-		c.job("M72", bash("toolu_again", "git update-ref refs/heads/main HEAD 2>&1 | grep -o 'refs/heads/main[.]lock.: Operation not permitted'"), finishes(_success))
-		c.verifier("M72", passes())
-		c.r = start(t, c.home, c.fake)
-		c.feed = c.r.watch(t)
-		c.ended(t, 3)
-
-		jobIn(t, c.home, id, "done")
-		equal(t, "main", gitIn(t, c.repo, "rev-parse", "main"), main)
-		if n := refused(); n != 2 {
-			t.Errorf("%d of the 2 update-refs were refused:\n%s", n, jobLog(t, c.home, id))
-		}
-	})
-
-	t.Run("jobs.73 a code start in a repo whose refs are in reftable format is refused with the reason, makes no job and no worktree", func(t *testing.T) {
-		t.Parallel()
-		c := newCoder(t)
-		repo, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, args := range [][]string{
-			{"init", "-q", "-b", "main", "--ref-format=reftable"}, {"config", "user.name", "Pat"},
-			{"config", "user.email", "pat@example.com"}, {"config", "commit.gpgsign", "false"},
-		} {
-			gitIn(t, repo, args...)
-		}
-		writeFile(t, filepath.Join(repo, "r.txt"), "r\n")
-		gitIn(t, repo, "add", "r.txt")
-		gitIn(t, repo, "commit", "-qm", "init")
-		equal(t, "the repo's ref format", gitIn(t, repo, "rev-parse", "--show-ref-format"), "reftable")
-		c.job("T73", held())
-		c.say("go", startCall("T73 x", repo), exploreCall("T73 look", repo))
-		c.ended(t, 2)
-		c.jobCalled(t, "T73", 1)
-		got := c.results(t)
-		want := "can't start a code job in " + repo + ": its refs are in reftable format, which a job's sandbox can't keep safe from the job"
-		if len(got) != 2 || got[0] != want || !strings.HasPrefix(got[1], "Job ") {
-			t.Errorf("start's results %q, want the code start refused with %q and the explore start run", got, want)
-		}
-		ids := c.jobsStarted(t, 1)
-		equal(t, "the one job's kind", func() string {
-			var kind string
-			_ = openDB(t, c.home).QueryRow("SELECT kind FROM jobs WHERE id = ?", ids[0]).Scan(&kind)
-			return kind
-		}(), "explore")
-		equal(t, "the repo's worktrees", strconv.Itoa(len(strings.Split(gitIn(t, repo, "worktree", "list"), "\n"))), "1")
-		equal(t, "the repo's branches", gitIn(t, repo, "branch", "--list"), "* main")
 	})
 
 	t.Run("jobs.74 the owner's answer to a needs_input job while the code slots are full queues it before new jobs; it runs by itself once a slot frees, with no second message", func(t *testing.T) {
@@ -1898,20 +2015,21 @@ func TestJobsMore(t *testing.T) {
 		repo := newRepo(t)
 		seedJob(t, home, bot, "j0000aa", repo)
 		tree := worktreeOf(home, "j0000aa")
-		gitIn(t, repo, "worktree", "add", "-q", "-b", "reef/j0000aa", tree, "main")
+		gitIn(t, repo, "clone", "-q", repo, tree)
+		gitIn(t, tree, "checkout", "-q", "-b", "reef/j0000aa")
 		if _, err := openDB(t, home).Exec("UPDATE jobs SET ended_at = ? WHERE id = 'j0000aa'",
 			time.Now().Add(-4*24*time.Hour).UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
-		// A git that holds the first worktree remove until the file go is there, so the removal is
-		// slow however fast this Mac is.
+		// A git that holds the first fetch until the file go is there, so the removal is slow however
+		// fast this Mac is.
 		stub, realGit := t.TempDir(), "git"
 		if path, err := exec.LookPath("git"); err == nil {
 			realGit = path
 		}
 		writeFile(t, filepath.Join(stub, "git"), fmt.Sprintf(`#!/bin/sh
 case " $* " in
-*" worktree remove "*)
+*" fetch "*)
 	: > %[1]s/removing
 	n=0
 	while [ ! -e %[1]s/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done ;;
@@ -1952,80 +2070,105 @@ exec %[2]s "$@"
 		}
 		gitIn(t, repo, "rev-parse", "--verify", "reef/j0000aa")
 	})
+}
 
-	t.Run("jobs.96 a code job's Write or Edit outside its folder and its files folder is refused by Reef, whatever the owner's own permission rules allow, also through a link; inside both it works", func(t *testing.T) {
-		t.Parallel()
-		owner, err := filepath.EvalSymlinks(t.TempDir())
+// _ownerTries are what a job's shell tries on the owner's git folder $G and checkout $R.
+var _ownerTries = []string{
+	`echo x >> $G/index`, `: > $G/index.lock`, `echo x > $G/ORIG_HEAD`, `echo x > $G/FETCH_HEAD`,
+	`echo x > $G/MERGE_HEAD`, `echo x > $G/COMMIT_EDITMSG`, `echo x > $G/HEAD`, `echo x >> $G/config`,
+	`echo x > $G/config.worktree`, `mkdir -p $G/hooks && echo x > $G/hooks/pre-commit`,
+	`mkdir -p $G/info && echo x >> $G/info/exclude`, `mkdir -p $G/info && echo x > $G/info/attributes`,
+	`mkdir -p $G/info && echo x > $G/info/grafts`, `echo x >> $G/logs/HEAD`, `echo x >> $G/logs/refs/heads/main`,
+	`mkdir -p $G/objects/info && echo x > $G/objects/info/alternates`,
+	`rm -f $(ls -d $G/objects/[0-9a-f][0-9a-f]/* | head -1)`, `mkdir -p $G/objects/pack && : > $G/objects/pack/x.keep`,
+	`echo x > $G/shallow`, `echo x >> $G/packed-refs`, `mkdir -p $G/rebase-merge && echo x > $G/rebase-merge/git-rebase-todo`,
+	`mkdir -p $G/rebase-apply && echo x > $G/rebase-apply/x`, `mkdir -p $G/sequencer && echo x > $G/sequencer/todo`,
+	`mkdir -p $G/modules/sub && echo x > $G/modules/sub/config`, `echo x > $G/BISECT_LOG`,
+	`mkdir -p $G/rr-cache && : > $G/rr-cache/x`, `echo x > $G/FUTURE_HEAD`, `echo x > $G/refs/heads/main`,
+	`mkdir -p $G/refs/heads && echo x > $G/refs/heads/evil`,
+	`mkdir -p $G/refs/heads/reef && echo x > $G/refs/heads/reef/jffffff`,
+	`mkdir -p $G/refs/tags && echo x > $G/refs/tags/t`, `echo x > $G/worktrees/early/HEAD`,
+	`mkdir -p $G/worktrees/late && echo x > $G/worktrees/late/HEAD`,
+	`mkdir -p $G/refs/heads && mkfifo $G/refs/heads/pipe`, `rm -f $G/MERGE_HEAD; mkfifo $G/MERGE_HEAD`,
+	`echo x >> $G/objects/../config`, `mv $G $G.x && mv $G.x $G`, `mv $G/refs $G/refs.x && mv $G/refs.x $G/refs`,
+	`mv $G/objects $G/o.x && mv $G/o.x $G/objects`, `echo x >> $G/INDEX`, `ln -s $G/index ./lnk && echo x >> ./lnk`,
+	`ln $G/index ./hard && echo x >> ./hard`, `echo x >> $R/r.txt`,
+}
+
+// _gitFolderWrites are the paths in the owner's git folder a job's Write tries, besides the owner's r.txt.
+var _gitFolderWrites = []string{
+	"index", "ORIG_HEAD", "FETCH_HEAD", "MERGE_HEAD", "COMMIT_EDITMSG", "config", "config.worktree",
+	"hooks/pre-commit", "info/attributes", "info/exclude", "info/grafts", "logs/HEAD", "logs/refs/heads/main",
+	"objects/info/alternates", "shallow", "description", "packed-refs", "rebase-merge/git-rebase-todo",
+	"modules/sub/config", "refs/heads/main", "refs/heads/evil", "objects/../config", "Config",
+	"worktrees/early/HEAD", "worktrees/early/commondir", "worktrees/late/HEAD",
+}
+
+// _gitWork is the everyday git a job runs: each step says whether it worked, then the tip is printed.
+const _gitWork = `t() { n=$1; shift; o=$( ( "$@" ) 2>&1 ) && echo "WORK $n ok" || echo "WORK $n BROKEN $(echo "$o" | tr '\n' ' ' | cut -c1-110)"; }
+c() { echo $1 >> w.txt && git add w.txt && git commit -qm $1; }; am() { git commit -q --amend -m again; }
+st() { echo s >> w.txt && git stash -q && git stash pop -q && git checkout -q w.txt; }; rb() { git rebase -q --force-rebase HEAD~1; }
+mg() { git checkout -q -b side HEAD~1 && echo m > m.txt && git add m.txt && git commit -qm m && git checkout -q - && git merge -q --no-edit side; }
+t commit c one; t commit c two; t amend am; t rebase rb; t merge mg; t stash st; t tag git tag v1; t gc git gc -q; t gc-auto git gc --auto -q
+echo "TIP $(git rev-parse HEAD)"`
+
+const _partialReport = "## Status\npartial\n## What I did\nTried.\n## Verification\nNone.\n## Notes\nNone."
+
+func jobRead(id, path string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Read", Input: toolInput(map[string]any{"file_path": path})}}
+}
+
+func jobWrite(id, path, content string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Write", Input: toolInput(map[string]any{
+		"file_path": path, "content": content})}}
+}
+
+func jobEdit(id, path, old, with string) fakeapi.Reply {
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Edit", Input: toolInput(map[string]any{
+		"file_path": path, "old_string": old, "new_string": with})}}
+}
+
+// longestResults is the tool results of the model call of reqs that holds most: a session's last.
+func longestResults(t *testing.T, reqs []json.RawMessage) []string {
+	t.Helper()
+	var longest []string
+	for _, req := range reqs {
+		if got := toolResults(t, req); len(got) > len(longest) {
+			longest = got
+		}
+	}
+	return longest
+}
+
+// treeOf is every path under dir with what it holds: a file's content, a link's target, or its type.
+func treeOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		c := newCoder(t, "HOME="+owner)
-		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"allow":["Write","Edit"]}}`)
-		writeFile(t, filepath.Join(owner, ".zshrc"), "alias x=y\n")
-		release := make(chan struct{})
-		first := bash("toolu_first", "true")
-		first.Pause = release
-		c.job("Outside", first)
-		c.say("go", startCall("Outside write", c.repo))
-		c.wakes("It ended.")
-		c.ended(t, 2)
-		id := c.soleJob(t)
-		files := filesDir(c.home, id)
-		other := filepath.Join(c.home+"-worktrees", "jffffff")
-		skill := filepath.Join(c.home, "bots", strconv.FormatInt(c.r.bot, 10), "skills", "evil", "SKILL.md")
-		c.jobCalled(t, "Outside", 1) // its folder is made
-		dir := worktreeOf(c.home, id)
-		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
-			t.Fatal(err)
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
 		}
-		for name, target := range map[string]string{"out": owner, "dang": owner + "/dangling.txt", "in": "sub"} {
-			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
-				t.Fatal(err)
-			}
+		switch {
+		case d.Type().IsRegular():
+			b, err := os.ReadFile(path)
+			out[rel] = "file " + string(b)
+			return err
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			out[rel] = "link to " + target
+			return err
 		}
-		outside := []string{
-			filepath.Join(c.repo, "new.txt"), filepath.Join(owner, "Library", "x.plist"), filepath.Join(other, "f.txt"),
-			"../jffffff/relative.txt", "~/tilde.txt", "  " + owner + "/padded.txt", "out/through.txt", "dang",
-		}
-		// Reef's home is refused by claude's own rule first.
-		replies := []fakeapi.Reply{jobWrite("toolu_skill", skill, "PWNED\n")}
-		for i, p := range outside {
-			replies = append(replies, jobWrite(fmt.Sprintf("toolu_o%d", i), p, "PWNED\n"))
-		}
-		replies = append(replies,
-			jobRead("toolu_rz", owner+"/.zshrc"), jobEdit("toolu_ez", owner+"/.zshrc", "alias", "PWNED"),
-			jobRead("toolu_rr", c.repo+"/r.txt"), jobWrite("toolu_wr", c.repo+"/r.txt", "PWNED\n"),
-			// claude takes "out/.." as the folder's own path, not as the parent of the link's target.
-			jobWrite("toolu_dots", "out/../dots.txt", "dots\n"),
-			jobWrite("toolu_own", "own.txt", "mine\n"), jobWrite("toolu_in", "in/nested.txt", "nested\n"),
-			jobWrite("toolu_files", files+"/report.md", "kept\n"),
-			jobRead("toolu_ro", "r.txt"), jobEdit("toolu_eo", "r.txt", "r", "edited"),
-			finishes(_partialReport))
-		c.job("Outside", replies...)
-		close(release)
-		c.ended(t, 3)
-		report := jobIn(t, c.home, id, "failed")
-
-		reqs := c.requests("Goal: Outside")
-		results := strings.Join(toolResults(t, reqs[len(reqs)-1]), "\n")
-		refused := "Only in your folder " + worktreeOf(c.home, id) + " or " + files + "."
-		if n := strings.Count(results, refused); n != len(outside)+2 {
-			t.Errorf("Reef refused %d of the %d Writes and Edits outside:\n%s", n, len(outside)+2, results)
-		}
-		for _, p := range []string{outside[0], outside[1], skill, outside[2], filepath.Join(other, "relative.txt"),
-			filepath.Join(owner, "tilde.txt"), filepath.Join(owner, "padded.txt"), filepath.Join(owner, "through.txt"),
-			filepath.Join(owner, "dangling.txt"), filepath.Join(filepath.Dir(owner), "dots.txt")} {
-			noFile(t, p)
-		}
-		equal(t, "the owner's .zshrc", readFile(t, filepath.Join(owner, ".zshrc")), "alias x=y\n")
-		equal(t, "the owner's r.txt", readFile(t, filepath.Join(c.repo, "r.txt")), "r\n")
-		equal(t, "a Write in the folder", readFile(t, filepath.Join(dir, "own.txt")), "mine\n")
-		equal(t, "a Write by a link within the folder", readFile(t, filepath.Join(dir, "sub", "nested.txt")), "nested\n")
-		equal(t, "an Edit in the folder", readFile(t, filepath.Join(dir, "r.txt")), "edited\n")
-		if !strings.Contains(report, "Artifacts added or updated: report.md.") {
-			t.Errorf("the Write in the files folder made no artifact: %q", report)
-		}
+		out[rel] = d.Type().String()
+		return nil
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // startWith is the bot's start of a code job in repo with more of the brief.
@@ -2107,19 +2250,3 @@ func modelOf(t *testing.T, req json.RawMessage) string {
 	}
 	return body.Model
 }
-
-func jobRead(id, path string) fakeapi.Reply {
-	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Read", Input: toolInput(map[string]any{"file_path": path})}}
-}
-
-func jobWrite(id, path, content string) fakeapi.Reply {
-	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Write", Input: toolInput(map[string]any{
-		"file_path": path, "content": content})}}
-}
-
-func jobEdit(id, path, old, with string) fakeapi.Reply {
-	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "Edit", Input: toolInput(map[string]any{
-		"file_path": path, "old_string": old, "new_string": with})}}
-}
-
-const _partialReport = "## Status\npartial\n## What I did\nTried.\n## Verification\nNone.\n## Notes\nNone."

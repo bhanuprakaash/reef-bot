@@ -1,16 +1,15 @@
 // Package jobs runs the jobs a bot starts: each is Claude Code in an engine of its own. A code job
-// works in a sandbox, in a git worktree of its own; an explore job reads the repo's folder; a research
+// works in a sandbox, in a clone of its own; an explore job reads the repo's folder; a research
 // job has an empty folder and no sandbox. It runs inside reefd and outside the bots' run loop;
 // a job's end is an event that wakes its bot. The tools the bot has are tools.go, a job's session
-// is work.go, which makes a code job's worktree as the job leaves the queue, and the repo it names is
-// start.go.
+// is work.go, which makes a code job's clone as the job leaves the queue (git.go), and the repo it
+// names is start.go.
 package jobs
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -31,7 +30,7 @@ import (
 // the rest are queued. Code jobs are heavy, so the others start beside them.
 const _codeSlots, _otherSlots = 3, 2
 
-// _tidyAfter is how long a worktree stays once its job has ended.
+// _tidyAfter is how long a job's folder stays once it has ended.
 const _tidyAfter = 3 * 24 * time.Hour
 
 var (
@@ -125,8 +124,8 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 	return nil
 }
 
-// RemoveStrays removes, before any job runs, each worktree and artifacts folder beside the home that
-// no job row names, branches kept; and each verifier checkout in the temp folder of a job this home
+// RemoveStrays removes, before any job runs, each job and artifacts folder beside the home that
+// no job row names; and each verifier checkout in the temp folder of a job this home
 // has, one cut off in its verifier too. The temp folder is shared with other reefds, so a checkout
 // of a job this home doesn't have is not ours to remove.
 func (r *Runner) RemoveStrays(ctx context.Context) error {
@@ -138,43 +137,13 @@ func (r *Runner) RemoveStrays(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	repos, err := r.st.Repos(ctx)
-	if err != nil {
-		return err
-	}
 	var errs []error
 	for _, d := range dirs {
-		id, artifacts := strings.CutSuffix(d.Name(), "-artifacts")
+		id, _ := strings.CutSuffix(d.Name(), "-artifacts")
 		if !d.IsDir() || !_jobDir.MatchString(id) || slices.Contains(ids, id) {
 			continue
 		}
-		dir := r.worktree(d.Name())
-		if artifacts {
-			if err := os.RemoveAll(dir); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		// The job controls its worktree, so its .git can be a FIFO or a link to /dev/zero: only a
-		// regular file is read, and a bounded part of it. And git runs outside the sandbox in the
-		// repo it names, so that repo counts only when it is saved, as it is when a job starts in it.
-		repo := ""
-		if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.Mode().IsRegular() {
-			if f, err := os.Open(filepath.Join(dir, ".git")); err == nil {
-				b, _ := io.ReadAll(io.LimitReader(f, 4096))
-				_ = f.Close()
-				if before, _, found := strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:")), "/.git/worktrees/"); found {
-					repo = before
-				}
-			}
-		}
-		if slices.ContainsFunc(repos, func(saved store.Repo) bool { return saved.Path == repo }) {
-			err = removeWorktree(ctx, repo, dir)
-		} else {
-			r.log.Warn("worktree of a gone job has no saved repo: folder removed alone", "dir", dir)
-			err = os.RemoveAll(dir)
-		}
-		if err != nil {
+		if err := os.RemoveAll(r.worktree(d.Name())); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -434,11 +403,11 @@ func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 	return js, nil
 }
 
-// RemoveFiles removes the worktrees of the jobs StopBot returned, branches kept, and their logs.
+// RemoveFiles removes the folders of the jobs StopBot returned, branches kept, and their logs.
 func (r *Runner) RemoveFiles(ctx context.Context, js []store.Job) error {
 	var errs []error
 	for _, j := range js {
-		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+		if err := r.removeFolder(ctx, j); err != nil {
 			errs = append(errs, err)
 		}
 		if err := os.Remove(filepath.Join(r.home, "jobs", j.ID+".log")); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -456,7 +425,19 @@ func (r *Runner) Released(bot int64) {
 	r.mu.Unlock()
 }
 
-// Tidy removes the worktrees of the bot's jobs that ended more than three days before now, branches
+// removeFolder removes the job's folder, its branch brought into the owner's repo first.
+func (r *Runner) removeFolder(ctx context.Context, j store.Job) error {
+	dir := r.worktree(j.ID)
+	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() {
+		// The repo may be gone, or the owner changed the branch: the folder goes all the same.
+		if err := bring(ctx, j.Repo, dir, j.Branch); err != nil {
+			r.log.Warn("job branch not brought into its repo", "job", j.ID, "err", err)
+		}
+	}
+	return os.RemoveAll(dir)
+}
+
+// Tidy removes the folders of the bot's jobs that ended more than three days before now, branches
 // kept. It holds mu only to choose them: each is marked active with one placeholder session until
 // its removal ends, so FollowUp refuses it and StopBot waits for it, while Stop and starts don't
 // wait for git.
@@ -484,7 +465,7 @@ func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
 		close(held.done)
 	}()
 	for _, j := range js {
-		if err := removeWorktree(ctx, j.Repo, r.worktree(j.ID)); err != nil {
+		if err := r.removeFolder(ctx, j); err != nil {
 			return err
 		}
 	}

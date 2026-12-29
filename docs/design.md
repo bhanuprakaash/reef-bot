@@ -40,7 +40,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
   every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
   between bots and skip the `me.md` card.
-  Code-job worktrees and verifier checkouts sit outside it, because the job sandbox makes
+  Code-job folders and verifier checkouts sit outside it, because the job sandbox makes
   the home unreadable.
 - **`logs/reefd.log` rotates by size, checked on every write:** at 10 MB it becomes `reefd.log.1`, `.1`
   becomes `.2`, and so on; 3 old files are kept (about 40 MB in all). Engine stderr goes through the
@@ -221,19 +221,21 @@ instructions.
 ## Jobs
 
 - **The bot never codes; it delegates to a job** (code, explore, research), one engine each.
-- **A code job works on `reef/<id>` in its own worktree under `claude`'s sandbox;** sandbox
-  unavailable fails the job. The sandbox denies the home, credentials, the login keychain, GitHub and
-  Azure DevOps hosts, `claude`'s shell snapshots, and writes to the worktree's
-  `.claude/settings*.json`, git hooks and config, and to every ref but its own branch: each path is
-  listed when a session starts (`refsDenied`, `jobs/git.go`), with an `Edit` deny too, as the sandbox
-  doesn't bind the Write and Edit tools. The job's own git folder is found by its id, never through
-  its worktree's `.git`, which the job writes. A ref or worktree made after a session starts, by a
-  job that was not a row then, is not covered. The verifier has no such list: its sandbox denies the
-  whole git folder and it has no edit tools.
+- **A code job works on `reef/<id>` in its own clone of the repo, under `claude`'s sandbox;**
+  sandbox unavailable fails the job. The sandbox denies the home, credentials, the login keychain,
+  GitHub and Azure DevOps hosts, `claude`'s shell snapshots, and writes to the owner's git folder
+  and, in the clone, to `.git/config`, `.git/commondir`, `.git/hooks` and `.claude/settings*.json`,
+  with an `Edit` deny for the clone's, as the sandbox doesn't bind the Write and Edit tools. The
+  clone's `commondir` names its own folder, so git takes config and hooks from no other.
 - **A job's Write or Edit lands only in its folder or its files folder:** a `PreToolUse` hook checks
   the resolved path (symlinks followed), whatever the owner's own allow rules say.
-- **A code job's worktree is made as the job leaves the queue,** so a queued job holds none; a repo
-  whose refs are in reftable format is refused at `start`, as a commit there rewrites every ref.
+- **The clone is made as the job leaves the queue,** so a queued job holds none, and afresh while the
+  job has no session: every ref, no hard link into the owner's repo, the identity in the repo's
+  config, and the repo's own `origin`.
+- **Only the job's branch comes back,** fetched as each session ends, however it ends short of a
+  quit, and before the folder is removed. The fetch is the one git command run in the folder once the
+  job has it, as git's docs call `upload-pack` safe on an untrusted repo. A branch that something but
+  Reef moved since (its reflog says) is never overwritten, and the job fails with why.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
@@ -252,16 +254,15 @@ instructions.
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
   owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
-- **Each start removes the worktrees and `<id>-artifacts` folders no job row names, branches kept,
-  and the verifier checkouts in the temp folder of this home's jobs, one cut off in its verifier too:**
-  the temp folder is shared with other reefds, so a checkout of an id this home lacks stays. Git runs only in
-  a repo a job was started in, never in one a worktree's own `.git` names. Deleting a bot removes its
-  jobs' worktrees and logs.
+- **Each start removes the job and `<id>-artifacts` folders no job row names, and the verifier
+  checkouts in the temp folder of this home's jobs, one cut off in its verifier too:** the temp folder
+  is shared with other reefds, so a checkout of an id this home lacks stays. Deleting a bot removes
+  its jobs' folders and logs.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.
-- **The nightly tidy's worktree removal never holds up `Stop` or a start;** a `follow_up` refuses a
-  job whose worktree it is removing, and a bot delete waits for it.
+- **The nightly tidy's folder removal never holds up `Stop` or a start;** a `follow_up` refuses a
+  job whose folder it is removing, and a bot delete waits for it.
 
 ## Artifacts
 
@@ -314,7 +315,7 @@ instructions.
   and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
   run on the run's context, so the limit and Stop cancel them; the hook's also end after 30
   seconds. A tool call's store writes finish, so none is left half done, and so does a code job's
-  start once it has begun its worktree (its git ends at the jobs' own 2-minute limit).
+  start once it has begun its clone (its git ends at the jobs' own 2-minute limit).
 - **Rate limits and server errors wait and run again,** unless the routine was paused or deleted
   meanwhile; other failures don't retry.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**

@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -423,10 +424,6 @@ func TestSpecBudget(t *testing.T) {
 	repo := t.TempDir()
 	must(repo, "init", "-q", "-b", "main")
 	must(repo, "-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
-	repo, err := filepath.EvalSymlinks(repo) // git writes the real path into a worktree's .git file
-	if err != nil {
-		t.Fatal(err)
-	}
 	st, err := store.Open(ctx, home)
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +435,6 @@ func TestSpecBudget(t *testing.T) {
 	}
 	r := New(st, engine.Config{}, home, nil, time.Minute,
 		func(context.Context) string { return "" }, allowAll, slog.New(slog.DiscardHandler))
-	must(repo, "worktree", "add", "-q", "-b", "reef/j000001", r.worktree("j000001"), "main")
 
 	for _, tt := range []struct {
 		name  string
@@ -455,7 +451,7 @@ func TestSpecBudget(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			j := store.Job{ID: "j000001", Kind: tt.kind, Repo: repo, Branch: "reef/j000001"}
-			spec, err := r.spec(ctx, j, tt.brief, set.JobModel, defaultUSD(tt.kind, set), "go", "", nil)
+			spec, err := r.spec(ctx, j, tt.brief, set.JobModel, defaultUSD(tt.kind, set), "go", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -475,70 +471,141 @@ func TestSpecBudget(t *testing.T) {
 	})
 }
 
-func TestRefsDenied(t *testing.T) {
-	ctx := t.Context()
-	home := t.TempDir()
-	t.Cleanup(func() { _ = os.RemoveAll(home + "-worktrees") })
-	repo, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	must := func(args ...string) {
+// ownerRepo is a repo with one commit of r.txt and the owner's identity, and git in it.
+func ownerRepo(t *testing.T) (repo, base string, must func(dir string, args ...string) string) {
+	t.Helper()
+	must = func(dir string, args ...string) string {
 		t.Helper()
-		if _, err := git(ctx, repo, args...); err != nil {
+		out, err := git(t.Context(), dir, args...)
+		if err != nil {
 			t.Fatalf("git %v: %v", args, err)
 		}
+		return strings.TrimSpace(out)
 	}
-	must("init", "-q", "-b", "main")
-	must("-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
-	r := New(nil, engine.Config{}, home, nil, time.Minute, func(context.Context) string { return "" },
-		allowAll, slog.New(slog.DiscardHandler))
-	for _, id := range []string{"j000001", "j000002"} {
-		must("worktree", "add", "-q", "-b", "reef/"+id, r.worktree(id), "main")
+	repo = t.TempDir()
+	must(repo, "init", "-q", "-b", "main")
+	must(repo, "config", "user.name", "Pat")
+	must(repo, "config", "user.email", "pat@example.com")
+	must(repo, "config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(repo, "r.txt"), []byte("r\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	own, other := filepath.Join(repo, ".git", "worktrees", "j000001"), filepath.Join(repo, ".git", "worktrees", "j000002")
+	must(repo, "add", "r.txt")
+	must(repo, "commit", "-qm", "init")
+	return repo, must(repo, "rev-parse", "main"), must
+}
 
-	for name, replace := range map[string]func(t *testing.T, dotGit string){
-		"a FIFO": func(t *testing.T, dotGit string) {
-			if err := syscall.Mkfifo(dotGit, 0o600); err != nil {
-				t.Fatal(err)
-			}
+// _engine is an engine with no claude: a job's session commits a.txt in its folder and reports success,
+// and the verifier passes it.
+const _engine = `#!/bin/sh
+read -r run
+case $run in
+*"You verify another agent's work"*) reply='## Verdict\npass' ;;
+*)
+	dir=$(printf '%s' "$run" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
+	cd "${dir:?}" || exit 1
+	echo hi >a.txt && git add a.txt && git commit -qm 'Add a.txt' || exit 1
+	reply='## Status\nsuccess' ;;
+esac
+printf '{"id":1,"result":{"subtype":"success","result":"%s"}}\n' "$reply"
+`
+
+func TestWork_cutOffBeforeItsFirstMessage(t *testing.T) {
+	// What a power cut leaves of the folder in dir, the branch left in the repo in both.
+	cuts := map[string]func(must func(string, ...string) string, repo, dir, base string){
+		"an older Reef's git worktree add, cut off in its checkout": func(must func(string, ...string) string, repo, dir, base string) {
+			must(repo, "worktree", "add", "-q", "-b", "reef/j000001", dir, base)
+			must(repo, "worktree", "lock", "--reason", "initializing", dir)
+			must(dir, "rm", "-q", "r.txt")
 		},
-		"a forged gitdir": func(t *testing.T, dotGit string) {
-			if err := os.WriteFile(dotGit, []byte("gitdir: "+other+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+		"a clone cut off": func(must func(string, ...string) string, repo, dir, base string) {
+			must(repo, "branch", "reef/j000001", base)
+			must(repo, "init", "-q", "--bare", filepath.Join(dir, ".git"))
 		},
-	} {
-		t.Run("jobs.67 a job that replaced its worktree's .git with "+name+" neither hangs the next spec nor unlocks another job's folder", func(t *testing.T) {
-			dotGit := filepath.Join(r.worktree("j000001"), ".git")
-			if err := os.Remove(dotGit); err != nil {
-				t.Fatal(err)
-			}
-			replace(t, dotGit)
-			type result struct {
-				deny []string
-				err  error
-			}
-			done := make(chan result, 1)
-			go func() {
-				deny, err := refsDenied(ctx, repo, "j000001", "reef/j000001", []string{"j000001", "j000002"})
-				done <- result{deny, err}
-			}()
-			select {
-			case got := <-done:
-				if got.err != nil {
-					t.Fatal(got.err)
+	}
+	t.Run("jobs.95 a code job cut off before its first message, its folder half made and a branch left, starts again from a whole clone and ends done", func(t *testing.T) {
+		for name, cut := range cuts {
+			t.Run(name, func(t *testing.T) {
+				ctx := t.Context()
+				repo, base, must := ownerRepo(t)
+				home := t.TempDir()
+				t.Cleanup(func() { _ = os.RemoveAll(home + "-worktrees") })
+				st, err := store.Open(ctx, home)
+				if err != nil {
+					t.Fatal(err)
 				}
-				if !slices.Contains(got.deny, other) {
-					t.Errorf("another job's git folder %s is not denied: %v", other, got.deny)
+				t.Cleanup(func() { _ = st.Close() })
+				bots, err := st.Bots(ctx)
+				if err != nil || len(bots) != 1 {
+					t.Fatalf("Bots = %v, %v", bots, err)
 				}
-				if slices.Contains(got.deny, own) {
-					t.Errorf("the job's own git folder %s is denied: %v", own, got.deny)
+				bot := bots[0].ID
+				engineFile := filepath.Join(t.TempDir(), "engine")
+				if err := os.WriteFile(engineFile, []byte(_engine), 0o700); err != nil {
+					t.Fatal(err)
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("refsDenied is still waiting on the worktree's .git after 5s")
-			}
-		})
+				if err := os.Mkdir(filepath.Join(home, "jobs"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				r := New(st, engine.Config{Path: engineFile, Env: os.Environ(), Stderr: io.Discard}, home,
+					artifacts.New(home), time.Minute, func(context.Context) string { return "" }, allowAll,
+					slog.New(slog.DiscardHandler))
+				r.ctx, r.abort, r.wake, r.update = ctx, func(error) {}, func(int64) {}, func(int64) {}
+				if err := st.AddJob(ctx, store.NewJob{ID: "j000001", Key: "k", Bot: bot, Kind: KindCode,
+					Brief: `{"goal":"Add a.txt"}`, Repo: repo, RepoName: "r", Branch: "reef/j000001", Base: base}); err != nil {
+					t.Fatal(err)
+				}
+				if started, err := st.StartQueued(ctx, 1, 1); err != nil || len(started) != 1 {
+					t.Fatalf("started %v, %v", started, err)
+				}
+				dir := r.worktree("j000001")
+				cut(must, repo, dir, base)
+				j, _, err := st.Job(ctx, bot, "j000001")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				r.work(ctx, j, &session{cancel: func(error) {}, started: time.Now()}, "Goal: Add a.txt", "")
+
+				if j, _, err = st.Job(ctx, bot, "j000001"); err != nil || j.State != store.JobDone {
+					t.Fatalf("the job is %s with the error %q (%v), want done", j.State, j.Error, err)
+				}
+				if got := must(repo, "log", "--format=%s", "reef/j000001"); got != "Add a.txt\ninit" {
+					t.Errorf("the branch in the owner's repo holds %q, want the job's commit on init", got)
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, "r.txt")); err != nil || string(got) != "r\n" {
+					t.Errorf("r.txt in the job's folder = %q, %v, want the whole checkout", got, err)
+				}
+			})
+		}
+	})
+}
+
+func TestBring_fifoInTheJobsFolder(t *testing.T) {
+	repo, base, _ := ownerRepo(t)
+	dir := filepath.Join(t.TempDir(), "job")
+	if err := clone(t.Context(), repo, dir, "reef/j000001", base); err != nil {
+		t.Fatal(err)
+	}
+	// upload-pack, which the fetch starts in the folder, waits to read the job's ref for good.
+	ref := filepath.Join(dir, ".git", "refs", "heads", "reef", "j000001")
+	if err := os.Remove(ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(ref, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- bring(ctx, repo, dir, "reef/j000001") }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("bring read a folder with a FIFO for a ref, so the FIFO held nothing and this proves nothing")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("bring is still waiting on the FIFO 10s after its context ended")
 	}
 }
