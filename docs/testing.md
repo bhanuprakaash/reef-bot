@@ -101,4 +101,6 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   commit. Locally `make check` stops at such a change; CI runs the rest. A thread hands the owner a
   patch, and `scripts/owner-change` runs a check that leaves the guard out, on `main` and then with
   the patch, before it opens the PR.
+- **The pre-push hook runs `scripts/rules` on the checked-out branch,** so a bad commit title stops
+  before the push; `bun install` (run by `make`) installs it from `scripts/pre-push`.
 - **`make dev` needs a terminal;** from a non-interactive shell use `tail -f /dev/null | make dev`.

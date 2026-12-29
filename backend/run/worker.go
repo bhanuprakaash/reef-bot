@@ -340,7 +340,7 @@ func botNameError(err error) error {
 }
 
 // DeleteBot stops and removes the bot. A delete that fails leaves the bot working again with
-// nothing moved; once the bot is gone, folder moves and worktree removals that fail are only logged.
+// nothing moved; once the bot is gone, folder moves and job removals that fail are only logged.
 func (wk *Worker) DeleteBot(ctx context.Context, id int64) error {
 	b, err := wk.halt(id)
 	if err != nil {

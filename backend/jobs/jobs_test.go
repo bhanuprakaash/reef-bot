@@ -36,12 +36,6 @@ func TestRemoveStrays(t *testing.T) {
 		must(repo, "init", "-q", "-b", "main")
 		must(repo, "-c", "user.name=Pat", "-c", "user.email=pat@example.com", "commit", "-q", "--allow-empty", "-m", "init")
 		sha := must(repo, "rev-parse", "main")
-		// A temp dir may be a link, and git writes the real path into a worktree's .git file.
-		repo, err := filepath.EvalSymlinks(repo)
-		if err != nil {
-			t.Fatal(err)
-		}
-
 		st, err := store.Open(ctx, home)
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +58,10 @@ func TestRemoveStrays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			must(repo, "worktree", "add", "-q", "-b", "reef/"+id, r.worktree(id), sha)
+			if err := clone(ctx, repo, r.worktree(id), "reef/"+id, sha); err != nil {
+				t.Fatal(err)
+			}
+			must(repo, "branch", "reef/"+id, sha) // as bring leaves it
 		}
 		if err := st.DeleteBot(ctx, other.ID); err != nil {
 			t.Fatal(err)
@@ -81,13 +78,10 @@ func TestRemoveStrays(t *testing.T) {
 		}
 
 		if _, err := os.Stat(r.worktree("j000002")); err == nil {
-			t.Error("the worktree of the deleted bot's job is still there after the start")
-		}
-		if list := must(repo, "worktree", "list"); strings.Contains(list, "j000002") {
-			t.Errorf("the repo still lists the removed worktree:\n%s", list)
+			t.Error("the folder of the deleted bot's job is still there after the start")
 		}
 		if branches := must(repo, "branch", "--list", "reef/j000002"); branches == "" {
-			t.Error("the removed worktree's branch is gone")
+			t.Error("the removed job's branch is gone")
 		}
 		if _, err := os.Stat(gone); err == nil {
 			t.Error("the artifacts folder of the deleted bot's job is still there after the start")
@@ -175,18 +169,28 @@ func TestTidy_holdsTheJobsItRemoves(t *testing.T) {
 	if err := st.SetJobSession(ctx, "j000001", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+	if applied, err := st.EndJob(ctx, "j000001", store.JobEnd{State: store.JobFailed, Report: "ok"}, "ended"); err != nil || !applied {
 		t.Fatalf("EndJob = %v, %v", applied, err)
 	}
-	must(repo, "worktree", "add", "-q", "-b", "reef/j000001", r.worktree("j000001"), sha)
+	if err := clone(ctx, repo, r.worktree("j000001"), "reef/j000001", sha); err != nil {
+		t.Fatal(err)
+	}
 
-	// A git that holds the worktree remove until the file go is there.
+	if err := os.WriteFile(filepath.Join(r.worktree("j000001"), "w.txt"), []byte("w\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "w.txt"}, {"commit", "-qm", "work"}} {
+		must(r.worktree("j000001"), append([]string{"-c", "user.name=Pat", "-c", "user.email=pat@example.com",
+			"-c", "commit.gpgsign=false"}, args...)...)
+	}
+
+	// A git that holds the fetch that brings the job's branch until the file go is there.
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	stub := t.TempDir()
-	script := "#!/bin/sh\ncase \" $* \" in\n*\" worktree remove \"*)\n\t: > " + stub + "/removing\n" +
+	script := "#!/bin/sh\ncase \" $* \" in\n*\" fetch \"*)\n\t: > " + stub + "/removing\n" +
 		"\tn=0\n\twhile [ ! -e " + stub + "/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done ;;\nesac\n" +
 		"exec " + realGit + " \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(stub, "git"), []byte(script), 0o755); err != nil {
@@ -238,6 +242,9 @@ func TestTidy_holdsTheJobsItRemoves(t *testing.T) {
 	}
 	if _, err := os.Stat(r.worktree("j000001")); err == nil {
 		t.Error("the worktree is still there after the tidy")
+	}
+	if got := must(repo, "log", "-1", "--format=%s", "reef/j000001"); got != "work" {
+		t.Errorf("the removed folder's branch ends %q in the repo, want its last commit", got)
 	}
 	r.mu.Lock()
 	left := len(r.active)

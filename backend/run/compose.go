@@ -1222,7 +1222,7 @@ func sentence(tool string, input json.RawMessage, names map[string]string) strin
 // artifacts folder, what it can't use now (in setup <capabilities> says so), for a bot with Slack how to
 // link a message, then the bot's pending cards, then its routines and follow-ups, then its skills, but for those a timer run's timer
 // names, which its message holds in full, then for a bot whose Coding isn't off its jobs that still
-// hold a worktree. It also returns those blocks without the artifacts and the jobs: the text
+// hold their folder. It also returns those blocks without the artifacts and the jobs: the text
 // prompt.Build hashes to tell whether a resumed session gets <known> again. A job's own changes must
 // not, because the bot learns of them from the tool result or the wake line.
 func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool, statuses map[string]string) (string, string, error) {
