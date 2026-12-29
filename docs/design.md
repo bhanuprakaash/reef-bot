@@ -296,6 +296,9 @@ carry instructions.
   script runs: WebKit runs a frame's scripts on the window's own thread, so an endless one freezes
   Reef. Reef's own page has `frame-src 'self'`, so no frame can leave for another site. The content
   route sends `nosniff` and `CSP: sandbox`.
+- **The app's window reaches only `127.0.0.1`, with WebRTC and early connections off:** no CSP stops
+  those. The settings are WebKit's private ones, skipped where a macOS lacks them. The page's dialog
+  says "no network" only where WebRTC is off, so never in a browser.
 
 ## Server and UI
 
