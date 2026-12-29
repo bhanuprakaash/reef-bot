@@ -56,6 +56,12 @@ const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerC
 // The names in Slack's name for an id, as plain gives them: a DM's has everyone in it.
 const names = (name: string) => name.split(", ").map(plain);
 
+// The bot may add to a name, as in "#eng, in reply to Priya", but "Sam Lee" is not Slack's "Sam".
+const isNamed = (label: string, name: string) =>
+  names(name).some(
+    (n) => plain(label).startsWith(n) && /^\s*($|[,(:])/.test(plain(label).slice(n.length)),
+  );
+
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -473,7 +479,7 @@ function Card({
                 <span className="font-mono">{card.channel}</span>
               )}
               {card.replyTo && " in a thread"}
-              {card.name && card.label && !names(card.name).includes(plain(card.label)) && (
+              {card.name && card.label && !isNamed(card.label, card.name) && (
                 <span className="block text-warn">The bot wrote “{card.label}”</span>
               )}
               {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (

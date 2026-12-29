@@ -397,7 +397,7 @@ func TestUI(t *testing.T) {
 				slackCall("read_channel", `{"channel_id":"C_ENG"}`),
 				slackCall("read_channel", `{"channel_id":"D_PRIYA"}`),
 				sendCall(`{"channel":"U_LENA","to":"Priya Shah","text":"Offer letter"}`),
-				sendCall(`{"channel":"C_ENG","to":"eng","text":"Shipping 4.2"}`),
+				sendCall(`{"channel":"C_ENG","to":"#eng, in reply to Sam","text":"Shipping 4.2"}`),
 				sendCall(`{"channel":"U_NEW","to":"Sam","text":"Hi"}`),
 				sendCall(`{"channel":"D_PRIYA","to":"Priya Shah","text":"Thursday at 11?"}`),
 			} {
