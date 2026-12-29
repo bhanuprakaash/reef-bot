@@ -734,7 +734,7 @@ export const CardSend = "send"; // a Slack message: Send or Discard
 /**
  * Card kinds.
  */
-export const CardMemory = "memory"; // a me.md change: Approve or Discard
+export const CardMemory = "memory"; // a me.md or people.md change: Approve or Discard
 /**
  * Card kinds.
  */
