@@ -23,7 +23,8 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-const _uiTestLimit = 2 * time.Minute
+// _uiTestLimit is over the longest test.setTimeout of the specs, so Playwright's own error comes first.
+const _uiTestLimit = 6 * time.Minute
 
 var (
 	_specTitle = regexp.MustCompile(`(?m)^test\("([a-z]+\.[0-9]+) `)

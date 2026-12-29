@@ -1170,6 +1170,7 @@ func newCoderWith(t *testing.T, mode string, cfg *fakeslack.Config, env ...strin
 		t.Fatalf("set owner: %d", res.StatusCode)
 	}
 	c := &coder{t: t, r: r, home: home, fake: fake, feed: r.watch(t), repo: newRepo(t)}
+	c.feed.wait = 90 * time.Second // a job's command sends no view, and on a busy Mac takes up to a minute
 	c.coding(mode)
 	c.feed.until(t, "the first snapshot", first)
 	return c
