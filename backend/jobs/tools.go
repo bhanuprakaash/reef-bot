@@ -262,14 +262,14 @@ func exploreStartTool() protocol.Tool {
 // Call runs one call of the job tools for the bot, which may do what access says and whose run holds
 // the owner's messages owner.
 func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int64,
-	p protocol.CallToolParams) protocol.CallToolResult {
+	p protocol.CallToolParams, lands *Landings) protocol.CallToolResult {
 	switch p.Tool {
 	case "start":
 		b, err := ParseBrief(p.Input)
 		if err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		return r.Start(ctx, bot, access, owner, b)
+		return r.Start(ctx, bot, access, owner, b, lands)
 	case "jobs":
 		var a struct {
 			ID     string  `json:"id"`

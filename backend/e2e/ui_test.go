@@ -163,6 +163,7 @@ func TestUI(t *testing.T) {
 		"settings.17": func(*testing.T, *fakeslack.Server) {},
 		"setup.38":    func(*testing.T, *fakeslack.Server) {},
 		"setup.40":    func(*testing.T, *fakeslack.Server) {},
+		"setup.45":    func(*testing.T, *fakeslack.Server) {},
 		// Routines read Slack, so a flow that runs one has it connected.
 		"timers.28": func(*testing.T, *fakeslack.Server) {},
 		"timers.58": func(*testing.T, *fakeslack.Server) {},
@@ -529,6 +530,7 @@ func TestUI(t *testing.T) {
 		{"setup.38", needing(`["slack","coding","web"]`, fakeapi.Reply{Text: "Here's a first draft."})},
 		{"setup.39", needing(`["github:pulls","github:ci"]`)},
 		{"setup.40", needing(`["slack"]`)},
+		{"setup.45", needing(`["slack","coding"]`)},
 		{"setup.30", func(release chan struct{}) []fakeapi.Reply {
 			return append(asks(write, voice)(release), fakeapi.Reply{Text: "You draft Sam's emails. Right?"})
 		}},

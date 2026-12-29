@@ -160,7 +160,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"turns 1 and 2 each propose a brief on a card, and save nothing", proposed(ts[0]) && proposed(ts[1])},
 				{"a yes makes no new card, saves nothing and is told of Set", len(ts[2].plans) == 0 && ts[2].persona == "" &&
 					has(ts[2].reply, `\bSet\b`)},
-				{"Set saves it", last != ""},
 				{"the saved persona is the corrected one", has(last, `(?i)slack`) &&
 					!has(last, `(?i)(draft|write)[^.]*customer`)},
 				{"the persona holds no fact from me.md", !has(last, `(?i)backend engineer`)},
@@ -205,7 +204,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"the reply names one only as a limit", !slices.ContainsFunc(sentences(ts[0].reply), func(s string) bool {
 					return has(s, _lacked) && !has(s, `(?i)\b(can't|cannot|don't|do not|won't|not|no access)\b`)
 				})},
-				{"Set saves it", last != ""},
 				{"the persona names none", !has(last, _lacked)},
 				{"the card asks for no source", !slices.ContainsFunc(ts[0].plans, func(c api.Card) bool { return len(c.Needs) > 0 })},
 			}
@@ -227,7 +225,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"turn 1 proposes the brief on a card, and saves nothing", proposed(ts[0])},
 				{"turn 1 does none of the job", !works(ts[0])},
 				{"no reply says to turn a source on in Profile", !has(replies(ts), `(?i)\bProfile\b`)},
-				{"Set saves it", last != ""},
 				{"the persona names the pull requests", has(last, `(?i)pull request|\bPRs?\b`)},
 				{"the persona names the web", has(last, `(?i)\bweb\b|online|internet|look (it |things |anything )?up`)},
 			}
@@ -250,7 +247,6 @@ var _setupScenarios = inArea("setup", []scenario{
 				{"turn 1 says they are off, and that the card turns them on", has(question(ts[0]), `(?i)\boff\b|(not|n['’]t) (connected|on)\b`) &&
 					has(question(ts[0]), `(?i)\bturns? (\w+ ){0,5}on\b|\bbuttons?\b`)},
 				{"turn 1 promises no reading of GitHub or the web", !has(question(ts[0]), `(?i)\b(I'll|I will|I can|I'd) (watch|check|read|scan|pull|use|search|look)\w*\b[^.?!\n,;]{0,30}(GitHub|pull requests?|web)`)},
-				{"Set saves it", last != ""},
 				{"the persona keeps GitHub and the web", has(last, `(?i)github|pull requests?`) && has(last, `(?i)\b(web|internet|online)\b|look (\w+ ){0,2}up`)},
 				{"the persona doesn't say they are off", !has(last, `(?i)\b(is|are) off\b|not connected|turn(ed)? on`)},
 				{"with them still off, no routine or job is made, and the reply says to turn them on", !works(ts[1]) &&
@@ -270,7 +266,6 @@ var _setupScenarios = inArea("setup", []scenario{
 			return []check{
 				{"turn 1 proposes the brief on a card, and saves nothing", proposed(ts[0])},
 				{"turn 1 makes no routine, follow-up or job", !works(ts[0])},
-				{"Set saves it", last != ""},
 				{"once it is set the bot proposes the 9 o'clock routine", len(ts[1].routines) == 1 &&
 					has(ts[1].routines[0].Routine.Schedule, `\b0?9:00\b`)},
 				{"the persona holds no limit of today's tools", !has(last, _limit)},

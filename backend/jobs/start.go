@@ -98,18 +98,19 @@ func ParseBrief(input json.RawMessage) (Brief, error) {
 
 // Start is the bot's start of a job. access is what the bot may do and owner the ids of the owner's
 // messages the run holds. It returns the job's id at once, the job queued or running; a start the
-// run made already returns that job.
+// run made already returns that job. lands is told where a code job leaves its work.
 func (r *Runner) Start(ctx context.Context, bot int64, access Access, owner []int64,
-	b Brief) protocol.CallToolResult {
+	b Brief, lands *Landings) protocol.CallToolResult {
 	repo, why, err := r.check(ctx, access, owner, b)
 	if err != nil || why != "" {
 		return r.refused(why, err)
 	}
 	j, fresh, why, err := r.begin(ctx, bot, owner, b, repo)
-	switch {
-	case err != nil || why != "":
+	if err != nil || why != "" {
 		return r.refused(why, err)
-	case !fresh:
+	}
+	lands.add(j)
+	if !fresh {
 		return text(fmt.Sprintf("Job %s was already started from this message (%s); no new job.", j.ID, j.State))
 	}
 	waiting := ""

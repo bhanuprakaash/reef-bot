@@ -31,7 +31,27 @@ var (
 // memory is plain text that later runs read. A password made of letters alone passes, since
 // "password: ask Priya" looks the same; so does one with no ":", "=" or "is" before it.
 func SecretIn(text string) string {
-	found := _key.MatchString(text)
+	return secretAdded("", text)
+}
+
+// secretAdded is SecretIn for an edit: only a secret that before doesn't hold as often counts. It
+// reads the whole texts, as the label of a new value may stand on a line the edit leaves alone.
+func secretAdded(before, after string) string {
+	had := secrets(before)
+	for _, value := range secrets(after) {
+		i := slices.Index(had, value)
+		if i < 0 {
+			return "Not saved: this looks like a password or key, and memory is plain text. Tell them, and " +
+				"suggest a password manager."
+		}
+		had = slices.Delete(had, i, i+1)
+	}
+	return ""
+}
+
+// secrets are the keys and the labelled passwords and keys in text.
+func secrets(text string) []string {
+	out := _key.FindAllString(text, -1)
 	for _, m := range _labelled.FindAllStringSubmatch(text, -1) {
 		password, value := m[1] != "", strings.TrimRight(m[3], ".,;)")
 		shortest := 12 // real keys are long, and "token: OAuth2" is a note
@@ -39,20 +59,10 @@ func SecretIn(text string) string {
 			shortest = 6
 		}
 		mixed := _digit.MatchString(value) && _letter.MatchString(value)
-		found = found || len(value) >= shortest && !_plain.MatchString(value) &&
-			(mixed || password && _numeric.MatchString(value))
+		if len(value) >= shortest && !_plain.MatchString(value) &&
+			(mixed || password && _numeric.MatchString(value)) {
+			out = append(out, value)
+		}
 	}
-	if !found {
-		return ""
-	}
-	return "Not saved: this looks like a password or key, and memory is plain text. Tell them, and " +
-		"suggest a password manager."
-}
-
-// secretAdded is SecretIn for the lines an edit changes: the new text alone may be a bare password
-// whose label was there before.
-func secretAdded(before, after string) string {
-	old := strings.Split(before, "\n")
-	return SecretIn(strings.Join(slices.DeleteFunc(strings.Split(after, "\n"),
-		func(line string) bool { return slices.Contains(old, line) }), "\n"))
+	return out
 }

@@ -14,6 +14,44 @@ import (
 	"reefbot/store"
 )
 
+func TestLandings(t *testing.T) {
+	const (
+		github = "git@github.com:acme/widgets.git"
+		pr     = "A draft PR opens once the work is checked."
+		pushed = "Its branch is pushed once the work is checked."
+		stays  = "The work stays on its own branch: the repo has no remote to push it to."
+	)
+	code := func(remote string) store.Job { return store.Job{Kind: KindCode, Remote: remote} }
+	for _, tt := range []struct {
+		name  string
+		jobs  []store.Job
+		reply string
+		want  string
+	}{
+		{"GitHub", []store.Job{code(github)}, "I've started the fix.", pr},
+		{"Azure DevOps", []store.Job{code("https://dev.azure.com/acme/web/_git/site")}, "I've started the fix.", pr},
+		{"another remote", []store.Job{code("https://git.example.com/a.git")}, "I've started the fix.", pushed},
+		{"no remote", []store.Job{code("")}, "I've started the fix.", stays},
+		{"a reply that says a PR follows", []store.Job{code(github)}, "Started. A draft pull request opens when it passes.", ""},
+		{"a reply that says the branch is pushed", []store.Job{code(github)}, "Started. Reef pushes its branch after the checks.", ""},
+		{"a PR that no remote can have", []store.Job{code("")}, "Started. A draft PR follows.", stays},
+		{"two jobs in one kind of place", []store.Job{code(github), code(github)}, "Started both.", pr},
+		{"two jobs in two repos", []store.Job{code(github), code("")}, "Started both.", ""},
+		{"an explore job", []store.Job{{Kind: KindExplore}}, "I'm reading the code.", ""},
+		{"no job", nil, "Hello.", ""},
+	} {
+		t.Run("jobs.92 "+tt.name, func(t *testing.T) {
+			var l Landings
+			for _, j := range tt.jobs {
+				l.add(j)
+			}
+			if got := l.Line(tt.reply); got != tt.want {
+				t.Errorf("Line(%q) = %q, want %q", tt.reply, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPush(t *testing.T) {
 	t.Run("jobs.53 the draft PR's URL is stored as soon as gh returns it, before the job ends", func(t *testing.T) {
 		ctx := context.Background()

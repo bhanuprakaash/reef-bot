@@ -165,7 +165,7 @@ func readerOf(t *testing.T, n int, report string) (r *Runner, bot int64) {
 func read(t *testing.T, r *Runner, bot int64, input string) string {
 	t.Helper()
 	res := r.Call(t.Context(), bot, Access{Coding: api.CodingExplore}, nil,
-		protocol.CallToolParams{Server: Server, Tool: "jobs", Input: json.RawMessage(input)})
+		protocol.CallToolParams{Server: Server, Tool: "jobs", Input: json.RawMessage(input)}, &Landings{})
 	if res.IsError {
 		t.Fatalf("jobs %s: %s", input, res.Content[0].Text)
 	}
@@ -227,7 +227,7 @@ func TestJobsTool_repos(t *testing.T) {
 				}
 			}
 			res := r.Call(t.Context(), bot, access, nil,
-				protocol.CallToolParams{Server: Server, Tool: "jobs", Input: json.RawMessage(input)})
+				protocol.CallToolParams{Server: Server, Tool: "jobs", Input: json.RawMessage(input)}, &Landings{})
 			return res.Content[0].Text
 		}
 		const known = "Known repos, for start's repo: billing, payments-api.\n"

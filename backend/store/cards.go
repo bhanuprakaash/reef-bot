@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -238,7 +239,7 @@ func (s *Store) SetPersonaCard(ctx context.Context, botID, id int64, was func(pe
 		if _, err := tx.ExecContext(ctx, "UPDATE bots SET persona = ? WHERE id = ?", text, botID); err != nil {
 			return "", "", fmt.Errorf("set persona: %w", err)
 		}
-		if persona != "" {
+		if strings.TrimSpace(persona) != "" { // a blank one is none, as for a run
 			return "done", "", nil
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO events (bot_id, source, source_id, payload, created_at)
