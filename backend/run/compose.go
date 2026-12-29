@@ -120,7 +120,8 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is what its session has read through a
-// connection, the web, a research job or a job's file: the hook adds to it and the gate reads it,
+// connection, the web, an explore or research job or a job's file, or from earlier messages that did:
+// the hook adds to it and the gate reads it,
 // one after the other, as the engine reads its messages, and the run reads it once the engine is
 // done. names are the channels the run's Slack results named, by id: the hook adds to it
 // and the status sentences read it, on the same goroutine.
@@ -167,10 +168,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			var source string
 			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
-				if !wk.isResearch(ctx, b.id, in.Input.ID) {
-					return protocol.HookResult{}
-				}
-				source = store.ReadResearch
+				source = wk.jobRead(ctx, b.id, in.Input.ID)
 			case in.Tool == _webSearch:
 				source = store.ReadWeb
 			case isConn:
@@ -240,11 +238,18 @@ func spotlight(source, id string, response json.RawMessage) protocol.HookResult 
 		UpdatedToolOutput: out}}
 }
 
-// isResearch is whether the bot's job id is a research job: its report is text from pages anyone can
-// write, so reading it is an outside read. A job it can't read is not one.
-func (wk *Worker) isResearch(ctx context.Context, bot int64, id string) bool {
+// jobRead is the kind of outside read that reading the bot's job id is, "" for none. An explore or
+// research job's report holds text from a repo's files or from pages, which others write; a code
+// job's is not one, nor is a job it can't read.
+func (wk *Worker) jobRead(ctx context.Context, bot int64, id string) string {
 	j, ok, err := wk.store.Job(ctx, bot, id)
-	return err == nil && ok && j.Kind == jobs.KindResearch
+	switch {
+	case err != nil || !ok || j.Kind == jobs.KindCode:
+		return ""
+	case j.Kind == jobs.KindExplore:
+		return store.ReadExplore
+	}
+	return store.ReadResearch
 }
 
 // _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
@@ -255,7 +260,7 @@ const _webSearch = "WebSearch"
 const _toolSearch = "ToolSearch"
 
 // _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
-// in a hook: each is an outside read, the last when the job is a research job.
+// in a hook: each is an outside read, the last when the job is an explore or research job.
 var _outsideReads = "^(mcp__(" + strings.Join(connections.All, "|") + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
@@ -757,7 +762,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || (len(failed) == 0 && !unread)) {
 		told = nil
 	}
-	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
+	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved, Reads: outside}
 	if c.Timer.Kind == api.TimerRoutine {
 		wrote.Sources, wrote.Moved = briefs.Sources(c.Connections), read
 	}

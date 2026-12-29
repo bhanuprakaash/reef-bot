@@ -56,6 +56,8 @@ type Wrote struct {
 	// Items are what the run's briefs reported, and Resolved the ids it closed.
 	Items    []Item
 	Resolved []string
+	// Reads is what the run read from outside.
+	Reads Reads
 }
 
 // Bookmarks returns the routine's bookmarks: the time it last read each source up to.

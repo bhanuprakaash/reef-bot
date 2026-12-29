@@ -199,12 +199,14 @@ const (
 	ReadSlack    = "slack"
 	ReadGitHub   = "github"
 	ReadResearch = "research" // a research job's report or log, read with jobs
+	ReadExplore  = "explore"  // an explore job's report or log, read with jobs
 	ReadArtifact = "artifact" // a file a job made, in the bot's artifacts
 	ReadWeb      = "web"      // a WebSearch
+	ReadChat     = "chat"     // earlier messages of the chat that a run which read outside wrote
 )
 
 // ReadKinds are the sources in the order Reads keeps them.
-var ReadKinds = []string{ReadSlack, ReadGitHub, ReadResearch, ReadArtifact, ReadWeb}
+var ReadKinds = []string{ReadSlack, ReadGitHub, ReadResearch, ReadExplore, ReadArtifact, ReadWeb, ReadChat}
 
 // Reads is what a session read from outside: each source once, in ReadKinds. Empty when it read
 // nothing from outside.
@@ -235,12 +237,18 @@ type Last struct {
 }
 
 // Exchange is what the owner said in one run and the bot's reply. A timer run's has no Say, but its
-// Label (see Label) and the reply it told the owner.
+// Label (see Label) and the reply it told the owner. Outside is true when the run read from outside; ReadChat
+// alone doesn't count, so what one read taints ends with the exchanges of the run that made it.
 type Exchange struct {
-	Say   string
-	Reply string
-	Label string
+	Say     string
+	Reply   string
+	Label   string
+	Outside bool
 }
+
+// _outside is Exchange.Outside of an outbox row.
+const _outside = `EXISTS (SELECT 1 FROM runs r, json_each(r.reads) j
+	WHERE r.id = outbox.run_id AND j.value != '` + ReadChat + `')`
 
 // Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
 // adds one to the events' server-error waits.
@@ -1167,6 +1175,10 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 		if err := w.write(ctx, tx, runID); err != nil {
 			return err
 		}
+		reads, _ := json.Marshal(append(Reads{}, w.Reads...))
+		if _, err := tx.ExecContext(ctx, "UPDATE runs SET reads = ? WHERE id = ?", string(reads), runID); err != nil {
+			return fmt.Errorf("record reads: %w", err)
+		}
 		if said == nil {
 			return setOutcome(ctx, tx, runID, _quiet)
 		}
@@ -1345,7 +1357,7 @@ func (s *Store) BriefMark(ctx context.Context, botID int64) (int64, error) {
 // BriefsSince returns the bot's briefs with an outbox id above after and up to upto, oldest first,
 // as Exchanges returns them: a brief that said nothing is none.
 func (s *Store) BriefsSince(ctx context.Context, botID, after, upto int64) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT reply, label, brief->>'kind' FROM outbox
+	rows, err := s.db.QueryContext(ctx, `SELECT reply, label, brief->>'kind', `+_outside+` FROM outbox
 		WHERE bot_id = ? AND brief IS NOT NULL AND reply != '' AND id > ? AND id <= ? ORDER BY id`,
 		botID, after, upto)
 	if err != nil {
@@ -1356,7 +1368,7 @@ func (s *Store) BriefsSince(ctx context.Context, botID, after, upto int64) ([]Ex
 	for rows.Next() {
 		var e Exchange
 		var name, kind string
-		if err := rows.Scan(&e.Reply, &name, &kind); err != nil {
+		if err := rows.Scan(&e.Reply, &name, &kind, &e.Outside); err != nil {
 			return nil, fmt.Errorf("scan brief: %w", err)
 		}
 		e.Label = Label(kind, name)
@@ -1382,7 +1394,8 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply || COALESCE((SELECT
 			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
 			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
-			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', '')
+			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', ''),
+			`+_outside+`
 		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE reply != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
@@ -1393,7 +1406,7 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	for rows.Next() {
 		var e Exchange
 		var name, kind string
-		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind); err != nil {
+		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind, &e.Outside); err != nil {
 			return nil, fmt.Errorf("scan exchange: %w", err)
 		}
 		if kind != "" {

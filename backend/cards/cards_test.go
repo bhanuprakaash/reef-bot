@@ -23,9 +23,12 @@ func TestHeld(t *testing.T) {
 			`["slack","github","web"]`},
 		{"a research report and a job's file", []string{store.ReadArtifact, store.ReadResearch},
 			`["research","artifact"]`},
+		{"earlier messages, both job reports and a job's file",
+			[]string{store.ReadChat, store.ReadArtifact, store.ReadExplore, store.ReadResearch},
+			`["research","explore","artifact","chat"]`},
 	}
 	for _, tt := range tests {
-		t.Run("cards.44 a held result names "+tt.name+" in order", func(t *testing.T) {
+		t.Run("cards.55 a held result names "+tt.name+" in order", func(t *testing.T) {
 			t.Parallel()
 			var read store.Reads
 			for _, source := range tt.give {

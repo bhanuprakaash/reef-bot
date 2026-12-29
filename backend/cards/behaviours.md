@@ -42,7 +42,7 @@ lives with the evals, not here.
 - `cards.37` A send card clicked after Slack is turned off for its bot fails "Not done — Slack is off for this bot" and sends nothing.
 - `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.
 - `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job; a card already waiting, one declined and one already proposed keep their sentences.
-- `cards.44` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.
+- `cards.44` ~~A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.~~ Retired: two more sources; replaced by `cards.55`.
 - `cards.45` A card shows under the reply of the run that made it, not above it; while that run works it shows under the owner's message, and a card being edited when the reply arrives stays open with its text.
 - `cards.46` While a card's answer is on its way its other buttons stay in place, disabled, so the row doesn't change under the pointer.
 - `cards.47` After setup too, a persona or `me.md` change the bot proposes is refused, with a reason it can act on and no card, when it has a he or she word (those of `setup.25`) that is in neither the owner's last 20 exchanges, this run's message nor the text it replaces.
@@ -50,3 +50,7 @@ lives with the evals, not here.
 - `cards.49` After an outside read, `remember` or `edit_memory` on `people.md`, under any spelling of its name, makes a memory card for `people.md` and writes nothing until Approve; with nothing read from outside it is written at once.
 - `cards.50` A send card shows the name Slack gives for its channel id, as any bot's Slack read showed it; when the bot wrote another name the card shows both, and an id Reef has never seen says the name isn't checked.
 - `cards.51` The text of a Slack message can't give an id its name.
+- `cards.52` A run that is sent an earlier exchange of a run that read from outside (a new session's recent chat, or a brief a resumed session is told of) holds what needs a card after such a read: after a read long enough to end its session, after a switch the owner turns on, 61 minutes later, and after a routine's brief.
+- `cards.53` Reading an explore job's report or log with `jobs` is an outside read, as a research job's is; a code job's is not.
+- `cards.54` The outside read an exchange carries on ends once the exchanges of the runs that read have left the recent chat.
+- `cards.55` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.

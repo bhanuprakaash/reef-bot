@@ -70,11 +70,18 @@ func TestSpec_outsideReads(t *testing.T) {
 		for _, j := range []store.NewJob{
 			{ID: "r1", Key: "r1", Bot: bot, Kind: jobs.KindResearch, Brief: "{}"},
 			{ID: "c1", Key: "c1", Bot: bot, Kind: jobs.KindCode, Brief: "{}", Repo: "/work/a", RepoName: "a"},
+			{ID: "e1", Key: "e1", Bot: bot, Kind: jobs.KindExplore, Brief: "{}", Repo: "/work/a", RepoName: "a"},
 		} {
 			if err := wk.store.AddJob(t.Context(), j); err != nil {
 				t.Fatal(err)
 			}
 		}
+		t.Run("cards.53 an explore job's log", func(t *testing.T) {
+			got := read(t, wk, bot, "PostToolUse", jobs.ReadTool, map[string]string{"id": "e1", "part": "log"})
+			if want := (store.Reads{"explore"}); !slices.Equal(got, want) {
+				t.Errorf("reads %v, want %v", got, want)
+			}
+		})
 		tests := []struct {
 			name  string
 			event string

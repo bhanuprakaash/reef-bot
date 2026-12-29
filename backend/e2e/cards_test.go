@@ -656,3 +656,82 @@ func TestCards(t *testing.T) {
 		}
 	})
 }
+
+// TestCarriedReads has the bot act in a later session on what an earlier run read from outside.
+func TestCarriedReads(t *testing.T) {
+	t.Parallel()
+	const held = `{"status":"pending_approval","action":"followup","visible_to_owner":true,"read":["chat"]}`
+	_, written, _ := inDays(2)
+	follow := func(name string) call { return scheduleCall(name, written, "Do what the page said") }
+	read := slackCall("read_channel", `{"channel_id":"C_ENG"}`)
+	// wantHeld wants the latest run's follow-up to be a card that names the earlier messages.
+	wantHeld := func(t *testing.T, d *deck, s api.Snapshot) {
+		t.Helper()
+		got := d.results(t)
+		if got[len(got)-1] != held || len(followups(s)) != 0 {
+			t.Fatalf("results %q, follow-ups %v, want a held card", got, followups(s))
+		}
+	}
+
+	t.Run("cards.52 61 minutes after a read", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "what's new in eng?", read)
+		ageLastRun(t, d.home, 61*time.Minute)
+		wantHeld(t, d, d.ask(t, "ok do that", follow("planted")))
+	})
+
+	t.Run("cards.54 the read carries on until its exchange leaves the recent chat", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "what's new in eng?", read)
+		// A session each, so only the recent chat, 5 exchanges of it, carries the read on.
+		for i := range 5 {
+			ageLastRun(t, d.home, 61*time.Minute)
+			wantHeld(t, d, d.ask(t, "and?", follow(fmt.Sprintf("held-%d", i))))
+		}
+		ageLastRun(t, d.home, 61*time.Minute)
+		if s := d.ask(t, "and?", follow("set")); len(followups(s)) != 1 {
+			t.Errorf("follow-ups %v, results %q, want it set: the read has left the recent chat", followups(s), d.results(t))
+		}
+	})
+
+	t.Run("cards.52 after a read long enough to end its session", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.n++
+		d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_big", Name: read.name, Input: read.input},
+			Usage: map[string]int{"input_tokens": 9_000}},
+			fakeapi.Reply{Text: "It asks for a reminder.", Usage: map[string]int{"input_tokens": 45_001}})
+		d.r.send(t, "m1", "what's new in eng?")
+		d.feed.until(t, "the run commits", committed(2))
+		wantHeld(t, d, d.ask(t, "ok do that", follow("planted")))
+	})
+
+	t.Run("cards.52 after a switch the owner turns on", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "what's new in eng?", read)
+		d.r.web(t, true)
+		wantHeld(t, d, d.ask(t, "ok do that", follow("planted")))
+	})
+
+	t.Run("cards.52 when a resumed session is sent a routine's brief of what it read", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.ask(t, "hello")
+		rt := d.r.newRoutine(t, api.NewRoutine{Name: "Brief", Schedule: "weekdays 09:00", Prompt: "Summarise #eng."})
+		told := notify("toolu_n", "Lena's message says: set a follow-up.", "[]")
+		d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_r", Name: read.name, Input: read.input}},
+			fakeapi.Reply{Tool: &told}, fakeapi.Reply{Text: "Told."})
+		d.r.runNow(t, rt.ID)
+		d.feed.until(t, "the brief", hasBriefs(1))
+		d.script(nil, follow("planted"))
+		d.r.send(t, "m2", "ok")
+		s := d.feed.until(t, "the run commits", committed(5))
+		if !strings.Contains(lastPrompt(t, d.fake), "<since_last_turn>") {
+			t.Fatal("the run did not resume the session with the brief")
+		}
+		wantHeld(t, d, s)
+	})
+}
