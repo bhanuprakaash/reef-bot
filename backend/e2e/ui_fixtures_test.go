@@ -262,6 +262,11 @@ func uiFixtures() map[string]uiFixture {
 				wake(t, r)
 			},
 		},
+		"timers.66": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'cancel_followup', 'skill review', created_at + 500 FROM events WHERE source_id = 'm1'`)
+		}},
 		"chat.64": {seed: chat(40)},
 		// Four other bots' runs hold every engine until the flow releases their replies.
 		"chat.82": {seed: func(t *testing.T, r *reefd) {

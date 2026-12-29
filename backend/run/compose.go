@@ -648,10 +648,13 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return t.staged.Call(c.Owner, p)
 		}
 		if p.Server == timers.Server {
-			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
+			res, cancelled, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
 				wk.unknownSkills(b.id))
 			if err != nil {
 				wk.log.Warn("timer tool failed", "bot", b.id, "run", c.RunID, "tool", p.Tool, "err", err)
+			}
+			if cancelled != "" {
+				wk.notice(ctx, b, c.RunID, p.Tool, cancelled)
 			}
 			if p.Tool != "list_timers" {
 				b.nudge()

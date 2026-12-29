@@ -508,6 +508,7 @@ func TestUI(t *testing.T) {
 		{"timers.64", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{rateLimited(time.Hour)}
 		}},
+		{"timers.66", nil},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
