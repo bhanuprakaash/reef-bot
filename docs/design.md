@@ -232,10 +232,13 @@ instructions.
 - **The clone is made as the job leaves the queue,** so a queued job holds none, and afresh while the
   job has no session: every ref, no hard link into the owner's repo, the identity in the repo's
   config, and the repo's own `origin`.
-- **Only the job's branch comes back,** fetched as each session ends, however it ends short of a
-  quit, and before the folder is removed. The fetch is the one git command run in the folder once the
-  job has it, as git's docs call `upload-pack` safe on an untrusted repo. A branch that something but
-  Reef moved since (its reflog says) is never overwritten, and the job fails with why.
+- **Only the job's branch comes back,** as each session ends, however it ends short of a quit, and
+  before the folder is removed. No git runs in the folder once the job has it: alternates or a link
+  there would carry in what the job's sandbox may not read. Reef reads the branch's sha and copies
+  the object files the owner's store lacks, through an `os.Root` that no link leaves, into a bare
+  repo of its own that borrows the owner's objects, and fetches from that; the fetch hashes what it
+  gets and fails on a missing object. A branch that something but Reef moved since (its reflog says)
+  is never overwritten, and the job fails with why.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step

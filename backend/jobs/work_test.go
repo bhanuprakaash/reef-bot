@@ -581,33 +581,220 @@ func TestWork_cutOffBeforeItsFirstMessage(t *testing.T) {
 	})
 }
 
-func TestBring_fifoInTheJobsFolder(t *testing.T) {
-	repo, base, _ := ownerRepo(t)
-	dir := filepath.Join(t.TempDir(), "job")
+// jobRepo is an owner repo and a clone of it for the job reef/j000001 with one commit, a.txt.
+func jobRepo(t *testing.T) (repo, dir string, must func(dir string, args ...string) string) {
+	t.Helper()
+	repo, base, must := ownerRepo(t)
+	dir = filepath.Join(t.TempDir(), "job")
 	if err := clone(t.Context(), repo, dir, "reef/j000001", base); err != nil {
 		t.Fatal(err)
 	}
-	// upload-pack, which the fetch starts in the folder, waits to read the job's ref for good.
-	ref := filepath.Join(dir, ".git", "refs", "heads", "reef", "j000001")
-	if err := os.Remove(ref); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(ref, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	commit(t, must, dir, "a.txt")
+	return repo, dir, must
+}
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- bring(ctx, repo, dir, "reef/j000001") }()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("bring read a folder with a FIFO for a ref, so the FIFO held nothing and this proves nothing")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("bring is still waiting on the FIFO 10s after its context ended")
+// commit commits a new file called name in dir.
+func commit(t *testing.T, must func(string, ...string) string, dir, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	must(dir, "add", name)
+	must(dir, "commit", "-qm", "Add "+name)
+}
+
+func TestBring_fifoInTheJobsFolder(t *testing.T) {
+	for name, fifo := range map[string]string{
+		"the branch's ref":  "refs/heads/reef/j000001",
+		"a loose object":    "objects/ab/" + strings.Repeat("a", 38),
+		"a folder of loose": "objects/cd",
+		"a pack":            "objects/pack/pack-" + strings.Repeat("a", 40) + ".pack",
+		"the git folder":    "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, dir, _ := jobRepo(t)
+			path := filepath.Join(dir, ".git", fifo)
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- bring(ctx, repo, dir, "reef/j000001") }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Error("bring took a folder with a FIFO in it as whole")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("bring is still waiting on the FIFO")
+			}
+		})
+	}
+}
+
+func TestBring_plantedLinks(t *testing.T) {
+	link := func(t *testing.T, to, at string) {
+		t.Helper()
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(t *testing.T, path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Each plants in gitDir what reaches into the secret repo's git folder, the job's ref naming its
+	// commit; the link in place of the ref leads to a file that names the job's own.
+	plants := map[string]func(t *testing.T, gitDir, secretGit, commit string){
+		"alternates": func(t *testing.T, gitDir, secretGit, commit string) {
+			write(t, filepath.Join(gitDir, "objects", "info", "alternates"), filepath.Join(secretGit, "objects")+"\n")
+			write(t, filepath.Join(gitDir, "refs", "heads", "reef", "j000001"), commit+"\n")
+		},
+		"a link in place of objects": func(t *testing.T, gitDir, secretGit, commit string) {
+			link(t, filepath.Join(secretGit, "objects"), filepath.Join(gitDir, "objects"))
+			write(t, filepath.Join(gitDir, "refs", "heads", "reef", "j000001"), commit+"\n")
+		},
+		"a link in place of a pack": func(t *testing.T, gitDir, secretGit, commit string) {
+			packs, err := filepath.Glob(filepath.Join(secretGit, "objects", "pack", "pack-*"))
+			if err != nil || len(packs) == 0 {
+				t.Fatalf("the secret repo's packs: %v, %v", packs, err)
+			}
+			for _, p := range packs {
+				link(t, p, filepath.Join(gitDir, "objects", "pack", filepath.Base(p)))
+			}
+			write(t, filepath.Join(gitDir, "refs", "heads", "reef", "j000001"), commit+"\n")
+		},
+		"a link in place of the branch's ref": func(t *testing.T, gitDir, secretGit, _ string) {
+			ref := filepath.Join(gitDir, "refs", "heads", "reef", "j000001")
+			own, err := os.ReadFile(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outside := filepath.Join(secretGit, "outside")
+			write(t, outside, string(own))
+			link(t, outside, ref)
+		},
+	}
+	t.Run("jobs.99 what a job plants in its clone's git folder reaches nothing outside its folder", func(t *testing.T) {
+		for name, plant := range plants {
+			t.Run(name, func(t *testing.T) {
+				repo, dir, must := jobRepo(t)
+				secret, _, _ := ownerRepo(t)
+				commit(t, must, secret, "secret.txt")
+				must(secret, "repack", "-adq")
+				objects := []string{must(secret, "rev-parse", "HEAD"), must(secret, "rev-parse", "HEAD^{tree}"),
+					must(secret, "rev-parse", "HEAD:secret.txt")}
+				plant(t, filepath.Join(dir, ".git"), filepath.Join(secret, ".git"), objects[0])
+
+				if err := bring(t.Context(), repo, dir, "reef/j000001"); err == nil {
+					t.Error("bring took what the link or alternates reach")
+				}
+				for _, o := range objects {
+					if _, err := git(t.Context(), repo, "cat-file", "-e", o); err == nil {
+						t.Errorf("the owner's repo has the secret object %s", o)
+					}
+				}
+			})
+		}
+	})
+}
+
+func TestBring_kindsOfRepo(t *testing.T) {
+	// identity is what ownerRepo sets, for a repo made from another.
+	identity := func(must func(string, ...string) string, repo string) string {
+		must(repo, "config", "user.name", "Pat")
+		must(repo, "config", "user.email", "pat@example.com")
+		must(repo, "config", "commit.gpgsign", "false")
+		return repo
+	}
+	owners := map[string]func(t *testing.T) (string, func(string, ...string) string){
+		"an ordinary repo": func(t *testing.T) (string, func(string, ...string) string) {
+			repo, _, must := ownerRepo(t)
+			return repo, must
+		},
+		"a shallow repo": func(t *testing.T) (string, func(string, ...string) string) {
+			from, _, must := ownerRepo(t)
+			commit(t, must, from, "b.txt")
+			repo := filepath.Join(t.TempDir(), "shallow")
+			must(from, "clone", "-q", "--depth", "1", "file://"+from, repo)
+			must(repo, "remote", "remove", "origin") // its ref would hold the job's base too
+			return identity(must, repo), must
+		},
+		"a repo with alternates": func(t *testing.T) (string, func(string, ...string) string) {
+			from, _, must := ownerRepo(t)
+			repo := filepath.Join(t.TempDir(), "shared")
+			must(from, "clone", "-q", "--shared", from, repo)
+			return identity(must, repo), must
+		},
+		"a linked worktree": func(t *testing.T) (string, func(string, ...string) string) {
+			from, _, must := ownerRepo(t)
+			repo := filepath.Join(t.TempDir(), "linked")
+			must(from, "worktree", "add", "-q", "--detach", repo)
+			return repo, must
+		},
+		"a sha256 repo": func(t *testing.T) (string, func(string, ...string) string) {
+			t.Setenv("GIT_DEFAULT_HASH", "sha256")
+			repo, _, must := ownerRepo(t)
+			if err := os.Unsetenv("GIT_DEFAULT_HASH"); err != nil {
+				t.Fatal(err)
+			}
+			return repo, must
+		},
+		"an owner whose config asks for reftable and explicit bare repos": func(t *testing.T) (string, func(string, ...string) string) {
+			config := filepath.Join(t.TempDir(), "gitconfig")
+			if err := os.WriteFile(config, []byte("[init]\n\tdefaultRefFormat = reftable\n"+
+				"[safe]\n\tbareRepository = explicit\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CONFIG_GLOBAL", config)
+			repo, _, must := ownerRepo(t)
+			return repo, must
+		},
+	}
+	t.Run("jobs.97 the branch comes into each kind of repo, packed, and again after an amend", func(t *testing.T) {
+		for name, owner := range owners {
+			t.Run(name, func(t *testing.T) {
+				repo, must := owner(t)
+				dir := filepath.Join(t.TempDir(), "job")
+				if err := clone(t.Context(), repo, dir, "reef/j000001", must(repo, "rev-parse", "HEAD")); err != nil {
+					t.Fatal(err)
+				}
+				// The job's base is then under no ref of the owner's: the fetch has to walk past it.
+				must(repo, "commit", "-q", "--amend", "-m", "The owner's own")
+				brought := func(when string) {
+					t.Helper()
+					if err := bring(t.Context(), repo, dir, "reef/j000001"); err != nil {
+						t.Fatalf("bring %s: %v", when, err)
+					}
+					if got, want := must(repo, "rev-parse", "reef/j000001"), must(dir, "rev-parse", "HEAD"); got != want {
+						t.Fatalf("the branch is at %s %s, want the job's %s", got, when, want)
+					}
+					must(repo, "rev-list", "--objects", "reef/j000001") // every object is there
+				}
+				commit(t, must, dir, "a.txt")
+				must(dir, "gc", "-q")
+				if _, err := os.Lstat(filepath.Join(dir, ".git", "refs", "heads", "reef", "j000001")); err == nil {
+					t.Fatal("gc left the branch's ref loose, so packed-refs is not read")
+				}
+				brought("from packed-refs and packs")
+				must(dir, "commit", "-q", "--amend", "-m", "Amended")
+				brought("after an amend")
+			})
+		}
+	})
 }
 
 func TestClone_missingFiles(t *testing.T) {

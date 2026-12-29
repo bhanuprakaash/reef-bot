@@ -19,7 +19,6 @@ import (
 // a file named fail is there, after sleeping the seconds a file named sleep holds and then for as long
 // as a file named hold is there. A child outlives a gh that is killed, so a call holds its caller either
 // way. Only the account bhanupotteri has a token (gh auth token --user).
-// A held call leaves gh's process group, so it holds the session's end though Stop kills that group.
 const _forgeScript = `#!/bin/sh
 dir=$(dirname "$0")
 name=$(basename "$0")
@@ -30,7 +29,7 @@ if [ "$name $1 $2" = "gh auth token" ]; then
 fi
 { echo "--- $name"; for a in "$@"; do echo "$a"; done; [ "$name" = gh ] && echo "GH_TOKEN=$GH_TOKEN"; } >> "$dir/calls"
 [ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
-[ -f "$dir/hold" ] && perl -e 'setpgrp; exec @ARGV' sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
+[ -f "$dir/hold" ] && sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
 if [ -f "$dir/fail" ]; then echo "fake $name: not allowed" >&2; exit 1; fi
 if [ "$name" = gh ]; then echo https://github.com/acme/widgets/pull/7; else echo https://dev.azure.com/acme/web/_git/widgets/pullrequest/9; fi
 `
