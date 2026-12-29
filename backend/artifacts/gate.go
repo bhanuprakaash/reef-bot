@@ -85,7 +85,7 @@ func (a *Artifacts) target(botID int64, path string) (name string, ok bool) {
 	if err != nil {
 		return "", false
 	}
-	resolved, err := resolve(filepath.Clean(path))
+	resolved, err := Resolve(filepath.Clean(path))
 	switch {
 	case err != nil:
 		return "", false
@@ -146,10 +146,10 @@ func SafeName(name string) string {
 	return name
 }
 
-// resolve is path with its symlinks followed. What doesn't exist yet is kept as it is, under its
+// Resolve is path with its symlinks followed. What doesn't exist yet is kept as it is, under its
 // nearest parent that does; a symlink pointing at nothing is an error, since writing to it would
 // make the file where it points.
-func resolve(path string) (string, error) {
+func Resolve(path string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return resolved, err
@@ -157,7 +157,7 @@ func resolve(path string) (string, error) {
 	if _, lerr := os.Lstat(path); lerr == nil {
 		return "", err
 	}
-	parent, err := resolve(filepath.Dir(path))
+	parent, err := Resolve(filepath.Dir(path))
 	if err != nil {
 		return "", err
 	}

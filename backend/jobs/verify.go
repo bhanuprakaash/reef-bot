@@ -127,7 +127,7 @@ func (r *Runner) verified(ctx context.Context, j store.Job, b Brief, model, veri
 }
 
 // touched is the files the job committed up to sha since its base that are in or under a forbidden
-// path. Our git reads the owner's repo only, never the job's worktree.
+// path. Our git reads the owner's repo only, never the job's folder.
 func touched(ctx context.Context, j store.Job, sha string, forbidden []string) ([]string, error) {
 	if len(forbidden) == 0 {
 		return nil, nil
@@ -171,7 +171,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 	}()
 
-	spec, err := r.spec(write, j, Brief{}, verifier, usd, verifierPrompt(b, j.FollowUps, sha), "", nil)
+	spec, err := r.spec(write, j, Brief{}, verifier, usd, verifierPrompt(b, j.FollowUps, sha), "")
 	if err == nil { // the repo's git folder holds the checkout's HEAD and the branches: commit and branch would write there
 		var common string
 		if common, err = gitDir(write, j.Repo); err == nil {

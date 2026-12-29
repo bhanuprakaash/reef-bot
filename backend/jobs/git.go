@@ -1,23 +1,36 @@
 package jobs
 
-// git.go runs git, and gh and az for the draft PR. git runs only in an owner repo, never in a job's
-// worktree: a job can point its `.git` at a config of its own, and `core.fsmonitor` there would run
-// outside the sandbox.
+// git.go runs git, and gh and az for the draft PR, and moves a code job's work: clone makes the job's
+// folder a clone of its own, and bring takes its branch back into the owner's repo. git runs in a
+// job's folder only while clone makes it: after that the job controls what is there, and reefd has no
+// sandbox, so bring reads the files itself and git reads copies of them.
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const _gitLimit = 2 * time.Minute
+
+var (
+	_sha = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	// The object files git names, under objects/. info/, where alternates is, is not among them.
+	_objectDir  = regexp.MustCompile(`^([0-9a-f]{2}|pack)$`)
+	_objectFile = regexp.MustCompile(
+		`^([0-9a-f]{2}/([0-9a-f]{38}|[0-9a-f]{62})|pack/pack-([0-9a-f]{40}|[0-9a-f]{64})\.(pack|idx))$`)
+)
 
 // git runs `git -C repo args` and returns its output.
 func git(ctx context.Context, repo string, args ...string) (string, error) {
@@ -44,7 +57,7 @@ func run(ctx context.Context, env []string, name string, args ...string) (string
 	return string(out), nil
 }
 
-// gitDir is the folder that holds the repo's refs and its worktrees' folders, absolute and with
+// gitDir is the folder that holds the repo's refs and objects, absolute and with
 // symlinks resolved as the sandbox matches them. It is not <repo>/.git when that is a file, in a
 // linked worktree or a submodule.
 func gitDir(ctx context.Context, repo string) (string, error) {
@@ -59,56 +72,258 @@ func gitDir(ctx context.Context, repo string) (string, error) {
 	return filepath.EvalSymlinks(dir)
 }
 
-// refsDenied is every path in the repo's git folder that the code job id, on branch, may not write:
-// every ref but its branch, and its lock, as the repo has them now; the tags, remotes, notes, replace
-// refs and stash; HEAD and packed-refs and their locks; every worktree's folder but its own; and, for
-// each of the other jobs in the repo, its branch, the lock and its worktree's folder, though none
-// exists yet. claude's sandbox lets a deny win over an allow inside it, so the job's branch can't be
-// carved out of a deny of refs/. A ref or worktree made after this, by a job with no row yet, is not
-// in it. The job's own folder is found by its name, never by what the job's worktree says: the job
-// writes there.
-func refsDenied(ctx context.Context, repo, id, branch string, others []string) ([]string, error) {
-	common, err := gitDir(ctx, repo)
+// clone makes dir the folder of a code job: a clone of repo with branch checked out at base.
+func clone(ctx context.Context, repo, dir, branch, base string) error {
+	if err := os.RemoveAll(dir); err != nil { // what a power cut left
+		return fmt.Errorf("remove the folder: %w", err)
+	}
+	// A cut-off `git worktree add -b` can leave the branch, at base, and a locked registration of dir:
+	// bring would be refused by either. Each call fails when there is nothing to remove.
+	_, _ = git(ctx, repo, "worktree", "remove", "--force", "--force", dir)
+	_, _ = git(ctx, repo, "update-ref", "-d", "refs/heads/"+branch, base)
+	// --mirror: every ref is there by its own name. No hard links: damage to a shared object file would
+	// reach the owner's repo.
+	args := []string{"clone", "-q", "--mirror", "--no-hardlinks"}
+	// The owner's identity in this repo; an error is that it sets none.
+	local, _ := git(ctx, repo, "config", "--local", "-z", "--get-regexp", `^(user\..*|commit\.gpgsign)$`)
+	for entry := range strings.SplitSeq(local, "\x00") {
+		if entry != "" {
+			args = append(args, "-c", strings.Replace(entry, "\n", "=", 1))
+		}
+	}
+	gitDir := filepath.Join(dir, ".git")
+	// bring reads the branch from its files, which the owner's init.defaultRefFormat=reftable would not make.
+	env := []string{"GIT_DEFAULT_REF_FORMAT=files"}
+	if _, err := run(ctx, env, "git", append(args, "--", repo, gitDir)...); err != nil {
+		return err
+	}
+	for _, args := range [][]string{
+		{"config", "core.bare", "false"},
+		{"checkout", "-q", "-B", branch, base},
+		{"config", "--remove-section", "remote.origin"}, // else a fetch in the job writes over its own branches
+	} {
+		if _, err := git(ctx, dir, args...); err != nil {
+			return err
+		}
+	}
+	// A repo that is itself a partial clone may lack files of base, and checkout ends well all the same.
+	if missing, err := git(ctx, dir, "ls-files", "--deleted"); err != nil || missing != "" {
+		return errors.Join(err, fmt.Errorf("files missing from the checkout of %s", base))
+	}
+	if url, err := git(ctx, repo, "remote", "get-url", "origin"); err == nil {
+		if _, err := git(ctx, dir, "remote", "add", "origin", strings.TrimSpace(url)); err != nil {
+			return err
+		}
+	}
+	// git takes config and hooks from the folder this file names: written here, and kept from the job
+	// by its sandbox, so it can't name another.
+	return os.WriteFile(filepath.Join(gitDir, "commondir"), []byte(".\n"), 0o600)
+}
+
+// bring brings the job's branch from its folder into the owner's repo. A branch that something but
+// Reef moved since is left as it is: the owner can check it out and commit on it.
+//
+// A fetch from the folder would follow alternates and links the job left there to objects its sandbox
+// may not read, also ones made after any check. So bring reads the branch and copies the object files
+// through an os.Root, which no link leaves, into a bare repo of its own and fetches from that. The
+// fetch hashes what it gets and fails when an object is missing.
+func bring(ctx context.Context, repo, dir, branch string) error {
+	ref := "refs/heads/" + branch
+	// An error is that there is no branch yet. An entry with no message, as update-ref leaves, is a
+	// bare newline.
+	last, err := git(ctx, repo, "log", "-g", "-1", "--no-show-signature", "--format=%gs", ref, "--")
+	if err == nil && last != "" && !strings.HasPrefix(last, "reef: ") {
+		return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job's own commits "+
+			"are in %s until that folder is removed, 3 days after the job ends", branch, repo, dir)
+	}
+	owner, err := gitDir(ctx, repo)
+	if err != nil {
+		return err
+	}
+	format, err := git(ctx, repo, "rev-parse", "--show-object-format")
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	// A Root of its own: a link may not leave .git either. The "/." opens .git as a folder only, so a
+	// FIFO there can't hold the open.
+	job, err := root.OpenRoot(".git/.")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = job.Close() }()
+	sha, err := refSHA(job, ref)
+	if err != nil {
+		return fmt.Errorf("read %s in the job's folder: %w", ref, err)
+	}
+	tmp, err := os.MkdirTemp("", "reef-bring-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if _, err := run(ctx, nil, "git", "init", "-q", "--bare", "--template=",
+		"--object-format="+strings.TrimSpace(format), tmp); err != nil {
+		return err
+	}
+	if err := copyObjects(ctx, job, owner, tmp); err != nil {
+		return fmt.Errorf("copy the job's objects: %w", err)
+	}
+	// --git-dir: the owner's safe.bareRepository=explicit refuses -C here.
+	if _, err := run(ctx, nil, "git", "--git-dir="+tmp, "-c", "core.hooksPath=/dev/null",
+		"update-ref", ref, sha); err != nil {
+		return err
+	}
+	_, err = run(ctx, []string{"GIT_REFLOG_ACTION=reef"}, "git", "-C", repo, "-c", "core.logAllRefUpdates=true",
+		"fetch", "-q", "--no-tags", "--no-write-fetch-head",
+		"--no-prune", // the owner's fetch.prune would apply here too
+		"--no-recurse-submodules", tmp, "+"+ref+":"+ref)
+	return err
+}
+
+// refSHA is where ref is in the git folder job: its own file, else its line in packed-refs.
+func refSHA(job *os.Root, ref string) (string, error) {
+	var sha string
+	f, err := openRegular(job, ref)
+	switch {
+	case err == nil:
+		defer func() { _ = f.Close() }()
+		b, err := io.ReadAll(io.LimitReader(f, 100))
+		if err != nil {
+			return "", err
+		}
+		sha = strings.TrimSpace(string(b))
+	case errors.Is(err, fs.ErrNotExist):
+		packed, err := openRegular(job, "packed-refs")
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = packed.Close() }()
+		lines := bufio.NewScanner(packed)
+		for lines.Scan() {
+			if id, name, _ := strings.Cut(lines.Text(), " "); name == ref {
+				sha = id
+			}
+		}
+		if err := lines.Err(); err != nil {
+			return "", err
+		}
+	default:
+		return "", err
+	}
+	if !_sha.MatchString(sha) {
+		return "", errors.New("no commit id there")
+	}
+	return sha, nil
+}
+
+// copyObjects lets the bare repo tmp serve the job's commits: it borrows the objects of owner, the
+// owner's git folder, has its shallow boundary, and gets the object files of the git folder job that
+// owner has none of by name.
+func copyObjects(ctx context.Context, job *os.Root, owner, tmp string) error {
+	ctx, cancel := context.WithTimeout(ctx, _gitLimit)
+	defer cancel()
+	objects := filepath.Join(owner, "objects")
+	alternates := filepath.Join(tmp, "objects", "info", "alternates")
+	if err := os.WriteFile(alternates, []byte(objects+"\n"), 0o600); err != nil {
+		return err
+	}
+	shallow, err := os.ReadFile(filepath.Join(owner, "shallow"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(tmp, "shallow"), shallow, 0o600)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	dirs, err := readNames(job, "objects")
+	if err != nil {
+		return err
+	}
+	// pack/ sorts last: a gc writes its pack before it removes the loose objects that went into it.
+	slices.Sort(dirs)
+	for _, d := range dirs {
+		if !_objectDir.MatchString(d) {
+			continue
+		}
+		// What a gc in the folder removes meanwhile is skipped: the fetch finds what is missing.
+		names, err := readNames(job, "objects/"+d)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(tmp, "objects", d), 0o700); err != nil {
+			return err
+		}
+		for _, n := range names {
+			name := d + "/" + n
+			if !_objectFile.MatchString(name) {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(objects, name)); err == nil {
+				continue
+			}
+			err := copyFile(ctx, job, "objects/"+name, filepath.Join(tmp, "objects", name))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readNames is the names in the folder dir of root. O_NONBLOCK: a FIFO there must not hold the open.
+func readNames(root *os.Root, dir string) ([]string, error) {
+	f, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
-	out, err := git(ctx, repo, "for-each-ref", "--format=%(refname)")
-	if err != nil {
-		return nil, fmt.Errorf("list the repo's refs: %w", err)
-	}
-	worktrees, err := os.ReadDir(filepath.Join(common, "worktrees"))
-	if err != nil {
-		return nil, fmt.Errorf("list the repo's worktrees: %w", err)
-	}
-	dirs := []string{"refs/tags", "refs/remotes", "refs/notes", "refs/replace", "refs/stash"}
-	deny := append([]string{"HEAD", "HEAD.lock", "packed-refs", "packed-refs.lock", "refs/stash.lock"}, dirs...)
-	for ref := range strings.Lines(out) {
-		ref = strings.TrimSpace(ref)
-		inDir := slices.ContainsFunc(dirs, func(d string) bool { return ref == d || strings.HasPrefix(ref, d+"/") })
-		if ref != "refs/heads/"+branch && !inDir {
-			deny = append(deny, ref, ref+".lock")
-		}
-	}
-	for _, other := range others {
-		if other != id {
-			deny = append(deny, "refs/heads/reef/"+other, "refs/heads/reef/"+other+".lock", "worktrees/"+other)
-		}
-	}
-	own := regexp.MustCompile("^" + regexp.QuoteMeta(id) + "[0-9]*$")
-	for _, w := range worktrees {
-		if !own.MatchString(w.Name()) {
-			deny = append(deny, "worktrees/"+w.Name())
-		}
-	}
-	slices.Sort(deny)
-	deny = slices.Compact(deny)
-	for i, p := range deny {
-		deny[i] = filepath.Join(common, p)
-	}
-	return deny, nil
+	defer func() { _ = f.Close() }()
+	return f.Readdirnames(-1)
 }
 
-// removeWorktree removes the job's worktree from its repo, branch kept. A repo that can't do it
+// openRegular opens a regular file of root. O_NONBLOCK: a FIFO there must not hold the open.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not a regular file", name)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// copyFile copies the regular file name of root to path, until ctx ends.
+func copyFile(ctx context.Context, root *os.Root, name, path string) error {
+	in, err := openRegular(root, name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	// A chunk at a time, so a huge file the job made can't outlast ctx.
+	for err == nil {
+		if err = ctx.Err(); err == nil {
+			_, err = io.CopyN(out, in, 1<<20)
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return errors.Join(err, out.Close())
+}
+
+// removeWorktree removes the verifier's checkout, a worktree of its repo. A repo that can't do it
 // (it is gone, or moved) leaves the folder to be deleted.
 func removeWorktree(ctx context.Context, repo, dir string) error {
 	if _, err := os.Stat(dir); err != nil {

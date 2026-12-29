@@ -287,7 +287,7 @@ func (f *followUp) UnmarshalJSON(b []byte) error {
 
 // QueueFollowUp queues the job's next run with the owner's words, and keeps the ids of the owner
 // messages it answers: ErrBusy when it is queued or running. Its ended_at is cleared, so the tidy
-// leaves its worktree while it waits.
+// leaves its folder while it waits.
 func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, owner []int64) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {

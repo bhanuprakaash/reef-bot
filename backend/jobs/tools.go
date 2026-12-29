@@ -376,6 +376,10 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 		}
 		out, err := git(ctx, j.Repo, "diff", j.Base+"...refs/heads/"+j.Branch)
 		if err != nil {
+			// The branch comes into the repo as a session ends.
+			if j.State == store.JobQueued || j.State == store.JobRunning {
+				return text("no commits yet: they show here once the session ends")
+			}
 			return fail("can't read the diff: " + err.Error())
 		}
 		if out == "" {
@@ -447,7 +451,7 @@ func describe(j store.Job) string {
 var _saved = regexp.MustCompile(`(?m)^Artifacts added or updated: (.+)\.$`)
 
 // Block is the `<jobs>` block of a session's first message, with its leading newline: the bot's
-// jobs that still hold a worktree, so it can follow them up. "" when there are none.
+// jobs that still hold their folder, so it can follow them up. "" when there are none.
 func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	js, err := r.st.BotJobs(ctx, bot)
 	if err != nil {
