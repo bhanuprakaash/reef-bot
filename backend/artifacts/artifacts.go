@@ -378,7 +378,7 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		err = ErrTooBig
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = a.commitEdit(ctx, dir, name)
+		err = a.commitEdit(ctx, dir, name, tmp)
 	}
 	if err == nil {
 		err = os.Rename(tmp, filepath.Join(dir, name))
@@ -395,12 +395,20 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 	return name, nil
 }
 
-// commitEdit commits what the file name holds beyond its last commit, before other bytes replace it:
-// the owner's edit, as "owner: Updated <name>" or "owner: Added <name>", or, for a name on the
-// uncommitted list, a job's text, with no "owner: ". It does nothing when there is no such file.
-func (a *Artifacts) commitEdit(ctx context.Context, dir, name string) error {
-	_, err := a.file(dir, name)
-	if err != nil || !a.differs(ctx, dir, name) {
+// commitEdit commits what the file name holds beyond its last commit, before the bytes of tmp replace
+// it: the owner's edit, as "owner: Updated <name>" or "owner: Added <name>", or, for a name on the
+// uncommitted list, a job's text, with no "owner: ". It does nothing when there is no such file, or it
+// holds the same bytes: the job's own commit must take those, or MadeByJob would not count them as a
+// job's.
+func (a *Artifacts) commitEdit(ctx context.Context, dir, name, tmp string) error {
+	if _, err := a.file(dir, name); err != nil || !a.differs(ctx, dir, name) {
+		return nil
+	}
+	old, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return fmt.Errorf("read what is there: %w", err)
+	}
+	if body, err := os.ReadFile(tmp); err == nil && bytes.Equal(old, body) {
 		return nil
 	}
 	by := "owner: "

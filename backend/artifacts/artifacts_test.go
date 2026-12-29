@@ -661,6 +661,37 @@ func TestAdd_overEdit(t *testing.T) {
 		}
 	})
 
+	t.Run("art.18 the same bytes again, after a job was cut off before its commit or its commit failed, are the job's", func(t *testing.T) {
+		t.Parallel()
+		for _, failed := range []bool{false, true} {
+			a := New(t.TempDir())
+			if err := a.Ensure(1); err != nil {
+				t.Fatal(err)
+			}
+			path, lock := filepath.Join(a.Dir(1), "report.md"), filepath.Join(a.Dir(1), ".git", "index.lock")
+			if failed {
+				write(t, lock, "")
+				if err := add(t, a, "7", "report.md", "one\n"); !errors.Is(err, ErrNotCommitted) {
+					t.Fatalf("Add = %v, want ErrNotCommitted", err)
+				}
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				write(t, path, "one\n")
+			}
+			if err := add(t, a, "8", "report.md", "one\n"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := history(t, a, "report.md"), "Added report.md: one\n"; got != want {
+				t.Errorf("commit failed %v: History %q, want %q", failed, got, want)
+			}
+			if !a.MadeByJob(1, path) {
+				t.Errorf("commit failed %v: the file no longer counts as a job's", failed)
+			}
+		}
+	})
+
 	t.Run("art.40 when the edit can't be committed the owner's file stays", func(t *testing.T) {
 		t.Parallel()
 		a := New(t.TempDir())
