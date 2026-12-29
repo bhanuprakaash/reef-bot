@@ -80,6 +80,8 @@ func (l *Landings) Line(reply string) string {
 	}
 	remote := l.remotes[0]
 	switch {
+	case remote == "" && _saysPR.MatchString(reply): // start's result tells the model of a PR, whatever the repo
+		return "No draft PR will open, though: the repo has no remote, so the work stays on its own branch."
 	case remote == "":
 		return "The work stays on its own branch: the repo has no remote to push it to."
 	case !_github.MatchString(remote) && azure(remote) == nil:
