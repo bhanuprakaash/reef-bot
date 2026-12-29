@@ -448,8 +448,10 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
 		return deny("a line is required"), true, nil
-	} else if why := memory.SecretIn(in.Line); why != "" {
-		return deny(why), true, nil
+	} else if _, secret, err := wk.memory.MeMatches(b.id, "", in.Line); err != nil {
+		return deny("could not read me.md"), true, err
+	} else if secret != "" {
+		return deny(secret), true, nil
 	}
 	said, err := wk.ownerSaid(ctx, c)
 	if err != nil {

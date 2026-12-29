@@ -23,9 +23,10 @@ var (
 		regexp.MustCompile(`^https://(?:[^@/]+@)?dev\.azure\.com/([^/]+)/([^/]+)/_git/([^/]+?)/?$`),
 		regexp.MustCompile(`^(?:ssh://)?git@ssh\.dev\.azure\.com[:/]v3/([^/]+)/([^/]+)/([^/]+?)/?$`),
 	}
-	// _saysBranch and _saysPR match a reply that says what becomes of a job's branch, or that a PR follows.
-	_saysBranch = regexp.MustCompile(`(?i)\b(?:branch|push(?:e[ds])?)\b`)
-	_saysPR     = regexp.MustCompile(`(?i)\b(?:pull requests?|PRs?)\b`)
+	// _saysBranch and _saysPR match a reply that says what becomes of a job's branch, or that a PR
+	// follows. A branch or a PR that is only named says neither.
+	_saysBranch = regexp.MustCompile(`(?i)\b(?:pushe[ds]|no remote|stays?\b[^.\n]{0,30}\bbranch|branch\b[^.\n]{0,30}\bstays?)\b`)
+	_saysPR     = regexp.MustCompile(`(?i)\b(?:draft (?:pull request|PR)|open(?:s|ed|ing)?\b[^.\n]{0,30}\b(?:pull request|PR)|(?:pull request|PR)\b[^.\n]{0,30}\b(?:opens?|opened|follows?|once|when))\b`)
 	// _head finds the branch the remote's HEAD names in `git ls-remote --symref`.
 	_head = regexp.MustCompile(`(?m)^ref: refs/heads/(\S+)\tHEAD$`)
 )

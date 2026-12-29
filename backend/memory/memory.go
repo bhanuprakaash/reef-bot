@@ -238,9 +238,6 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	if err := json.Unmarshal(in, &a); err != nil {
 		return fail("bad input: " + err.Error())
 	}
-	if why := SecretIn(a.Line); why != "" {
-		return fail(why)
-	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
 		return fail("time zone: " + err.Error())
@@ -256,8 +253,11 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	case err != nil:
 		return m.broke("read", base, err)
 	}
-	if body, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
-		if err := c.put(path, base, body); err != nil {
+	if after, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
+		if why := secretAdded(body, after); why != "" {
+			return fail(why)
+		}
+		if err := c.put(path, base, after); err != nil {
 			return m.broke("save", base, err)
 		}
 	}

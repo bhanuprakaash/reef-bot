@@ -222,4 +222,4 @@ its reason. Model judgement lives with the evals, not here.
 - `setup.42` A click on one of the first question's jobs sends its words as the owner's message, once; a number key picks one and Enter sends it, and Something else sends the typed words with Next or Enter. A send that failed leaves the question with its sentence, and a click sends it again.
 - `setup.43` The first question shows until the bot asks a setup question or the owner sends, whichever comes first; then it goes and stays gone, also after the question is answered and after a reload.
 - `setup.44` An `ask` shows as a setup question under the bot's message: the question, numbered options, Something else, and Back, Skip and Next, with no count of the questions; the composer says "Or type your answer". It is stored, so a reload shows it.
-- `setup.45` When the sign-ins can't be loaded, a source that is off and needs one says so and has Open Settings instead of a Turn on that can't be pressed.
+- `setup.45` When the sign-ins can't be loaded, the line of a source that is off and needs one says so, once for GitHub's groups, and has Open Settings instead of a Turn on that can't be pressed.

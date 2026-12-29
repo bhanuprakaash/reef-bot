@@ -34,6 +34,8 @@ func TestLandings(t *testing.T) {
 		{"no remote", []store.Job{code("")}, "I've started the fix.", stays},
 		{"a reply that says a PR follows", []store.Job{code(github)}, "Started. A draft pull request opens when it passes.", ""},
 		{"a reply that says the branch is pushed", []store.Job{code(github)}, "Started. Reef pushes its branch after the checks.", ""},
+		{"a reply that only names the branch", []store.Job{code(github)}, "I've started the fix on its own branch.", pr},
+		{"a reply about a PR template", []store.Job{code(github)}, "I've started on the PR template and the push notifications.", pr},
 		{"a PR that no remote can have", []store.Job{code("")}, "Started. A draft PR follows.", stays},
 		{"two jobs in one kind of place", []store.Job{code(github), code(github)}, "Started both.", pr},
 		{"two jobs in two repos", []store.Job{code(github), code("")}, "Started both.", ""},

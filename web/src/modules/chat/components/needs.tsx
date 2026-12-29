@@ -110,9 +110,7 @@ export function Needs({
       const slack = l.connection === "slack";
       const out: Out | undefined =
         l.connection && l.patch && error && !data
-          ? {
-              says: `${l.name} ${l.name.endsWith("s") ? "are" : "is"} off, and its sign-in couldn't be checked`,
-            }
+          ? { says: `Couldn't check the ${slack ? "Slack" : "GitHub"} sign-in` }
           : (slack ? slackOut : githubOut)[status];
       const ready = !l.connection || status === ConnectionConnected;
       const many = l.name.endsWith("s");

@@ -15,11 +15,11 @@ var (
 		`://[^\s:/@]+:[^\s/@]+@|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`)
 	// _labelled is a value given as a password (1) or a key (2), the value last (3): "password for
 	// staging: X", "API_KEY=X". Only "for the wiki" or "(wiki)" may stand between the two, so
-	// "password policy is …" is no secret.
+	// "password policy is …" is no secret. The value may be the next line's, after its "- " and date.
 	_labelled = regexp.MustCompile("(?i)(?:^|[^a-z])(?:(password|passwd|pwd|passphrase|passcode)|(token|" +
 		"(?:api|private|(?:secret[ _-]?)?access|secret)[ _-]?key|secret))s?(?:_\\w+)?[\"'`*]*" +
 		`(?:\s+(?:for|to|on|of|in)\s[^\n:=]{1,40}?|\s*\([^)\n]{1,40}\))?` +
-		"\\s*(?::|=|\\s(?:is|are)[\\s:])[\\s\"'`*]*([^\\s\"'`*]+)")
+		"\\s*(?::|=|\\s(?:is|are)[\\s:])[\\s\"'`*]*(?:- )?[\\s\"'`*]*(?:\\d{4}-\\d\\d-\\d\\d: )?[\\s\"'`*]*([^\\s\"'`*]+)")
 	// _plain is a labelled value that is no secret: a ticket, "12-character", a path, a link, 1Password.
 	_plain   = regexp.MustCompile(`^(?:[A-Z]+-\d+$|\d+-char|~?/|\w+://|(?i:1password))`)
 	_digit   = regexp.MustCompile(`\d`)

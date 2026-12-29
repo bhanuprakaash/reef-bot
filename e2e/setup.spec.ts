@@ -618,7 +618,7 @@ test("setup.45 when the sign-ins can't be loaded, the card says so and has Open 
   await openNewBot(page, reef);
   await page.getByRole("textbox", { name: "Message" }).fill("Write my weekly update.");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(lacks(page)).toContainText("Slack is off, and its sign-in couldn't be checked", {
+  await expect(lacks(page)).toContainText("Couldn't check the Slack sign-in", {
     timeout: 20_000, // the app asks four times first
   });
   await expect(turnOn(page, "Slack")).toHaveCount(0);
