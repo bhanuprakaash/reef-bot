@@ -1315,6 +1315,9 @@ var (
 		`(?: (?:to|in|on|under) (?:your|my|the) (?:notes?|memory|loops|open loops|list))?[.!]?$`)
 )
 
+// _pageFile is the file of a page Reef draws, which the owner knows by its name alone.
+var _pageFile = regexp.MustCompile(`(?i)(\w)\.view\.json\b`)
+
 // reply is the run's reply, with the line a connection in signIn adds (its sign-in has expired), the
 // Slack line and the line on where a job it started leaves its work, if any. A run that ended on a
 // memory save replies with the text it wrote beside that save when its own reply is empty or only
@@ -1331,6 +1334,7 @@ func reply(res engine.Result, signIn []string, slack string, lands *jobs.Landing
 			out = text + "\n\n" + own
 		}
 	}
+	out = _pageFile.ReplaceAllString(out, "$1")
 	for _, line := range []string{connections.SignIn(signIn), slack, lands.Line(out)} {
 		switch {
 		case line == "":

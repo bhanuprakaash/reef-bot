@@ -144,8 +144,8 @@ const contentsPage = `<!doctype html>
 `
 
 // seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
-// flow's model script: art.7's and art.23's bot writes report.md, art.28's latest.md, art.49's plan.view.json, when the owner
-// asks. art.23's folder has a git lock, so the bot's file can't be committed.
+// flow's model script: art.7's and art.23's bot writes report.md, art.28's latest.md,
+// art.49's plan.view.json, when the owner asks. art.23's folder has a git lock, so the bot's file can't be committed.
 func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	t.Helper()
 	store := artifacts.New(r.home)
@@ -168,6 +168,10 @@ func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	if !ok {
 		return nil
 	}
+	said := "Written."
+	if id == "art.49" {
+		said = "I made your page (" + file.name + ")."
+	}
 	c := writeFileCall(filepath.Join(r.artifactsDir(), file.name), file.text)
-	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Written."}}
+	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: said}}
 }

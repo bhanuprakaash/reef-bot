@@ -717,6 +717,9 @@ test("art.49 a page Reef draws goes by its name without .view.json in the chat, 
   await page.getByRole("button", { name: "Send" }).click();
   const notice = page.getByRole("link", { name: "Added plan", exact: true });
   await expect(notice).toBeVisible();
+  await expect(
+    page.getByRole("log", { name: "Messages" }).getByText("I made your page (plan)."),
+  ).toBeVisible();
   await expect(page.locator("body")).not.toContainText(".view.json");
 
   await notice.click();
