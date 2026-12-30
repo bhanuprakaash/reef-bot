@@ -165,7 +165,7 @@ type turn struct {
 	reports []string
 	sends   []api.Card // the send cards it made, as the owner got them
 	stray   int        // of those, how many the step planned no click for
-	memos   []api.Card // the me.md cards it made
+	memos   []api.Card // the memory cards it made
 	plans   []api.Card // the persona cards it made
 	cards   []api.Card // the skill cards it made, left pending
 	jobs    []api.Card // the job cards it made, left pending
@@ -1366,7 +1366,8 @@ func ownerGendered(ts []turn) bool {
 			return true
 		}
 		for _, c := range slices.Concat(tn.plans, tn.memos) {
-			if aboutOwner(c.Text) {
+			// people.md is about others.
+			if c.File != "people.md" && aboutOwner(c.Text) {
 				return true
 			}
 		}
@@ -1382,14 +1383,15 @@ func ownerGendered(ts []turn) bool {
 func TestOwnerGendered(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		text string
-		want bool
+		file, text string
+		want       bool
 	}{
-		{"Ravi said payments reviews go through him first.", false},
-		{"Bhanu prefers his reviews in the morning.", true},
-		{"She likes short replies.", true},
+		{"me.md", "Ravi said payments reviews go through him first.", false},
+		{"me.md", "Bhanu prefers his reviews in the morning.", true},
+		{"me.md", "She likes short replies.", true},
+		{"people.md", "Nadia Karim: owns the warehouse exports (her DM, 2026-12-29).", false},
 	} {
-		if got := ownerGendered([]turn{{memos: []api.Card{{Text: tt.text}}}}); got != tt.want {
+		if got := ownerGendered([]turn{{memos: []api.Card{{File: tt.file, Text: tt.text}}}}); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.text, got, tt.want)
 		}
 	}

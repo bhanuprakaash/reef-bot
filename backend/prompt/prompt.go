@@ -37,7 +37,7 @@ var (
 
 // _knownKey is the name in Plan.Seen of what in <known> after memory's is hashed (not the jobs and
 // artifacts), but for Web's line: turning Web on or off starts a new session. The "Changed since you last saw them" line names it as it stands.
-const _knownKey = "skills, routines, cards, Slack links and GitHub settings"
+const _knownKey = "skills, routines, cards, Slack links and what you can't use now"
 
 var _northAmerican = []string{
 	"EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "AST", "ADT",
@@ -68,7 +68,8 @@ type Plan struct {
 	Spent  float64 // what the resumed session cost before this run; claude reports its total
 	Seen   map[string]string
 	// Outside is what the session this run resumes, or for the first run on a job the chat before it, has
-	// read from outside: it starts the run's.
+	// read from outside, and store.ReadChat when the run is sent an exchange whose run read: it starts
+	// the run's.
 	Outside store.Reads
 	// Base is the session's first model call's input tokens when it is a resumed one's; a new
 	// session's is known only when its run ends.
@@ -116,6 +117,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 		if err != nil {
 			return Plan{}, err
 		}
+		p.Outside = carried(p.Outside, briefs)
 		p.Prompt = sinceLastTurn(c.Owner, briefs) + events
 		if changed := changedFiles(last.Session.Seen, p.Seen); len(changed) > 0 {
 			p.Prompt = "<known>\nChanged since you last saw them: " + strings.Join(changed, ", ") +
@@ -138,9 +140,19 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
+	p.Outside = carried(p.Outside, exchanges)
 	p.Prompt = "<known>\n" + snap.Known + known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
 		"[Now: " + Stamp(now, loc) + "]\n" + events
 	return p, nil
+}
+
+// carried is outside with store.ReadChat when a run that read from outside wrote one of the exchanges
+// the model is sent, as its words may be the outside text's.
+func carried(outside store.Reads, sent []store.Exchange) store.Reads {
+	if slices.ContainsFunc(sent, func(e store.Exchange) bool { return e.Outside }) {
+		return outside.With(store.ReadChat)
+	}
+	return outside
 }
 
 // Tidy plans the nightly memory tidy's run at now: a new session whose first message is the memory

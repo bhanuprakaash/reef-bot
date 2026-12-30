@@ -121,7 +121,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.10` Every engine reefd starts for a bot, a chat run, a tidy run or a Send run, has `claude`'s auto-memory off.
 - `sessions.11` A routine's brief posted since the last turn is in the next resumed run's prompt, in `<since_last_turn>` after `<known>` when that is there and before the message; the run after it does not repeat it.
 - `sessions.12` A brief committed while a chat run's engine works is in the run after it, not in the one working.
-- `sessions.13` A resumed run gets `<known>` again, naming the changed skills, routines, cards, Slack links and GitHub settings, when a routine or a pending card changed since its session saw them; a card the run before proposed counts.
+- `sessions.13` A resumed run gets `<known>` again, naming the changed skills, routines, cards, Slack links and what you can't use now, when a routine or a pending card changed since its session saw them; a card the run before proposed counts.
 - `sessions.14` A session whose last model call is over 35,000 input tokens past its first call (the first call of its first run) starts a new session on the next message; exactly 35,000 past resumes.
 - `sessions.15` A session whose last model call is over 80,000 input tokens starts a new session on the next message, however little it has grown; exactly 80,000 resumes.
 - `sessions.16` A message within 60 min of the last, after a run inside the growth limit and the ceiling, resumes the session.

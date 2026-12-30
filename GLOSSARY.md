@@ -17,8 +17,9 @@ meaning is easy to get wrong are here.
 - **Card:** an action waiting for the owner's click. The click does it at most once, with no model
   judgement.
 - **Send run:** the narrow run a Send click starts: it may make only the card's one Slack send.
-- **Outside read:** a session reading through a connection, searching the web, or reading a
-  research job's report or a file a job made. After it, actions the bot could take alone wait for a
+- **Outside read:** a session reading through a connection, searching the web, or reading an
+  explore or research job's report, a file a job made, or an earlier exchange of the chat that such a
+  read shaped. After it, actions the bot could take alone wait for a
   card.
 - **Setup:** a bot's chat while its persona is empty. A **setup question** (`ask`) is not a card.
 - **Timer:** a routine, a follow-up, or a bot's nightly tidy.

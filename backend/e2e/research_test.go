@@ -421,7 +421,7 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
-		t.Run("cards.44 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
+		t.Run("cards.55 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)
@@ -460,7 +460,7 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
-		t.Run("explore", func(t *testing.T) {
+		t.Run("cards.53 an explore job's report is an outside read", func(t *testing.T) {
 			t.Parallel()
 			c := newCoderOn(t, api.CodingExplore)
 			clearPersona(t, c)
@@ -471,7 +471,11 @@ func TestJobsResearch(t *testing.T) {
 			queueReads(c, c.soleJob(t))
 			close(release)
 			snap := c.ended(t, 3)
-			equal(t, "set_persona, no read named", c.results(t)[1], _personaHeld)
+			got := c.results(t)
+			if !strings.HasPrefix(got[0], `<external_content source="explore" `) {
+				t.Errorf("jobs showed %q, want the report as outside content", got[0])
+			}
+			equal(t, "set_persona after the read", got[1], heldAfter("explore"))
 			equal(t, "persona", persona(t, c.r), "")
 			if len(snap.Cards) != 1 || snap.Cards[0].Kind != api.CardPersona || snap.Cards[0].State != api.CardPending {
 				t.Errorf("cards %+v, want one pending persona card after reading an explore job", snap.Cards)

@@ -457,10 +457,11 @@ func TestSlack(t *testing.T) {
 			t.Errorf("cards %v", got)
 		}
 
-		// A new session has read nothing yet, so its held result names no read; it is a card all the same.
+		// A new session has read nothing itself; its recent chat came of a run that did.
 		ageLastRun(t, home, 2*time.Hour)
 		got = c.say(t, call{_setPersona, `{"text":"You watch #eng closely."}`})
-		equal(t, "in a new session", got[0], _personaHeld)
+		equal(t, "in a new session", got[0],
+			`{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":["chat"]}`)
 		equal(t, "persona", persona(t, r), "")
 		if got := states(); !slices.Equal(got, []string{"persona replaced", "persona replaced", "persona pending"}) {
 			t.Errorf("cards %v", got)

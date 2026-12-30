@@ -1,10 +1,11 @@
 package cards
 
-// jobs.go is the card for a code or research job the bot started after an outside read, or a research
-// job it followed up. A job card's Input is the job's start (see JobStart) and Text is the job's goal,
+// jobs.go is the card for a code or research job the bot started or followed up after an outside
+// read. A job card's Input is the job's start (see JobStart) and Text is the job's goal,
 // or the follow-up's words.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +23,9 @@ type JobStart struct {
 	Events []int64         `json:"events"`
 	Repo   string          `json:"repo"` // the repo's folder name
 	Path   string          `json:"path"`
-	Job    string          `json:"job,omitempty"` // the research job a follow-up card continues; no brief then
+	Job    string          `json:"job,omitempty"` // the job a follow-up card continues; no brief then
+	// Kind is that job's kind. A card stored without it is a research job's.
+	Kind string `json:"kind,omitempty"`
 }
 
 // JobOf is the job start a job card stands for.
@@ -47,11 +50,12 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	})
 }
 
-// ProposeJobFollowUp turns the bot's follow_up of research job id, made after an outside read, into a
-// card: words leave the Mac as search queries, as a research start's goal does.
-func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, id, words string,
+// ProposeJobFollowUp turns the bot's follow_up of job id, of kind, made after an outside read, into a
+// card: a research job's words leave the Mac as search queries, and a code job's work is pushed to its
+// PR.
+func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, id, kind, words string,
 	events []int64, read store.Reads) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(JobStart{Job: id, Events: events})
+	input, _ := json.Marshal(JobStart{Job: id, Kind: kind, Events: events})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardJob, Text: words, Input: input, Key: sameKey(api.CardJob, id, words),
 	}, refusals{
@@ -63,8 +67,8 @@ func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, 
 
 // JobKind is the kind of the job a job card starts or continues.
 func JobKind(c store.Card) string {
-	if JobOf(c).Job != "" {
-		return jobs.KindResearch
+	if in := JobOf(c); in.Job != "" {
+		return cmp.Or(in.Kind, jobs.KindResearch)
 	}
 	var b struct {
 		Kind string `json:"kind"`
@@ -77,7 +81,7 @@ func JobKind(c store.Card) string {
 func describedJob(owner string, c store.Card) string {
 	what := fmt.Sprintf(`the %s job "%s"`, JobKind(c), clip(c.Text, 60))
 	if id := JobOf(c).Job; id != "" {
-		what = fmt.Sprintf(`the follow-up "%s" to research job %s`, clip(c.Text, 60), id)
+		what = fmt.Sprintf(`the follow-up "%s" to %s job %s`, clip(c.Text, 60), JobKind(c), id)
 	}
 	switch c.State {
 	case api.CardDone:
@@ -97,7 +101,7 @@ func describedJob(owner string, c store.Card) string {
 // whatJob is what a pending job card would do, up to its text.
 func whatJob(c store.Card) string {
 	if id := JobOf(c).Job; id != "" {
-		return "send research job " + id + " this follow-up:"
+		return "send " + JobKind(c) + " job " + id + " this follow-up:"
 	}
 	if JobKind(c) == jobs.KindResearch {
 		return "start a research job, its goal:"

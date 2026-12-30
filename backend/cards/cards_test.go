@@ -23,9 +23,12 @@ func TestHeld(t *testing.T) {
 			`["slack","github","web"]`},
 		{"a research report and a job's file", []string{store.ReadArtifact, store.ReadResearch},
 			`["research","artifact"]`},
+		{"earlier messages, both job reports and a job's file",
+			[]string{store.ReadChat, store.ReadArtifact, store.ReadExplore, store.ReadResearch},
+			`["research","explore","artifact","chat"]`},
 	}
 	for _, tt := range tests {
-		t.Run("cards.44 a held result names "+tt.name+" in order", func(t *testing.T) {
+		t.Run("cards.55 a held result names "+tt.name+" in order", func(t *testing.T) {
 			t.Parallel()
 			var read store.Reads
 			for _, source := range tt.give {
@@ -74,7 +77,7 @@ func TestPropose(t *testing.T) {
 			want string
 		}{
 			{"a me.md change", func() (protocol.CanUseToolResult, error) {
-				return ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{Text: "- Sam likes DMs.\n", Date: "2026-12-14"})
+				return ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: "- Sam likes DMs.\n", Date: "2026-12-14"}, nil)
 			}, want("memory", "")},
 			{"a persona", func() (protocol.CanUseToolResult, error) {
 				return ProposePersona(ctx, st, c.RunID, "Sam", PersonaChange{Text: "You draft Sam's emails."}, nil)
@@ -95,7 +98,7 @@ func TestPropose(t *testing.T) {
 				return ProposeJob(ctx, st, c.RunID, "Sam", "Add a.txt", JobStart{Repo: "app", Path: "/work/app"}, slack)
 			}, want("job", `,"read":["slack"]`)},
 			{"a job's follow-up", func() (protocol.CanUseToolResult, error) {
-				return ProposeJobFollowUp(ctx, st, c.RunID, "Sam", "j1", "Fares to Delhi?", nil, slack)
+				return ProposeJobFollowUp(ctx, st, c.RunID, "Sam", "j1", "research", "Fares to Delhi?", nil, slack)
 			}, want("job", `,"read":["slack"]`)},
 		} {
 			got, err := tt.do()
@@ -109,7 +112,7 @@ func TestPropose(t *testing.T) {
 
 		memory := func(text string) string {
 			t.Helper()
-			got, err := ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{Text: text, Date: "2026-12-14"})
+			got, err := ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: text, Date: "2026-12-14"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

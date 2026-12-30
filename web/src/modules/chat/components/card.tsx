@@ -50,6 +50,18 @@ const tones: Record<Tone, { icon: IconName; text: string }> = {
   bad: { icon: "x", text: "text-del" },
 };
 
+// A name as two are compared: without case, a leading # or @ and surrounding space.
+const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerCase();
+
+// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it.
+const names = (name: string) => name.split(", ").map(plain);
+
+// The bot may add to a name, as in "#eng, in reply to Priya", but "Sam Lee" is not Slack's "Sam".
+const isNamed = (label: string, name: string) =>
+  names(name).some(
+    (n) => plain(label).startsWith(n) && /^\s*($|[,(:])/.test(plain(label).slice(n.length)),
+  );
+
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -73,7 +85,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       switch (card.kind) {
         case CardSend:
           return ok(
-            edited ? `Edited and sent · ${at}` : `Sent to ${card.label || card.channel} · ${at}`,
+            edited
+              ? `Edited and sent · ${at}`
+              : `Sent to ${card.name || card.label || card.channel} · ${at}`,
           );
         case CardMemory:
           return ok(`${lead ? "Edited and saved to" : "Saved to"} ${card.file}`);
@@ -96,7 +110,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
           card.kind === CardSend
             ? "May have been sent — check Slack"
             : card.kind === CardMemory
-              ? "May have been saved — check me.md"
+              ? `May have been saved — check ${card.file}`
               : card.kind === CardPersona
                 ? "May have been set — check the persona"
                 : card.kind === CardSkill
@@ -275,7 +289,7 @@ function Head({
   );
 }
 
-// Stack is what a card on screen knows of the pending me.md changes stacked with it: which one it
+// Stack is what a card on screen knows of the pending memory changes stacked with it: which one it
 // is, and how to step to another or answer them all.
 type Stack = {
   at: number;
@@ -457,14 +471,22 @@ function Card({
         ) : card.kind === CardSend ? (
           <>
             <Line label="To" first>
-              {card.label ? (
+              {card.name || card.label ? (
                 <>
-                  {card.label} · <span className="font-mono">{card.channel}</span>
+                  {card.name || card.label} · <span className="font-mono">{card.channel}</span>
                 </>
               ) : (
                 <span className="font-mono">{card.channel}</span>
               )}
               {card.replyTo && " in a thread"}
+              {card.name && card.label && !isNamed(card.label, card.name) && (
+                <span className="block text-warn">The bot wrote “{card.label}”</span>
+              )}
+              {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (
+                <span className="block text-warn">
+                  Slack hasn’t shown Reef a name for this id, so the name isn’t checked
+                </span>
+              )}
             </Line>
             {editing ? editor : <p className={`${body} border-t border-line`}>{shown}</p>}
           </>
@@ -586,10 +608,10 @@ function Card({
   );
 }
 
-// The me.md changes still waiting for the owner's answer stack as one card.
+// The memory changes still waiting for the owner's answer stack as one card.
 const stacked = (c: CardData) => c.kind === CardMemory && c.state === CardPending;
 
-// Stacked shows one of the pending me.md changes and steps through the rest.
+// Stacked shows one of the pending memory changes and steps through the rest.
 function Stacked({
   bot,
   pending,
@@ -618,7 +640,7 @@ function Stacked({
 }
 
 // Cards are the cards in order: each its own card or outcome line, except that two or more pending
-// me.md changes after the same message stack as one where the first of them is. live says a card
+// memory changes after the same message stack as one where the first of them is. live says a card
 // arrived after the chat loaded. Approve all and Discard all answer a stack's changes one after
 // another, in order, each waiting for the one before. Their state lives here, one per stack by its
 // message, not in the stack: the stack goes once one change is left, while that change's answer is

@@ -578,7 +578,7 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	var pl prompt.Plan
 	var res engine.Result
 	var known, seen string
-	var outside store.Reads // what the session has read through a connection, the web, a research job or a job's file
+	var outside store.Reads // what the session has read from outside
 	names := map[string]string{}
 	events, err := wk.said(ctx, b, c)
 	var tools toolset

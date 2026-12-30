@@ -1,6 +1,6 @@
 package cards
 
-// own.go is the cards for what is the owner's own: a change to me.md and a new persona.
+// own.go is the cards for what is the owner's own: a change to me.md or people.md, and a new persona.
 
 import (
 	"context"
@@ -16,12 +16,10 @@ import (
 	"reefbot/store"
 )
 
-// MemoryFile is the one memory file a card changes.
-const MemoryFile = "me.md"
-
-// MemoryChange is a change to me.md: without Old, Text is added as a line dated Date; with it,
-// Text replaces Old.
+// MemoryChange is a change to File, a shared memory file: without Old, Text is added as a line dated
+// Date; with it, Text replaces Old.
 type MemoryChange struct {
+	File string
 	Old  string
 	Text string
 	Date string
@@ -46,11 +44,11 @@ type personaInput struct {
 	Needs []string `json:"needs,omitempty"`
 }
 
-// MemoryOf is the me.md change a memory card stands for, with final as its text.
+// MemoryOf is the memory change a memory card stands for, with final as its text.
 func MemoryOf(c store.Card, final string) MemoryChange {
 	var in memoryInput
 	_ = json.Unmarshal(c.Input, &in)
-	return MemoryChange{Old: in.Old, Text: final, Date: in.Date}
+	return MemoryChange{File: in.File, Old: in.Old, Text: final, Date: in.Date}
 }
 
 // PersonaOld is the persona a persona card was proposed over; "" for a card from before it was kept.
@@ -87,17 +85,24 @@ func SetPersona(ctx context.Context, st *store.Store, c store.Card, text, start 
 	return Outcome{State: ended.State, Result: ended.Result}, err
 }
 
-// ProposeMemory turns the bot's change of me.md into a card and answers the call: nothing is
-// written until the owner approves. A change equal to one already waiting, or one the owner
+// ProposeMemory turns the bot's change of a shared memory file into a card and answers the call:
+// nothing is written until the owner approves. read is what the session read from outside when the
+// card waits only because of it, else nil. A change equal to one already waiting, or one the owner
 // discarded, makes no card.
 func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
-	ch MemoryChange) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(memoryInput{File: MemoryFile, Old: ch.Old, Date: ch.Date})
+	ch MemoryChange, read store.Reads) (protocol.CanUseToolResult, error) {
+	input, _ := json.Marshal(memoryInput{File: ch.File, Old: ch.Old, Date: ch.Date})
+	texts := []string{ch.Old, ch.Text}
+	// me.md's key has no file name, as cards stored before people.md had them have none.
+	if ch.File != "me.md" {
+		texts = append(texts, ch.File)
+	}
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardMemory, Key: sameKey(api.CardMemory, ch.Old, ch.Text), Text: ch.Text, Input: input,
+		Kind: api.CardMemory, Key: sameKey(api.CardMemory, texts...), Text: ch.Text, Input: input,
 	}, refusals{
-		declined: owner + " already declined this change to " + MemoryFile + "; don't propose it again.",
-		waiting:  "This change to " + MemoryFile + " is already waiting for " + owner + "'s answer.",
+		declined: owner + " already declined this change to " + ch.File + "; don't propose it again.",
+		waiting:  "This change to " + ch.File + " is already waiting for " + owner + "'s answer.",
+		read:     read,
 	})
 }
 
@@ -212,22 +217,23 @@ func describedOwn(owner string, c store.Card) string {
 		}
 		return owner + " clicked Set on your persona change; it is being set now"
 	}
+	file := MemoryOf(c, "").File
 	switch c.State {
 	case api.CardDone:
 		if c.Final != c.Text {
-			return fmt.Sprintf(`%s edited and approved your change to %s: "%s"`, owner, MemoryFile, c.Final)
+			return fmt.Sprintf(`%s edited and approved your change to %s: "%s"`, owner, file, c.Final)
 		}
-		return fmt.Sprintf(`%s approved your change to %s: "%s"`, owner, MemoryFile, c.Text)
+		return fmt.Sprintf(`%s approved your change to %s: "%s"`, owner, file, c.Text)
 	case api.CardFailed:
-		return fmt.Sprintf("your change to %s was not written: %s", MemoryFile, c.Result)
+		return fmt.Sprintf("your change to %s was not written: %s", file, c.Result)
 	case api.CardDiscarded:
-		return fmt.Sprintf(`%s discarded your change to %s: "%s"`, owner, MemoryFile, c.Text)
+		return fmt.Sprintf(`%s discarded your change to %s: "%s"`, owner, file, c.Text)
 	case api.CardStale:
-		return fmt.Sprintf("your change to %s was stale (the file changed since), nothing written", MemoryFile)
+		return fmt.Sprintf("your change to %s was stale (the file changed since), nothing written", file)
 	case api.CardUnsure:
-		return fmt.Sprintf("your change to %s may have been written before a restart; check it", MemoryFile)
+		return fmt.Sprintf("your change to %s may have been written before a restart; check it", file)
 	}
-	return fmt.Sprintf("%s clicked Approve on your change to %s; it is being written now", owner, MemoryFile)
+	return fmt.Sprintf("%s clicked Approve on your change to %s; it is being written now", owner, file)
 }
 
 // whatOwn is what a pending memory, persona, routine, follow-up, skill or job card would do, for the `<cards>` block.
@@ -244,8 +250,9 @@ func whatOwn(c store.Card) string {
 	if c.Kind == api.CardPersona {
 		return "change the persona to"
 	}
-	if old := MemoryOf(c, "").Old; old != "" {
-		return fmt.Sprintf(`change %s ("%s") to`, MemoryFile, clip(old, 40))
+	ch := MemoryOf(c, "")
+	if ch.Old != "" {
+		return fmt.Sprintf(`change %s ("%s") to`, ch.File, clip(ch.Old, 40))
 	}
-	return "change " + MemoryFile + " to"
+	return "change " + ch.File + " to"
 }

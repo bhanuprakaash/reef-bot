@@ -390,7 +390,7 @@ func TestSessions(t *testing.T) {
 	})
 
 	const changedKnown = "<known>\nChanged since you last saw them: skills, routines, cards, Slack links and " +
-		"GitHub settings. This copy replaces the earlier one; read a changed file again before relying on what " +
+		"what you can't use now. This copy replaces the earlier one; read a changed file again before relying on what " +
 		"you read before:\n"
 	samChat := func(t *testing.T) (*reefd, *fakeapi.Server, *chat) {
 		t.Helper()

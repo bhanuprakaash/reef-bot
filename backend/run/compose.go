@@ -120,7 +120,8 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 }
 
 // spec is the engine's spec for the planned run. outside is what its session has read through a
-// connection, the web, a research job or a job's file: the hook adds to it and the gate reads it,
+// connection, the web, an explore or research job or a job's file, or from earlier messages that did:
+// the hook adds to it and the gate reads it,
 // one after the other, as the engine reads its messages, and the run reads it once the engine is
 // done. names are the channels the run's Slack results named, by id: the hook adds to it
 // and the status sentences read it, on the same goroutine.
@@ -167,10 +168,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 			var source string
 			switch name, isConn := connections.Of(in.Tool); {
 			case in.Tool == jobs.ReadTool:
-				if !wk.isResearch(ctx, b.id, in.Input.ID) {
-					return protocol.HookResult{}
-				}
-				source = store.ReadResearch
+				source = wk.jobRead(ctx, b.id, in.Input.ID)
 			case in.Tool == _webSearch:
 				source = store.ReadWeb
 			case isConn:
@@ -178,6 +176,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 				if name == connections.Slack {
 					maps.Copy(names, connections.Names(in.Response))
 					wk.learnHost(ctx, in.Response)
+					wk.learnNames(ctx, in.Tool, p.Input, in.Response)
 				}
 			}
 			if source == "" {
@@ -239,11 +238,18 @@ func spotlight(source, id string, response json.RawMessage) protocol.HookResult 
 		UpdatedToolOutput: out}}
 }
 
-// isResearch is whether the bot's job id is a research job: its report is text from pages anyone can
-// write, so reading it is an outside read. A job it can't read is not one.
-func (wk *Worker) isResearch(ctx context.Context, bot int64, id string) bool {
+// jobRead is the kind of outside read that reading the bot's job id is, "" for none. An explore or
+// research job's report holds text from a repo's files or from pages, which others write, and a job
+// the store can't read may be one; a code job's is not one, nor is a job the bot hasn't.
+func (wk *Worker) jobRead(ctx context.Context, bot int64, id string) string {
 	j, ok, err := wk.store.Job(ctx, bot, id)
-	return err == nil && ok && j.Kind == jobs.KindResearch
+	switch {
+	case err == nil && (!ok || j.Kind == jobs.KindCode):
+		return ""
+	case j.Kind == jobs.KindExplore:
+		return store.ReadExplore
+	}
+	return store.ReadResearch
 }
 
 // _webSearch is the built-in tool of a bot with Web on. WebFetch is never given: a fetch can leak
@@ -254,7 +260,7 @@ const _webSearch = "WebSearch"
 const _toolSearch = "ToolSearch"
 
 // _outsideReads matches the tools of every connection, WebSearch and the jobs tool that reads a job,
-// in a hook: each is an outside read, the last when the job is a research job.
+// in a hook: each is an outside read, the last when the job is an explore or research job.
 var _outsideReads = "^(mcp__(" + strings.Join(connections.All, "|") + ")__|" +
 	_webSearch + "$|" + jobs.ReadTool + "$)"
 
@@ -347,7 +353,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
-	var persona string
+	var persona, file string
 	var brief jobs.Brief
 	var up struct {
 		ID   string `json:"id"`
@@ -358,7 +364,18 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case cards.SendTool:
 		a = Action{Kind: api.CardSend}
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
+		var in struct {
+			File string `json:"file"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		var shared bool
+		if file, shared = memory.SharedName(in.File); !shared {
+			return res, false
+		}
 		a = Action{Kind: api.CardMemory}
+		if file != "me.md" {
+			a.Kind = _peopleChange
+		}
 	case _setPersona:
 		if persona, err = wk.store.Persona(write, b.id); err != nil {
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -381,10 +398,11 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 			return res, false
 		}
 		j, found, err := wk.store.Job(write, b.id, up.ID)
-		if err != nil || !found {
-			if err != nil {
-				wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-			}
+		if err != nil { // whether it needs a card isn't known, so it doesn't run
+			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
+			return deny("could not read job " + up.ID), true
+		}
+		if !found {
 			return res, false
 		}
 		a = Action{Kind: _jobFollowUp, Job: j.Kind}
@@ -402,7 +420,8 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		})
 		ok = true
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
-		res, ok, err = wk.memoryCard(write, b, c, p)
+		res, err = wk.memoryCard(write, b, c, p, file, outside)
+		ok = true
 	case _setPersona:
 		res, ok, err = wk.personaCard(write, c, p, persona, outside)
 	case timers.SetRoutine:
@@ -414,7 +433,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case jobs.StartTool:
 		res, ok, err = wk.jobCard(ctx, c, p, brief, outside)
 	case jobs.FollowUpTool:
-		res, ok, err = wk.followUpCard(write, c, up.ID, up.Text, outside)
+		res, ok, err = wk.followUpCard(write, c, up.ID, a.Job, up.Text, outside)
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -422,51 +441,55 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	return res, ok
 }
 
+// memoryCard makes the card of a remember or edit_memory on file, a shared one. outside is what the
+// session has read.
 func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams) (protocol.CanUseToolResult, bool, error) {
+	p protocol.CanUseToolParams, file string, outside store.Reads) (protocol.CanUseToolResult, error) {
 	var in struct {
-		File string `json:"file"`
 		Line string `json:"line"`
 		Old  string `json:"old"`
 		New  string `json:"new"`
 	}
-	if json.Unmarshal(p.Input, &in) != nil || !memory.IsMe(in.File) {
-		return protocol.CanUseToolResult{}, false, nil
-	}
-	ch := cards.MemoryChange{Text: strings.TrimPrefix(in.Line, "- ")}
+	// The error is ignored: a field of the wrong type must not send the call on to the tool, which
+	// writes, and the other fields are still read.
+	_ = json.Unmarshal(p.Input, &in)
+	ch := cards.MemoryChange{File: file, Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
-		n, secret, err := wk.memory.MeMatches(b.id, in.Old, in.New)
+		n, secret, err := wk.memory.SharedMatches(b.id, file, in.Old, in.New)
 		switch {
 		case err != nil:
-			return deny("could not read me.md"), true, err
+			return deny("could not read " + file), err
 		case n != 1:
-			return deny(fmt.Sprintf(`"old" matched %d times in me.md; it must match exactly once`, n)),
-				true, nil
+			return deny(fmt.Sprintf(`"old" matched %d times in %s; it must match exactly once`, n, file)), nil
 		case secret != "":
-			return deny(secret), true, nil
+			return deny(secret), nil
 		}
 		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
-		return deny("a line is required"), true, nil
-	} else if _, secret, err := wk.memory.MeMatches(b.id, "", in.Line); err != nil {
-		return deny("could not read me.md"), true, err
+		return deny("a line is required"), nil
+	} else if _, secret, err := wk.memory.SharedMatches(b.id, file, "", in.Line); err != nil {
+		return deny("could not read " + file), err
 	} else if secret != "" {
-		return deny(secret), true, nil
+		return deny(secret), nil
 	}
-	said, err := wk.ownerSaid(ctx, c)
-	if err != nil {
-		return deny("could not propose the change to me.md"), true, err
-	}
-	if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
-		return deny(why), true, nil
+	// A me.md change waits whatever the session read, so its held result names no read.
+	read := outside
+	if file == "me.md" {
+		read = nil
+		said, err := wk.ownerSaid(ctx, c)
+		if err != nil {
+			return deny("could not propose the change to me.md"), err
+		}
+		if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
+			return deny(why), nil
+		}
 	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		loc = time.UTC
 	}
 	ch.Date = time.Now().In(loc).Format(time.DateOnly)
-	res, err := cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
-	return res, true, err
+	return cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, read)
 }
 
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
@@ -583,15 +606,15 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	return res, true, err
 }
 
-// followUpCard makes the card of a follow_up to research job id. A run with no owner's message makes
+// followUpCard makes the card of a follow_up to job id, of kind. A run with no owner's message makes
 // no card: the call itself answers it.
-func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, text string,
+func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, kind, text string,
 	read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	owner := ownerEvents(c)
 	if len(owner) == 0 {
 		return protocol.CanUseToolResult{}, false, nil
 	}
-	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, text, owner, read)
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, kind, text, owner, read)
 	return res, true, err
 }
 
@@ -740,7 +763,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	if told.Reply == "" && (c.Timer.Kind != api.TimerRoutine || (len(failed) == 0 && !unread)) {
 		told = nil
 	}
-	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved}
+	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved, Reads: outside}
 	if c.Timer.Kind == api.TimerRoutine {
 		wrote.Sources, wrote.Moved = briefs.Sources(c.Connections), read
 	}
@@ -860,8 +883,8 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	if err != nil {
 		return err
 	}
-	ch := cards.MemoryChange{Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
-	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch)
+	ch := cards.MemoryChange{File: "me.md", Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
+	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil)
 	return err
 }
 
@@ -877,6 +900,10 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	if err != nil {
 		return err
 	}
+	// The tidy writes people.md with no card, so it isn't shown a change the owner hasn't approved.
+	pending = slices.DeleteFunc(pending, func(c store.Card) bool {
+		return c.Kind == api.CardMemory && cards.MemoryOf(c, "").File != "me.md"
+	})
 	pl, err := prompt.Tidy(wk.memory, b.id, c, cards.Block(c.Owner, pending, time.Now()),
 		memory.TidyPrompt(c.Owner, files), time.Now())
 	if err != nil {
@@ -1258,6 +1285,19 @@ func (wk *Worker) learnHost(ctx context.Context, result []byte) {
 	}
 }
 
+// learnNames keeps the names the result of a Slack call gives for ids, for a send card to show. hook is
+// the hook's input.
+func (wk *Worker) learnNames(ctx context.Context, tool string, hook, result json.RawMessage) {
+	var in struct {
+		Input json.RawMessage `json:"tool_input"`
+	}
+	_ = json.Unmarshal(hook, &in)
+	err := wk.store.SetSlackNames(context.WithoutCancel(ctx), connections.SlackNames(tool, in.Input, result))
+	if err != nil {
+		wk.log.Warn("slack names not stored", "err", err)
+	}
+}
+
 // AnswerCard is the owner's click on one of the bot's cards. It runs in reefd's context, so it has
 // none of its own: a click that began must end, whether or not the page that made it stays. A Send
 // runs in its bot's, so deleting the bot stops it and waits for it, and the card then ends as the
@@ -1344,17 +1384,17 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 	return apiCard(c), nil
 }
 
-// applyMemory writes the owner's approved change to me.md, unless the file no longer has what an
-// edit replaces exactly once.
+// applyMemory writes the owner's approved change to a shared file, unless the file no longer has
+// what an edit replaces exactly once.
 func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Outcome {
 	ch := cards.MemoryOf(c, final)
-	err := wk.memory.ApplyMe(botID, ch.Date, ch.Old, ch.Text)
+	err := wk.memory.ApplyShared(botID, ch.File, ch.Date, ch.Old, ch.Text)
 	switch {
 	case errors.Is(err, memory.ErrNoMatch):
 		return cards.Outcome{State: api.CardStale, Result: "the file changed since"}
 	case err != nil:
-		wk.log.Warn("me.md not written", "bot", botID, "err", err)
-		return cards.Outcome{State: api.CardFailed, Result: "me.md could not be written"}
+		wk.log.Warn(ch.File+" not written", "bot", botID, "err", err)
+		return cards.Outcome{State: api.CardFailed, Result: ch.File + " could not be written"}
 	}
 	return cards.Outcome{State: api.CardDone}
 }
@@ -1437,8 +1477,8 @@ func (wk *Worker) applyJob(ctx context.Context, botID int64, c store.Card) cards
 	return cards.Outcome{State: api.CardDone, Result: result}
 }
 
-// applyFollowUp sends the follow-up the owner approved to its research job, with the bot's Coding and
-// Web as they are now.
+// applyFollowUp sends the follow-up the owner approved to its job, with the bot's Coding and Web as
+// they are now.
 func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, in cards.JobStart) cards.Outcome {
 	bots, err := wk.store.Bots(ctx)
 	i := slices.IndexFunc(bots, func(b store.Bot) bool { return b.ID == botID })
@@ -1446,8 +1486,10 @@ func (wk *Worker) applyFollowUp(ctx context.Context, botID int64, c store.Card, 
 		wk.log.Warn("follow-up not sent", "bot", botID, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: "the follow-up could not be sent"}
 	}
-	res := wk.jobs.FollowUp(ctx, botID, jobs.Access{Coding: bots[i].Coding, Web: bots[i].Web}, in.Events,
-		in.Job, c.Text)
+	// A job takes a follow-up once for the same ids, as a retried run asks again. A card is clicked once,
+	// so its own id, negative to be no event's, keeps it apart from another follow-up to that message.
+	res := wk.jobs.FollowUp(ctx, botID, jobs.Access{Coding: bots[i].Coding, Web: bots[i].Web},
+		append(in.Events, -c.ID), in.Job, c.Text)
 	var said string
 	if len(res.Content) > 0 {
 		said = res.Content[0].Text

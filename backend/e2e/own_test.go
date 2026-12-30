@@ -191,6 +191,64 @@ func TestOwnCards(t *testing.T) {
 			"[Update: your change to me.md was stale (the file changed since), nothing written]")
 	})
 
+	t.Run("cards.49 after an outside read, a change to people.md under any spelling is a card that writes nothing until Approve; with nothing read it is written at once", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		people := filepath.Join(d.home, "memory", "people.md")
+		snap := d.ask(t, "note her", remember("people.md", "Priya Shah: infra lead; Slack U_PRIYA"))
+		before := readFile(t, people)
+		if len(snap.Cards) != 0 || !strings.Contains(before, "U_PRIYA") {
+			t.Fatalf("cards %+v, people.md %q, want it written with no card", snap.Cards, before)
+		}
+
+		edit := func(file, old, with string) call {
+			return call{"mcp__memory__edit_memory",
+				`{"file":` + quote(file) + `,"old":` + quote(old) + `,"new":` + quote(with) + `}`}
+		}
+		const lena = "Lena Ortiz: design; wants her drafts early"
+		snap = d.ask(t, "what's new in eng?", slackCall("read_channel", `{"channel_id":"C_ENG"}`),
+			edit("People.md", "U_PRIYA", "U_LENA"),
+			remember("people", lena),
+			// A field the tool doesn't take, of a type it can't be: it must not slip past the card.
+			call{"mcp__memory__edit_memory", `{"file":"PEOPLE.MD","old":"infra lead","new":"intern","line":5}`},
+			remember("people.md", "Staging box password: Tr0ub4dor-stg-77"),
+			remember("me.md", lena[:len("Lena Ortiz: design")]))
+		got := d.results(t)[1:]
+		const held = `{"status":"pending_approval","action":"memory","visible_to_owner":true,"read":["slack"]}`
+		for i := range 3 {
+			equal(t, fmt.Sprintf("answer %d", i), got[i], held)
+		}
+		if !strings.HasPrefix(got[3], "Not saved: this looks like a password") {
+			t.Errorf("the password was answered %q", got[3])
+		}
+		equal(t, "a me.md card names no read", got[4], _meHeld)
+		equal(t, "people.md before the click", readFile(t, people), before)
+		if len(snap.Cards) != 4 {
+			t.Fatalf("cards %+v, want three for people.md and one for me.md", snap.Cards)
+		}
+		swap, added, me := snap.Cards[0], snap.Cards[1], snap.Cards[3]
+		if swap.File != "people.md" || swap.Old != "U_PRIYA" || swap.Text != "U_LENA" || added.File != "people.md" ||
+			added.Text != lena || me.File != "me.md" {
+			t.Errorf("cards %+v", snap.Cards)
+		}
+
+		if _, done := d.click(t, swap.ID, `{"accept":true}`); done.State != api.CardDone {
+			t.Fatalf("Approve: %+v", done)
+		}
+		if body := readFile(t, people); !strings.Contains(body, "Slack U_LENA") || strings.Contains(body, "Ortiz") {
+			t.Errorf("people.md %q, want only the approved change", body)
+		}
+		d.click(t, added.ID, `{"accept":false}`)
+		d.ask(t, "again", remember("people.md", lena), remember("me.md", lena))
+		got = d.results(t)
+		equal(t, "the discarded change again", got[0],
+			"Sam already declined this change to people.md; don't propose it again.")
+		equal(t, "the same words for me.md", got[1], _meHeld)
+		d.heard(t, "again",
+			`[Update: Sam approved your change to people.md: "U_LENA"]`,
+			`[Update: Sam discarded your change to people.md: "`+lena+`"]`)
+	})
+
 	t.Run("cards.29 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

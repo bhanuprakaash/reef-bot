@@ -566,7 +566,7 @@ type JobCheck struct {
 // Card kinds.
 const (
 	CardSend    = "send"    // a Slack message: Send or Discard
-	CardMemory  = "memory"  // a me.md change: Approve or Discard
+	CardMemory  = "memory"  // a me.md or people.md change: Approve or Discard
 	CardPersona = "persona" // a new persona: Set or Discard
 	// CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
 	CardRoutine = "routine"
@@ -601,8 +601,9 @@ type Card struct {
 	Kind    string `json:"kind"`
 	Channel string `json:"channel,omitempty"` // send: the channel or user id, as the bot gave it
 	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
+	Name    string `json:"name,omitempty"`    // send: the name Slack gives for Channel; "" when it gave none
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
-	File    string `json:"file,omitempty"`    // memory: "me.md"
+	File    string `json:"file,omitempty"`    // memory: "me.md" or "people.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
 	// Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
 	// "coding" or "web".
@@ -625,10 +626,10 @@ type Card struct {
 
 // JobChange is the job a job card starts or continues.
 type JobChange struct {
-	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research
+	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
 	Path    string `json:"path"`
 	Kind    string `json:"kind"`              // code, explore or research
-	Job     string `json:"job,omitempty"`     // the research job a follow-up card continues
+	Job     string `json:"job,omitempty"`     // the job a follow-up card continues
 	Started string `json:"started,omitempty"` // the job a done start card started
 }
 

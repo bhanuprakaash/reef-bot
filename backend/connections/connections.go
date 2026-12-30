@@ -5,11 +5,13 @@
 package connections
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -58,6 +60,8 @@ var (
 	_reads = prefixed("read_channel read_thread read_canvas read_file read_list read_list_comments " +
 		"read_user_profile search_channels search_emojis search_public search_public_and_private " +
 		"search_users list_user_channels list_channel_members get_reactions")
+	// _naming are the reads whose results SlackNames knows the lines of.
+	_naming = prefixed("read_channel read_thread search_channels search_public search_public_and_private search_users")
 	// _writes are the known Slack writes, hidden from the model: a send goes through our
 	// own tool.
 	_writes = prefixed("send_message send_message_draft schedule_message add_reaction add_list_comment " +
@@ -71,6 +75,15 @@ var (
 	_channel = regexp.MustCompile(`#([\p{L}\p{N}_-]+) \((?:ID: )?([A-Z][A-Z0-9_]*)\)`)
 	// _id is what a channel id looks like; a channel's name never does, as Slack's are lowercase.
 	_id = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	// _named are the lines a Slack result gives an id's name on: the name first, then the id. A person
+	// is on a From:, message or Name: line, and a channel, with its "#", on a Channel: or numbered one; a DM's id starts with D and names nobody there.
+	_named = []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^(?:From:|=== Message from) ([^<\n]+?) <[^<>\n]*> \((?:ID: )?([A-Z][A-Z0-9_]*)\)`),
+		regexp.MustCompile(`(?m)^Name: (.+)\nUser ID: ([A-Z][A-Z0-9_]*)`),
+		regexp.MustCompile(`(?m)^(?:Channel:|\d+\.) (#[^ \n]+) \((?:ID: )?([CG][A-Z0-9_]*)\)`),
+	}
+	// _dm is the first line of read_channel on a DM: "Channel: DM (D0DM)".
+	_dm = regexp.MustCompile(`^Channel: .+ \((D[A-Z0-9_]*)\)`)
 	// _host is the start of a message link in a Slack result, up to the path.
 	_host = regexp.MustCompile(`https://[A-Za-z0-9.-]+\.slack\.com/archives/`)
 )
@@ -293,6 +306,49 @@ func Names(result []byte) map[string]string {
 	names := map[string]string{}
 	for _, m := range _channel.FindAllSubmatch(result, -1) {
 		names[string(m[2])] = string(m[1])
+	}
+	return names
+}
+
+// SlackNames reads the names a Slack tool result gives for ids, as name by id ("U0SAM": "Sam Lee",
+// "C0ENG": "#eng"). Only the start of a line counts: each line of a message's own text starts with
+// "> ", so a message can't give a name. The lines are those of the decoded text, as in the raw JSON a
+// "\n" a message holds reads like a line break. Only the tools whose results are known to do so count, as
+// a canvas or a file may hold any line. A search repeats its query, which the bot writes, so a call with
+// a line break in its input gives no name.
+func SlackNames(tool string, input json.RawMessage, result []byte) map[string]string {
+	var in any
+	_ = json.Unmarshal(input, &in)
+	if sent, _ := json.Marshal(in); !slices.Contains(_naming, tool) || bytes.Contains(sent, []byte(`\n`)) {
+		return nil
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(result, &blocks)
+	names := map[string]string{}
+	for _, b := range blocks {
+		texts := []string{b.Text}
+		var fields map[string]string
+		if json.Unmarshal([]byte(b.Text), &fields) == nil {
+			texts = slices.Collect(maps.Values(fields))
+		}
+		for _, text := range texts {
+			var people []string // in the order the text names them
+			for i, re := range _named {
+				for _, m := range re.FindAllStringSubmatch(text, -1) {
+					names[m[2]] = m[1]
+					if i == 0 && !slices.Contains(people, m[1]) {
+						people = append(people, m[1])
+					}
+				}
+			}
+			// One writer alone may be the owner, so only two or more say whose DM it is.
+			if m := _dm.FindStringSubmatch(text); m != nil && len(people) > 1 {
+				slices.Sort(people)
+				names[m[1]] = strings.Join(people, ", ")
+			}
+		}
 	}
 	return names
 }

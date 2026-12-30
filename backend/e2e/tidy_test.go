@@ -729,3 +729,33 @@ func tidyMessage(owner, files string) string {
 		"Leave any already-tidy file unchanged."
 	return strings.NewReplacer("{owner}", owner, "{files}", files).Replace(text)
 }
+
+func TestTidyPendingCards(t *testing.T) {
+	t.Parallel()
+	t.Run("cards.49 the nightly tidy, which writes people.md with no card, isn't told of a change to it that waits for the owner", func(t *testing.T) {
+		b := newTidyBot(t)
+		b.r.web(t, true)
+		for i, c := range []call{{"WebSearch", `{"query":"news"}`},
+			remember("people.md", "Lena Ortiz: design"), remember("me.md", "Prefers coffee")} {
+			b.fake.Queue(fakeapi.Reply{Match: _bot, Tool: &fakeapi.ToolUse{
+				ID: fmt.Sprintf("toolu_p%d", i), Name: c.name, Input: c.input}})
+		}
+		b.fake.Queue(fakeapi.Reply{Match: _searchType, Text: "Nothing new."}, fakeapi.Reply{Match: _bot, Text: "Done."})
+		b.r.send(t, "m1", "any news?")
+		if snap := b.r.watch(t).until(t, "the run commits", committed(2)); len(snap.Cards) != 2 {
+			t.Fatalf("cards %+v, want one for each file", snap.Cards)
+		}
+		b.sleep(t)
+		writeFile(t, b.shared("people.md"), _peopleHead+"- Ravi Kumar: payments.\n- Ravi prefers DMs.\n")
+		b.fake.Queue(fakeapi.Reply{Text: "Tidied."})
+		b.wake(t)
+
+		got := lastPrompt(t, b.fake)
+		if !strings.Contains(got, `change me.md to "Prefers coffee"`) || !strings.Contains(got, "people.md") {
+			t.Fatalf("the tidy's message doesn't name the me.md card and people.md:\n%s", got)
+		}
+		if strings.Contains(got, "Lena Ortiz") {
+			t.Errorf("the tidy was told of the change that waits:\n%s", got)
+		}
+	})
+}

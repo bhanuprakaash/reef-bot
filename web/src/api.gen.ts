@@ -734,7 +734,7 @@ export const CardSend = "send"; // a Slack message: Send or Discard
 /**
  * Card kinds.
  */
-export const CardMemory = "memory"; // a me.md change: Approve or Discard
+export const CardMemory = "memory"; // a me.md or people.md change: Approve or Discard
 /**
  * Card kinds.
  */
@@ -821,8 +821,9 @@ export interface Card {
   kind: string;
   channel?: string; // send: the channel or user id, as the bot gave it
   label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"
+  name?: string; // send: the name Slack gives for Channel; "" when it gave none
   replyTo?: string; // send: the thread's ts, when a reply
-  file?: string; // memory: "me.md"
+  file?: string; // memory: "me.md" or "people.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   /**
    * Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
@@ -856,10 +857,10 @@ export interface Card {
  * JobChange is the job a job card starts or continues.
  */
 export interface JobChange {
-  repo: string; // the repo it works in, by name and path; "" for research
+  repo: string; // the repo it works in, by name and path; "" for research and a follow-up
   path: string;
   kind: string; // code, explore or research
-  job?: string; // the research job a follow-up card continues
+  job?: string; // the job a follow-up card continues
   started?: string; // the job a done start card started
 }
 /**
