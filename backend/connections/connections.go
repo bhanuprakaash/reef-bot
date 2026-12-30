@@ -105,7 +105,7 @@ type Connections struct {
 	http *http.Client
 	log  *slog.Logger
 
-	mu       sync.Mutex // held to read or write the last probe, never across one
+	probeMu  sync.Mutex // held to read or write the last probe, never across one
 	probed   bool       // a probe has succeeded
 	probedAt time.Time  // when the latest probe, failed or not, started
 	slack    found
@@ -113,7 +113,7 @@ type Connections struct {
 	life      context.Context // probes run on it, so Close ends them; no caller's context
 	stopProbe context.CancelFunc
 
-	ghMu        sync.Mutex // held to read or write the GitHub record and the sign-in state, never across a request
+	mu          sync.Mutex // held to read or write the GitHub record and the sign-in state, never across a request
 	signing     *signing   // the device-flow sign-in in progress, nil when none
 	signInError string     // why the latest sign-in failed
 	closed      bool
@@ -149,10 +149,10 @@ func (c *Connections) List(ctx context.Context) ([]api.Connection, error) {
 // would change <known> in the middle of the first session. A GitHub that is signing in again still has
 // its token, so it is connected.
 func (c *Connections) Statuses() map[string]string {
-	c.mu.Lock()
+	c.probeMu.Lock()
 	slack := c.slack
 	stale := c.probed && time.Since(c.probedAt) > _slackTTL
-	c.mu.Unlock()
+	c.probeMu.Unlock()
 	if stale {
 		c.refreshes.DoChan(Slack, c.probe)
 	}
@@ -171,8 +171,8 @@ func (c *Connections) Statuses() map[string]string {
 // SlackFailed lists the connections when Slack couldn't be probed: Slack failed with why, GitHub as
 // it stands.
 func (c *Connections) SlackFailed(why string) []api.Connection {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return []api.Connection{{Name: Slack, Status: api.ConnectionFailed, Error: why}, c.github()}
 }
 
@@ -191,9 +191,9 @@ func (c *Connections) Refresh(ctx context.Context) ([]api.Connection, error) {
 		}
 		break
 	}
-	c.mu.Lock()
+	c.probeMu.Lock()
 	slack := c.slack
-	c.mu.Unlock()
+	c.probeMu.Unlock()
 	return c.list(slack), nil
 }
 
@@ -420,8 +420,8 @@ func NoSlack(down bool) string {
 }
 
 func (c *Connections) list(slack found) []api.Connection {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return []api.Connection{{Name: Slack, Status: slack.status}, c.github()}
 }
 
@@ -429,17 +429,17 @@ func (c *Connections) list(slack found) []api.Connection {
 // than _slackTTL, or failed and older than _failedTTL, is returned as it is, and starts a probe that
 // nobody waits for.
 func (c *Connections) slackNow(ctx context.Context) (found, error) {
-	c.mu.Lock()
+	c.probeMu.Lock()
 	slack, probed := c.slack, c.probed
 	age := time.Since(c.probedAt)
 	stale := age > _slackTTL || (slack.status == api.ConnectionFailed && age > _failedTTL)
-	c.mu.Unlock()
+	c.probeMu.Unlock()
 	if !probed {
 		if _, err := c.probeSlack(ctx); err != nil {
 			return found{}, err
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
+		c.probeMu.Lock()
+		defer c.probeMu.Unlock()
 		return c.slack, nil
 	}
 	if stale {
@@ -451,8 +451,8 @@ func (c *Connections) slackNow(ctx context.Context) (found, error) {
 // SlackSignedOut records what a run found: Slack needs a sign-in, though the last probe
 // had one or failed.
 func (c *Connections) SlackSignedOut() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
 	if c.slack.status != api.ConnectionMissing {
 		c.slack.status = api.ConnectionNeedsAuth
 	}
@@ -462,10 +462,10 @@ func (c *Connections) SlackSignedOut() {
 // the bot would be told it has no Slack while its tools are there. A probe that fails or is slow
 // leaves the run what is known.
 func (c *Connections) recheckSlack(ctx context.Context) {
-	c.mu.Lock()
+	c.probeMu.Lock()
 	out := c.slack.status == api.ConnectionMissing || c.slack.status == api.ConnectionNeedsAuth
 	due := c.probed && out && time.Since(c.probedAt) > _recheckTTL
-	c.mu.Unlock()
+	c.probeMu.Unlock()
 	if !due {
 		return
 	}
@@ -490,20 +490,20 @@ func (c *Connections) probeSlack(ctx context.Context) (started time.Time, err er
 // when it started. A failed probe before the first leaves nothing known; after it, the last config
 // stays for the runs and a connector that had a sign-in shows as failed until a probe succeeds.
 func (c *Connections) probe() (any, error) {
-	c.ghMu.Lock()
+	c.mu.Lock()
 	if c.closed {
-		c.ghMu.Unlock()
+		c.mu.Unlock()
 		return nil, errors.New("reef is stopping")
 	}
 	c.wg.Add(1)
 	defer c.wg.Done()
-	c.ghMu.Unlock()
+	c.mu.Unlock()
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(c.life, _probeLimit)
 	defer cancel()
 	slack, err := c.ask(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
 	if err != nil {
 		if c.probed {
 			c.log.Warn("probe connectors", "err", err)
